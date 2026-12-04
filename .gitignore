@@ -1,0 +1,51 @@
+# Original Midtown Madness 2 game files (copyrighted, and several are too
+# large for GitHub). A clean copy stays installed under
+# C:\Program Files (x86)\Microsoft Games\Midtown Madness 2.
+# Paths start with / so they only match these files at the repo root.
+
+# Game data archives
+/mm2aud.ar
+/mm2audex.ar
+/mm2core.ar
+/mm2tex.ar
+
+# Executables and libraries
+/midtown2.exe
+/midtown2.icd
+/clokspl.exe
+/UNINSTAL.EXE
+/blade.dll
+/clcd16.dll
+/clcd32.dll
+/D3D8.dll
+/D3D9.dll
+/D3DImm.dll
+/DDraw.dll
+/dplayerx.dll
+/drvmgt.dll
+/EBUEULA.DLL
+/mmlang.dll
+/SETUPENU.DLL
+
+# Installer leftovers, docs and media
+/00000409.016
+/00000409.256
+/EBUSetup.sem
+/badvideo.txt
+/gfxconf.dat
+/Booklet.pdf
+/EULA.RTF
+/MM2HELP.HLP
+/Readme.rtf
+/TROUBLE.RTF
+/logos.avi
+
+# Shortcuts made by the installer (they point at the Program Files copy)
+/*.lnk
+
+# Player profiles, saves and race records
+/players/
+
+# OS clutter
+Thumbs.db
+desktop.ini
