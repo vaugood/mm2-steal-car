@@ -1,0 +1,105 @@
+# Modtown Madness 2 — Plan
+
+A gameplay mod for Midtown Madness 2 that lets the player get out of their car,
+free-roam on foot, and take other cars. Think "watered-down GTA" built on top of
+MM2's existing cities, traffic and pedestrians.
+
+This is a **progressive enhancement** project: ship something small that works,
+then keep layering on. Nothing is ever "done".
+
+## Guiding principles
+
+1. **Reuse the game's own assets.** Prefer what MM2 already ships over new
+   content. The on-foot player is a randomly chosen stock pedestrian, using the
+   pedestrian models and animations the game already has. New assets are added
+   only when nothing in the game can do the job.
+2. **Every feature is an open loop.** No feature is treated as finished or
+   closed off. Build each one so it can be extended later: keep behaviour behind
+   small, separate pieces, put tunable values (speeds, jump height, camera
+   offsets, key bindings) in config rather than hard-coding them, and avoid
+   designs that would need a rewrite to add the next thing.
+3. **Small, playable steps.** Each milestone should leave the game in a
+   playable state, so it can be tested and released on its own.
+4. **Respect the player's existing setup.** Reuse the game's own control
+   bindings where an equivalent exists, and make every new control rebindable.
+5. **Ship only our own files.** Never modify or redistribute the original game
+   files. The mod loads on top of a stock install and uninstalls by deleting
+   its files.
+
+## Technical approach
+
+MM2 has no concept of a player on foot, so this needs new game code, not just
+edited data files. The base is [mm2hook](https://github.com/Fireboyd78/mm2hook),
+a DLL that hooks the game's code and has a community fork with a Lua modding
+API. The mod is built as an mm2hook add-on (Lua where the API allows it, C++ in
+an mm2hook fork where it doesn't).
+
+Starting points the game already provides:
+- Ambient pedestrians with models and walk/run/dive animations.
+- Traffic cars that are full vehicles which could, in principle, be driven.
+- Existing camera modes and a change-view control.
+
+## On-foot gameplay goals
+
+- **Player model:** a random stock pedestrian, picked when you step out.
+- **Movement:** walk, run/sprint, jump, and other common free-roam actions,
+  with basic controls familiar from on-foot open-world games.
+- **Camera:** third-person and first-person views. Switching between them uses
+  the same control that changes the camera view while driving, so players don't
+  learn a new key.
+- **Vehicles:** get out of your car anywhere; walk up to any car (traffic,
+  parked, or your old one) and get in.
+
+## Milestones
+
+Each milestone is a starting point for its area, not a final version.
+
+1. **Foundation**
+   - Get the game running on Windows 10 with mm2hook (works around the
+     SafeDisc copy protection).
+   - Build mm2hook from source; learn its Lua API and how it hooks the game.
+   - Set up the repo: `src/` for mod code and data, a build script, and `dist/`
+     for release builds (git-ignored).
+2. **Car swap (smallest proof)**
+   - A key that instantly moves the player into the nearest traffic car,
+     leaving the old car behind.
+   - Proves the game can hand player control from one vehicle to another. This
+     tests the riskiest assumption first.
+3. **On foot, first version**
+   - Exiting the car puts the player in control of a random pedestrian.
+   - Walking, a follow camera, collision with buildings and the ground.
+   - Walk up to a car and enter it.
+4. **On foot, core controls**
+   - Running/sprinting and jumping.
+   - First-person view, switched with the vehicle change-view control.
+   - Reuse the stock pedestrian animations for each movement state.
+5. **World reactions**
+   - Getting hit by cars, traffic and pedestrians reacting to the player.
+   - Cops reacting to the player on foot and to stolen cars.
+   - Short get-in/get-out transitions.
+6. **Release**
+   - Package as an mm2hook add-on with a readme and install steps.
+   - Test in Cruise first, then decide how it behaves in race modes.
+   - Test alongside common community mods (car packs, other mm2hook add-ons).
+
+After the first release, keep iterating on any area above, or add new ones
+(combat-free interactions, more actions, mission ideas, multiplayer
+considerations).
+
+## Risks and open questions
+
+- How much of the game's vehicle, pedestrian and camera code mm2hook already
+  exposes, and how much has to be reverse-engineered.
+- Whether vehicle-scale physics and collision behave well at walking speed.
+- Whether ambient pedestrian code can drive a player-controlled character, or
+  whether we need a separate controller that only borrows its model and
+  animations.
+- Which default key is MM2's change-view control, and how to read the player's
+  current binding for it.
+- How the feature should behave in race modes and multiplayer.
+
+## Rules for every release
+
+- Only our own files are shipped. The original game files are git-ignored.
+- Mod files load on top of the stock game; uninstalling means deleting them.
+- Every release is tested on a clean install with mm2hook.
