@@ -1,0 +1,50 @@
+<#
+.SYNOPSIS
+  Run several autotest scenarios one after another and print a one-line
+  result for each.
+
+.EXAMPLE
+  powershell -ExecutionPolicy Bypass -File tools\run-batch.ps1 -Runs 'swap_same', 'swap_same city=london', 'swap_other -noaudio'
+
+  Each run is "<scenario> [city=<name>] [car=<name>] [game options...]".
+#>
+param(
+  [Parameter(Mandatory = $true)][string[]]$Runs,
+  [int]$TimeoutSec = 150
+)
+
+$root = Split-Path -Parent $PSScriptRoot
+$results = @()
+foreach ($run in $Runs) {
+  $parts = @($run -split '\s+' | Where-Object { $_ })
+  $scenario = $parts[0]
+  $city = 'sf'; $car = 'vpbullet'; $gameArgs = @()
+  foreach ($p in $parts | Select-Object -Skip 1) {
+    if ($p -like 'city=*') { $city = $p.Substring(5) }
+    elseif ($p -like 'car=*') { $car = $p.Substring(4) }
+    else { $gameArgs += $p }
+  }
+  Write-Host "=== $run"
+  $before = @(Get-ChildItem (Join-Path $root 'logs') -Directory -ErrorAction SilentlyContinue | ForEach-Object Name)
+  # Pass game options by name: splatting an array would bind them to
+  # run.ps1's positional parameters instead.
+  & (Join-Path $PSScriptRoot 'run.ps1') -Test $scenario -City $city -Car $car -TimeoutSec $TimeoutSec -GameArgs $gameArgs *> $null
+  $dir = Get-ChildItem (Join-Path $root 'logs') -Directory | Where-Object { $before -notcontains $_.Name } | Sort-Object Name | Select-Object -Last 1
+
+  $auto = Join-Path $dir.FullName 'modtown_autotest.log'
+  $info = Get-Content (Join-Path $dir.FullName 'run-info.txt')
+  $finished = (Test-Path $auto) -and (Select-String $auto -Pattern 'finished; quitting' -Quiet)
+  $lastStep = if (Test-Path $auto) { (Get-Content $auto -Tail 1) -replace '^\S+\s+\S+\s+', '' } else { '(no autotest log)' }
+  $fatal = ($info | Select-String 'Exception [0-9a-f]{8} at' | Select-Object -First 1)
+  $killed = ($info | Select-String 'killing game' | Select-Object -First 1)
+  $unknown = (Test-Path $auto) -and (Select-String $auto -Pattern 'UNKNOWN SCENARIO' -Quiet)
+  $outcome = if ($unknown) { 'FAIL' } elseif ($finished) { 'PASS' } elseif ($fatal) { 'CRASH' } elseif ($killed) { 'KILLED' } else { 'FAIL' }
+  $detail = if ($fatal) { $fatal.Line.Trim() } elseif ($killed) { ($killed.Line -replace '^\S+\s+', '') } else { $lastStep }
+  # The level actually loaded (the requested city isn't always honoured).
+  $levelHit = Select-String (Join-Path $dir.FullName 'mm2.log') -Pattern "Loading level '(\w+)'" -ErrorAction SilentlyContinue | Select-Object -First 1
+  $level = if ($levelHit) { $levelHit.Matches[0].Groups[1].Value } else { '?' }
+  $results += [pscustomobject]@{ Run = $run; Level = $level; Result = $outcome; Folder = $dir.Name; Detail = $detail }
+  Write-Host "    $outcome  (level $level)  $detail"
+}
+Write-Host ''
+$results | Format-Table -AutoSize -Wrap

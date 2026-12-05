@@ -64,6 +64,11 @@
 /MM2.lock
 /mm2.log
 /imgui.ini
+/modtown_probe.log
+/modtown_autotest.log
+
+# Per-run log captures from tools\run.cmd
+/logs/
 
 # OS clutter
 Thumbs.db
