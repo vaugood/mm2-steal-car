@@ -60,6 +60,11 @@
 # mm2hook's Lua API definitions, kept locally for reference
 /vendor/
 
+# Files the game and mm2hook create while running
+/MM2.lock
+/mm2.log
+/imgui.ini
+
 # OS clutter
 Thumbs.db
 desktop.ini
