@@ -46,6 +46,20 @@
 # Player profiles, saves and race records
 /players/
 
+# mm2hook (NuHook Gold, third-party; installed from its GitHub release).
+# Our own Lua mod code goes in new folders and stays tracked.
+/dinput.dll
+/discord_game_sdk.dll
+/midtown2.map
+/mm2hook.ar
+/mm2hook.ini
+/mm2hook.log
+/MM2Hook.pdb
+/lua/*.lua
+/lua/scripts/CoreMods/
+# mm2hook's Lua API definitions, kept locally for reference
+/vendor/
+
 # OS clutter
 Thumbs.db
 desktop.ini
