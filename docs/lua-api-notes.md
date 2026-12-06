@@ -177,11 +177,18 @@ Limits found in the C++ source:
   (`imgui.GetFrameCount()` stayed 0). The mod makes its own edge from
   `GetKey`, sampled every frame in every state (a held key never repeats;
   a frame the mod skips can't eat a press), and uses
-  `ioKeyboard.GetKeyPressCount(dik)` if the hook gains it (proposed: count
-  `WM_KEYDOWN`/`WM_SYSKEYDOWN` without the repeat bit 30, DIK = scan code
-  `(lParam >> 16) & 0xFF`, `| 0x80` when bit 24 (extended) is set, in the
-  hook's window procedure, `gfxPipelineHandler.cpp`, which already forwards
-  messages to ImGui).
+  `ioKeyboard.GetKeyPressCount(dik)` when the hook has it.
+- **`ioKeyboard.GetKeyPressCount(dik)`** (modtown hook): a monotonic count
+  of presses of a key since the game started. The hook's window procedure
+  (`gfxPipelineHandler::gfxWindowProc`) counts every `WM_KEYDOWN` /
+  `WM_SYSKEYDOWN` without the auto-repeat bit (lParam bit 30), keyed by
+  DIK code = scan code `(lParam >> 16) & 0xFF`, `| 0x80` when bit 24
+  (extended) is set. The game window does get these messages alongside
+  DirectInput. A press counts even when its key-up arrives in the same
+  frame: `e_hammer to=20_slow` (250 ms frames) went from 4 of 20 taps
+  (old hook; the GetKey edge) to 20 of 20, with `GetKey` itself seeing
+  only 3 of them. The mod logs `key presses: hook press counter` when it
+  uses it.
 
 ## Confirmed in game (probe mod, Cruise)
 
