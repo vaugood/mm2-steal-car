@@ -89,7 +89,10 @@ return {
   yieldLetGoDistance = 120.0, -- m from you, driving: let go (jumps to its AI)
   yieldMaxLag = 300.0,    -- m; held back further than this it jumps ahead
   yieldJump = 15.0,       -- m in one frame: the game moved it (recycled)
-  -- (honks are silent for now: no safe way to play the horn from Lua)
+  -- with the modtown hook: brake the AI itself (SetSpeedCap) and honk with
+  -- the car's own horn; false (or the stock hook) = the lag replay above,
+  -- with silent honks
+  yieldUseHook = true,
   yieldHonkDelay = 1.0,   -- s stopped for you before it honks...
   yieldHonkRepeat = 3.5,  -- s ...and again every so often
 

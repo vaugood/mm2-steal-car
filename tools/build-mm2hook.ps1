@@ -1,7 +1,12 @@
 <#
   Builds the modtown mm2hook: NuHook (github.com/Dummiesman/mm2hook) with
   mm2hook/modtown.patch applied, which adds Lua properties the mod needs
-  (pedScriptedPed SnapToGround / Variant / VariantCount / Frame).
+  (pedScriptedPed SnapToGround / Variant / VariantCount / Frame; traffic
+  speed cap and horn, pedestrian position and animation sequences: see
+  docs/lua-api-notes.md, "Modtown hook bindings").
+
+  The source defaults to ..\mm2hook-src\Dummiesman next to the main
+  checkout (also when run from a git worktree).
 
     tools\build-mm2hook.ps1            clone if needed, patch, build
     tools\build-mm2hook.ps1 -Install   ...then copy dinput.dll into the game
@@ -13,7 +18,7 @@
   10/11 SDK.
 #>
 param(
-  [string]$Src = (Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'mm2hook-src\Dummiesman'),
+  [string]$Src = '',
   [string]$Commit = 'dc081c682c3cc157b2f9d62d4905ae2a6839a439',
   [string]$Configuration = 'Release',
   [switch]$Install,
@@ -22,6 +27,12 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
+if (-not $Src) {
+  # next to the main checkout, not next to a worktree
+  $common = (git -C $root rev-parse --path-format=absolute --git-common-dir 2>$null)
+  $main = if ($common) { Split-Path -Parent $common } else { $root }
+  $Src = Join-Path (Split-Path -Parent $main) 'mm2hook-src\Dummiesman'
+}
 $patch = Join-Path $root 'mm2hook\modtown.patch'
 $gameDll = Join-Path $root 'dinput.dll'
 $stockDll = Join-Path $root 'dinput.stock.dll'

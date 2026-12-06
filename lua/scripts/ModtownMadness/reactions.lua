@@ -13,8 +13,13 @@
 -- drove (a little faster) until it's back where its AI is, or far enough
 -- from the player that jumping to its AI isn't seen.
 -- Progressive: the AI itself never slows, so other traffic doesn't queue
--- behind it on its own (we hold those back too); a hook binding for the
--- rail speed (aiVehicleSpline::SetSpeed) would replace all of this.
+-- behind it on its own (we hold those back too).
+--
+-- With the modtown hook (aiVehicleSpline:SetSpeedCap, PlayAvoidanceHorn)
+-- and cfg.yieldUseHook, none of that is needed: we cap the AI's own speed
+-- (it brakes on its rail, cars behind queue by themselves) and honk with
+-- the car's real horn. The lag replay stays as the fallback for the stock
+-- hook.
 
 local R = {}
 
@@ -31,6 +36,14 @@ local stats = { started = 0, released = 0, far = 0, dropped = 0, honks = 0, maxL
 local playerPed = nil -- the on-foot player's position (nil while driving)
 local lastClock = nil
 local attached = false -- our node is in this game (see R.attach)
+-- hook mode: AIMAP index -> { cap = m/s, blockedFor = s, honkIn = s }
+local capped = {}
+local hookMode = nil -- nil: not checked yet
+
+local function hasMember(obj, name)
+  local ok, v = pcall(function() return obj[name] end)
+  return ok and v ~= nil
+end
 
 local function v3(x, y, z) return Vector3(x, y, z) end
 local function dot(a, b) return a.x * b.x + a.y * b.y + a.z * b.z end
@@ -47,6 +60,7 @@ end
 
 function R.reset()
   tracked = {}
+  capped, hookMode = {}, nil
   playerPed, lastClock, attached = nil, nil, false
   stats = { started = 0, released = 0, far = 0, dropped = 0, honks = 0, maxLag = 0, roomMoves = 0 }
 end
@@ -140,9 +154,70 @@ end
 -- isn't bound, and loading the ambient horn wave through AudSoundBase froze
 -- the game (horn_probe). The moment is logged and counted, ready for a
 -- sound once one can be played safely.
-local function honk(i, dist, waited)
+-- With the modtown hook the car's own horn plays (the game's avoidance
+-- horn; it stays quiet if audio is off or the car has no sound slot).
+local function honk(i, dist, waited, amb)
   stats.honks = stats.honks + 1
-  log("traffic #%d honks at the player (%.0f m, waited %.1f s)", i, dist, waited)
+  local played = false
+  if hookMode and amb then
+    played = amb:PlayAvoidanceHorn()
+    if played then stats.hornPlays = (stats.hornPlays or 0) + 1 end
+  end
+  log("traffic #%d honks at the player (%.0f m, waited %.1f s, horn %s)", i, dist, waited, tostring(played))
+end
+
+-------------------------------------------------------------------------------
+-- hook mode: cap the AI's own speed
+-------------------------------------------------------------------------------
+local function releaseCapped(i, amb, why)
+  if amb then amb:ClearSpeedCap() end
+  capped[i] = nil
+  if why == "clear" then stats.released = stats.released + 1 else stats.dropped = stats.dropped + 1 end
+end
+
+local function updateHook(dt, pedPos, playerPos)
+  for i = 0, AIMAP.NumAmbientVehicles - 1 do
+    local amb = AIMAP:Vehicle(i)
+    if amb ~= nil then
+      local e = capped[i]
+      local active = amb.Instance.Flags ~= 0 and not amb.InAccident
+      local m = amb:GetMatrix()
+      local near = active and pedPos and playerPos and m:GetRow(3):Dist(playerPos) < cfg.yieldScanRadius
+      local gap, byPed = math.huge, false
+      if near then
+        gap, byPed = gapAhead(i, m, amb.FrontBumperDistance, math.max(amb.LSideDistance, amb.RSideDistance), pedPos)
+      end
+      local want = speedCap(gap)
+      if e then
+        if not active then
+          releaseCapped(i, amb, "dropped")
+        elseif want > e.cap + 0.5 then
+          -- nothing in the way any more: its AI pulls away by itself
+          releaseCapped(i, amb, "clear")
+        else
+          -- brake along the planned curve, but no harder than yieldMaxDecel
+          e.cap = math.max(want, e.cap - cfg.yieldMaxDecel * dt)
+          amb:SetSpeedCap(e.cap)
+          if byPed and amb.Speed < 0.5 then
+            e.blockedFor = e.blockedFor + dt
+            e.honkIn = e.honkIn - dt
+            if e.honkIn <= 0 then
+              e.honkIn = cfg.yieldHonkRepeat
+              honk(i, playerPos and m:GetRow(3):Dist(playerPos) or 0, e.blockedFor, amb)
+            end
+          else
+            e.blockedFor, e.honkIn = 0, cfg.yieldHonkDelay
+          end
+        end
+      elseif near and amb.Speed > 0.5 and want < amb.Speed then
+        e = { cap = amb.Speed, blockedFor = 0, honkIn = cfg.yieldHonkDelay, front = amb.FrontBumperDistance }
+        capped[i] = e
+        stats.started = stats.started + 1
+        e.cap = math.max(want, e.cap - cfg.yieldMaxDecel * dt)
+        amb:SetSpeedCap(e.cap)
+      end
+    end
+  end
 end
 
 -------------------------------------------------------------------------------
@@ -231,7 +306,7 @@ local function updateTracked(i, e, amb, m, dt, pedPos, playerPos)
     e.honkIn = e.honkIn - dt
     if e.honkIn <= 0 then
       e.honkIn = cfg.yieldHonkRepeat
-      honk(i, playerPos and e.shown and e.shown:GetRow(3):Dist(playerPos) or 0, e.blockedFor)
+      honk(i, playerPos and e.shown and e.shown:GetRow(3):Dist(playerPos) or 0, e.blockedFor, nil)
     end
   elseif not e.byPed then
     e.blockedFor, e.honkIn = 0, cfg.yieldHonkDelay
@@ -258,6 +333,17 @@ end
 local function update(dt, pedPos)
   if not cfg or not cfg.trafficYields then return end
   local playerPos = pedPos or (Player and Player.Car and Player.Car.Instance:GetMatrix():GetRow(3))
+  if hookMode == nil and AIMAP.NumAmbientVehicles > 0 then
+    local amb = AIMAP:Vehicle(0)
+    if amb then
+      hookMode = cfg.yieldUseHook and hasMember(amb, "SetSpeedCap") and hasMember(amb, "PlayAvoidanceHorn") or false
+      log("traffic reactions: %s", hookMode and "hook speed cap + horn" or "lag replay")
+    end
+  end
+  if hookMode then
+    updateHook(dt, pedPos, playerPos)
+    return
+  end
   for i = 0, AIMAP.NumAmbientVehicles - 1 do
     local amb = AIMAP:Vehicle(i)
     if amb ~= nil then
@@ -336,9 +422,16 @@ function R.speedOf(i, amb)
 end
 
 -- for tests
-function R.isHeld(i) return tracked[i] ~= nil end
+function R.isHeld(i) return tracked[i] ~= nil or capped[i] ~= nil end
+function R.mode() return hookMode end
 function R.heldCars()
   local list = {}
+  for i, e in pairs(capped) do
+    local amb = AIMAP:Vehicle(i)
+    local p = amb and amb:GetMatrix():GetRow(3)
+    list[#list + 1] = { index = i, speed = amb and amb.Speed or 0, lag = 0, byPed = true, waited = e.blockedFor,
+                        pos = p, aiPos = p }
+  end
   for i, e in pairs(tracked) do
     list[#list + 1] = { index = i, speed = e.v, lag = trueDistance(e) - e.s, byPed = e.byPed, waited = e.blockedFor,
                         pos = e.shown and e.shown:GetRow(3), aiPos = e.hist[#e.hist].m:GetRow(3) }

@@ -1913,6 +1913,135 @@ scenarios.horn_probe = {
   { at = 160, done = true },
 }
 
+-- hook_probe: the modtown hook's traffic and pedestrian bindings, watched
+-- from the free camera. A moving traffic car is braked to a stop with
+-- SetSpeedCap (its AI position must stop too, and cars behind queue), honks
+-- with PlayAvoidanceHorn while stopped, then is let go. Then the nearest
+-- pedestrian dives with StartSequence("WALK_LDIVE") and should get up and
+-- walk on.
+local hp = {}
+local function hasMember(obj, name)
+  local ok, v = pcall(function() return obj[name] end)
+  return ok and v ~= nil
+end
+scenarios.hook_probe = {
+  { at = 30, run = placeOnOpenRoad },
+  { at = 90, run = function(T)
+      local carPos = T.carPos()
+      for i = 0, AIMAP.NumAmbientVehicles - 1 do
+        local amb = AIMAP:Vehicle(i)
+        if amb and amb.Speed > 6 and amb.Instance.Flags ~= 0 then
+          local d = amb:GetMatrix():GetRow(3):Dist(carPos)
+          if d > 40 and d < 200 and (not hp.car or d < hp.car.d) then hp.car = { amb = amb, i = i, d = d } end
+        end
+      end
+      local a = hp.car and hp.car.amb
+      local ped0 = AIMAP.NumPedestrians > 0 and AIMAP:Pedestrian(0)
+      T.log("RESULT bindings: SetSpeedCap %s PlayAvoidanceHorn %s State %s ped Position %s StartSequence %s",
+            tostring(a and hasMember(a, "SetSpeedCap")), tostring(a and hasMember(a, "PlayAvoidanceHorn")),
+            tostring(a and hasMember(a, "State")), tostring(ped0 and hasMember(ped0, "Position")),
+            tostring(ped0 and hasMember(ped0.Instance.AnimationInstance, "StartSequence")))
+      if not a then T.log("RESULT no moving traffic car"); return end
+      T.log("car #%d '%s' %.0f m away, speed %.1f, state %d, cap %.1f", hp.car.i, tostring(a.Instance:GetName()),
+            hp.car.d, a.Speed, a.State, a.SpeedCap)
+    end },
+  -- brake from f150 (8 m/s^2), hold at 0 until f450, then let go
+  { from = 91, to = 600, each = function(T, f)
+      local c = hp.car
+      if not c then return end
+      local a = c.amb
+      local m = a:GetMatrix()
+      local p = m:GetRow(3)
+      -- behind and above it, looking down the road ahead (cars face -Z)
+      aimFreecam(p + m:GetRow(2) * 13.0 + Vector3(0, 6, 0), p - m:GetRow(2) * 6.0)
+      if f == 150 then c.v0 = a.Speed end
+      if f >= 150 and f < 450 then
+        a:SetSpeedCap(math.max(0, c.v0 - 8.0 * (f - 150) / 60))
+      end
+      if f == 450 then a:ClearSpeedCap() end
+      if f == 300 then c.stopPos = p end
+      if f >= 300 and f < 450 then c.maxCreep = math.max(c.maxCreep or 0, p:Dist(c.stopPos)) end
+      if f % 30 == 0 then
+        -- nearest other traffic car behind it in its lane
+        local behind
+        for i = 0, AIMAP.NumAmbientVehicles - 1 do
+          local o = AIMAP:Vehicle(i)
+          if o and i ~= c.i then
+            local rel = o:GetMatrix():GetRow(3) - p
+            local along = rel:Dot(m:GetRow(2))  -- +Z is behind (cars face -Z)
+            if along > 2 and along < 40 and math.abs(rel:Dot(m:GetRow(0))) < 3 and (not behind or along < behind.d) then
+              behind = { d = along, v = o.Speed }
+            end
+          end
+        end
+        T.log("f%d car speed %.2f (cur %.2f) cap %.2f state %d pos %s%s", f, a.Speed, a.CurSpeed, a.SpeedCap, a.State,
+              T.vecStr(p), behind and string.format(" | car behind %.1f m doing %.1f", behind.d, behind.v) or "")
+      end
+      if f >= 320 and f <= 440 and f % 40 == 0 then
+        local ok = a:PlayAvoidanceHorn()
+        a:PlayAvoidanceReaction(1.0)
+        c.honks = (c.honks or 0) + (ok and 1 or 0)
+        T.log("f%d PlayAvoidanceHorn -> %s", f, tostring(ok))
+      end
+      if f == 160 then T.log("SHOT cap_braking") end
+      if f == 330 then T.log("SHOT cap_stopped") end
+      if f == 440 then
+        T.log("RESULT cap: speed %.2f, crept %.2f m in 2.5 s capped at 0, horn plays %d/4",
+              a.Speed, c.maxCreep or -1, c.honks or 0)
+      end
+      if f == 540 then T.log("SHOT cap_released") end
+      if f == 590 then T.log("RESULT released: speed %.1f, cap %.1f", a.Speed, a.SpeedCap) end
+    end },
+  -- pedestrian dive
+  { at = 610, run = function(T)
+      local cam = Player.FreeCam:GetPosition()
+      for i = 0, AIMAP.NumPedestrians - 1 do
+        local ped = AIMAP:Pedestrian(i)
+        if ped and ped.State == 0 then
+          local d = ped.Position:Dist(cam)
+          if not hp.ped or d < hp.ped.d then hp.ped = { ped = ped, i = i, d = d } end
+        end
+      end
+      if not hp.ped then T.log("RESULT no pedestrian"); return end
+      local ped = hp.ped.ped
+      local anim = ped.Instance.AnimationInstance
+      T.log("ped %d %.0f m from camera at %s heading %.2f state %d anim %d (WALK %d)", hp.ped.i, hp.ped.d,
+            T.vecStr(ped.Position), ped.Heading, ped.State, anim.State, anim:LookupSequence("WALK"))
+      T.log("lookup NOPE -> %d, StartSequence(999) -> %s", anim:LookupSequence("NOPE"), tostring(anim:StartSequence(999)))
+    end },
+  { from = 611, to = 1000, each = function(T, f)
+      local h = hp.ped
+      if not h then return end
+      local ped, anim = h.ped, h.ped.Instance.AnimationInstance
+      local p = ped.Position
+      local fwd = Vector3(math.sin(ped.Heading), 0, math.cos(ped.Heading))
+      local side = Vector3(fwd.z, 0, -fwd.x)
+      if f < 640 or not h.camAt then h.camAt = p + side * 6.0 - fwd * 3.0 + Vector3(0, 3.5, 0) end
+      aimFreecam(h.camAt, p + Vector3(0, 0.8, 0))
+      if f == 640 then
+        local name = (anim.State == anim:LookupSequence("WALK")) and "WALK_LDIVE" or "ANTIC_LDIVE"
+        local idx = anim:LookupSequence(name)
+        h.diveFrom = p
+        T.log("start %s (%d) from anim %d: %s", name, idx, anim.State, tostring(anim:StartSequence(idx)))
+        ped.Audio:PlayAvoidanceReaction(1.0)
+      end
+      if f % 10 == 0 then
+        T.log("f%d ped state %d anim %d next %d frame %d pos %s heading %.2f", f, ped.State, anim.State, anim.NextState,
+              anim.Frame, T.vecStr(p), ped.Heading)
+      end
+      if f == 630 then T.log("SHOT dive_0") end
+      if f == 660 then T.log("SHOT dive_1") end
+      if f == 690 then T.log("SHOT dive_2") end
+      if f == 760 then T.log("SHOT dive_3") end
+      if f == 950 then
+        T.log("SHOT dive_after")
+        T.log("RESULT dive: moved %.1f m since the dive, now state %d anim %d (WALK %d)", p:Dist(h.diveFrom or p),
+              ped.State, anim.State, anim:LookupSequence("WALK"))
+      end
+    end },
+  { at = 1010, done = true },
+}
+
 -- with the audio-unregister fix
 -- respawn_probe: city layout for picking respawn spots
 scenarios.respawn_probe = {

@@ -12,8 +12,229 @@ index 23dbb59..1065cff 100644
            if not ok then
              Error("  onModLoaded failed, mod will not be loaded")
              Error(loadResult)
+diff --git a/src/handlers/bugfix_handlers/aiVehicleAmbientHandler.cpp b/src/handlers/bugfix_handlers/aiVehicleAmbientHandler.cpp
+index c1e1abb..ac36323 100644
+--- a/src/handlers/bugfix_handlers/aiVehicleAmbientHandler.cpp
++++ b/src/handlers/bugfix_handlers/aiVehicleAmbientHandler.cpp
+@@ -14,7 +14,23 @@ void* aiVehicleAmbientHandler::CloneImpactAudio(void* otherAudio)
+     return audio;
+ }
+ 
++// modtown: aiGoalRandomDrive (+0x08 aiRailSet*, +0x0C aiVehicleSpline*) solves
++// its car's speed and advances it along the rail; then apply a Lua speed cap.
++void aiVehicleAmbientHandler::RandomDriveSolveVelocity()
++{
++    hook::Thunk<0x56CDF0>::Call<void>(this); // aiGoalRandomDrive::SolveVelocity
++    auto railSet = *getPtr<void*>(this, 0x08);
++    auto vehicle = *getPtr<aiVehicleSpline*>(this, 0x0C);
++    aiVehicleSpline::ApplySpeedCap(vehicle, railSet);
++}
++
+ void aiVehicleAmbientHandler::Install() {
++    InstallCallback("aiGoalRandomDrive::SolveVelocity", "modtown: Lua speed cap for traffic (aiVehicleSpline:SetSpeedCap)",
++        &RandomDriveSolveVelocity, {
++            cb::call(0x56CBF8), // aiGoalRandomDrive::Update
++        }
++    );
++
+     // fixes traffic vehicles using a different color
+     // than their respective breakables
+     InstallPatch({ 0x90, 0x90, 0x90, 0x90, 0x90 }, {
+diff --git a/src/handlers/bugfix_handlers/aiVehicleAmbientHandler.h b/src/handlers/bugfix_handlers/aiVehicleAmbientHandler.h
+index 3203eef..7947591 100644
+--- a/src/handlers/bugfix_handlers/aiVehicleAmbientHandler.h
++++ b/src/handlers/bugfix_handlers/aiVehicleAmbientHandler.h
+@@ -6,6 +6,7 @@
+ class aiVehicleAmbientHandler {
+ private:
+     void* CloneImpactAudio(void* otherAudio);
++    void RandomDriveSolveVelocity(); // this = aiGoalRandomDrive
+ public:
+     static void Install();
+ };
+\ No newline at end of file
+diff --git a/src/modules/ai/aiPedestrian.cpp b/src/modules/ai/aiPedestrian.cpp
+index df320ff..30ef045 100644
+--- a/src/modules/ai/aiPedestrian.cpp
++++ b/src/modules/ai/aiPedestrian.cpp
+@@ -43,9 +43,27 @@ Matrix34* aiPedestrian::GetMatrix() const
+ 	return _matrix.ptr(this);
+ }
+ 
++Vector3 aiPedestrian::GetPosition() const
++{
++	return *getPtr<Vector3>(this, 0x60);
++}
++
++float aiPedestrian::GetHeading() const
++{
++	return *getPtr<float>(this, 0x1C);
++}
++
++int aiPedestrian::GetState() const
++{
++	return *getPtr<short>(this, 0x10);
++}
++
+ void aiPedestrian::BindLua(LuaState L) {
+ 	LuaBinding(L).beginClass<aiPedestrian>("aiPedestrian")
+ 		.addPropertyReadOnly("Instance", &GetInstance)
++		.addPropertyReadOnly("Position", &GetPosition)
++		.addPropertyReadOnly("Heading", &GetHeading)
++		.addPropertyReadOnly("State", &GetState)
+ 		.addPropertyReadOnly("Audio", &GetAudio)
+ 		.addFunction("DrawDebug", &DrawDebug)
+ 		.endClass();
+diff --git a/src/modules/ai/aiPedestrian.h b/src/modules/ai/aiPedestrian.h
+index 6250839..cc6169b 100644
+--- a/src/modules/ai/aiPedestrian.h
++++ b/src/modules/ai/aiPedestrian.h
+@@ -30,6 +30,12 @@ namespace MM2
+         aiPedestrian* GetNext() const;
+         Matrix34* GetMatrix() const;
+ 
++        // modtown: read-only state. aiPedestrian::Update rebuilds the matrix
++        // each frame from Position (+0x60) and Heading (+0x1C, forward = (sin, 0, cos)).
++        Vector3 GetPosition() const;
++        float GetHeading() const;
++        int GetState() const; // +0x10: 0 normal, 1 anticipate, 2 avoid, 3 hit
++
+         static void BindLua(LuaState L);
+     };
+ 
+diff --git a/src/modules/ai/aiVehicleSpline.cpp b/src/modules/ai/aiVehicleSpline.cpp
+index 521c20c..78b082e 100644
+--- a/src/modules/ai/aiVehicleSpline.cpp
++++ b/src/modules/ai/aiVehicleSpline.cpp
+@@ -1,6 +1,7 @@
+ #pragma once
+ #include "aiVehicleSpline.h"
+ #include <modules/rgl/vgl.h>
++#include <unordered_map>
+ 
+ using namespace MM2;
+ 
+@@ -124,10 +125,96 @@ BOOL aiVehicleSpline::IsAmbientBlockingPlayer(int playerId) const
+     return hook::Thunk<0x569DD0>::Call<BOOL>(this, playerId);
+ }
+ 
++/*
++    modtown additions
++*/
++
++// aiAmbientVehicleAudio lives at +0x100 (built by the aiVehicleSpline constructor;
++// the hook has no class for it). Both calls are the ones aiGoalAvoidPlayer::Reset
++// makes; they return early when audio is off (0x6B1494) or no horn/voice is
++// loaded or assigned.
++bool aiVehicleSpline::PlayAvoidanceHorn()
++{
++    using Fn = bool(__thiscall*)(void* audio);
++    void* audio = reinterpret_cast<byte*>(this) + 0x100;
++    return reinterpret_cast<Fn>(0x4CFAB0)(audio); // aiAmbientVehicleAudio::PlayAvoidanceHorn
++}
++
++void aiVehicleSpline::PlayAvoidanceReaction(float intensity)
++{
++    using Fn = void(__thiscall*)(void* audio, float intensity);
++    void* audio = reinterpret_cast<byte*>(this) + 0x100;
++    reinterpret_cast<Fn>(0x4D00B0)(audio, intensity); // aiAmbientVehicleAudio::PlayAvoidanceReaction
++}
++
++int aiVehicleSpline::GetState() const
++{
++    return _state.get(this);
++}
++
++namespace {
++    struct SpeedCap { float maxSpeed; int ttl; };
++    // a cap lasts this many AI updates unless set again (refresh it every frame)
++    const int SPEED_CAP_TTL = 4;
++    std::unordered_map<const aiVehicleSpline*, SpeedCap> s_speedCaps;
++}
++
++float aiVehicleSpline::GetSpeedCap() const
++{
++    auto it = s_speedCaps.find(this);
++    return (it == s_speedCaps.end()) ? -1.0f : it->second.maxSpeed;
++}
++
++void aiVehicleSpline::SetSpeedCap(float maxSpeed)
++{
++    if (!(maxSpeed >= 0.0f)) maxSpeed = 0.0f; // also catches NaN
++    s_speedCaps[this] = { maxSpeed, SPEED_CAP_TTL };
++}
++
++void aiVehicleSpline::ClearSpeedCap()
++{
++    s_speedCaps.erase(this);
++}
++
++// aiGoalRandomDrive::SolveVelocity ends with the speed (+0xF4) integrated, then
++// railSet+0x1C += dt*speed and railSet+0x14 += dt*speed (its only exit). Redo
++// that last step with the capped speed, so the car moves (and its matrix is
++// solved) as if the AI had chosen the lower speed. Cars behind see it.
++void aiVehicleSpline::ApplySpeedCap(aiVehicleSpline* vehicle, void* railSet)
++{
++    if (s_speedCaps.empty() || vehicle == nullptr || railSet == nullptr)
++        return;
++    auto it = s_speedCaps.find(vehicle);
++    if (it == s_speedCaps.end())
++        return;
++
++    float cap = it->second.maxSpeed;
++    if (--it->second.ttl <= 0)
++        s_speedCaps.erase(it);
++
++    float speed = _curSpeed.get(vehicle);
++    if (speed <= cap)
++        return;
++
++    float dt = *reinterpret_cast<float*>(0x5CE820); // datTimeManager::Seconds
++    float excess = (speed - cap) * dt;
++    auto rail = reinterpret_cast<byte*>(railSet);
++    *reinterpret_cast<float*>(rail + 0x1C) -= excess;
++    *reinterpret_cast<float*>(rail + 0x14) -= excess;
++    _curSpeed.set(vehicle, cap);
++}
++
+ //lua
+ void aiVehicleSpline::BindLua(LuaState L) {
+     LuaBinding(L).beginExtendClass<aiVehicleSpline, aiVehicle>("aiVehicleSpline")
+         .addPropertyReadOnly("Instance", &GetInst)
++        .addPropertyReadOnly("State", &GetState)
++        .addPropertyReadOnly("CurSpeed", &GetSpeed)
++        .addPropertyReadOnly("SpeedCap", &GetSpeedCap)
++        .addFunction("SetSpeedCap", &SetSpeedCap)
++        .addFunction("ClearSpeedCap", &ClearSpeedCap)
++        .addFunction("PlayAvoidanceHorn", &PlayAvoidanceHorn)
++        .addFunction("PlayAvoidanceReaction", &PlayAvoidanceReaction)
+         .endClass();
+ }
+     
+\ No newline at end of file
+diff --git a/src/modules/ai/aiVehicleSpline.h b/src/modules/ai/aiVehicleSpline.h
+index 3fa2287..d742442 100644
+--- a/src/modules/ai/aiVehicleSpline.h
++++ b/src/modules/ai/aiVehicleSpline.h
+@@ -74,6 +74,16 @@ namespace MM2
+         BOOL DetectPlayerCollision(int playerId) const;
+         BOOL IsAmbientBlockingPlayer(int playerId) const;
+ 
++        // modtown: horn, driver shout, AI state, speed cap
++        bool PlayAvoidanceHorn();
++        void PlayAvoidanceReaction(float intensity);
++        int GetState() const;
++        float GetSpeedCap() const;
++        void SetSpeedCap(float maxSpeed);
++        void ClearSpeedCap();
++        // called after aiGoalRandomDrive::SolveVelocity (aiVehicleAmbientHandler)
++        static void ApplySpeedCap(aiVehicleSpline* vehicle, void* railSet);
++
+         //lua
+         static void BindLua(LuaState L);
+     };
 diff --git a/src/modules/ped/pedanim.h b/src/modules/ped/pedanim.h
-index 63d29e6..32ee783 100644
+index 63d29e6..340e483 100644
 --- a/src/modules/ped/pedanim.h
 +++ b/src/modules/ped/pedanim.h
 @@ -61,6 +61,8 @@ namespace MM2
@@ -25,6 +246,38 @@ index 63d29e6..32ee783 100644
  
          int LookupSequence(const char* name) const              { return hook::Thunk<0x57A7A0>::Call<int>(this, name); }
          void DrawSkeleton(int variant, crSkeleton* skeleton)    { hook::Thunk<0x57AB60>::Call<void>(this, variant, skeleton); }
+@@ -102,11 +104,31 @@ namespace MM2
+         void Update()                        { hook::Thunk<0x57B2F0>::Call<void>(this); }
+         void VerifySequence(int index) const { return hook::Thunk<0x57B520>::Call<void>(this, index); }
+ 
++        // modtown: sequence index by name (e.g. "WALK_LDIVE"), -1 if unknown
++        int LookupSequenceIndex(const char* name) const
++        {
++            if (m_Animation == nullptr || name == nullptr) return -1;
++            int index = m_Animation->LookupSequence(name);
++            return (index >= 0 && index < m_Animation->GetSequenceCount()) ? index : -1;
++        }
++
++        // modtown: start a sequence the way the game does (frame 0, next state
++        // from the sequence table); false for a bad index
++        bool StartSequence(int index)
++        {
++            if (m_Animation == nullptr || index < 0 || index >= m_Animation->GetSequenceCount()) return false;
++            Start(index);
++            return true;
++        }
++
+         // lua
+         static void BindLua(LuaState L) {
+             LuaBinding(L).beginClass< pedAnimationInstance>("pedAnimationInstance")
+                 .addPropertyReadOnly("State", &GetCurrentState)
+                 .addPropertyReadOnly("NextState", &GetNextState)
++                .addPropertyReadOnly("Frame", &GetCurrentFrame)
++                .addFunction("LookupSequence", &LookupSequenceIndex)
++                .addFunction("StartSequence", &StartSequence)
+                 .addProperty("Variant", &GetVariant, &SetVariant)
+                 .addFunction("SetVariant", &SetVariant) // lvlInstance parity
+                 .endClass();
 diff --git a/src/modules/ped/pedscripted.cpp b/src/modules/ped/pedscripted.cpp
 index 918d4b2..5d85dfb 100644
 --- a/src/modules/ped/pedscripted.cpp

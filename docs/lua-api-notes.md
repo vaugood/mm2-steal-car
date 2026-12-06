@@ -330,7 +330,9 @@ C++ source and disassembly (`objdump -d` on `midtown2.exe`; names from
   `InAccident`, bumper/side distances, `CurrentLane`, `CurrentRoadId`,
   `Instance`. No speed, brake, stop or horn call: `aiVehicleSpline::SetSpeed`,
   `PlayHorn`, `Impact` and `SwitchState` exist in the hook's C++ but aren't
-  bound.
+  bound in the stock hook (`aiVehicleSpline::PlayHorn` is an empty virtual,
+  `ret 8`, anyway). The modtown hook adds a speed cap and the real horn:
+  see "Modtown hook bindings" below.
 - **`amb:GetMatrix()` is a live reference** (LuaIntf pushes a returned
   `Matrix34&` by pointer), so `m:Set(other)` or writing `m.m30..m32` moves
   the drawn and collided car. The AI doesn't read it back: each frame it
@@ -379,7 +381,8 @@ C++ source and disassembly (`objdump -d` on `midtown2.exe`; names from
   ambient horn, `aud\aud22\horns\carhornamb1.22k.wav`; Load builds
   `aud\<folder>\<name><ext>`) froze the game (`horn_probe`, and the first
   `traffic_yield` with sound on); `"carhornamb1"` just returns false. So
-  the mod's honk is a logged/counted event only.
+  with the stock hook the mod's honk is a logged/counted event only; the
+  modtown hook plays the car's own horn (`PlayAvoidanceHorn`, below).
 - **Pedestrians (`aiPedestrian`)** expose `Instance`, `Audio` and
   `DrawDebug` only. Their matrix (`aiPedestrian` + 0x3C) isn't reachable:
   `aiPedestrianInstance::SetMatrix` is an empty function (`ret 4`) and the
@@ -387,14 +390,66 @@ C++ source and disassembly (`objdump -d` on `midtown2.exe`; names from
   (read-only) is the index of the current sequence (3 = WALK). They avoid
   the player's car with their own ANTIC/dive logic
   (`aiPedestrian::DetectPlayerCollision`, `AvoidPlayer`), which reads the
-  player car, so they don't react to the on-foot player and Lua can't make
-  them. `ped.Audio:PlayAvoidanceReaction(f)` / `PlayImpactReaction(f)` play
+  player car, so they don't react to the on-foot player by themselves (the
+  modtown hook lets Lua start their dive sequences, below). `ped.Audio:PlayAvoidanceReaction(f)` / `PlayImpactReaction(f)` play
   their shouts (audio only).
-- **C++ that would make this real** (none of it needs new game code):
-  bind `aiVehicleSpline::SetSpeed`/`GetSpeed` and `PlayHorn`, and for
-  pedestrians a binding that calls `aiPedestrian::AvoidPlayer(pos, ...)`
-  or writes its matrix and anim state, or treat the on-foot ped as an
-  extra `aiMap` player.
+- **C++ that would make this real**: now in the modtown hook, see below.
+
+### Modtown hook bindings (hook-bindings branch)
+
+Added by `mm2hook/modtown.patch` (all additive: the stock scripts don't
+see a difference). Checked with `hook_probe` and `traffic_yield`.
+
+- **`aiVehicleSpline:SetSpeedCap(maxSpeed)`**, `:ClearSpeedCap()`,
+  `.SpeedCap` (-1 when none). Caps the AI's own speed: after
+  `aiGoalRandomDrive::SolveVelocity` (hooked at its call in
+  `aiGoalRandomDrive::Update`, 0x56CBF8) the hook redoes its last step
+  with the capped speed (`speed` at +0xF4; rail distance +0x14/+0x1C of
+  the `aiRailSet` advanced by `dt * speed`, `dt` =
+  `datTimeManager::Seconds` 0x5CE820). So the car really brakes on its
+  rail: its matrix, its `Speed`, what cars behind it see (they brake and
+  queue by their own AI). A cap lasts 4 AI updates unless set again: set
+  it every frame while it applies (a mod that stops calling lets go by
+  itself; pausing doesn't count down). `hook_probe`: braked at 8 m/s² from
+  14.5 to 0 in 1.8 s, then 0.00 m of creep in 2.5 s at cap 0; after
+  `ClearSpeedCap` it pulled away at its own acceleration. Only cars driven
+  by `aiGoalRandomDrive` (state 0, normal traffic) are capped; a car in
+  another state (avoiding the player's car, crashed) ignores it.
+- **`aiVehicleSpline:PlayAvoidanceHorn()`** → bool and
+  **`:PlayAvoidanceReaction(f)`** (the driver's shout): the calls
+  `aiGoalAvoidPlayer` makes (`aiAmbientVehicleAudio` at +0x100,
+  `PlayAvoidanceHorn` 0x4CFAB0, `PlayAvoidanceReaction` 0x4D00B0). They
+  play the car's own loaded horn, so no wave is loaded from Lua (the
+  freeze above). Returns false when audio is off, the car has no 3D sound
+  slot (only the nearest cars get one) or its last horn is still playing
+  (`vehHornAudio::PlayAvoidance`), so calling it every second or so plays
+  it about every other time: 1 of 4 calls 0.67 s apart played.
+- `aiVehicleSpline.State` (+0xEC: 0 drive, 2 collision, 3 regain rail,
+  4 avoid player, 6 crashed; `InAccident` is `State ~= 0`) and `.CurSpeed`
+  (+0xF4).
+- **`aiPedestrian.Position`** (Vector3 copy of +0x60), **`.Heading`**
+  (+0x1C; forward = (sin h, 0, cos h)), **`.State`** (+0x10: 0 normal,
+  1 anticipate, 2 avoid, 3 hit). Read-only: `aiPedestrian::Update`
+  rebuilds the matrix (+0x3C) from these each frame.
+- **`pedAnimationInstance:LookupSequence(name)`** → index or -1, and
+  **`:StartSequence(index)`** → bool (false for a bad index; the game's
+  `VerifySequence` would `Quitf`), plus `.Frame`. StartSequence is the
+  game's own `pedAnimationInstance::Start` (0x57B550): frame 0, next
+  sequence from the sequence table, so the game's chains run on. A
+  walking ambient ped given `WALK_LDIVE` (or `WALK_RDIVE`; `ANTIC_LDIVE`
+  from ANTIC) dives sideways (the sequence's own lateral speed moves it,
+  ~2 m), lies down, stands (`STAND`) and walks on: `hook_probe` chain
+  19 → 11 → 12 → 0 → 3 (WALK) in about 3.5 s, state stayed 0. Sequence
+  names (from `aiPedestrian::Init`): STAND, STAND2, STAND_WALK, WALK,
+  WALK_STAND, STAND_ANTIC, ANTIC, ANTIC_WALK, WALK_ANTIC, ANTIC_LDIVE,
+  LDIVE, LDIVE_GROUNDL, GROUND_STANDL(2), GROUND_STANDR(2), ANTIC_RDIVE,
+  RDIVE, RDIVE_GROUNDR, WALK_RDIVE, WALK_LDIVE, RUN, BACKUP, BACKUP_WALK,
+  RUN_WALK. Their own avoid logic (state 1/2, reading the player's car)
+  still doesn't see the on-foot player; the mod picks who dives.
+- Not done: making the on-foot ped an `aiMap` player (the ped and car AI
+  read many fields of the player's `vehCar`/`vehCarSim`), and steering
+  peds (their heading is recomputed from their sidewalk target each frame;
+  `AvoidObstacle` also moves them between paths, too risky to call blind).
 
 ## Open questions to test in game
 
