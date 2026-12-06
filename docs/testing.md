@@ -54,7 +54,7 @@ and `run-batch.ps1` then reports **FAIL** with that line as the detail
 (the first such line wins). Successful checks log `RESULT ok ...`. Other
 `RESULT` lines are measurements to read, not verdicts, so still read the
 log. Scenarios with verdicts so far: `traffic_yield`, `onfoot_parked`,
-`wanted_busted`, `wanted_escape`,
+`wanted_busted`, `wanted_escape`, `e_hammer`,
 `respawn_*` (also `never busted` / `never wasted`), `walk_into_car`
 (`RESULT BUG`).
 Give a new check a deliberately broken mode (`to=...`) and show that it
@@ -100,7 +100,8 @@ Several take a parameter through `to=` in a batch run (e.g.
 | `onfoot` | the on-foot mod via its API: exit, enter, walk, run into a wall, turn, camera toggle |
 | `onfoot_keys` | the same loop with real keys: E, walk, car stays parked, back in, drive off |
 | `onfoot_traffic` | get out, take over a passing traffic car, drive it |
-| `onfoot_parked [to=near_own]` | real keys: steal a traffic car, the old car stays parked (screenshot of both), walk back, get in, drive it; the stolen car is left parked in turn. The car to steal is >= 12 m from yours and >= 9 m from other traffic, the ped stands beside it on the side away from your car; FAILs if E put you in any other car, the old car wasn't left parked or you didn't get back into it. `to=near_own` (broken on purpose) stands at your own car: must FAIL |
+| `onfoot_parked [to=near_own]` | real keys: steal a traffic car, the old car stays parked (screenshot of both; the stolen car is staged at the kerb ~20 m on, out of the traffic lanes), walk back, get in, drive it; the stolen car is left parked in turn. The car to steal is >= 12 m from yours and >= 9 m from other traffic, the ped stands beside it on the side away from your car; FAILs if E put you in any other car, the old car wasn't left parked or you didn't get back into it. `to=near_own` (broken on purpose) stands at your own car: must FAIL |
+| `e_hammer [to=<n>[_cam][_slow]]` | real keys: E tapped `n` times (default 30), 1.2 s apart, at your own car parked at the kerb (ped kept on the pavement side): every tap must get you out or in exactly once, then E held 2 s must toggle once. Per tap: the game's raw key (`GetKey`, `GetKeyDown`), `imgui.IsKeyPressed`, the presses the mod counted (`api.inputStats`) and why it refused; a trace of the frames on a miss. `_cam`: a free camera handed back just before each tap (as `parked_hill` does). `_slow`: 250 ms frames for 1.2 s from each tap: FAILs (0 of 20) until the hook can count key-downs, see `docs/lua-api-notes.md`, "Input" |
 | `parked_probe to=<method>` | spawning an extra car from Lua (`wrapper`, `vehcar`, `+_reset`, `+_mover`), then driving into it |
 | `parked_hill [to=off]` | on the steepest road in the city (from the AI map: sf path 181, slope 0.347; london path 262, 0.330, a ramp in the Underground), real keys: get out (E), the player car's drift over 10 s; back in (E), drive off (UP); out again, steal a traffic car (E), the stand-in's drift over 10 s; drive the stolen car (UP) into it: pushed, then at rest again; get out, back into the old car (E), reverse it up the hill (DOWN: the car just left is against its front bumper). `to=off` turns `parkHold` off (control). Shots `hill_*` |
 | `hill_probe [to=m1,m2,..]` | what holds a car on that road: each method gets a fresh start, 1 s to settle, 5 s measured. Player car: `drv3`, `drv1`, `drv1_hb`, `drv3_hb`, `idle`; stand-in: `s_none`, `s_hb`, `s_brake`, `s_hb_brake`, each optionally `@<model>` and `+kick` (a 3 m/s shove downhill) |

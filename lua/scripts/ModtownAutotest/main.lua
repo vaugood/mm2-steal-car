@@ -657,6 +657,56 @@ local function bodyDistance(pos, m, front, back, side)
   local ez = math.max(0, lz - back, -front - lz)
   return math.sqrt(ex * ex + ez * ez)
 end
+-- A kerb spot near `p` (within `maxDist`), out of the traffic lanes: on the
+-- AI map's nearest sidewalk segment (`junctionClear` m from the junctions at
+-- the road's ends, default the mod's respawn value; not steep), between
+-- the outer lane line and the sidewalk line, where the mod parks your car
+-- after a respawn. { pos, fwd (along the segment), fromLane (m from the
+-- outer lane's line), gap (lane line to sidewalk line), toWalk (unit, lane
+-- to sidewalk) } or nil.
+local function kerbSpotNear(p, maxDist, junctionClear)
+  local cfg = require("scripts/ModtownMadness/config")
+  junctionClear = junctionClear or cfg.respawnJunctionClear
+  local function flat(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.z - b.z) ^ 2) end
+  local function lerp(a, b, k) return a + (b - a) * k end
+  local best, bestD = nil, maxDist
+  for i = 0, AIMAP.NumPaths - 1 do
+    local path = AIMAP:Path(i)
+    local n = path and path.NumVerts or 0
+    for side = 0, 1 do
+      local lanes = n >= 2 and path:GetLaneCount(side) or 0
+      if lanes > 0 and path:GetSidewalkCount(side) > 0 then
+        for s = 0, n - 2 do
+          local a, b = path:GetSidewalkVertex(s, 0, side), path:GetSidewalkVertex(s + 1, 0, side)
+          local len = flat(a, b)
+          if len > 4 and flat(lerp(a, b, 0.5), p) < bestD + len then
+            local dx, dz = b.x - a.x, b.z - a.z
+            local k = ((p.x - a.x) * dx + (p.z - a.z) * dz) / (len * len)
+            k = math.max(0.2, math.min(0.8, k))
+            local walk = lerp(a, b, k)
+            local lane = lerp(path:GetLaneVertex(s, lanes - 1, side), path:GetLaneVertex(s + 1, lanes - 1, side), k)
+            local d = flat(walk, p)
+            if d < bestD and flat(lane, walk) < cfg.respawnMaxKerbGap and flat(lane, walk) > 3
+               and math.abs(b.y - a.y) / len < cfg.respawnMaxSlope
+               and flat(walk, path:GetCenterVertex(0)) > junctionClear
+               and flat(walk, path:GetCenterVertex(n - 1)) > junctionClear then
+              -- car centre up to 3 m off the outer lane's line (half a lane
+              -- plus half a car plus a gap), but 2.5 m short of the sidewalk
+              -- line (the pavement starts about 2 m before it in sf)
+              local gap = flat(lane, walk)
+              local off = math.max(cfg.respawnCarKerb * gap, math.min(gap - 2.5, 3.0))
+              local pos = lerp(lane, walk, off / gap)
+              local toWalk = Vector3((walk.x - lane.x) / gap, 0, (walk.z - lane.z) / gap)
+              best, bestD = { pos = pos, fwd = Vector3(dx / len, 0, dz / len), fromLane = off, gap = gap,
+                              toWalk = toWalk }, d
+            end
+          end
+        end
+      end
+    end
+  end
+  return best
+end
 local function parkedState(T, label)
   local list = parkedList()
   local parts = {}
@@ -761,12 +811,32 @@ scenarios.onfoot_parked = {
       elseif moved > 0.5 then why = string.format("old car moved %.2f m", moved) end
       if why then T.log("RESULT FAIL steal: %s", why); T.quit(); return end
       T.log("RESULT ok: stole '%s', '%s' left parked", want, pk.oldName)
-      -- staging: the stolen car 20 m up the road from the old one
+      -- staging: the stolen car at the kerb about 20 m up the road from the
+      -- old one, out of the traffic lanes (in a lane, passing traffic
+      -- shunted it while we sat in it and tried to get out)
       local m = pk.oldMtx
-      local p = pk.oldSpot - m:GetRow(2) * 20.0
-      Player.Car:GetICS():SetMatrix(Matrix34(m.m00, m.m01, m.m02, m.m10, m.m11, m.m12, m.m20, m.m21, m.m22,
-                                             p.x, p.y + 0.3, p.z))
-      T.log("staged the stolen car at %s", T.vecStr(p))
+      local ahead = pk.oldSpot - m:GetRow(2) * 20.0
+      -- (in sf the old car stands in a junction: allow kerbs 10 m from one)
+      local kerb = kerbSpotNear(ahead, 60, 10)
+      local p, mtx
+      if kerb then
+        local fwd = kerb.fwd
+        local oldFwd = m:GetRow(2) * -1.0
+        if fwd.x * oldFwd.x + fwd.z * oldFwd.z < 0 then fwd = fwd * -1.0 end
+        local back, ground = fwd * -1.0, PHYS:Collide(kerb.pos + Vector3(0, 4, 0), kerb.pos - Vector3(0, 20, 0))
+        p = Vector3(kerb.pos.x, (ground and ground.Point.y or kerb.pos.y) + 0.6, kerb.pos.z)
+        local side = Vector3(back.z, 0, -back.x)  -- up x back
+        mtx = Matrix34(side.x, 0, side.z, 0, 1, 0, back.x, 0, back.z, p.x, p.y, p.z)
+        T.log("staged the stolen car at the kerb %s (%.1f m from the outer lane line, lane-sidewalk gap %.1f m; %.1f m from the old car)",
+              T.vecStr(p), kerb.fromLane, kerb.gap, p:Dist(pk.oldSpot))
+      else
+        p = ahead
+        mtx = Matrix34(m.m00, m.m01, m.m02, m.m10, m.m11, m.m12, m.m20, m.m21, m.m22, p.x, p.y + 0.3, p.z)
+        T.log("no kerb found near %s: staged the stolen car in the road", T.vecStr(p))
+      end
+      Player.Car:GetICS():SetMatrix(mtx)
+      Player.Car:GetICS().Velocity = Vector3(0, 0, 0)
+      Player.Car:GetICS().AngVelocity = Vector3(0, 0, 0)
     end },
   -- side view of both cars
   { from = 175, to = 262, each = function(T)
@@ -3031,7 +3101,20 @@ scenarios.parked_hill = {
       T.log("before E: ped %s, %.2f m from the car centre", T.vecStr(onfootApi().getPosition()), onfootApi().getPosition():Dist(T.carPos()))
       T.log("KEYS tap E")
     end },
+  -- what the game and the mod saw of that E
+  { from = 745, to = 800, each = function(T, f)
+      local s = onfootApi().inputStats()
+      if f == 745 then ph.e = { key = 0, down = 0, presses0 = s.presses, maxDt = 0 } end
+      local now = os.clock()
+      if ph.e.last then ph.e.maxDt = math.max(ph.e.maxDt, now - ph.e.last) end
+      ph.e.last = now
+      if ioKeyboard.GetKey(DIK_E) then ph.e.key = ph.e.key + 1 end
+      if ioKeyboard.GetKeyDown(DIK_E) then ph.e.down = ph.e.down + 1 end
+      ph.e.presses = s.presses - ph.e.presses0
+    end },
   { at = 800, run = function(T)
+      T.log("E at the parked car: key held %d frames, GetKeyDown %d, mod counted %d press(es), max frame %.0f ms",
+            ph.e.key, ph.e.down, ph.e.presses, ph.e.maxDt * 1000)
       T.log("RESULT parked_hill got back in: %s", tostring(not onfootApi().isOnFoot()))
       ph.d0 = T.carPos()
       T.log("KEYS down UP")
@@ -3169,6 +3252,222 @@ scenarios.parked_hill = {
       T.log("KEYS release")
     end },
   { at = 2540, done = true },
+}
+
+-- e_hammer [to=<taps>[_cam][_slow]]: tap the real E key many times (default
+-- 30, 1.2 s apart) at the player's car, parked at the kerb out of traffic
+-- (the ped is kept on its pavement side), which gets you out and back in:
+-- every tap must toggle exactly once. Each frame it also reads the raw key
+-- itself (ioKeyboard.GetKey / GetKeyDown), the frame time and how many E
+-- presses the mod counted (api.inputStats), so a miss says whether the game
+-- saw the key, whether the mod saw a press, and if so why it refused.
+-- Then E is held for 2 s: exactly one toggle.
+-- `_slow` makes every frame take 250 ms for 1.2 s from each tap request
+-- (4 fps, or a long hitch), so the 80 ms tap often starts and ends between
+-- two of the game's keyboard polls.
+-- `_cam` does what parked_hill does before its E: a free camera for 0.6 s,
+-- handed back to the mod 0.25 s before the tap (while on foot).
+local eh
+local function ehStats()
+  local s = onfootApi().inputStats and onfootApi().inputStats()
+  if not s then return 0, 0, "" end
+  local parts = {}
+  for why, n in pairs(s.ignored) do parts[#parts + 1] = string.format("%s x%d", why, n) end
+  table.sort(parts)
+  return s.presses, s.handled, table.concat(parts, ", ")
+end
+local function ehClose(T)
+  local w = eh.w
+  if not w then return end
+  eh.w = nil
+  local presses, handled, ignored = ehStats()
+  w.modPresses, w.modHandled = presses - w.presses0, handled - w.handled0
+  local missed = w.toggles ~= 1
+  T.log("tap %d (%s): mod toggled %d | mod counted %d press(es), %d handled | game: key held %d frames, GetKeyDown %d, imgui pressed %d | %d frames, max frame %.0f ms%s",
+        w.i, w.from, w.toggles, w.modPresses, w.modHandled, w.keyFrames, w.downs, w.imPresses, w.frames, w.maxDt * 1000,
+        missed and "  <-- MISSED" or "")
+  if w.keyFrames > 0 then eh.seen = eh.seen + 1 end
+  if w.downs > 0 then eh.downSeen = eh.downSeen + 1 end
+  if w.imPresses > 0 then eh.imSeen = eh.imSeen + 1 end
+  if w.i <= 3 then
+    local ok, fc = pcall(function() return imgui.GetFrameCount() end)
+    T.log("  imgui frame count %s", tostring(ok and fc or fc))
+  end
+  if w.modPresses > 0 then eh.modSeen = eh.modSeen + 1 end
+  if w.toggles >= 1 then eh.ok = eh.ok + 1 end
+  if w.toggles > 1 then eh.extra = eh.extra + 1 end
+  if missed then
+    eh.missed[#eh.missed + 1] = w.i
+    if w.keyFrames > 0 and w.modPresses == 0 then eh.silent[#eh.silent + 1] = w.i end
+    -- the frames around the press: time since the tap, frame time, key state
+    local parts = {}
+    for _, s in ipairs(w.trace) do
+      if s.key or s.im or s.dt > 0.05 or (s.t > 0.0 and s.t < 0.5) then
+        parts[#parts + 1] = string.format("%.2f:%.0f%s%s%s", s.t, s.dt * 1000, s.key and "K" or "", s.down and "D" or "",
+                                          s.im and "I" or "")
+      end
+    end
+    T.log("  trace (s since tap: frame ms, K = E held, D = GetKeyDown, I = imgui.IsKeyPressed): %s", table.concat(parts, " "))
+    T.log("  mod's E refusals so far: %s", ignored ~= "" and ignored or "none")
+    if #eh.missed == 1 then T.log("SHOT e_hammer_missed") end
+  end
+end
+local function ehSample(T, now, dt)
+  local w = eh.w
+  if not w then return end
+  local key, down = ioKeyboard.GetKey(DIK_E), ioKeyboard.GetKeyDown(DIK_E)
+  local imOk, im = pcall(function() return imgui.IsKeyPressed(ImGuiKey_E, false) end)
+  if not imOk and not eh.imErr then eh.imErr = true; T.log("imgui.IsKeyPressed failed: %s", tostring(im)) end
+  if not eh.imInfo then
+    eh.imInfo = true
+    local ok, io = pcall(function() return imgui.GetIO() end)
+    T.log("imgui: %s, ImGuiKey_E %s, GetIO %s, WantCaptureKeyboard %s, frame %s", type(imgui), tostring(ImGuiKey_E), tostring(ok),
+          ok and tostring(io.WantCaptureKeyboard) or "-", tostring(select(2, pcall(function() return imgui.GetFrameCount() end))))
+  end
+  im = imOk and im
+  local foot = onfootApi().isOnFoot()
+  w.frames = w.frames + 1
+  if im then w.imPresses = w.imPresses + 1 end
+  if key then w.keyFrames = w.keyFrames + 1 end
+  if down then w.downs = w.downs + 1 end
+  if foot ~= w.foot then w.toggles = w.toggles + 1; w.foot = foot end
+  w.maxDt = math.max(w.maxDt, dt)
+  if #w.trace < 400 then w.trace[#w.trace + 1] = { t = now - w.t0, dt = dt, key = key, down = down, im = im } end
+end
+local function ehOpen(now, label)
+  local presses, handled = ehStats()
+  eh.w = { i = eh.i, from = label, t0 = now, foot = onfootApi().isOnFoot(), toggles = 0, keyFrames = 0, downs = 0,
+           frames = 0, maxDt = 0, trace = {}, presses0 = presses, handled0 = handled, imPresses = 0 }
+end
+-- on foot: stand beside the car's front door on the pavement side
+local function ehPlacePed(T)
+  local api = onfootApi()
+  if not api.isOnFoot() or not eh.walk then return end
+  local m = Player.Car:GetICS():GetMatrix()
+  local c, side = m:GetRow(3), m:GetRow(0)
+  local half = Player.Car.CarSim.Size.x / 2 + 0.7
+  local a, b = c + side * half, c - side * half
+  local spot = (a:Dist(eh.walk) < b:Dist(eh.walk)) and a or b
+  spot = spot - m:GetRow(2) * 0.6
+  api.placePed(spot)
+  if not eh.placedLogged then
+    eh.placedLogged = true
+    T.log("ped placed at %s (car %s, pavement point %s); ped now at %s", T.vecStr(spot), T.vecStr(c), T.vecStr(eh.walk),
+          T.vecStr(api.getPosition()))
+  end
+end
+scenarios.e_hammer = {
+  { at = 30, run = function(T)
+      placeOnOpenRoad(T)
+      local to = os.getenv("MODTOWN_TEST_TO") or ""
+      eh = { n = tonumber(to:match("^(%d+)")) or 30, cam = to:find("cam") ~= nil, i = 0, ok = 0, seen = 0,
+             downSeen = 0, imSeen = 0, modSeen = 0, extra = 0, slow = to:find("slow") ~= nil, missed = {}, silent = {}, phase = "taps", gap = 1.2 }
+      if eh.cam then eh.gap = 1.8 end
+      if eh.slow then eh.gap = 1.8 end
+      -- park at the kerb: out of the lanes, so traffic neither hits the car
+      -- or the ped nor is the nearest car when E is pressed
+      local kerb = kerbSpotNear(T.carPos(), 150)
+      if kerb then
+        local back = kerb.fwd * -1.0
+        local ground = PHYS:Collide(kerb.pos + Vector3(0, 4, 0), kerb.pos - Vector3(0, 20, 0))
+        local p = Vector3(kerb.pos.x, (ground and ground.Point.y or kerb.pos.y) + 0.6, kerb.pos.z)
+        local side = Vector3(back.z, 0, -back.x)
+        Player.Car:GetICS():SetMatrix(Matrix34(side.x, 0, side.z, 0, 1, 0, back.x, 0, back.z, p.x, p.y, p.z))
+        Player.Car:GetICS().Velocity = Vector3(0, 0, 0)
+        Player.Car:GetICS().AngVelocity = Vector3(0, 0, 0)
+        -- the pavement side: a point beyond the car on the sidewalk side
+        local lanePt = kerb.pos - kerb.toWalk * kerb.fromLane
+        eh.walk = lanePt + kerb.toWalk * (kerb.gap + 3)
+        T.log("car at the kerb %s (lane-sidewalk gap %.1f m)", T.vecStr(p), kerb.gap)
+      else
+        T.log("no kerb found: the car stays on the open road")
+      end
+      T.log("e_hammer: %d taps, %.1f s apart%s%s", eh.n, eh.gap, eh.cam and ", free camera before each tap on foot" or "",
+            eh.slow and ", 4 fps for 1.2 s from each tap" or "")
+    end },
+  { at = 80, run = function(T) T.log("SHOT e_hammer_start") end },
+  { from = 90, to = 100000, each = function(T, f)
+      local now = os.clock()
+      local dt = eh.last and (now - eh.last) or 0
+      eh.last = now
+      ehSample(T, now, dt)
+      ehPlacePed(T)
+      -- in the car between taps: brakes on (SetDrivable(false, 3), as the mod
+      -- parks it), else it rolled or got shoved along at 4-8 m/s in London and
+      -- E was refused as "too fast to get out"
+      if not onfootApi().isOnFoot() then Player.Car:SetDrivable(false, 3) end
+      -- _slow: a 4 fps patch from each tap request for 1.2 s, so a short press
+      -- can start and end between two of the game's input polls
+      if eh.slow and eh.w and eh.phase == "taps" and now - eh.w.t0 < 1.2 then
+        local t = os.clock()
+        while os.clock() - t < 0.25 do end
+      end
+      local api = onfootApi()
+      if eh.phase == "taps" then
+        if eh.next == nil then eh.next = now + 0.5 end
+        -- _cam: free camera from 0.85 s before the tap until 0.25 s before
+        if eh.cam and api.isOnFoot() and eh.i < eh.n then
+          local lead = eh.next - now
+          if lead <= 0.85 and lead > 0.25 then
+            if not eh.camOn then eh.camOn = true; api.setCameraOverride(true) end
+            -- from the road side, up and back (towards the buildings it
+            -- once ended up inside a wall: crash in vglBegin)
+            local p = api.getPosition()
+            local away = eh.walk and (p - eh.walk) or Vector3(1, 0, 0)
+            local l = math.max(0.01, math.sqrt(away.x * away.x + away.z * away.z))
+            aimFreecam(p + Vector3(away.x / l * 7, 4, away.z / l * 7), p + Vector3(0, 0.8, 0))
+          elseif lead <= 0.25 and eh.camOn then
+            eh.camOn = false
+            api.setCameraOverride(false)
+          end
+        end
+        if now >= eh.next then
+          ehClose(T)
+          if eh.i == 1 then T.log("SHOT e_hammer_after_first") end
+          if eh.i < eh.n then
+            eh.i = eh.i + 1
+            ehOpen(now, api.isOnFoot() and "on foot" or "in car")
+            T.log("KEYS tap E")
+            eh.next = now + eh.gap
+          else
+            -- hold E: one toggle, however long it is held
+            eh.phase = "hold"
+            eh.i = eh.i + 1
+            ehOpen(now, (api.isOnFoot() and "on foot" or "in car") .. ", held 2 s")
+            T.log("KEYS down E")
+            eh.next = now + 2.0
+          end
+        end
+      elseif eh.phase == "hold" then
+        if now >= eh.next then
+          T.log("KEYS up E")
+          eh.phase = "after hold"
+          eh.next = now + 1.2
+        end
+      elseif eh.phase == "after hold" and now >= eh.next then
+        local w = eh.w
+        eh.w = nil
+        local presses = ehStats()
+        T.log("held E: mod toggled %d, mod counted %d press(es), key held %d frames, GetKeyDown %d, %d frames",
+              w.toggles, presses - w.presses0, w.keyFrames, w.downs, w.frames)
+        T.log("SHOT e_hammer_end")
+        local _, _, ignored = ehStats()
+        T.log("RESULT e_hammer %d taps: toggled on %d (extra toggles %d); game saw the key (GetKey) on %d, GetKeyDown on %d, imgui.IsKeyPressed on %d; mod counted a press on %d; missed: %s (silent: %s); mod refusals: %s",
+              eh.n, eh.ok, eh.extra, eh.seen, eh.downSeen, eh.imSeen, eh.modSeen,
+              #eh.missed > 0 and table.concat(eh.missed, ",") or "none",
+              #eh.silent > 0 and table.concat(eh.silent, ",") or "none", ignored ~= "" and ignored or "none")
+        T.log("RESULT e_hammer held E 2 s: %d toggle(s)", w.toggles)
+        if #eh.missed > 0 then
+          T.log("RESULT FAIL e_hammer missed %d of %d taps (%d silently: key seen, no press counted)", #eh.missed, eh.n, #eh.silent)
+        end
+        if w.toggles ~= 1 then T.log("RESULT FAIL e_hammer holding E toggled %d times (want 1)", w.toggles) end
+        eh.phase = "end"
+        eh.next = now + 1.0
+      elseif eh.phase == "end" and now >= eh.next then
+        T.quit()
+      end
+    end },
+  { at = 100001, done = true },
 }
 
 scenarios.fix_same       = swapScenario({ to = "same", fix = true })

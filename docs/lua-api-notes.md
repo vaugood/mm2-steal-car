@@ -152,6 +152,36 @@ Limits found in the C++ source:
   handbrake could be sprint or jump).
 - New controls (enter/exit car) would use `ioKeyboard` with a configurable
   `DIK_*` key.
+- **`ioKeyboard` is a once-a-frame snapshot, and short presses can vanish
+  (tested, `e_hammer`).** `GetKey/GetKeyDown/GetKeyUp` read the game's
+  `ioKeyboard::m_Keys` (0x6A3674: two 256-byte buffers, `m_Active` at
+  0x6A387C). `ioKeyboard::Update` (0x4BABA0; from `ioInput::Update` <-
+  `gfxPipeline::Manage` <- `GameLoop`, once per loop, after the window
+  message pump) fills the other buffer with DirectInput `GetDeviceState`
+  (vtable +0x24) and flips; `GetKeyDown` = differs between the two and set
+  in the newest. The DirectInput state itself only moves on while the game
+  thread pumps messages, so a press whose key-down and key-up both arrive
+  during one frame is never seen by any of the three: with frames held at
+  250 ms (`e_hammer to=20_slow`) **0 of 20** 80 ms taps showed up, even in
+  `GetKey` (about a third would if the state were sampled asynchronously);
+  at a normal frame rate 30 of 30. This was the "E silently ignored" bug:
+  the `parked_hill` runs that lost their second E (3 of 7 on 2026-12-05)
+  all had a ~130-150 ms stall in the frames where the tap landed (frames
+  745-780 took 0.72 s instead of 0.58-0.60 s). A human tap is 50-150 ms, so
+  hitches lose presses in play too.
+- **Lua has no event-based key input to fall back on.** `ioEventQueue` and
+  `ioKeyboard::GetBufferedInput` aren't bound; `mmInput` only gives the
+  driving axes; the hook's Lua is plain 5.3 (no FFI). `imgui.IsKeyPressed`
+  (window messages, would see every press) is always false in Cruise: ImGui
+  never starts a frame there unless the F10 overlay runs it
+  (`imgui.GetFrameCount()` stayed 0). The mod makes its own edge from
+  `GetKey`, sampled every frame in every state (a held key never repeats;
+  a frame the mod skips can't eat a press), and uses
+  `ioKeyboard.GetKeyPressCount(dik)` if the hook gains it (proposed: count
+  `WM_KEYDOWN`/`WM_SYSKEYDOWN` without the repeat bit 30, DIK = scan code
+  `(lParam >> 16) & 0xFF`, `| 0x80` when bit 24 (extended) is set, in the
+  hook's window procedure, `gfxPipelineHandler.cpp`, which already forwards
+  messages to ImGui).
 
 ## Confirmed in game (probe mod, Cruise)
 
