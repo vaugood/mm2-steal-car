@@ -2709,7 +2709,7 @@ local function respawnTick(T, frame, kind)
     T.log("KEYS down UP")  -- walk to the car (we face it)
     rs.walkFrom = api.getPosition()
   end
-  if f > 60 and not rs.walked and (api.getPosition():Dist(T.carPos()) < 2.5 or f > 300) then
+  if f > 60 and not rs.walked and (api.getPosition():Dist(T.carPos()) < 3.0 or f > 300) then  -- (cars are solid: from the nose the centre is ~2.75 m away)
     rs.walked = frame
     T.log("KEYS up UP")
     T.log("walked %.1f m; %.1f m from the car", api.getPosition():Dist(rs.walkFrom), api.getPosition():Dist(T.carPos()))
@@ -3027,7 +3027,10 @@ scenarios.parked_hill = {
       onfootApi().setCameraOverride(false)
     end },
   -- 2. back in, drive off
-  { at = 745, run = function(T) T.log("KEYS tap E") end },
+  { at = 745, run = function(T)
+      T.log("before E: ped %s, %.2f m from the car centre", T.vecStr(onfootApi().getPosition()), onfootApi().getPosition():Dist(T.carPos()))
+      T.log("KEYS tap E")
+    end },
   { at = 800, run = function(T)
       T.log("RESULT parked_hill got back in: %s", tostring(not onfootApi().isOnFoot()))
       ph.d0 = T.carPos()

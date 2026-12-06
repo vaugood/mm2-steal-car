@@ -1201,8 +1201,10 @@ local function onUpdate()
     return
   end
 
-  if ioKeyboard.GetKeyDown(cfg.enterExitKey) and not action and not air then
-    if onFoot then enterCar() else exitCar() end
+  if ioKeyboard.GetKeyDown(cfg.enterExitKey) then
+    if action or air then
+      log("E ignored: %s", action and ("busy (" .. tostring(action.kind or "action") .. ")") or "in the air")
+    elseif onFoot then enterCar() else exitCar() end
   end
 
   updateWanted(dt)
