@@ -1090,38 +1090,72 @@ end
 -- ApprehendState 3 ram / 4-5 push / 6-7 block, vehicle State 0 forward /
 -- 1 backup / 3 stop) and how fast our car is being shoved; at the end a
 -- RESULT line saying how the wanted level ended. bw.start = frame stolen.
+-- Speeds here are m/s from the physics velocity (vehCarSim.Speed in Lua
+-- is mph). Also tracked: how far our car got shoved from where it stood,
+-- its damage, and how fast the first cop to get within 10 m was going
+-- (its "impact" speed when it rams), for cops_box / foot_bust.
 local bw
+local function velMps(car)
+  local v = car:GetICS().Velocity
+  return math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z)
+end
+local function flatDist(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.z - b.z) ^ 2) end
+local function copHookInfo(cop)
+  local ok, cap = pcall(function() return cop.SpeedCap end)
+  local ok2, tgt = pcall(function() return cop.HasChaseTarget end)
+  if not ok or cap == nil then return "" end
+  return string.format(" cap%s%s", cap >= 0 and string.format("%.1f", cap) or "-", (ok2 and tgt) and " tgt" or "")
+end
 local function bustWatchStart(frame)
   -- times are game time (os.clock): the game runs below 60 fps here, so
   -- frame counts understate them
-  bw = { start = frame, t0 = os.clock(), minD = math.huge, maxCarSpeed = 0, maxCopSpeedNear = 0 }
+  bw = { start = frame, t0 = os.clock(), minD = math.huge, maxCarSpeed = 0, maxCopSpeedNear = 0,
+         carStart = T.carPos(), carMoved = 0, dmg0 = Player.Car.CarDamage.DamageAmount, minCarD = math.huge }
 end
 local function bustWatch(T, frame)
   if not bw or bw.ended then return end
   local api = onfootApi()
   local here = api.isOnFoot() and api.getPosition() or T.carPos()
+  local carPos = T.carPos()
   local parts, nearest = {}, math.huge
   for i = 0, AIMAP.NumPolice - 1 do
     local cop = AIMAP:Police(i)
     if cop and cop.InPursuit then
-      local d = cop.Car.Instance:GetMatrix():GetRow(3):Dist(here)
-      local v = cop.Car.CarSim.Speed
+      local p = cop.Car.Instance:GetMatrix():GetRow(3)
+      local d = p:Dist(here)
+      local dc = p:Dist(carPos)
+      local v = velMps(cop.Car)
       if d < nearest then nearest = d end
+      if dc < bw.minCarD then bw.minCarD = dc end
       if d < 20 and v > bw.maxCopSpeedNear then bw.maxCopSpeedNear = v end
-      parts[#parts + 1] = string.format("#%d %.0fm %.1fm/s ps%s as%s st%s", i, d, v, tostring(cop.PoliceState),
-                                        tostring(cop.ApprehendState), tostring(cop.State))
+      if d < 10 and not bw.impact then
+        bw.impact = v
+        T.log("first cop within 10 m: #%d at %.1f m/s (%.1f s after the start)", i, v, os.clock() - bw.t0)
+      end
+      parts[#parts + 1] = string.format("#%d %.0fm (car %.0fm) %.1fm/s ps%s as%s st%s%s", i, d, dc, v, tostring(cop.PoliceState),
+                                        tostring(cop.ApprehendState), tostring(cop.State), copHookInfo(cop))
     end
   end
-  local carSpeed = math.abs(Player.Car.CarSim.Speed)
+  local carSpeed = velMps(Player.Car)
   if carSpeed > bw.maxCarSpeed then bw.maxCarSpeed = carSpeed end
+  local moved = flatDist(carPos, bw.carStart)
+  if moved > bw.carMoved then bw.carMoved = moved end
   if nearest < bw.minD then bw.minD = nearest end
   if nearest < 15 and not bw.arrived then
     bw.arrived = os.clock()
-    T.log("cop within 15 m %.1f s after the theft", bw.arrived - bw.t0)
+    bw.arrivedFrame = frame
+    T.log("cop within 15 m %.1f s after the start", bw.arrived - bw.t0)
+  end
+  if bw.arrivedFrame and frame == bw.arrivedFrame + 20 then T.log("SHOT cop_arrived") end
+  -- cops_box / foot_bust: a view from above once a cop is close
+  if bw.overview and bw.arrivedFrame and frame >= bw.arrivedFrame + 30 then
+    if frame == bw.arrivedFrame + 30 then api.setCameraOverride(true) end
+    aimFreecam(here + Vector3(0.1, 22, 14), here)
+    if frame == bw.arrivedFrame + 45 then T.log("SHOT cop_overhead") end
   end
   if (frame - bw.start) % 60 == 0 then
-    T.log("COPS +%ds (%.1f s) wanted %d car %.1fm/s | %s", (frame - bw.start) // 60, os.clock() - bw.t0, api.getWanted(), carSpeed,
-          #parts > 0 and table.concat(parts, " | ") or "none chasing")
+    T.log("COPS +%ds (%.1f s) wanted %d car %.1fm/s moved %.1fm | %s", (frame - bw.start) // 60, os.clock() - bw.t0, api.getWanted(),
+          carSpeed, moved, #parts > 0 and table.concat(parts, " | ") or "none chasing")
   end
   if api.getWanted() == 0 then
     bw.ended = frame
@@ -1129,18 +1163,32 @@ local function bustWatch(T, frame)
     local t = os.clock() - bw.t0
     local after = bw.arrived and string.format("%.1f s after a cop got within 15 m", os.clock() - bw.arrived) or "no cop ever within 15 m"
     local st = api.wantedStats()
-    T.log("RESULT %s%s %.1f s after the theft, %s; nearest cop %s m, car shoved up to %.1f m/s, cops near us up to %.1f m/s; dispatched %s, re-sent %s",
-          how == "busted" and "" or "FAIL ", string.upper(how), t, after, bw.minD < 1e6 and string.format("%.1f", bw.minD) or "-",
+    T.log("RESULT %s%s %.1f s after the start, %s; nearest cop %s m, car shoved up to %.1f m/s, cops near us up to %.1f m/s; dispatched %s, re-sent %s",
+          (how == "busted") == (bw.expect ~= "not_busted") and "" or "FAIL ", string.upper(how), t, after,
+          bw.minD < 1e6 and string.format("%.1f", bw.minD) or "-",
           bw.maxCarSpeed, bw.maxCopSpeedNear, tostring(st.dispatched), tostring(st.resent))
     T.log("SHOT %s", how == "busted" and "busted_moment" or "not_busted")
   end
+end
+-- The box-in numbers (logged by every run that uses bustWatch; a verdict
+-- only when bw.boxCheck is set).
+local function bustWatchBox(T)
+  if not bw then return end
+  local dmg = Player.Car.CarDamage.DamageAmount - (bw.dmg0 or 0)
+  local steer, hook = onfootApi().copSteerStats()
+  local ok = bw.impact ~= nil and bw.impact < 8.0 and bw.carMoved < 3.0
+  T.log("RESULT %sbox: first cop within 10 m at %s m/s, cops within 20 m up to %.1f m/s, car shoved %.1f m (up to %.1f m/s), damage +%.0f; hook %s, capped %d frames, targeted %d",
+        (bw.boxCheck and not ok) and "FAIL " or "", bw.impact and string.format("%.1f", bw.impact) or "-", bw.maxCopSpeedNear,
+        bw.carMoved, bw.maxCarSpeed, dmg, tostring(hook), steer.capped, steer.targeted)
 end
 local function bustWatchTimeout(T, frame)
   if bw and not bw.ended then
     bw.ended = frame
     local st = onfootApi().wantedStats()
-    T.log("RESULT FAIL NOT BUSTED in %.0f s (wanted %d); nearest cop %s m, car shoved up to %.1f m/s, cops near us up to %.1f m/s; dispatched %s, re-sent %s",
+    T.log("RESULT %sNOT BUSTED in %.0f s (wanted %d); nearest cop %s m (to the car %s m), car shoved up to %.1f m/s, cops near us up to %.1f m/s; dispatched %s, re-sent %s",
+          bw.expect == "not_busted" and "" or "FAIL ",
           os.clock() - bw.t0, onfootApi().getWanted(), bw.minD < 1e6 and string.format("%.1f", bw.minD) or "-",
+          bw.minCarD < 1e6 and string.format("%.1f", bw.minCarD) or "-",
           bw.maxCarSpeed, bw.maxCopSpeedNear, tostring(st.dispatched), tostring(st.resent))
     T.log("SHOT not_busted")
   end
@@ -1160,9 +1208,10 @@ scenarios.wanted_busted = {
     end },
   { from = 101, to = 3700, each = function(T, frame)
       bustWatch(T, frame)
+      if bw.ended and frame == bw.ended + 1 then bustWatchBox(T) end
       if bw.ended and frame >= bw.ended + 90 then T.quit() end
     end },
-  { at = 3700, run = bustWatchTimeout },
+  { at = 3700, run = function(T, frame) bustWatchTimeout(T, frame); bustWatchBox(T) end },
   { at = 3790, done = true },
 }
 
@@ -1204,6 +1253,129 @@ scenarios.wanted_escape = {
       end
       if not escapeSeen and frame == 750 then T.log("KEYS release"); T.log("RESULT FAIL still wanted after 7 s of driving") end
       if escapeSeen and frame == escapeSeen + 120 then copDuty(T, "cleared +2s") end
+      if escapeSeen and frame == escapeSeen + 360 then copDuty(T, "cleared +6s (after cool-down)"); T.quit() end
+    end },
+  { at = 1500, done = true },
+}
+
+-- cops_box [to=off]: get out (E), steal a traffic car, sit still. The cops
+-- should brake as they close in and stop around the car (boxed in), not
+-- ram it: FAILs unless the first cop within 10 m of the car is slower than
+-- 8 m/s and the car is shoved less than 3 m, and we're busted. to=off
+-- turns the braking off (the game's own chase): the control, must FAIL.
+local function copsBoxSteal(T)
+  T.log("on foot after E: %s", tostring(onfootApi().isOnFoot()))
+  local own, here, t = T.carPos(), onfootApi().getPosition(), nil
+  for i = 0, AIMAP.NumAmbientVehicles - 1 do
+    local amb = AIMAP:Vehicle(i)
+    if amb ~= nil and amb.Instance.Flags ~= 0 then
+      local p = amb:GetMatrix():GetRow(3)
+      local d = p:Dist(here)
+      if p:Dist(own) > 10 and (t == nil or d < t.dist) then t = { amb = amb, dist = d } end
+    end
+  end
+  local m = t.amb:GetMatrix()
+  onfootApi().placePed(m:GetRow(3) - m:GetRow(0) * 2.0)
+  T.log("steal '%s': %s", tostring(t.amb.Instance:GetName()), tostring(onfootApi().enterCar()))
+end
+scenarios.cops_box = {
+  { at = 30, run = function(T)
+      placeOnOpenRoad(T)
+      if os.getenv("MODTOWN_TEST_TO") == "off" then modCfg.copsBrake = false; T.log("cop braking OFF (control)") end
+    end },
+  { at = 60, run = function(T) T.log("KEYS tap E") end },
+  { at = 110, run = function(T)
+      copsBoxSteal(T)
+      wantedState(T, "after stealing")
+      bustWatchStart(110)
+      bw.boxCheck, bw.overview = true, true
+    end },
+  { from = 111, to = 3700, each = function(T, frame)
+      bustWatch(T, frame)
+      if bw.ended and frame == bw.ended + 1 then bustWatchBox(T) end
+      if bw.ended and frame >= bw.ended + 90 then T.quit() end
+    end },
+  { at = 3700, run = function(T, frame) bustWatchTimeout(T, frame); bustWatchBox(T) end },
+  { at = 3790, done = true },
+}
+
+-- foot_bust [to=off]: get out (E), walk off (put on a pavement 100 m+
+-- from the car), get a wanted level and stand still. The cops should come
+-- to you, not to the car, stop short of you and bust you. FAILs unless
+-- busted within 60 s. to=off: cops chase the car (the old behaviour); the
+-- control, must FAIL (NOT BUSTED, cops at the car).
+scenarios.foot_bust = {
+  { at = 30, run = function(T)
+      placeOnOpenRoad(T)
+      if os.getenv("MODTOWN_TEST_TO") == "off" then
+        modCfg.copsChaseOnFoot = false; modCfg.copsBrake = false
+        T.log("cops chase on foot OFF (control)")
+      end
+    end },
+  { at = 60, run = function(T) T.log("KEYS tap E") end },
+  { at = 110, run = function(T)
+      local api = onfootApi()
+      T.log("on foot after E: %s", tostring(api.isOnFoot()))
+      -- the nearest pavement 100 m+ off (the respawn fallback, without the
+      -- city's anchors)
+      local spots, dist = modCfg.respawnSpots, modCfg.respawnFallbackDistance
+      modCfg.respawnSpots, modCfg.respawnFallbackDistance = {}, 100
+      local spot = api.respawnSpotFor("busted", api.getPosition())
+      modCfg.respawnSpots, modCfg.respawnFallbackDistance = spots, dist
+      if spot then api.placePed(spot.walk) end
+      T.log("ped at %s, %.0f m from the car", T.vecStr(api.getPosition()), api.getPosition():Dist(T.carPos()))
+    end },
+  { at = 140, run = function(T)
+      onfootApi().raiseWanted("test crime")
+      wantedState(T, "wanted on foot")
+      bustWatchStart(140)
+      bw.overview = true
+      T.log("SHOT on_foot_wanted")
+    end },
+  { from = 141, to = 3740, each = function(T, frame)
+      bustWatch(T, frame)
+      if bw.ended and frame == bw.ended + 1 then
+        bustWatchBox(T)
+        local api = onfootApi()
+        T.log("RESULT busted on foot %s, %.0f m from the car", tostring(api.isOnFoot()), api.getPosition():Dist(T.carPos()))
+      end
+      if bw.ended and frame >= bw.ended + 90 then T.quit() end
+    end },
+  { at = 3740, run = function(T, frame) bustWatchTimeout(T, frame); bustWatchBox(T) end },
+  { at = 3830, done = true },
+}
+
+-- foot_escape: on foot and wanted, standing still doesn't lose the cops
+-- (even with no escape distance), running away (real UP + handbrake =
+-- run) does. Like wanted_escape, the escape distance is shrunk: this
+-- checks the on-foot rule, not whether you can outrun a car.
+scenarios.foot_escape = {
+  { at = 30, run = placeOnOpenRoad },
+  { at = 60, run = function(T) T.log("KEYS tap E") end },
+  { at = 110, run = function(T)
+      T.log("on foot after E: %s", tostring(onfootApi().isOnFoot()))
+      modCfg.copCooldown = 4.0
+      onfootApi().raiseWanted("test crime")
+      copDuty(T, "wanted")
+    end },
+  { at = 170, run = function(T) copDuty(T, "+1s"); modCfg.escapeDistance = 0; modCfg.escapeTime = 2.0 end },
+  { at = 380, run = function(T)
+      local w = onfootApi().getWanted()
+      T.log("RESULT %sstood still 3.5 s with escape distance 0: wanted %d", w > 0 and "" or "FAIL ", w)
+      T.log("KEYS down SPACE")
+      T.log("KEYS down UP")
+      T.escapeFrom = onfootApi().getPosition()
+    end },
+  { from = 381, to = 1500, each = function(T, frame)
+      if not escapeSeen and onfootApi().getWanted() == 0 then
+        escapeSeen = frame
+        T.log("KEYS release")
+        copDuty(T, "cleared")
+        T.log("RESULT lost them on foot after %.1f s of running, %.1f m", (frame - 380) / 60,
+              onfootApi().getPosition():Dist(T.escapeFrom))
+        T.log("SHOT lost_on_foot")
+      end
+      if not escapeSeen and frame == 800 then T.log("KEYS release"); T.log("RESULT FAIL still wanted after 7 s of running") end
       if escapeSeen and frame == escapeSeen + 360 then copDuty(T, "cleared +6s (after cool-down)"); T.quit() end
     end },
   { at = 1500, done = true },

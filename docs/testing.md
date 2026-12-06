@@ -54,7 +54,7 @@ and `run-batch.ps1` then reports **FAIL** with that line as the detail
 (the first such line wins). Successful checks log `RESULT ok ...`. Other
 `RESULT` lines are measurements to read, not verdicts, so still read the
 log. Scenarios with verdicts so far: `traffic_yield`, `onfoot_parked`,
-`wanted_busted`, `wanted_escape`,
+`wanted_busted`, `wanted_escape`, `cops_box`, `foot_bust`, `foot_escape`,
 `respawn_*` (also `never busted` / `never wasted`), `walk_into_car`
 (`RESULT BUG`).
 Give a new check a deliberately broken mode (`to=...`) and show that it
@@ -116,6 +116,9 @@ Several take a parameter through `to=` in a batch run (e.g.
 | `cam_height`, `cam_polar` | camera experiments (the free camera's 10 m floor; the orbit camera) |
 | `police_chase` | `ChaseVehicle` on the nearest cop |
 | `wanted_busted` | steal a car, sit still: the cops come and bust you. `COPS` lines each second (per chasing cop: distance, speed, `PoliceState`, `ApprehendState`, vehicle `State`); `RESULT BUSTED ...` with times, or `RESULT FAIL ESCAPED` / `NOT BUSTED in 60 s` |
+| `cops_box [to=off]` | get out (E), steal a car, sit still: cops brake along a braking curve and stop around the car (modtown hook). `COPS` lines show each cop's `cap` (speed cap) and `tgt` (chase target); shots `cop_arrived`, `cop_overhead`, `busted_moment`. FAILs unless the first cop within 10 m is under 8 m/s, the car is shoved under 3 m and you're busted. `to=off` (no braking, the game's own chase) is the control: must FAIL |
+| `foot_bust [to=off]` | get out (E), stand on a pavement 100 m+ from the car, wanted: cops drive to you (not the car), stop short and bust you; FAILs unless busted in 60 s. `to=off` (cops chase the car) must FAIL (NOT BUSTED) |
+| `foot_escape` | on foot and wanted: standing still doesn't lose them (escape distance 0), running (real UP + SPACE) does |
 | `wanted_escape` | sitting still doesn't lose the cops (even with no escape distance), driving away (real UP) does; then their cool-down |
 | `respawn_busted` | get out (E), steal a car, sit still until busted; then the respawn (on foot, health, wanted 0, own car at the kerb), walk to the car, get in (E) and drive (UP); shots `busted`, `respawned`, `driving` |
 | `respawn_wasted` | get out (E), stand in front of traffic with one-hit damage while wanted; same respawn checks and shots (`wasted`, ...) |

@@ -66,6 +66,15 @@ return {
   copStallTime = 6.0,     -- s a chasing cop may go without getting 10 m closer to a still player before it's re-sent
   copCooldown = 20.0,     -- s cops ignore you after you're busted or escape
   starEvery = 40.0,       -- s of chase before the wanted level goes up a star
+  -- how chasing cops drive near you (needs the modtown hook; on the stock
+  -- hook: the game's own chase, which aims at your car and rams it)
+  copsChaseOnFoot = true, -- on foot, cops drive to you, not to the car you left
+  copsBrake = true,       -- cops brake as they close in on you on foot or in a slow car (box you in, don't ram)
+  copBrakeBelow = 8.0,    -- m/s; your car slower than this counts as slow
+  copBrakeDecel = 5.0,    -- m/s^2; the braking curve cops approach with
+  copBrakeFrom = 40.0,    -- m/s; no cap while the curve allows more than this (far off)
+  copStopDistance = 10.0, -- m between car centres where a cop stops by your car (< bustDistance)
+  copStopDistanceFoot = 6.0, -- m from you on foot (car centre; its bumper is ~2.4 m nearer)
 
   -- busted / wasted: respawn on foot, own car parked at the kerb beside you
   respawnDelay = { busted = 2.5, wasted = 2.0 }, -- s between the message and the cut

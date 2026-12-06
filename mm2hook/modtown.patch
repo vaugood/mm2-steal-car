@@ -102,6 +102,284 @@ index 6250839..cc6169b 100644
          static void BindLua(LuaState L);
      };
  
+diff --git a/src/modules/ai/aiPoliceOfficer.cpp b/src/modules/ai/aiPoliceOfficer.cpp
+index 9b61909..62c7548 100644
+--- a/src/modules/ai/aiPoliceOfficer.cpp
++++ b/src/modules/ai/aiPoliceOfficer.cpp
+@@ -3,6 +3,8 @@
+ #include "aiMap.h"
+ #include "..\vehicle.h"
+ #include "..\rgl.h"
++#include "..\level.h"
++#include <unordered_map>
+ 
+ 
+ using namespace MM2;
+@@ -12,6 +14,136 @@ using namespace MM2;
+ */
+ bool aiPoliceOfficer::s_EnableRubberBanding = true;
+ 
++/*
++  modtown: Lua chase target and speed cap per officer. Kept out of the class
++  (its size is used to lay out the police array). Each lasts this many
++  officer updates unless set again.
++*/
++namespace {
++	const int MODTOWN_OVERRIDE_TTL = 4;
++	struct ModtownChase {
++		Vector3 target;
++		int targetTtl = 0;
++		float speedCap = -1.0f;
++		int capTtl = 0;
++	};
++	std::unordered_map<const aiPoliceOfficer*, ModtownChase> s_modtownChase;
++}
++
++void aiPoliceOfficer::SetChaseTarget(Vector3 position)
++{
++	auto& c = s_modtownChase[this];
++	c.target = position;
++	c.targetTtl = MODTOWN_OVERRIDE_TTL;
++}
++
++void aiPoliceOfficer::ClearChaseTarget()
++{
++	auto it = s_modtownChase.find(this);
++	if (it != s_modtownChase.end()) it->second.targetTtl = 0;
++}
++
++bool aiPoliceOfficer::HasChaseTarget() const
++{
++	auto it = s_modtownChase.find(this);
++	return it != s_modtownChase.end() && it->second.targetTtl > 0;
++}
++
++void aiPoliceOfficer::SetSpeedCap(float maxSpeed)
++{
++	if (!(maxSpeed >= 0.0f)) maxSpeed = 0.0f; // also catches NaN
++	auto& c = s_modtownChase[this];
++	c.speedCap = maxSpeed;
++	c.capTtl = MODTOWN_OVERRIDE_TTL;
++}
++
++void aiPoliceOfficer::ClearSpeedCap()
++{
++	auto it = s_modtownChase.find(this);
++	if (it != s_modtownChase.end()) it->second.capTtl = 0;
++}
++
++float aiPoliceOfficer::GetFollowDistance() const
++{
++	return m_FollowCarDistance;
++}
++
++float aiPoliceOfficer::GetSpeedCap() const
++{
++	auto it = s_modtownChase.find(this);
++	return (it != s_modtownChase.end() && it->second.capTtl > 0) ? it->second.speedCap : -1.0f;
++}
++
++// The game's FollowPerpetrator (0x53E410), with the route's end at perpPos
++// (the Lua chase target, a standing perp: speed 0, facing from the cop to it)
++// and its target speed capped.
++void aiPoliceOfficer::ModtownFollowPerpetrator(const Vector3& perpPos, bool hasTarget, float speedCap)
++{
++	if (m_PoliceState != m_LastPoliceState)
++	{
++		this->StartSiren();
++		m_LastPoliceState = m_PoliceState;
++	}
++
++	auto vehicleState = m_VehiclePhysics.GetState();
++	if (vehicleState != aiVehiclePhysicsState::Forward && vehicleState != aiVehiclePhysicsState::Shortcut)
++		return;
++
++	auto copCar = m_VehiclePhysics.GetCar();
++	Vector3 endOrientation = m_FollowCar->GetICS()->GetMatrix().GetRow(2) * -1.0f;
++	float perpSpeed = m_FollowCar->GetCarSim()->GetSpeed();
++	short destRoom = m_FollowCar->GetModel()->GetRoomId();
++	if (hasTarget)
++	{
++		Vector3 toTarget = perpPos - copCar->GetICS()->GetPosition();
++		toTarget.Y = 0.0f;
++		float mag = toTarget.Mag();
++		if (mag > 0.01f) endOrientation = toTarget * (1.0f / mag);
++		perpSpeed = 0.0f;
++		auto level = lvlLevel::GetSingleton();
++		if (level != nullptr)
++		{
++			int room = level->FindRoomId(perpPos, destRoom);
++			if (room > 0) destRoom = (short)room;
++		}
++	}
++
++	aiMap::GetInstance()->CalcRoute(m_VehiclePhysics.GetMatrix(), perpPos, endOrientation,
++		m_IntersectionIds, &m_NumIntersectionIds, copCar->GetModel()->GetRoomId(), destRoom, true);
++
++	float targetSpeed = perpSpeed + m_FollowCarDistance - 12.5f;
++	if (speedCap >= 0.0f && targetSpeed > speedCap) targetSpeed = speedCap;
++
++	m_VehiclePhysics.RegisterRoute(m_IntersectionIds, m_NumIntersectionIds, perpPos, endOrientation,
++		0, targetSpeed, 5.0f, false, true, true, false, true, false,
++		1.0f, 2.0f, 0.7f, 75.0f);
++}
++
++// After DriveRoute: a cop over its cap lets off the throttle and brakes
++// (harder the further over); at a cap of ~0 it holds the brake. Only while
++// driving forward (backing up out of a jam is left alone).
++void aiPoliceOfficer::ModtownEnforceSpeedCap(float speedCap)
++{
++	auto vehicleState = m_VehiclePhysics.GetState();
++	if (vehicleState != aiVehiclePhysicsState::Forward && vehicleState != aiVehiclePhysicsState::Shortcut)
++		return;
++	auto carsim = m_VehiclePhysics.GetCar()->GetCarSim();
++	float speed = carsim->GetSpeed();
++	if (speed > speedCap)
++	{
++		float brake = (speed - speedCap) * 0.5f;
++		if (brake < 0.25f) brake = 0.25f;
++		if (brake > 1.0f) brake = 1.0f;
++		carsim->SetThrottle(0.0f);
++		carsim->SetBrake(brake);
++	}
++	else if (speedCap < 0.5f)
++	{
++		carsim->SetThrottle(0.0f);
++		carsim->SetBrake(1.0f);
++	}
++}
++
+ aiPoliceOfficer::aiPoliceOfficer(void) : m_VehiclePhysics()
+ {
+ }
+@@ -255,6 +387,7 @@ AGE_API void aiPoliceOfficer::Reset()
+ 		aiMap::GetInstance()->GetPoliceForce()->UnRegisterCop(m_VehiclePhysics.GetCar(), m_FollowCar);
+ 	}
+ 
++	s_modtownChase.erase(this); // modtown
+ 	m_LastPoliceState = -1;
+ 	m_PoliceState = aiPoliceState::Idle;
+ 	m_ApprehendState = aiPoliceApprehendState::Ram;
+@@ -276,23 +409,46 @@ AGE_API void aiPoliceOfficer::Reset()
+ AGE_API void MM2::aiPoliceOfficer::Update()
+ {
+ 	auto AIMAP = aiMap::GetInstance();
++
++	// modtown: Lua chase target / speed cap (none set: stock behaviour)
++	bool mtTarget = false, mtCap = false;
++	Vector3 mtTargetPos;
++	float mtSpeedCap = -1.0f;
++	if (!s_modtownChase.empty())
++	{
++		auto it = s_modtownChase.find(this);
++		if (it != s_modtownChase.end())
++		{
++			auto& c = it->second;
++			if (c.targetTtl > 0) { mtTarget = true; mtTargetPos = c.target; c.targetTtl--; }
++			if (c.capTtl > 0) { mtCap = true; mtSpeedCap = c.speedCap; c.capTtl--; }
++			if (c.targetTtl <= 0 && c.capTtl <= 0) s_modtownChase.erase(it);
++		}
++	}
++	if (m_PoliceState == aiPoliceState::Idle || m_PoliceState == aiPoliceState::Incapacitated || m_FollowCar == nullptr)
++		mtTarget = mtCap = false;
++
+ 	if (m_PoliceState != aiPoliceState::Incapacitated)
+ 	{
+ 		if (m_PoliceState != aiPoliceState::Idle)
+ 		{
+-			AIMAP->MapComponent(m_FollowCar->GetICS()->GetPosition(), &m_PerpComponentID, &m_PerpComponentType, m_FollowCar->GetModel()->GetRoomId());
+-			m_FollowCarDistance = m_FollowCar->GetICS()->GetPosition().FlatDist(m_VehiclePhysics.GetCar()->GetICS()->GetPosition());
++			Vector3 perpPos = mtTarget ? mtTargetPos : m_FollowCar->GetICS()->GetPosition();
++			AIMAP->MapComponent(perpPos, &m_PerpComponentID, &m_PerpComponentType, mtTarget ? -1 : m_FollowCar->GetModel()->GetRoomId());
++			m_FollowCarDistance = perpPos.FlatDist(m_VehiclePhysics.GetCar()->GetICS()->GetPosition());
+ 			m_PoliceState = AIMAP->GetPoliceForce()->State(m_VehiclePhysics.GetCar(), m_FollowCar, m_FollowCarDistance);
+ 
+ 			if (m_FollowCar->GetCarSim()->GetTransmission()->GetGear() == 0 || m_VehiclePhysics.GetState() == aiVehiclePhysicsState::Backup
+-				|| m_BehaviorCount == 0 || m_FollowCar->GetCarSim()->GetSpeed() < 10.0)
++				|| m_BehaviorCount == 0 || m_FollowCar->GetCarSim()->GetSpeed() < 10.0 || mtTarget)
+ 			{
+ 				m_PoliceState = aiPoliceState::FollowPerp;
+ 			}
+ 
+ 			if (m_PoliceState == aiPoliceState::FollowPerp)
+ 			{
+-				this->FollowPerpetrator();
++				if (mtTarget || mtCap)
++					this->ModtownFollowPerpetrator(perpPos, mtTarget, mtCap ? mtSpeedCap : -1.0f);
++				else
++					this->FollowPerpetrator();
+ 			}
+ 			else 
+ 			{
+@@ -305,7 +461,8 @@ AGE_API void MM2::aiPoliceOfficer::Update()
+ 				return;
+ 			}
+ 
+-			if (s_EnableRubberBanding && m_VehiclePhysics.GetThrottleInput() == 1.0f && m_VehiclePhysics.Speed() < 50.0f)
++			if (s_EnableRubberBanding && m_VehiclePhysics.GetThrottleInput() == 1.0f && m_VehiclePhysics.Speed() < 50.0f
++				&& !(mtCap && m_VehiclePhysics.Speed() * 1.03f > mtSpeedCap))
+ 			{
+ 				auto ics = m_VehiclePhysics.GetCar()->GetICS();
+ 				ics->SetVelocity(ics->GetVelocity() * 1.03f);
+@@ -347,6 +504,10 @@ AGE_API void MM2::aiPoliceOfficer::Update()
+ 	{
+ 		m_VehiclePhysics.DriveRoute();
+ 	}
++	if (mtCap && this->InPersuit())
++	{
++		this->ModtownEnforceSpeedCap(mtSpeedCap);
++	}
+ 
+ 	// simulate physics if close enough to the perp, or if a player is close
+ 	if (this->InPersuit())
+@@ -613,6 +774,15 @@ void aiPoliceOfficer::BindLua(LuaState L) {
+ 		.addFunction("DrawRouteThroughTraffic", &DrawRouteThroughTraffic)
+ 		.addFunction("DrawId", &DrawId)
+ 
++		// modtown
++		.addFunction("SetChaseTarget", &SetChaseTarget)
++		.addFunction("ClearChaseTarget", &ClearChaseTarget)
++		.addPropertyReadOnly("HasChaseTarget", &HasChaseTarget)
++		.addFunction("SetSpeedCap", &SetSpeedCap)
++		.addFunction("ClearSpeedCap", &ClearSpeedCap)
++		.addPropertyReadOnly("SpeedCap", &GetSpeedCap)
++		.addPropertyReadOnly("FollowDistance", &GetFollowDistance)
++
+ 		.endClass();
+ }
+ 
+diff --git a/src/modules/ai/aiPoliceOfficer.h b/src/modules/ai/aiPoliceOfficer.h
+index 436854f..92f32df 100644
+--- a/src/modules/ai/aiPoliceOfficer.h
++++ b/src/modules/ai/aiPoliceOfficer.h
+@@ -67,6 +67,10 @@ namespace MM2
+         AGE_API void PerpEscapes(bool playExplosion);
+ 
+         bool IsPerpBreakingTheLaw(vehCar* perpCar);
++
++        // modtown: FollowPerpetrator with a Lua chase target / speed cap
++        void ModtownFollowPerpetrator(const Vector3& perpPos, bool hasTarget, float speedCap);
++        void ModtownEnforceSpeedCap(float speedCap);
+     public:
+         ANGEL_ALLOCATOR
+ 
+@@ -91,6 +95,16 @@ namespace MM2
+         void SetPoliceState(aiPoliceState state);
+         bool IsDamagedOut() const;
+ 
++        // modtown: Lua overrides for a chasing cop. Both last a few AI updates
++        // unless set again: set them every frame while they apply.
++        void SetChaseTarget(Vector3 position); // drive to this point instead of the followed car
++        void ClearChaseTarget();
++        bool HasChaseTarget() const;
++        void SetSpeedCap(float maxSpeed);      // m/s; route speed capped, brakes when faster
++        void ClearSpeedCap();
++        float GetSpeedCap() const;             // -1 when none
++        float GetFollowDistance() const;       // m, flat, to the followed car (or the chase target)
++
+         void Init(int id);
+         void Init(int id, const char* basename, int flags);
+         
 diff --git a/src/modules/ai/aiVehicleSpline.cpp b/src/modules/ai/aiVehicleSpline.cpp
 index 521c20c..78b082e 100644
 --- a/src/modules/ai/aiVehicleSpline.cpp

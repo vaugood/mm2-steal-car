@@ -637,9 +637,56 @@ local function raiseWanted(reason)
   hudMessage(string.format("%s  WANTED %s", reason, stars(wanted)), 3.0)
 end
 
+-- How chasing cops drive near the player (needs the modtown hook:
+-- aiPoliceOfficer SetChaseTarget / SetSpeedCap, both set every frame and
+-- let go by themselves a few frames after we stop). The game's own
+-- FollowPerpetrator aims at the player's *car* and charges in flat out
+-- (docs/lua-api-notes.md), so:
+--   * on foot, cops drive to you (the ped), not to the car you left;
+--   * when you're on foot or your car is slow, they brake along a braking
+--     curve and stop a few metres off: boxed in, not rammed.
+local MPH = 0.44704        -- vehCarSim.Speed (Lua) is in mph
+local copHook = nil        -- nil = not checked yet
+local copSteerStats = { targeted = 0, capped = 0 }
+
+local function hasCopHook(cop)
+  if copHook == nil then
+    local ok, v = pcall(function() return cop.SpeedCap end)
+    copHook = ok and type(v) == "number"
+    log("cop chase hook: %s", tostring(copHook))
+  end
+  return copHook
+end
+
+-- Speed (m/s) a cop `d` m from what it chases may drive at and still stop
+-- `stop` m short of it.
+local function copApproachSpeed(d, stop)
+  return math.sqrt(2 * cfg.copBrakeDecel * math.max(0, d - stop))
+end
+
+local function steerCops(chasers, here)
+  if #chasers == 0 or not hasCopHook(chasers[1].cop) then return end
+  local slow = onFoot or math.abs(Player.Car.CarSim.Speed) * MPH < cfg.copBrakeBelow
+  local stop = onFoot and cfg.copStopDistanceFoot or cfg.copStopDistance
+  for _, c in ipairs(chasers) do
+    if onFoot and cfg.copsChaseOnFoot then
+      c.cop:SetChaseTarget(here)
+      copSteerStats.targeted = copSteerStats.targeted + 1
+    end
+    if cfg.copsBrake and slow then
+      local cap = copApproachSpeed(c.d, stop)
+      if cap < cfg.copBrakeFrom then
+        c.cop:SetSpeedCap(cap)
+        copSteerStats.capped = copSteerStats.capped + 1
+      end
+    end
+  end
+end
+
 -- Call every cop off and have them ignore the player for a while.
 local function clearWanted(message)
   forEachCop(function(i, cop)
+    if copHook then pcall(function() cop:ClearChaseTarget(); cop:ClearSpeedCap() end) end
     if cop.InPursuit then cop:CancelPursuit(); cop:StopSiren() end
     cop.ChasePlayers = false
     copsCooling[i] = cfg.copCooldown
@@ -738,6 +785,7 @@ local function updateWanted(dt)
     end
   end
   if recruitIn <= 0 then recruitIn = 1.0 end
+  steerCops(chasers, here)
 
   -- Chasing cops get stuck (backing up and re-routing in a loop, seen
   -- ~180 m off for 10 s+). While the player sits still, re-send any that
@@ -1290,6 +1338,7 @@ M.api = {
   getCarName = function() return Player.Car.CarDamage.Name end,
   isInAir = function() return air ~= nil end,
   wantedStats = function() return wantedStats end,
+  copSteerStats = function() return copSteerStats, copHook end,
   canJump = function() return canJump() end,
   reactions = reactions, -- tests: heldCars(), stats(), isHeld(i)
   getPedVariant = function() return ped and pedProp(ped, "Variant"), ped and pedProp(ped, "VariantCount") end,
