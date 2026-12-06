@@ -102,7 +102,7 @@ Working:
   `maxParkedCars` (3) stay; past that the oldest goes. Damage isn't carried
   over to the parked copy or back.
 - Getting hit by traffic or police cars: knocked down along the car's path,
-  health lost by speed, "WASTED" at zero (health refills after getting up).
+  health lost by speed, "WASTED" at zero.
 - Dive left/right (Left Ctrl, steer right for right) with the stock dives.
 - Jump (Left Shift): about 0.8 m high; a running jump carries about 5 m.
   Uses the stock "brace" pose (there's no jump animation).
@@ -114,13 +114,31 @@ Working:
 - Wanted level: stealing a car gives a star; cops in range are sent after
   you with the game's police AI; more stars over a long chase. Lose them
   (120 m for 10 s) or get busted (a cop on you while stopped).
+- Busted / wasted: after a short beat (2.5 s / 2 s, the knock-down keeps
+  playing) the game cuts to a respawn: WASTED near a "hospital", BUSTED
+  near a "police station" (per-city anchors in `config.lua`, snapped to the
+  nearest AI-map sidewalk line; cities without anchors use the nearest
+  pavement 80 m+ away). You come back on foot, full health, no wanted level;
+  the car you were in is gone and your own starting car is rebuilt
+  (`ReInit`, with the audio fix) and parked at the kerb beside you. Why not
+  respawn on foot with no car: MM2 always has a player car and Lua can't
+  despawn it, so it has to be somewhere; parking a fresh copy of your own
+  car next to you is the honest version of that.
 
 Not yet:
 
 - A real jump pose (needs new animation data), landing on cars, climbing.
 - Parked cars you left: damage isn't kept; not checked whether traffic AI
   steers around them; far from you (over 150 m) they get no physics.
-- Busted/wasted have no consequences beyond the message.
+- Busted/wasted: no fade or cut-scene (a hard cut), anchors are picked from
+  the AI map, not real hospitals/police stations; London has no anchor
+  table yet (London respawns use the nearest pavement 80 m+ away).
+  Getting busted doesn't cost money or anything else yet.
+- Getting busted is unreliable: sitting still in a stolen car, cops
+  sometimes stop ~120 m away (then "You lost the cops" fires) or ram the
+  car up to 24 m/s, which resets the bust timer (seen in `respawn_busted`,
+  1 of 3 runs never busted). `wanted_busted` can't tell a bust from an
+  escape.
 - Traffic and pedestrians don't react to the player on foot; get-in/out is
   instant (no transitions).
 - Traffic car handling is a first pass (scaled from one sports car).

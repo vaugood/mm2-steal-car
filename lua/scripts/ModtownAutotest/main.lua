@@ -995,8 +995,8 @@ local function wantedState(T, label)
     if cop and cop.InPursuit then chasing = chasing + 1 end
   end
   local n = nearestChasingCop(T)
-  T.log("%s: wanted %d, %d cops chasing, nearest %s", label, onfootApi().getWanted(), chasing,
-        n and string.format("%.0f m", n) or "-")
+  T.log("%s: wanted %d, %d cops chasing, nearest %s, car speed %.1f m/s", label, onfootApi().getWanted(), chasing,
+        n and string.format("%.0f m", n) or "-", Player.Car.CarSim.Speed)
 end
 local bustSeen
 scenarios.wanted_busted = {
@@ -1720,6 +1720,172 @@ scenarios.ped_variety = {
 }
 
 -- with the audio-unregister fix
+-- respawn_probe: city layout for picking respawn spots
+scenarios.respawn_probe = {
+  { at = 60, run = function(T)
+      T.log("city '%s' vehicle '%s' car '%s'", tostring(MMSTATE.CityName), tostring(MMSTATE.VehicleName),
+            tostring(Player.Car.CarDamage.Name))
+      local n = AIMAP.NumIntersections
+      local x0, x1, z0, z1 = math.huge, -math.huge, math.huge, -math.huge
+      local all = {}
+      for i = 0, n - 1 do
+        local c = AIMAP:Intersection(i).Center
+        table.insert(all, c)
+        x0, x1, z0, z1 = math.min(x0, c.x), math.max(x1, c.x), math.min(z0, c.z), math.max(z1, c.z)
+      end
+      T.log("%d intersections, %d paths; x %.0f..%.0f z %.0f..%.0f", n, AIMAP.NumPaths, x0, x1, z0, z1)
+      for gx = 0, 3 do
+        for gz = 0, 3 do
+          local cx, cz = x0 + (gx + 0.5) * (x1 - x0) / 4, z0 + (gz + 0.5) * (z1 - z0) / 4
+          local best, bd
+          for _, c in ipairs(all) do
+            local d = math.sqrt((c.x - cx) ^ 2 + (c.z - cz) ^ 2)
+            if not bd or d < bd then best, bd = c, d end
+          end
+          T.log("cell %d,%d: intersection at %s (%.0f m from cell centre)", gx, gz, T.vecStr(best), bd)
+        end
+      end
+      local withWalk, total = 0, 0
+      for i = 0, AIMAP.NumPaths - 1 do
+        local p = AIMAP:Path(i)
+        total = total + 1
+        if p:GetSidewalkCount(0) > 0 or p:GetSidewalkCount(1) > 0 then withWalk = withWalk + 1 end
+        if i < 3 then
+          T.log("path %d: verts %d lanes %d/%d walks %d/%d flags 0x%X c0 %s lane0 %s walk0 %s", i, p.NumVerts,
+                p:GetLaneCount(0), p:GetLaneCount(1), p:GetSidewalkCount(0), p:GetSidewalkCount(1), p.Flags,
+                T.vecStr(p:GetCenterVertex(0)), T.vecStr(p:GetLaneVertex(0, 0, 0)), T.vecStr(p:GetSidewalkVertex(0, 0, 0)))
+        end
+      end
+      T.log("%d of %d paths have sidewalks", withWalk, total)
+    end },
+  { at = 90, done = true },
+}
+
+-- respawn_busted / respawn_wasted: get busted (sit in a stolen car) or
+-- wasted (stand in front of traffic), then check the respawn: on foot on a
+-- pavement, full health, no wanted level, own car parked at the kerb; then
+-- walk to it, get in and drive off with real keys.
+local rs
+local function nearestTraffic(pos)
+  local best
+  for i = 0, AIMAP.NumAmbientVehicles - 1 do
+    local amb = AIMAP:Vehicle(i)
+    if amb and amb.Instance.Flags ~= 0 then
+      local d = amb:GetMatrix():GetRow(3):Dist(pos)
+      if not best or d < best then best = d end
+    end
+  end
+  return best
+end
+local function groundY(p)
+  local hit = PHYS:Collide(p + Vector3(0, 3, 0), p - Vector3(0, 20, 0))
+  return hit and hit.Point.y or nil
+end
+local function respawnTick(T, frame, kind)
+  local api = onfootApi()
+  local pending = api.respawnPending()
+  if not rs.downAt and pending then
+    rs.downAt, rs.downPos = frame, (api.isOnFoot() and api.getPosition() or T.carPos())
+    T.log("%s at frame %d at %s; health %d, wanted %d, car '%s'", string.upper(pending), frame, T.vecStr(rs.downPos),
+          math.floor(api.getHealth() + 0.5), api.getWanted(), tostring(api.getCarName()))
+    if pending ~= kind then T.log("RESULT FAIL expected %s, got %s", kind, pending) end
+  end
+  if rs.downAt and frame == rs.downAt + 30 then T.log("SHOT %s", kind) end
+  if rs.downAt and not rs.backAt and not pending then
+    rs.backAt = frame
+    rs.carRespawn = T.carPos()
+    T.log("mod: %s", tostring(api.lastRespawn and api.lastRespawn()))
+    local p, c = api.getPosition(), T.carPos()
+    local pg, cg = groundY(p), groundY(c)
+    T.log("RESULT respawned %.1f s after %s: on foot %s, health %d, wanted %d, car '%s' (was '%s')",
+          (frame - rs.downAt) / 60, kind, tostring(api.isOnFoot()), math.floor(api.getHealth() + 0.5),
+          api.getWanted(), tostring(api.getCarName()), tostring(rs.carBefore))
+    T.log("RESULT moved %.0f m; ped %s (%.2f above ground), car %s (%.2f above ground), ped-car %.1f m, nearest traffic %s m",
+          p:Dist(rs.downPos), T.vecStr(p), pg and p.y - pg or -99, T.vecStr(c), cg and c.y - cg or -99,
+          p:Dist(c), tostring(nearestTraffic(p) and math.floor(nearestTraffic(p)) or "-"))
+  end
+  if not rs.backAt then return end
+  local f = frame - rs.backAt
+  if f == 30 then T.log("SHOT respawned") end
+  if f == 60 then
+    T.log("RESULT parked car moved %.2f m in its first second", rs.carRespawn:Dist(T.carPos()))
+    T.log("KEYS down UP")  -- walk to the car (we face it)
+    rs.walkFrom = api.getPosition()
+  end
+  if f > 60 and not rs.walked and (api.getPosition():Dist(T.carPos()) < 2.5 or f > 300) then
+    rs.walked = frame
+    T.log("KEYS up UP")
+    T.log("walked %.1f m; %.1f m from the car", api.getPosition():Dist(rs.walkFrom), api.getPosition():Dist(T.carPos()))
+  end
+  if rs.walked and frame == rs.walked + 30 then T.log("KEYS tap E") end
+  if rs.walked and frame == rs.walked + 70 then
+    T.log("RESULT got into own car: %s (on foot %s, car '%s')", tostring(not api.isOnFoot()), tostring(api.isOnFoot()),
+          tostring(api.getCarName()))
+    rs.driveFrom = T.carPos()
+    T.log("KEYS down UP")
+  end
+  if rs.walked and frame == rs.walked + 190 then
+    T.log("RESULT drove %.1f m after respawn", T.carPos():Dist(rs.driveFrom))
+    T.log("SHOT driving")
+  end
+  if rs.walked and frame == rs.walked + 200 then T.log("KEYS release") end
+  if rs.walked and frame == rs.walked + 260 then T.quit() end
+end
+
+scenarios.respawn_busted = {
+  { at = 30, run = function(T) placeOnOpenRoad(T); rs = { carBefore = Player.Car.CarDamage.Name } end },
+  { at = 60, run = function(T) T.log("KEYS tap E") end },
+  { at = 110, run = function(T)
+      T.log("on foot after E: %s", tostring(onfootApi().isOnFoot()))
+      local t = nearestAmbient(onfootApi().getPosition())
+      local m = t.amb:GetMatrix()
+      onfootApi().placePed(m:GetRow(3) - m:GetRow(0) * 2.0)
+      T.log("steal '%s': %s", tostring(t.amb.Instance:GetName()), tostring(onfootApi().enterCar()))
+      rs.carBefore = Player.Car.CarDamage.Name
+      wantedState(T, "after stealing")
+    end },
+  { from = 111, to = 4000, each = function(T, frame)
+      if frame % 300 == 0 and not rs.downAt then wantedState(T, "waiting") end
+      respawnTick(T, frame, "busted")
+    end },
+  { at = 3999, run = function(T) T.log("RESULT FAIL never busted (wanted %d)", onfootApi().getWanted()) end },
+  { at = 4000, done = true },
+}
+
+local savedDamage
+scenarios.respawn_wasted = {
+  { at = 30, run = function(T) placeOnOpenRoad(T); rs = { carBefore = Player.Car.CarDamage.Name } end },
+  { at = 60, run = function(T) T.log("KEYS tap E") end },
+  { at = 100, run = function(T)
+      T.log("on foot after E: %s", tostring(onfootApi().isOnFoot()))
+      savedDamage = modCfg.hitDamagePerMps
+      modCfg.hitDamagePerMps = 50  -- one hit is enough
+    end },
+  { from = 101, to = 3000, each = function(T, frame)
+      if not rs.downAt and (frame - 101) % 180 == 0 and onfootApi().isOnFoot() and not onfootApi().isDown() then
+        local best
+        for i = 0, AIMAP.NumAmbientVehicles - 1 do
+          local amb = AIMAP:Vehicle(i)
+          if amb and amb.Speed > 6 and amb.Instance.Flags ~= 0 then
+            local d = amb:GetMatrix():GetRow(3):Dist(onfootApi().getPosition())
+            if not best or d < best.d then best = { amb = amb, d = d, i = i } end
+          end
+        end
+        if best then
+          local m = best.amb:GetMatrix()
+          local back = m:GetRow(2)
+          onfootApi().placePed(m:GetRow(3) - back * 10.0, math.atan(back.x, back.z))
+          if onfootApi().getWanted() == 0 then onfootApi().raiseWanted("test crime") end
+          T.log("in front of traffic #%d doing %.1f m/s (wanted %d)", best.i, best.amb.Speed, onfootApi().getWanted())
+        end
+      end
+      if rs.downAt and modCfg.hitDamagePerMps ~= savedDamage then modCfg.hitDamagePerMps = savedDamage end
+      respawnTick(T, frame, "wasted")
+    end },
+  { at = 2999, run = function(T) T.log("RESULT FAIL never wasted") end },
+  { at = 3000, done = true },
+}
+
 scenarios.fix_same       = swapScenario({ to = "same", fix = true })
 scenarios.fix_other       = swapScenario({ to = OTHER_CAR, fix = true })
 scenarios.fix_manual      = swapScenario({ to = OTHER_CAR, at = 3600, ped = true, hide = true, fix = true })

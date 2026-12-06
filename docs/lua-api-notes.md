@@ -295,6 +295,31 @@ Limits found in the C++ source:
   and mods should check for themselves anyway.
 - The on-foot pedestrian faces -Z like cars (`ped:SetMatrix` with a
   look-at matrix turns it).
+- **AI map roads and sidewalks** (used for respawn spots): `AIMAP.NumPaths`
+  (428 in sf), `AIMAP:Path(i)` (`aiPath`: `NumVerts`,
+  `GetLaneCount(side)`, `GetSidewalkCount(side)`, side 0/1). Per side the
+  vertex rows are the traffic lanes from the centre out, then the
+  sidewalks: `GetLaneVertex(section, lane, side)` and
+  `GetSidewalkVertex(section, n, side)` (= lane row `lanes + n`). The
+  sidewalk row is the line pedestrians walk, a safe spot off the road; the
+  kerb is between it and the outermost lane (`lanes - 1`). Paths can have 0
+  lanes on one side (one-way); 379 of 428 sf paths have sidewalks.
+  `AIMAP.NumIntersections` / `AIMAP:Intersection(i).Center` give the
+  junctions (sf: x -2147..158, z -2380..1482).
+- **Respawn = `ReInit` + `ICS:SetMatrix` + ped teleport, tested.** Busted
+  in a stolen car and wasted on foot both respawn 170-700 m away without
+  a crash (audio fix before `ReInit`); the rebuilt car is placed with the
+  ground height from a downward ray + 0.6 m and drives off normally. A car
+  parked with `SetDrivable(false, 3)` is in neutral and **rolls down
+  hills** (1 m in its first second on an SF hill), so respawn spots skip
+  sloped sidewalk segments. `ped:SetPosition` across the map works (the
+  ped follows the level rooms itself).
+- **`Level.Name` is the level actually loaded** (`sf` in a run where
+  `MMSTATE.CityName` said `london`); use it, not CityName, to pick
+  per-city data.
+- `MMSTATE.CityName` is the *requested* city, not necessarily the loaded
+  one (automated London runs load sf while CityName says london);
+  `MMSTATE.VehicleName` is the starting car's basename (`vpbullet`).
 ## Open questions to test in game
 
 1. ~~Can `mmPlayer:ReInit` swap cars mid-game?~~ Yes, with the audio fix,
