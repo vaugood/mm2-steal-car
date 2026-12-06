@@ -1067,7 +1067,9 @@ local function playState()
   local function bearing(p)
     local d = p - here
     local ang = math.deg(math.atan(d.x * fwd.z - d.z * fwd.x, d.x * fwd.x + d.z * fwd.z))
-    return string.format("%.0f m, %s %.0f deg", math.sqrt(d.x * d.x + d.z * d.z), ang >= 0 and "right" or "left", math.abs(ang))
+    -- +X is to the right when facing -Z (checked against screenshots), so a
+    -- positive cross product here means the target is on the left
+    return string.format("%.0f m, %s %.0f deg", math.sqrt(d.x * d.x + d.z * d.z), ang >= 0 and "left" or "right", math.abs(ang))
   end
   local near = {}
   for i = 0, AIMAP.NumAmbientVehicles - 1 do
@@ -1215,6 +1217,160 @@ scenarios.play = {
       if os.getenv("MODTOWN_TEST_TO") ~= "here" then placeOnOpenRoad(T) end
     end },
   { from = 60, to = 1e9, each = function(T) playTick(T) end },
+  { at = 1e9, done = true },
+}
+
+-------------------------------------------------------------------------------
+-- Repros from the 2026-12-05 play-test (docs/playtest-2026-12-05.md)
+-------------------------------------------------------------------------------
+
+-- Horizontal distance from `pos` to the player car's body box (0 = inside),
+-- plus the position across (lx) and along (lz) the car.
+local function distToPlayerCar(pos)
+  local m = Player.Car.Instance:GetMatrix()
+  local size = Player.Car.CarSim.Size -- full width, height, length
+  local d = pos - m:GetRow(3)
+  local r0, r2 = m:GetRow(0), m:GetRow(2)
+  local lx = d.x * r0.x + d.y * r0.y + d.z * r0.z
+  local lz = d.x * r2.x + d.y * r2.y + d.z * r2.z
+  local ex = math.max(0, math.abs(lx) - size.x / 2)
+  local ez = math.max(0, math.abs(lz) - size.z / 2)
+  return math.sqrt(ex * ex + ez * ez), lx, lz
+end
+
+-- walk_into_car: get out with the real E key (logs whether the very first
+-- key press of the run worked), face the parked car and hold UP for 2.5 s.
+-- Expected: the pedestrian stops at the car's side. Bug: walks into it and
+-- out the other side (cars aren't in the wall check's PHYS:Collide).
+local wic = nil
+scenarios.walk_into_car = {
+  { at = 30, run = placeOnOpenRoad },
+  { at = 60, run = function(T)
+      wic = { phase = "exit", t = os.clock(), taps = 1 }
+      T.log("KEYS tap E")
+    end },
+  { from = 61, to = 1e9, each = function(T)
+      if not wic then return end
+      local api, now = onfootApi(), os.clock()
+      local dt = now - wic.t
+      if wic.phase == "exit" and dt > 2.0 then
+        if api.isOnFoot() then
+          T.log("RESULT E tap %d of the run got the player out", wic.taps)
+          wic.phase, wic.t = "aim", now
+        elseif wic.taps < 2 then
+          T.log("RESULT first E tap of the run was ignored (still driving); tapping again")
+          wic.taps, wic.t = wic.taps + 1, now
+          T.log("KEYS tap E")
+        else
+          T.log("second E tap ignored too; exitCar via API: %s", tostring(api.exitCar()))
+          wic.phase, wic.t = "aim", now
+        end
+      elseif wic.phase == "aim" then
+        local p, c = api.getPosition(), T.carPos()
+        api.placePed(p, math.atan(c.x - p.x, c.z - p.z))
+        local dist, lx = distToPlayerCar(p)
+        wic.lx0 = lx
+        local o = p + Vector3(0, 1.0, 0)
+        local dir = Vector3(c.x - p.x, 0, c.z - p.z)
+        local len = math.sqrt(dir.x * dir.x + dir.z * dir.z)
+        local hit = PHYS:Collide(o, o + dir * (4.0 / len))
+        T.log("facing the car: %.2f m from its body (across %.2f); wall ray toward it: %s", dist, lx,
+              hit and string.format("hit at %.2f m", hit.NormalizedDistance * 4.0) or "no hit within 4 m")
+        T.log("SHOT before_walk")
+        T.log("KEYS down UP")
+        wic.phase, wic.t = "walk", now
+      elseif wic.phase == "walk" and dt > 2.5 then
+        T.log("KEYS release")
+        wic.phase, wic.t = "check", now
+      elseif wic.phase == "check" and dt > 0.6 then
+        local p = api.getPosition()
+        local dist, lx = distToPlayerCar(p)
+        local crossed = (lx > 0) ~= (wic.lx0 > 0)
+        T.log("after walking: ped %s, %.2f m from the car body (across %.2f, started %.2f), car %s",
+              T.vecStr(p), dist, lx, wic.lx0, T.vecStr(T.carPos()))
+        if dist == 0 then
+          T.log("RESULT BUG ped is inside the car body")
+        elseif crossed then
+          T.log("RESULT BUG ped walked through the car to its other side")
+        else
+          T.log("RESULT ok: ped stopped %.2f m from the car", dist)
+        end
+        T.log("SHOT after_walk")
+        wic.phase, wic.t = "end", now
+      elseif wic.phase == "end" and dt > 1.5 then
+        T.quit()
+      end
+    end },
+  { at = 1e9, done = true },
+}
+
+-- traffic_flow: is nearby traffic moving? Samples every traffic car within
+-- 150 m once a second and counts the ones that moved more than 0.5 m, for
+-- 15 s in each phase: in the parked car, on foot beside it (real E), back
+-- in the car (real E). The play sessions saw traffic stand still for
+-- minutes once the player was on foot in the road.
+local flow = nil
+local FLOW_PHASES = { "in car", "on foot", "back in car" }
+scenarios.traffic_flow = {
+  { at = 30, run = placeOnOpenRoad },
+  { at = 60, run = function(T)
+      flow = { phase = 1, t0 = os.clock(), nextSample = os.clock() + 1, last = {}, stats = {} }
+      for k = 1, #FLOW_PHASES do flow.stats[k] = { samples = 0, near = 0, moved = 0 } end
+      T.log("phase 1: %s", FLOW_PHASES[1])
+    end },
+  { from = 61, to = 1e9, each = function(T)
+      if not flow then return end
+      local api, now = onfootApi(), os.clock()
+      if now >= flow.nextSample then
+        flow.nextSample = now + 1
+        local here = api.isOnFoot() and api.getPosition() or T.carPos()
+        local near, tracked, moved, fast = 0, 0, 0, 0
+        local seen = {}
+        for i = 0, AIMAP.NumAmbientVehicles - 1 do
+          local amb = AIMAP:Vehicle(i)
+          if amb ~= nil and amb.Instance.Flags ~= 0 then
+            local p = amb:GetMatrix():GetRow(3)
+            if p:Dist(here) < 150 then
+              near = near + 1
+              if amb.Speed > 1 then fast = fast + 1 end
+              if flow.last[i] then
+                tracked = tracked + 1
+                if flow.last[i]:Dist(p) > 0.5 then moved = moved + 1 end
+              end
+            end
+            seen[i] = p
+          end
+        end
+        flow.last = seen
+        local s = flow.stats[flow.phase]
+        if tracked > 0 then s.samples, s.near, s.moved = s.samples + 1, s.near + tracked, s.moved + moved end
+        T.log("%s t=%.0f: %d traffic cars within 150 m, %d moved in the last second, %d report Speed > 1",
+              FLOW_PHASES[flow.phase], now - flow.t0, near, moved, fast)
+      end
+      local dt = now - flow.t0
+      if dt > 15 * flow.phase and not flow.switched then
+        flow.switched = true
+        T.log("SHOT flow%d", flow.phase)
+        if flow.phase < #FLOW_PHASES then
+          T.log("KEYS tap E")
+        end
+      end
+      if flow.switched and dt > 15 * flow.phase + 1.0 then
+        flow.switched = nil
+        if flow.phase < #FLOW_PHASES then
+          flow.phase = flow.phase + 1
+          T.log("phase %d: %s (on foot %s)", flow.phase, FLOW_PHASES[flow.phase], tostring(api.isOnFoot()))
+          flow.last = {}
+        else
+          for k, name in ipairs(FLOW_PHASES) do
+            local st = flow.stats[k]
+            T.log("RESULT %s: %.1f traffic cars near, %.0f%% of them moving (per-second average over %d samples)",
+                  name, st.near / math.max(1, st.samples), 100 * st.moved / math.max(1, st.near), st.samples)
+          end
+          T.quit()
+        end
+      end
+    end },
   { at = 1e9, done = true },
 }
 
