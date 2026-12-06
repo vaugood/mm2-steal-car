@@ -264,6 +264,82 @@ Limits found in the C++ source:
   and mods should check for themselves anyway.
 - The on-foot pedestrian faces -Z like cars (`ped:SetMatrix` with a
   look-at matrix turns it).
+## Traffic and pedestrian reactions (world-reactions branch)
+
+What the hook gives Lua for the world's own cars and people, read from the
+C++ source and disassembly (`objdump -d` on `midtown2.exe`; names from
+`midtown2.map`) and checked with `react_probe` / `traffic_yield`:
+
+- **Traffic cars (`aiVehicleAmbient`)** expose only reads: `Speed`,
+  `InAccident`, bumper/side distances, `CurrentLane`, `CurrentRoadId`,
+  `Instance`. No speed, brake, stop or horn call: `aiVehicleSpline::SetSpeed`,
+  `PlayHorn`, `Impact` and `SwitchState` exist in the hook's C++ but aren't
+  bound.
+- **`amb:GetMatrix()` is a live reference** (LuaIntf pushes a returned
+  `Matrix34&` by pointer), so `m:Set(other)` or writing `m.m30..m32` moves
+  the drawn and collided car. The AI doesn't read it back: each frame it
+  rebuilds the matrix from its position on its rail (probe: a frozen car's
+  matrix, read at the next `onUpdate`, had moved on along the road at the
+  AI's speed; nothing changed when we stopped writing). So a car held in
+  place must be written every frame, and its AI keeps driving on unseen.
+  (The height of a held car's AI matrix drifted a little while we wrote it;
+  it was right again once we stopped.)
+- **Timing:** mm2hook's Lua node joins the game before the AI map, so the AI
+  rewrites the matrix after the mods' `onUpdate`. The mod adds its own
+  `luaNode` with `Game:AddChild(node)` in `onStateBegin` (after the AI
+  map), and writes from that node's `Update`: the matrix read there is the
+  AI's fresh one, and what's written there survives until the next
+  `onUpdate` (counted: 550/550 frames). Create the node once and keep it
+  (mm2hook's own node is reused across games the same way).
+- **File the moved car under the right room:** the level draws an instance
+  only with the room it's filed under. A car shown 30 m from its AI
+  vanished entirely (not drawn where we put it, nor where its AI was)
+  until we called `Level:MoveToRoom(inst, Level:FindRoomId(pos,
+  inst.CurrentRoom))` after moving it (`Level:Reparent(inst)` does the
+  same from the instance's position). On letting go, file it back by its
+  AI's position.
+- A stopped AI doesn't rewrite its matrix, so the value read back is the
+  one we wrote: compare with what was shown before treating it as the
+  AI's position (else a held car creeps forward forever).
+- **Don't call `SetMatrix`/`SetPosition` on a traffic car's `Instance`:**
+  `aiVehicleInstance::SetMatrix` is `Quitf("Can't set the position of an
+  aiCar through instance API!")`. That's the "froze the game" in
+  `traffic_remove to=faraway`.
+- Traffic already stops behind the **player's car** (even parked):
+  `aiVehicleSpline::IsThePlayerInFrontOfMe` etc. read `aiMap` players,
+  whose position is the player car's `vehCarSim` matrix. The on-foot
+  pedestrian isn't an `aiVehicle`, so the AI can't see it.
+- **What the mod does (`reactions.lua`):** for a car that should yield it
+  records the matrices its AI drives through and shows it at a point that
+  lags behind along that recorded path, slowing with a braking curve,
+  stopping short of the pedestrian, then catching up faster than traffic
+  until it's back with its AI (or 120 m from the player, where the jump to
+  its AI isn't seen). Cars behind a held car should queue the same way
+  (not yet seen in a test). The hit check uses the shown speed
+  (`reactions.speedOf`). Verified by `traffic_yield` (stops 6.8 m from the
+  ped, drives on after) against `traffic_yield to=off` (hit at 18 m/s).
+- **Horn: no safe way yet.** Traffic cars' `PlayHorn` isn't bound.
+  `AudSoundBase()` is fine, but `:Load("horns\\carhornamb1", 0)` (the 22k
+  ambient horn, `aud\aud22\horns\carhornamb1.22k.wav`; Load builds
+  `aud\<folder>\<name><ext>`) froze the game (`horn_probe`, and the first
+  `traffic_yield` with sound on); `"carhornamb1"` just returns false. So
+  the mod's honk is a logged/counted event only.
+- **Pedestrians (`aiPedestrian`)** expose `Instance`, `Audio` and
+  `DrawDebug` only. Their matrix (`aiPedestrian` + 0x3C) isn't reachable:
+  `aiPedestrianInstance::SetMatrix` is an empty function (`ret 4`) and the
+  instance's `GetMatrix` binding returns a copy. `Instance.AnimationInstance.State`
+  (read-only) is the index of the current sequence (3 = WALK). They avoid
+  the player's car with their own ANTIC/dive logic
+  (`aiPedestrian::DetectPlayerCollision`, `AvoidPlayer`), which reads the
+  player car, so they don't react to the on-foot player and Lua can't make
+  them. `ped.Audio:PlayAvoidanceReaction(f)` / `PlayImpactReaction(f)` play
+  their shouts (audio only).
+- **C++ that would make this real** (none of it needs new game code):
+  bind `aiVehicleSpline::SetSpeed`/`GetSpeed` and `PlayHorn`, and for
+  pedestrians a binding that calls `aiPedestrian::AvoidPlayer(pos, ...)`
+  or writes its matrix and anim state, or treat the on-foot ped as an
+  extra `aiMap` player.
+
 ## Open questions to test in game
 
 1. ~~Can `mmPlayer:ReInit` swap cars mid-game?~~ Yes, with the audio fix,

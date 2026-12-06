@@ -520,7 +520,12 @@ local function hitState(T, label)
         tostring(api.isDown()), T.vecStr(api.getPosition()))
 end
 scenarios.onfoot_hit = {
-  { at = 60, run = function(T) T.log("exit: %s", tostring(onfootApi().exitCar())) end },
+  { at = 60, run = function(T)
+      -- this tests getting hit: traffic braking for the ped (traffic_yield)
+      -- would stop the car 9 m out
+      require("scripts/ModtownMadness/config").trafficYields = false
+      T.log("exit: %s", tostring(onfootApi().exitCar()))
+    end },
   { at = 100, run = function(T)
       -- the nearest traffic car that's moving
       local best
@@ -1257,8 +1262,197 @@ scenarios.ped_variety = {
   { at = 600, done = true },
 }
 
+-- react_probe: can Lua hold a traffic car still? amb:GetMatrix() returns a
+-- live reference (LuaIntf pushes Matrix34& by pointer); write a frozen copy
+-- back each frame and see whether the game redraws it there or keeps
+-- recomputing it from its rail.
+local probe = {}
+local function copyMatrix(m)
+  return Matrix34(m.m00, m.m01, m.m02, m.m10, m.m11, m.m12, m.m20, m.m21, m.m22, m.m30, m.m31, m.m32)
+end
+scenarios.react_probe = {
+  { at = 30, run = placeOnOpenRoad },
+  { at = 90, run = function(T)
+      local best
+      for i = 0, AIMAP.NumAmbientVehicles - 1 do
+        local amb = AIMAP:Vehicle(i)
+        if amb and amb.Speed > 5 and amb.Instance.Flags ~= 0 then
+          local d = amb:GetMatrix():GetRow(3):Dist(T.carPos())
+          if d > 50 and (not best or d < best.d) then best = { amb = amb, i = i, d = d } end
+        end
+      end
+      probe.t = best
+      if not best then T.log("no moving traffic"); return end
+      T.log("target #%d '%s' %.1f m away doing %.1f m/s", best.i, tostring(best.amb.Instance:GetName()), best.d, best.amb.Speed)
+      T.log("peds: %d", AIMAP.NumPedestrians)
+      for i = 0, math.min(AIMAP.NumPedestrians, 6) - 1 do
+        local p = AIMAP:Pedestrian(i)
+        if p then
+          T.log("ped %d at %s anim state %s", i, T.vecStr(p.Instance:GetPosition()), tostring(p.Instance.AnimationInstance.State))
+        end
+      end
+    end },
+  { from = 91, to = 450, each = function(T, f)
+      local t = probe.t
+      if not t then return end
+      local m = t.amb:GetMatrix()
+      local p = m:GetRow(3)
+      if f % 15 == 0 or (f >= 150 and f <= 153) or (f >= 298 and f <= 320) then
+        T.log("f%d #%d read pos %s speed %.1f accident %s%s", f, t.i, T.vecStr(p), t.amb.Speed, tostring(t.amb.InAccident),
+              probe.frozen and string.format(" | %.2f m from frozen", p:Dist(probe.frozen:GetRow(3))) or "")
+      end
+      if f == 150 then probe.frozen = copyMatrix(m) end
+      if f >= 150 and f < 300 then m:Set(probe.frozen) end
+    end },
+  { at = 140, run = function(T) T.log("SHOT before") end },
+  { at = 200, run = function(T) T.log("SHOT frozen1") end },
+  { at = 290, run = function(T) T.log("SHOT frozen2") end },
+  { at = 320, run = function(T) T.log("SHOT released") end },
+  { at = 380, run = function(T) T.log("SHOT later") end },
+  { at = 460, done = true },
+}
+
+-- traffic_yield: get out (real E), stand in the lane of a moving traffic car
+-- well away from the parked car (traffic already stops for the player's
+-- car), wait, then walk out of the way with real keys. The car should
+-- brake, stop short, honk, and drive on once you're clear.
+-- to=off turns the reaction off (control: the car drives through you).
+local yieldT = {}
+local function yieldState(T, label)
+  local t = yieldT.car
+  local api = onfootApi()
+  local R = api.reactions
+  -- where it's shown (held cars) or where its AI has it
+  local held = R.isHeld(t.i)
+  local lag, waited, pos = 0, 0, t.amb:GetMatrix():GetRow(3)
+  for _, h in ipairs(R.heldCars()) do
+    if h.index == t.i then lag, waited, pos = h.lag, h.waited, h.pos or pos end
+  end
+  local d = pos:Dist(api.getPosition())
+  yieldT.minDist = math.min(yieldT.minDist or math.huge, d)
+  T.log("%s: car #%d %.1f m from ped, shown speed %.1f (AI %.1f), held %s, lag %.1f m, waited %.1f s | health %d, down %s, held cars %d",
+        label, t.i, d, R.speedOf(t.i, t.amb), t.amb.Speed, tostring(held), lag, waited,
+        math.floor(api.getHealth() + 0.5), tostring(api.isDown()), #R.heldCars())
+  return d, held
+end
+local function findYieldCar(T)
+  local carPos = T.carPos()
+  local best
+  for i = 0, AIMAP.NumAmbientVehicles - 1 do
+    local amb = AIMAP:Vehicle(i)
+    if amb and amb.Speed > 6 and amb.Instance.Flags ~= 0 then
+      local m = amb:GetMatrix()
+      local p = m:GetRow(3)
+      local spot = p - m:GetRow(2) * 30.0  -- 30 m ahead (cars face -Z)
+      local wall = PHYS:Collide(p + Vector3(0, 1.0, 0), spot + Vector3(0, 1.0, 0))
+      local d = p:Dist(carPos)
+      if not wall and d > 60 and spot:Dist(carPos) > 30 and (not best or d < best.d) then
+        best = { amb = amb, i = i, d = d, spot = spot, back = m:GetRow(2) }
+      end
+    end
+  end
+  return best
+end
+scenarios.traffic_yield = {
+  { at = 30, run = function(T)
+      placeOnOpenRoad(T)
+      local cfgTable = require("scripts/ModtownMadness/config")
+      cfgTable.trafficYields = (os.getenv("MODTOWN_TEST_TO") ~= "off")
+      T.log("trafficYields %s", tostring(cfgTable.trafficYields))
+    end },
+  { at = 60, run = function(T) T.log("KEYS tap E") end },
+  { from = 100, to = 1700, each = function(T, f)
+      local api = onfootApi()
+      if not yieldT.car then
+        if f % 10 ~= 0 or not api.isOnFoot() then return end
+        local best = findYieldCar(T)
+        if not best then return end
+        yieldT.car, yieldT.placedAt = best, f
+        api.placePed(best.spot, math.atan(best.back.x, best.back.z))  -- facing the car
+        api.setCameraOverride(true)  -- we watch with the free camera
+        T.log("standing 30 m ahead of #%d '%s' doing %.1f m/s (%.0f m from the parked car)", best.i,
+              tostring(best.amb.Instance:GetName()), best.amb.Speed, best.spot:Dist(T.carPos()))
+        return
+      end
+      local since = f - yieldT.placedAt
+      -- watch from above and to the side: the ped, and the road towards the car
+      -- camera above the road between the ped and the car (where it's
+      -- shown), looking down at both
+      if since >= 320 and since <= 370 and api.reactions.isHeld(yieldT.car.i) then
+        -- look where its AI is meanwhile (it shouldn't be drawn there)
+        for _, h in ipairs(api.reactions.heldCars()) do
+          if h.index == yieldT.car.i then aimFreecam(h.aiPos + Vector3(7, 12, 0), h.aiPos) end
+        end
+        if since == 340 then T.log("SHOT yield_where_ai_is") end
+      elseif since <= 600 then
+        local p = api.getPosition()
+        local c = yieldT.car.amb:GetMatrix():GetRow(3)
+        for _, h in ipairs(api.reactions.heldCars()) do
+          if h.index == yieldT.car.i and h.pos then c = h.pos end
+        end
+        local d = c - p
+        if d:Mag() > 14 then d = d * (14 / d:Mag()) end
+        local mid = p + d * 0.5
+        local b = yieldT.car.back
+        aimFreecam(mid + Vector3(b.z, 0, -b.x) * 7.0 + Vector3(0, 12, 0), mid)
+      end
+      if since == 299 then
+        for _, h in ipairs(api.reactions.heldCars()) do
+          T.log("held #%d shown at %s, its AI at %s; ped at %s", h.index, T.vecStr(h.pos), T.vecStr(h.aiPos), T.vecStr(api.getPosition()))
+        end
+      end
+      if since % 15 == 0 and since <= 600 then yieldState(T, string.format("+%.2fs", since / 60)) end
+      if since == 20 then T.log("SHOT yield_approach") end
+      if since == 300 then
+        local d, held = yieldState(T, "waiting")
+        T.log("RESULT waiting: car %.1f m from ped, held %s, shown speed %.1f, honks %d",
+              d, tostring(held), api.reactions.speedOf(yieldT.car.i, yieldT.car.amb), api.reactions.stats().honks)
+      end
+      if since == 280 then T.log("SHOT yield_stopped") end
+      -- walk out of its way: turn right a quarter, then run
+      if since == 310 then T.log("KEYS down RIGHT") end
+      if since == 346 then T.log("KEYS up RIGHT"); T.log("KEYS down UP"); T.log("KEYS down SPACE") end
+      if since == 420 then T.log("KEYS release") end
+      if since == 450 then T.log("SHOT yield_clear") end
+      if since == 520 then T.log("SHOT yield_drive_on") end
+      if since == 600 then
+        local st = api.reactions.stats()
+        T.log("RESULT after: closest %.1f m, health %d, car still held %s, AI speed %.1f, started %d caught up %d let go far %d dropped %d honks %d max lag %.1f m",
+              yieldT.minDist or -1, math.floor(api.getHealth() + 0.5), tostring(api.reactions.isHeld(yieldT.car.i)),
+              yieldT.car.amb.Speed, st.started, st.released, st.far, st.dropped, st.honks, st.maxLag)
+        T.log("RESULT held cars at the mod's update: still where shown %d frames, moved by the game %d frames; room moves %d",
+              st.keptShown or 0, st.overwritten or 0, st.roomMoves or 0)
+      end
+      -- later it drives on as its AI drove and is let go once it's back
+      -- with its AI or far away
+      if since == 1100 then
+        local st = api.reactions.stats()
+        T.log("RESULT later: car still held %s, caught up %d, let go far %d, dropped %d, held cars %d",
+              tostring(api.reactions.isHeld(yieldT.car.i)), st.released, st.far, st.dropped, #api.reactions.heldCars())
+      end
+      if since == 1140 then T.quit() end
+    end },
+  { at = 1700, run = function(T) T.log("RESULT no suitable traffic car found") end },
+  { at = 1710, done = true },
+}
+
+-- horn_probe: which step of playing a wave through AudSoundBase crashes?
+-- (traffic_yield froze right when the horn first played)
+local hornSnd
+scenarios.horn_probe = {
+  { at = 60, run = function(T) hornSnd = AudSoundBase(); T.log("created %s", tostring(hornSnd)) end },
+  { at = 70, run = function(T)
+      local name = os.getenv("MODTOWN_TEST_TO") or "horns\\carhornamb1"
+      T.log("loading '%s'", name)
+      T.log("RESULT load '%s': %s", name, tostring(hornSnd:Load(name, 0)))
+    end },
+  { at = 90, run = function(T) T.log("PlayOnce(1, -1)"); hornSnd:PlayOnce(1.0, -1); T.log("RESULT played, IsPlaying %s", tostring(hornSnd.IsPlaying)) end },
+  { at = 150, run = function(T) T.log("RESULT still alive 1 s later, IsPlaying %s", tostring(hornSnd.IsPlaying)) end },
+  { at = 160, done = true },
+}
+
 -- with the audio-unregister fix
-scenarios.fix_same       = swapScenario({ to = "same", fix = true })
+scenarios.fix_same      = swapScenario({ to = "same", fix = true })
 scenarios.fix_other       = swapScenario({ to = OTHER_CAR, fix = true })
 scenarios.fix_manual      = swapScenario({ to = OTHER_CAR, at = 3600, ped = true, hide = true, fix = true })
 

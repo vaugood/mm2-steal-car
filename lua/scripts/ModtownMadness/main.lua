@@ -26,6 +26,7 @@ M.info = {
 }
 
 local cfg = require("scripts/ModtownMadness/config")
+local reactions = require("scripts/ModtownMadness/reactions")
 
 -------------------------------------------------------------------------------
 -- state
@@ -414,7 +415,7 @@ local function forEachCarNear(pos, radius, fn)
     if amb ~= nil and amb.Instance.Flags ~= 0 then  -- skip hidden ones
       local m = amb:GetMatrix()
       if m:GetRow(3):Dist(pos) < radius then
-        fn("traffic #" .. i, m, amb.Speed, amb.FrontBumperDistance, amb.BackBumperDistance,
+        fn("traffic #" .. i, m, reactions.speedOf(i, amb), amb.FrontBumperDistance, amb.BackBumperDistance,
            math.max(amb.LSideDistance, amb.RSideDistance))
       end
     end
@@ -751,6 +752,8 @@ local function onUpdate()
   end
 
   updateWanted(dt)
+  -- traffic yields to the pedestrian (moves the cars from its own node)
+  reactions.setPlayer(onFoot and pedPos or nil)
 
   if onFoot then
     if action then
@@ -782,6 +785,9 @@ local function onStateBegin()
   virtualInput = nil
   action, health, wasted = nil, cfg.maxHealth, false
   wanted, calmFor, bustedFor, chaseTime, recruitIn, copsCooling, copRange = 0, 0, 0, 0, 0, {}, {}
+  reactions.init(cfg, log)
+  reactions.reset()
+  reactions.attach()
 end
 
 local function onReset()
@@ -815,6 +821,7 @@ M.api = {
   isInAir = function() return air ~= nil end,
   wantedStats = function() return wantedStats end,
   canJump = function() return canJump() end,
+  reactions = reactions, -- tests: heldCars(), stats(), isHeld(i)
   getPedVariant = function() return ped and pedProp(ped, "Variant"), ped and pedProp(ped, "VariantCount") end,
 }
 
