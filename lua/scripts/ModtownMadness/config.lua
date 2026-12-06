@@ -74,6 +74,7 @@ return {
   respawnMinSegment = 8.0, -- m; ignore sidewalk segments shorter than this (corners)
   respawnMaxSlope = 0.12, -- rise per metre; steeper pavements are skipped (a parked car holds
                           -- even on 0.35, parked_hill; this keeps the upright drop onto the kerb gentle)
+  respawnMaxKerbGap = 15.0, -- m; lane-to-sidewalk gaps above this are bad map data (seen: 100 m)
   respawnJunctionClear = 20.0, -- m; keep this far from the junctions at a road's ends
   respawnFallbackDistance = 80, -- m; cities without spots: nearest pavement this far off
   -- per city (level name): anchors {x, z, label}; the nearest one of the

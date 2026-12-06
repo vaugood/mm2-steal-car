@@ -2581,6 +2581,43 @@ scenarios.hook_probe = {
 
 -- with the audio-unregister fix
 -- respawn_probe: city layout for picking respawn spots
+-- respawn_spots: every respawn anchor of the city (and a few fallback
+-- points) must give a spot with the car at the kerb, near the ped.
+-- (A bad AI-map segment by sf's police anchor at -41.7, 25.4 once put the
+-- car 62 m from the respawned ped.)
+scenarios.respawn_spots = {
+  { at = 60, run = function(T)
+      local api = onfootApi()
+      -- to=nogap: the control, without the lane-sidewalk gap limit
+      if os.getenv("MODTOWN_TEST_TO") == "nogap" then modCfg.respawnMaxKerbGap = 1e9 end
+      local spots = modCfg.respawnSpots[string.lower(Level.Name)] or {}
+      local checks = {}
+      for kind, list in pairs({ hospital = spots.hospital or {}, police = spots.police or {} }) do
+        for _, a in ipairs(list) do
+          table.insert(checks, { kind = kind == "police" and "busted" or "wasted", here = Vector3(a[1], 0, a[2]) })
+        end
+      end
+      for _, p in ipairs({ { 0, 0 }, { -500, -500 }, { 200, 200 }, { -1000, 500 } }) do
+        table.insert(checks, { kind = "busted", here = Vector3(p[1], 0, p[2]) })
+      end
+      local bad = 0
+      for _, c in ipairs(checks) do
+        local s = api.respawnSpotFor(c.kind, c.here)
+        if s == nil then
+          T.log("%s from %s: no spot", c.kind, T.vecStr(c.here))
+        else
+          local walk = s.walk + s.fwd * modCfg.respawnPedAhead
+          local d = math.sqrt((walk.x - s.kerb.x) ^ 2 + (walk.z - s.kerb.z) ^ 2)
+          T.log("%s from %s: walk %s, car-ped %.1f m, lane-sidewalk %.1f m", c.kind, T.vecStr(c.here),
+                T.vecStr(s.walk), d, s.gap or -1)
+          if d > 10 then bad = bad + 1; T.log("RESULT FAIL car %.1f m from the ped (%s from %s)", d, c.kind, T.vecStr(c.here)) end
+        end
+      end
+      T.log("RESULT ok %d respawn spots checked, %d bad", #checks, bad)
+    end },
+  { at = 90, done = true },
+}
+
 scenarios.respawn_probe = {
   { at = 60, run = function(T)
       T.log("city '%s' vehicle '%s' car '%s'", tostring(MMSTATE.CityName), tostring(MMSTATE.VehicleName),

@@ -1057,7 +1057,10 @@ local function sidewalkSpot(anchor, avoid, minDist)
               -- not at a junction (they're at the path's ends)
               -- not too steep: the car is placed upright and drops onto the kerb
               -- (once down, its brakes hold it even on SF's steepest hills)
+              -- and a sane gap between the lane and the sidewalk line (one AI-map
+              -- segment in sf has 100 m: the car ended up 62 m from you)
               if flatDist(a, b) > cfg.respawnMinSegment
+                 and flatDist(lane, walk) < cfg.respawnMaxKerbGap
                  and math.abs(b.y - a.y) / flatDist(a, b) < cfg.respawnMaxSlope
                  and flatDist(walk, path:GetCenterVertex(0)) > cfg.respawnJunctionClear
                  and flatDist(walk, path:GetCenterVertex(n - 1)) > cfg.respawnJunctionClear then
@@ -1292,6 +1295,8 @@ M.api = {
   getParkedCars = function() return parked end,
   -- tests: turn the on-foot player to face a world heading (radians)
   setHeading = function(h) heading = h end,
+  -- tests: where a respawn of `kind` from `here` would go (no side effects)
+  respawnSpotFor = function(kind, here) return pickRespawnSpot(kind, here) end,
 }
 
 M.onUpdate = onUpdate
