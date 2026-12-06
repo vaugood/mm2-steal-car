@@ -87,6 +87,9 @@ Several take a parameter through `to=` in a batch run (e.g.
 | `parked_menu [to=none]` | leave a car parked, end the game to the menu, quit from there (level teardown with Lua-built cars) |
 | `onfoot_hit` | get hit by a traffic car (health, knock-down), then dive with the real key |
 | `onfoot_jump` | standing and running jumps with real keys: peak height, distance, landing (needs the modtown hook) |
+| `traffic_yield [to=off]` | stand in a traffic car's lane (real E, real keys to walk off), watched from above: it brakes, stops short, "honks", drives on; `to=off` is the control (it drives through you) |
+| `react_probe` | holding a traffic car by writing its live matrix (the AI rebuilds it every frame) |
+| `horn_probe [to=wave]` | loading/playing a wave with `AudSoundBase` (the 22k horn froze the game) |
 | `ped_variety` | get out four times: a new random ped and outfit each time, with screenshots |
 | `ped_visible` | screenshots of the third- and first-person views |
 | `cam_height`, `cam_polar` | camera experiments (the free camera's 10 m floor; the orbit camera) |

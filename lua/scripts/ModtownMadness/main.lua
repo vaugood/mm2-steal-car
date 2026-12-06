@@ -26,6 +26,7 @@ M.info = {
 }
 
 local cfg = require("scripts/ModtownMadness/config")
+local reactions = require("scripts/ModtownMadness/reactions")
 
 -------------------------------------------------------------------------------
 -- state
@@ -415,7 +416,7 @@ local function forEachCarNear(pos, radius, fn)
     if amb ~= nil and amb.Instance.Flags ~= 0 then  -- skip hidden ones
       local m = amb:GetMatrix()
       if m:GetRow(3):Dist(pos) < radius then
-        fn("traffic #" .. i, m, amb.Speed, amb.FrontBumperDistance, amb.BackBumperDistance,
+        fn("traffic #" .. i, m, reactions.speedOf(i, amb), amb.FrontBumperDistance, amb.BackBumperDistance,
            math.max(amb.LSideDistance, amb.RSideDistance))
       end
     end
@@ -1029,6 +1030,8 @@ local function onUpdate()
 
   updateWanted(dt)
   if #parked > 0 then updateParkedCars(playerPosition()) end
+  -- traffic yields to the pedestrian (moves the cars from its own node)
+  reactions.setPlayer(onFoot and pedPos or nil)
 
   if onFoot then
     if action then
@@ -1062,6 +1065,9 @@ local function onStateBegin()
   wanted, calmFor, bustedFor, chaseTime, recruitIn, copsCooling, copRange = 0, 0, 0, 0, 0, {}, {}
   -- stand-ins of the previous level are gone with it (kept alive, unused)
   parked, parkedPool, playerBasename = {}, {}, nil
+  reactions.init(cfg, log)
+  reactions.reset()
+  reactions.attach()
 end
 
 -- Take the cars left behind out of the level's rooms before it is torn down,
@@ -1106,6 +1112,7 @@ M.api = {
   isInAir = function() return air ~= nil end,
   wantedStats = function() return wantedStats end,
   canJump = function() return canJump() end,
+  reactions = reactions, -- tests: heldCars(), stats(), isHeld(i)
   getPedVariant = function() return ped and pedProp(ped, "Variant"), ped and pedProp(ped, "VariantCount") end,
   -- cars left behind: list of { car = vehCar, basename = ..., variant = ... }
   getParkedCars = function() return parked end,

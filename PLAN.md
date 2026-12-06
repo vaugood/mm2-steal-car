@@ -124,6 +124,10 @@ Working:
   respawn on foot with no car: MM2 always has a player car and Lua can't
   despawn it, so it has to be somewhere; parking a fresh copy of your own
   car next to you is the honest version of that.
+- Traffic notices you on foot (`reactions.lua`): a car with you in its
+  lane brakes, stops a few metres short, waits ("honks", silently, after a
+  second), and drives on once you're out of the way; cars behind it queue
+  (untested). Step out too late and it can't stop in time.
 
 Not yet:
 
@@ -139,8 +143,19 @@ Not yet:
   car up to 24 m/s, which resets the bust timer (seen in `respawn_busted`,
   1 of 3 runs never busted). `wanted_busted` can't tell a bust from an
   escape.
-- Traffic and pedestrians don't react to the player on foot; get-in/out is
-  instant (no transitions).
+- Pedestrians don't react to the player on foot (they still dodge the
+  player's car, stock behaviour): the hook gives Lua no way to move them or
+  play their animations (`docs/lua-api-notes.md`, "Traffic and pedestrian
+  reactions"). Needs C++ bindings: `aiPedestrian::AvoidPlayer` or its
+  matrix/animation state. Ideas once possible: peds brace (ANTIC) or dive
+  from a car driven onto the pavement by the on-foot player's stolen car
+  (stock already), scatter while you're wanted, shout when you bump them.
+- Traffic yields by replaying its AI's path with a lag (Lua can't brake
+  it): after a long wait it drives on a little faster than traffic and
+  jumps to its AI once 120 m from you. Its honk is silent (playing the horn
+  wave from Lua froze the game). Hook bindings for
+  `aiVehicleSpline::SetSpeed`/`PlayHorn` would make both real.
+- Get-in/out is instant (no transitions).
 - Traffic car handling is a first pass (scaled from one sports car).
 
 After the first release, keep iterating on any area above, or add new ones

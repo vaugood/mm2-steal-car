@@ -70,6 +70,28 @@ return {
       police   = { { -651.3, -737.6, "police" }, { -41.7, 25.4, "police" }, { -1312.0, 48.2, "police" } },
     },
   },
+  -- traffic reacting to you on foot (reactions.lua): cars brake for you in
+  -- their lane, wait, honk, and drive on when you're out of the way
+  trafficYields = true,
+  yieldScanRadius = 70.0, -- m; traffic this close to you is checked
+  yieldLookAhead = 55.0,  -- m ahead of a car's centre it looks for you
+  yieldPedRadius = 0.6,   -- m; your width, added to the car's lane width
+  yieldStopGap = 2.5,     -- m between its bumper and you when it stops
+  yieldQueueGap = 2.0,    -- m between queued cars
+  yieldDecel = 4.5,       -- m/s^2; how hard it plans to brake
+  yieldMaxDecel = 9.0,    -- m/s^2; hardest it can brake (step out late: it hits you)
+  yieldAccel = 3.0,       -- m/s^2; pulling away again
+  -- afterwards it drives on as its AI drove, a little faster to catch up:
+  yieldCatchUpBoost = 0.4, -- at most this much faster (0.4 = 40 %)...
+  yieldCatchUpDist = 60.0, -- ...when this many m behind its AI (less when closer)
+  yieldCatchUpMin = 0.7,  -- m/s extra, so the last metres close too
+  yieldReleaseLag = 0.3,  -- m; this close to its AI it's let go
+  yieldLetGoDistance = 120.0, -- m from you, driving: let go (jumps to its AI)
+  yieldMaxLag = 300.0,    -- m; held back further than this it jumps ahead
+  yieldJump = 15.0,       -- m in one frame: the game moved it (recycled)
+  -- (honks are silent for now: no safe way to play the horn from Lua)
+  yieldHonkDelay = 1.0,   -- s stopped for you before it honks...
+  yieldHonkRepeat = 3.5,  -- s ...and again every so often
 
   -- third-person camera
   camDistance = 4.5,      -- m behind the pedestrian
