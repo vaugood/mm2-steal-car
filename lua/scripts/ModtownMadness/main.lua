@@ -129,7 +129,7 @@ end
 -- seen at 4 fps. Lua has no event-based key input to fall back on
 -- (docs/lua-api-notes.md, "Input"). What the mod can do:
 --   * with a hook that counts key-down messages (ioKeyboard.GetKeyPressCount,
---     proposed for the modtown hook), use that: it sees every press;
+--     in the modtown hook), use that: it sees every press;
 --   * otherwise make its own edge from GetKey, sampled every frame whatever
 --     state we're in (respawning, in the air, knocked down), so a held key
 --     never repeats and a press isn't lost to a frame the mod skipped.

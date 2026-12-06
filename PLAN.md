@@ -129,6 +129,9 @@ Working:
   getting closer is re-sent. `wanted_busted`/`respawn_busted`: busted in
   14/14 runs (sf + London), 2.0 s after the first cop arrives (was 10/14,
   10-22 s after arrival).
+- E / jump / dive taps aren't lost in long frames: the modtown hook counts
+  key-down window messages (`ioKeyboard.GetKeyPressCount`) and the mod
+  uses that (`e_hammer to=20_slow`: 20 of 20 taps at 4 fps, was 0-4).
 - Cops box you in instead of ramming, and chase you on foot (modtown hook:
   `aiPoliceOfficer` `SetSpeedCap` / `SetChaseTarget`, config `copsBrake`,
   `copsChaseOnFoot`, `copBrake*`, `copStop*`). While you're on foot or

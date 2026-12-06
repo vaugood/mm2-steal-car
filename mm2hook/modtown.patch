@@ -53,6 +53,32 @@ index 3203eef..7947591 100644
      static void Install();
  };
 \ No newline at end of file
+diff --git a/src/handlers/feature_handlers/gfxPipelineHandler.cpp b/src/handlers/feature_handlers/gfxPipelineHandler.cpp
+index 56310e3..4c16a06 100644
+--- a/src/handlers/feature_handlers/gfxPipelineHandler.cpp
++++ b/src/handlers/feature_handlers/gfxPipelineHandler.cpp
+@@ -4,6 +4,7 @@
+ #include <imgui\impl\imgui_impl_win32.h>
+ 
+ #include <modules\gfx\stats.h>
++#include <modules\input\keyboard.h>
+ 
+ using namespace MM2;
+ 
+@@ -53,6 +54,13 @@ LRESULT APIENTRY gfxPipelineHandler::gfxWindowProc(HWND hWnd, UINT uMsg, WPARAM
+             return 0;
+     } break;
+ 
++    case WM_KEYDOWN:
++    case WM_SYSKEYDOWN:
++    {
++        // modtown: count presses for ioKeyboard.GetKeyPressCount
++        ioKeyboard::CountKeyDownMessage(lParam);
++    } break;
++
+     case WM_KEYUP:
+     case WM_SYSKEYUP:
+     {
 diff --git a/src/modules/ai/aiPedestrian.cpp b/src/modules/ai/aiPedestrian.cpp
 index df320ff..30ef045 100644
 --- a/src/modules/ai/aiPedestrian.cpp
@@ -510,6 +536,52 @@ index 3fa2287..d742442 100644
 +
          //lua
          static void BindLua(LuaState L);
+     };
+diff --git a/src/modules/input/keyboard.h b/src/modules/input/keyboard.h
+index 634e42e..1037fd7 100644
+--- a/src/modules/input/keyboard.h
++++ b/src/modules/input/keyboard.h
+@@ -54,6 +54,33 @@ namespace MM2
+             return ((getKeyState(false, keycode) ^ getKeyState(true, keycode)) & getKeyState(!getActiveFlag(), keycode)) != 0;
+         }
+ 
++        // modtown: key-down messages counted by the window procedure
++        // (gfxPipelineHandler::gfxWindowProc), indexed by DIK code. ioKeyboard
++        // is a once-a-frame DirectInput snapshot, so a press whose down and up
++        // both land inside one frame is never seen there; this sees every one.
++        static unsigned int* PressCounts()
++        {
++            static unsigned int counts[256] = {};
++            return counts;
++        }
++
++        // WM_KEYDOWN / WM_SYSKEYDOWN: count it unless it's an auto-repeat
++        // (lParam bit 30). DIK code = scan code (bits 16-23), +0x80 if extended (bit 24).
++        static void CountKeyDownMessage(LPARAM lParam)
++        {
++            if (lParam & (1 << 30)) return;
++            int dik = (lParam >> 16) & 0xFF;
++            if (lParam & (1 << 24)) dik |= 0x80;
++            PressCounts()[dik]++;
++        }
++
++        // monotonic count of presses of `keycode` (DIK) since the game started
++        static int GetKeyPressCount(int keycode)
++        {
++            if (keycode < 0 || keycode > 255) return 0;
++            return static_cast<int>(PressCounts()[keycode]);
++        }
++
+         static int GetBufferedInput(char* outKeyArray, int count)
+         {
+             return hook::StaticThunk<0x4BAC20>::Call<int>(outKeyArray, count);
+@@ -65,6 +92,7 @@ namespace MM2
+                 .addStaticFunction("GetKey", &GetKey)
+                 .addStaticFunction("GetKeyDown", &GetKeyDown)
+                 .addStaticFunction("GetKeyUp", &GetKeyUp)
++                .addStaticFunction("GetKeyPressCount", &GetKeyPressCount) // modtown
+                 .endClass();
+         }
      };
 diff --git a/src/modules/ped/pedanim.h b/src/modules/ped/pedanim.h
 index 63d29e6..340e483 100644
