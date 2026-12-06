@@ -160,6 +160,24 @@ if ($CaptureOnly) {
       elseif ($stalled) { $killed = "autotest log silent for $StallSec s (game frozen?)" }
       elseif (((Get-Date) - $start).TotalSeconds -ge $TimeoutSec) { $killed = "timeout after $TimeoutSec s" }
       if ($killed) {
+        # The game's front window at the kill: the hook's crash box ("Guru
+        # Meditation", with the registers and stack) keeps the game
+        # responding while it stands still, so a crash looks like a freeze.
+        # Saved with the run's shots (only that window, not the desktop).
+        try {
+          $p.Refresh()
+          Note "window title at the kill: '$($p.MainWindowTitle)'"
+          if (-not ('ModtownKillWin' -as [type])) {
+            Add-Type 'using System; using System.Runtime.InteropServices; public static class ModtownKillWin { [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; } [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r); }'
+          }
+          $wr = New-Object ModtownKillWin+RECT
+          [void][ModtownKillWin]::GetWindowRect($p.MainWindowHandle, [ref]$wr)
+          $bmp = New-Object Drawing.Bitmap ([Math]::Max(1, $wr.Right - $wr.Left)), ([Math]::Max(1, $wr.Bottom - $wr.Top))
+          $g = [Drawing.Graphics]::FromImage($bmp)
+          $g.CopyFromScreen($wr.Left, $wr.Top, 0, 0, $bmp.Size)
+          $bmp.Save((Join-Path $game 'modtown_shot_at_kill.png'), [Drawing.Imaging.ImageFormat]::Png)
+          $g.Dispose(); $bmp.Dispose()
+        } catch { Note "screen capture at the kill failed: $($_.Exception.Message)" }
         Note "killing game: $killed"
         Stop-Process -Id $p.Id -Force
         [void]$p.WaitForExit(10000)

@@ -121,6 +121,31 @@ return {
   yieldHonkDelay = 1.0,   -- s stopped for you before it honks...
   yieldHonkRepeat = 3.5,  -- s ...and again every so often
 
+  -- pedestrians dodging you (peddodge.lua; needs the modtown hook): sprint
+  -- at a pedestrian and it dives aside with its stock dive, or braces first
+  -- if it was standing. (They dodge your car by themselves: stock AI.)
+  pedDodge = true,
+  pedDodgeMinSpeed = 4.0,   -- m/s; you must be running at least this fast (walking is 1.5-2)
+  pedDodgeWarnTime = 1.0,   -- s; a ped you'd reach within this reacts...
+  pedDodgeWidth = 1.1,      -- m; ...if it's this close to your line
+  pedDodgeScanInterval = 0.1, -- s between scans while you sprint
+  pedDodgeCooldown = 6.0,   -- s before the same ped reacts again
+  pedDodgeWallCheck = 3.0,  -- m; it won't dive into a wall this close (other side, or just brace)
+  pedDodgeBraceTime = 1.5,  -- s a standing ped may brace before it dives
+  pedDodgeStuckTime = 8.0,  -- s; still in a dive/brace sequence after this: stood up
+  pedDodgeRecycleJump = 10.0, -- m in one frame: the game recycled that ped
+  pedDodgeShout = true,     -- they shout (their own avoidance reaction)
+  -- the same for your car, on top of the stock AI (off: the stock peds
+  -- already run or back away from the player's car, 3 of 3 in ped_dodge_car)
+  pedDodgeCars = false,
+  -- cops chasing you: the stock peds don't watch them, so they dive for them
+  pedDodgeCops = true,
+  pedDodgeCopRange = 150.0, -- m from you; chasing cops farther off are ignored
+  -- cars (yours with pedDodgeCars, chasing cops):
+  pedDodgeCarMinSpeed = 8.0, -- m/s
+  pedDodgeCarWarnTime = 1.0, -- s ahead
+  pedDodgeCarWidth = 2.0,    -- m from the car's line
+
   -- third-person camera
   camDistance = 4.5,      -- m behind the pedestrian
   camHeight = 2.0,        -- m above the feet

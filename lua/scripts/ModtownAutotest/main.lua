@@ -2821,6 +2821,439 @@ scenarios.hook_probe = {
   { at = 1010, done = true },
 }
 
+-------------------------------------------------------------------------------
+-- Pedestrians getting out of the way (peddodge.lua)
+-------------------------------------------------------------------------------
+local PD_SEQS = { "STAND", "STAND2", "STAND_WALK", "WALK", "WALK_STAND", "RUN", "RUN_WALK", "BACKUP", "BACKUP_WALK",
+  "STAND_ANTIC", "ANTIC", "ANTIC2", "ANTIC_WALK", "WALK_ANTIC", "WALK_LDIVE", "WALK_RDIVE", "ANTIC_LDIVE",
+  "ANTIC_RDIVE", "LDIVE", "RDIVE", "LDIVE_GROUNDL", "RDIVE_GROUNDR", "GROUND_STANDL", "GROUND_STANDL2",
+  "GROUND_STANDR", "GROUND_STANDR2" }
+local PD_REACTING = { STAND_ANTIC = true, ANTIC = true, WALK_ANTIC = true, WALK_LDIVE = true, WALK_RDIVE = true,
+  ANTIC_LDIVE = true, ANTIC_RDIVE = true, LDIVE = true, RDIVE = true, LDIVE_GROUNDL = true, RDIVE_GROUNDR = true,
+  GROUND_STANDL = true, GROUND_STANDL2 = true, GROUND_STANDR = true, GROUND_STANDR2 = true }
+local PD_UPRIGHT = { STAND = true, STAND2 = true, STAND_WALK = true, WALK = true, WALK_STAND = true, RUN = true,
+  ANTIC_WALK = true, RUN_WALK = true }
+local function pdSeqName(anim, state)
+  for _, n in ipairs(PD_SEQS) do
+    if anim:LookupSequence(n) == state then return n end
+  end
+  return "#" .. tostring(state)
+end
+local function pdGround(p)
+  local hit = PHYS:Collide(p + Vector3(0, 3, 0), p - Vector3(0, 6, 0))
+  return hit and hit.Point.y or nil
+end
+local function pdFlat(a, b) local dx, dz = a.x - b.x, a.z - b.z; return math.sqrt(dx * dx + dz * dz) end
+
+-- A walking (or, with `seqs`, e.g. standing) pedestrian with `ahead` m of
+-- clear, level ground in front of it and `behind` m behind, away from the
+-- player's car; nearest to `from`.
+local function pdFindPed(from, ahead, behind, used, seqs)
+  local carPos = Player.Car:GetICS():GetPosition()
+  local up = Vector3(0, 1.0, 0)
+  local best
+  seqs = seqs or { WALK = true }
+  for i = 0, AIMAP.NumPedestrians - 1 do
+    local ped = AIMAP:Pedestrian(i)
+    if ped and ped.State == 0 and not used[i] then
+      local anim = ped.Instance.AnimationInstance
+      if seqs[pdSeqName(anim, anim.State)] then
+        local p = ped.Position
+        local d = pdFlat(p, from)
+        local fx, fz = math.sin(ped.Heading), math.cos(ped.Heading)
+        local spot = Vector3(p.x + fx * ahead, p.y, p.z + fz * ahead)
+        local beyond = Vector3(p.x - fx * behind, p.y, p.z - fz * behind)
+        if d < 160 and (not best or d < best.d) and pdFlat(p, carPos) > 15 and pdFlat(spot, carPos) > 15 then
+          local g = pdGround(spot)
+          if g and math.abs(g - p.y) < 1.0 and not PHYS:Collide(spot + up, p + up)
+             and not PHYS:Collide(p + up, beyond + up) then
+            best = { i = i, ped = ped, d = d, p = p, fwd = Vector3(fx, 0, fz), spot = Vector3(spot.x, g, spot.z) }
+          end
+        end
+      end
+    end
+  end
+  return best
+end
+
+-- ped_dodge [to=off]: sprint at pedestrians with real keys (E to get out,
+-- then UP + SPACE). Each of PD_TRIES tries puts the player 13 m in front of
+-- a different walking ped, facing it, watched from the side by the free
+-- camera; the player sprints 2.6 s, straight through where the ped was.
+-- Checks per try: the ped reacted (brace/dive sequence), how far from the
+-- player, that it got up and walked or stood again, the largest step it
+-- made in one frame (a snap or teleport would show), the closest the
+-- player got to it. Summary: frame times, the module's scan cost and its
+-- stuck count. FAILs unless at least 4 of 6 peds reacted with nothing
+-- stuck or snapping; to=off (feature off, the control) FAILs if any did.
+-- Shots pd<n>_start, pd<n>_react, pd<n>_dive, pd<n>_down, pd<n>_after.
+local PD_TRIES = 6
+local PD_START = 13.0
+local pd = nil
+local function pdTry(T, api)
+  local now = os.clock()
+  local t = pd.cur
+  local ped = t.ped
+  local p = ped.Position
+  local anim = ped.Instance.AnimationInstance
+  local name = pdSeqName(anim, anim.State)
+  local me = api.getPosition()
+  -- a snap or teleport shows as a burst of speed (walk 1.5, dive 4-8 m/s,
+  -- measured over >= 0.1 s, since single frames' clock times jitter
+  if t.lastP and pdFlat(p, t.lastP) > 10 then t.recycled = true end
+  if not t.lastT or now - t.lastT >= 0.1 then
+    local stepSpeed = t.lastT and pdFlat(p, t.lastP) / (now - t.lastT) or 0
+    t.lastP, t.lastT = p, now
+    -- only while our reaction plays (a ped's own stock RUN can be fast)
+    local reacting = t.reactedAt and (not t.upAt or now - t.upAt < 0.5)
+    if reacting and not t.recycled and stepSpeed > t.maxStep then t.maxStep = stepSpeed end
+  end
+  local dist = pdFlat(p, me)
+  if dist < t.closest then t.closest = dist end
+  if name ~= t.lastName then
+    T.log("try %d: ped #%d %s -> %s at %s, you %.1f m away (%s)", pd.n, t.i, t.lastName, name, T.vecStr(p), dist,
+          api.isRunning() and "running" or "not running")
+    t.lastName = name
+  end
+  if PD_REACTING[name] and not t.reactedAt then
+    t.reactedAt, t.reactedName, t.reactDist, t.reactFrom = now, name, dist, p
+    T.log("SHOT pd%d_react", pd.n)
+  end
+  if t.reactedAt then
+    local since = now - t.reactedAt
+    if since > 0.4 and not t.shotDive then t.shotDive = true; T.log("SHOT pd%d_dive", pd.n) end
+    if since > 1.1 and not t.shotDown then t.shotDown = true; T.log("SHOT pd%d_down", pd.n) end
+    if PD_UPRIGHT[name] and since > 0.3 and not t.upAt then
+      t.upAt, t.upName = now, name
+    end
+  end
+  local age = now - t.t0
+  if t.phase == "run" and age > 2.6 then
+    T.log("KEYS release")
+    t.phase = "watch"
+    t.runEnd = me
+  end
+  local doneWatching = t.phase == "watch" and ((t.upAt and now - t.upAt > 0.8) or age > 8.0 or t.recycled)
+  if doneWatching then
+    T.log("SHOT pd%d_after", pd.n)
+    -- how far the ped ended up from the line you ran along
+    local a, b = t.start, t.runEnd
+    local dx, dz = b.x - a.x, b.z - a.z
+    local len = math.max(0.01, math.sqrt(dx * dx + dz * dz))
+    local off = math.abs((p.x - a.x) * dz - (p.z - a.z) * dx) / len
+    local verdict
+    if t.recycled then verdict = "recycled"
+    elseif not t.reactedAt then verdict = "no reaction"
+    elseif not t.upAt then verdict = "STUCK"
+    else verdict = string.format("%s at %.1f m, up again (%s) after %.1f s", t.reactedName, t.reactDist, t.upName,
+                                  t.upAt - t.reactedAt) end
+    T.log("RESULT try %d: ped #%d %s; fastest it moved %.1f m/s; closest %.1f m; %.1f m off your line at the end; you ran %.1f m",
+          pd.n, t.i, verdict, t.maxStep, t.closest, off, len)
+    table.insert(pd.results, { reacted = t.reactedAt ~= nil, up = t.upAt ~= nil, recycled = t.recycled,
+                               maxStep = t.maxStep, name = t.reactedName })
+    pd.cur = nil
+    pd.next = now + 0.6
+  end
+end
+
+scenarios.ped_dodge = {
+  { at = 30, run = function(T)
+      placeOnOpenRoad(T)
+      local off = os.getenv("MODTOWN_TEST_TO") == "off"
+      modCfg.pedDodge = not off
+      pd = { phase = "exit", t = os.clock(), taps = 1, n = 0, results = {}, used = {}, off = off,
+             stand = os.getenv("MODTOWN_TEST_TO") == "stand",
+             frames = 0, dtSum = 0, dtMax = 0, slow = 0 }
+      T.log("ped_dodge: feature %s, %d peds in the city now", off and "OFF (control)" or "on", AIMAP.NumPedestrians)
+      onfootApi().peddodge.trace = function(fmt, ...) T.log("TRACE " .. fmt, ...) end
+    end },
+  { at = 60, run = function(T) T.log("KEYS tap E") end },
+  { from = 61, to = 1e9, each = function(T, f)
+      if not pd then return end
+      local api, now = onfootApi(), os.clock()
+      if pd.lastClock and pd.n > 0 then
+        local dt = now - pd.lastClock
+        pd.frames, pd.dtSum = pd.frames + 1, pd.dtSum + dt
+        if dt > pd.dtMax then pd.dtMax = dt end
+        if dt > 0.05 then pd.slow = pd.slow + 1 end
+      end
+      pd.lastClock = now
+      if pd.phase == "exit" then
+        if now - pd.t < 2.0 then return end
+        if api.isOnFoot() then
+          T.log("E got the player out (tap %d)", pd.taps)
+        elseif pd.taps < 2 then
+          pd.taps, pd.t = 2, now
+          T.log("first E tap ignored (still driving); tapping again")
+          T.log("KEYS tap E")
+          return
+        else
+          T.log("second E tap ignored too; exitCar via API: %s", tostring(api.exitCar()))
+        end
+        T.log("dodge module supported: %s", tostring(api.peddodge.supported()))
+        api.setCameraOverride(true)
+        pd.phase, pd.next = "tries", now
+        return
+      end
+      if pd.cur then pdTry(T, api); return end
+      if now < pd.next then return end
+      if pd.n >= (pd.limit or PD_TRIES) then
+        local reacted, stuck, snapped, counted = 0, 0, 0, 0
+        for _, r in ipairs(pd.results) do
+          if not r.recycled then
+            counted = counted + 1
+            if r.reacted then reacted = reacted + 1 end
+            if r.reacted and not r.up then stuck = stuck + 1 end
+            if r.maxStep > 16 then snapped = snapped + 1 end
+          end
+        end
+        local s = api.peddodge.stats()
+        T.log("RESULT module: dives %d, braces %d (then dived %d, overridden %d), wall-saved %d, finished %d, stuck %d, recycled %d, longest %.1f s; %d scans of %.0f peds avg, %.2f ms avg, %.2f ms max (one reaction at most %.2f ms)",
+              s.dives, s.braces, s.braceDives, s.overridden, s.walled, s.finished, s.stuck, s.recycled, s.longestDive, s.scans,
+              s.scans > 0 and s.scanned / s.scans or 0, s.scans > 0 and s.scanTime / s.scans * 1000 or 0, s.maxScanTime * 1000, s.maxReactTime * 1000)
+        T.log("RESULT frames: %d, avg %.1f ms, max %.1f ms, %d over 50 ms; %d peds in the city",
+              pd.frames, pd.frames > 0 and pd.dtSum / pd.frames * 1000 or 0, pd.dtMax * 1000, pd.slow, AIMAP.NumPedestrians)
+        T.log("RESULT %d of %d peds reacted (%d recycled mid-try), %d stuck, %d snapped", reacted, counted,
+              #pd.results - counted, stuck, snapped)
+        if pd.off then
+          if reacted > 0 then T.log("RESULT FAIL control: %d peds reacted with the feature off", reacted)
+          else T.log("RESULT ok control: no ped reacted with the feature off") end
+        elseif counted < (pd.stand and 2 or 4) then T.log("RESULT FAIL only %d usable tries", counted)
+        elseif reacted < math.min(counted, pd.stand and 2 or 4) then T.log("RESULT FAIL only %d of %d peds got out of the way", reacted, counted)
+        elseif stuck > 0 or s.stuck > 0 then T.log("RESULT FAIL %d peds stuck mid-animation (module %d)", stuck, s.stuck)
+        elseif snapped > 0 then T.log("RESULT FAIL %d peds moved faster than 16 m/s (snap or teleport)", snapped)
+        else T.log("RESULT ok %d of %d peds dived or braced and got up again", reacted, counted) end
+        pd = nil
+        T.quit()
+        return
+      end
+      -- the last two tries prefer a standing ped (it braces, then dives)
+      -- (to=stand: only standing ones)
+      local standing = { STAND = true, STAND2 = true, WALK_STAND = true }
+      local t = (pd.stand or pd.n >= PD_TRIES - 2) and pdFindPed(api.getPosition(), PD_START, 8.0, pd.used, standing)
+      if not pd.stand then t = t or pdFindPed(api.getPosition(), PD_START, 8.0, pd.used) end
+      if not t then
+        if pd.stand and pd.n >= 2 and now - pd.next > 20 then
+          pd.limit = pd.n  -- no more standing peds about: sum up what we have
+        elseif now - pd.next > (pd.stand and 40 or 15) then
+          T.log("RESULT FAIL no %s pedestrian with a clear run found", pd.stand and "standing" or "walking"); T.quit()
+        end
+        return
+      end
+      pd.n = pd.n + 1
+      pd.used[t.i] = true
+      local h = math.atan(-t.fwd.x, -t.fwd.z)
+      api.placePed(t.spot, h)
+      local mid = t.p + t.fwd * 4.0
+      local perp = Vector3(t.fwd.z, 0, -t.fwd.x)
+      aimFreecam(mid + perp * 9.0 + Vector3(0, 4.0, 0), mid + Vector3(0, 0.8, 0))
+      t.t0, t.phase, t.maxStep, t.closest, t.start = now, "run", 0, math.huge, t.spot
+      t.lastName = pdSeqName(t.ped.Instance.AnimationInstance, t.ped.Instance.AnimationInstance.State)
+      pd.cur = t
+      T.log("try %d: ped #%d at %s (%.0f m away) walking %s; you at %s, sprinting at it", pd.n, t.i, T.vecStr(t.p),
+            t.d, T.vecStr(t.fwd), T.vecStr(t.spot))
+      T.log("SHOT pd%d_start", pd.n)
+      T.log("KEYS down UP")
+      T.log("KEYS down SPACE")
+    end },
+}
+
+-- ped_dodge_cops [to=off]: 3 stars, sitting in the car, for 75 s (wanted
+-- again after each bust): cops race in at up to 60-90 m/s. Peds in a
+-- chasing cop's path should dive (pedDodgeCops; to=off is the control).
+-- Measurements, no verdict beyond "nothing stuck": dives for cops, peds the
+-- game marks hit (AI State 3), frame times. The first 4 cop dives are
+-- filmed from the side: shots pdk<n>_react, _dive, _down.
+local pdk = nil
+local function forEachCopNear(pos, fn)
+  for i = 0, AIMAP.NumPolice - 1 do
+    local cop = AIMAP:Police(i)
+    if cop and cop.Car and cop.InPursuit then
+      local ics = cop.Car:GetICS()
+      local v = ics.Velocity
+      fn(cop, pdFlat(ics:GetPosition(), pos), math.sqrt(v.x * v.x + v.z * v.z))
+    end
+  end
+end
+scenarios.ped_dodge_cops = {
+  { at = 30, run = function(T)
+      placeOnOpenRoad(T)
+      local off = os.getenv("MODTOWN_TEST_TO") == "off"
+      modCfg.pedDodgeCops = not off
+      modCfg.pedDodge = not off  -- control: the whole module off
+      pdk = { t0 = os.clock(), seen = 0, hits = 0, wasState = {}, shots = 0, busts = 0, frames = 0, dtSum = 0, dtMax = 0 }
+      T.log("ped_dodge_cops: dodging cops %s", off and "OFF (control)" or "on")
+      onfootApi().peddodge.trace = function(fmt, ...) T.log("TRACE " .. fmt, ...) end
+    end },
+  { from = 31, to = 1e9, each = function(T, f)
+      if not pdk then return end
+      local api, now = onfootApi(), os.clock()
+      if pdk.last then
+        local dt = now - pdk.last
+        pdk.frames, pdk.dtSum, pdk.dtMax = pdk.frames + 1, pdk.dtSum + dt, math.max(pdk.dtMax, dt)
+      end
+      pdk.last = now
+      if api.getWanted() == 0 and not api.respawnPending() and now - (pdk.raised or 0) > 5 then
+        if pdk.raised then pdk.busts = pdk.busts + 1 end
+        for _ = 1, 3 do api.raiseWanted("test") end
+        pdk.raised = now
+      end
+      if f % 3 == 0 then
+        for i = 0, AIMAP.NumPedestrians - 1 do
+          local ped = AIMAP:Pedestrian(i)
+          if ped then
+            local s = ped.State
+            if s == 3 and pdk.wasState[i] ~= 3 then
+              pdk.hits = pdk.hits + 1
+              local near, nd, nv = nil, math.huge, 0
+              forEachCopNear(ped.Position, function(cop, d, v) if d < nd then near, nd, nv = cop, d, v end end)
+              T.log("ped #%d hit (AI state 3, was %s) at %s; nearest chasing cop %s; your car %.1f m doing %.1f m/s",
+                    i, tostring(pdk.wasState[i]), T.vecStr(ped.Position),
+                    near and string.format("%.1f m doing %.1f m/s", nd, nv) or "none", pdFlat(ped.Position, T.carPos()),
+                    Player.Car.CarSim.Speed)
+            end
+            pdk.wasState[i] = s
+          end
+        end
+      end
+      local s = api.peddodge.stats()
+      local c = s.byKind.cop or 0
+      if c > pdk.seen then
+        pdk.seen = c
+        local d = s.lastDive
+        T.log("ped #%d %s %s for a cop at %s", d.index, d.phase == "dive" and "dives" or "braces",
+              d.side == "L" and "left" or "right", T.vecStr(d.from))
+        if pdk.shots < 4 and not pdk.follow then
+          pdk.shots = pdk.shots + 1
+          local h = d.from
+          pdk.follow = { i = d.index, t = now, n = pdk.shots,
+                         cam = h + Vector3(7, 5, 7), at = h + Vector3(0, 0.8, 0) }
+        end
+      end
+      local fo = pdk.follow
+      if fo then
+        aimFreecam(fo.cam, fo.at)
+        local age = now - fo.t
+        if age > 0.05 and not fo.s1 then fo.s1 = true; T.log("SHOT pdk%d_react", fo.n) end
+        if age > 0.5 and not fo.s2 then fo.s2 = true; T.log("SHOT pdk%d_dive", fo.n) end
+        if age > 1.2 and not fo.s3 then fo.s3 = true; T.log("SHOT pdk%d_down", fo.n) end
+        if age > 1.6 then pdk.follow = nil; Player.CamView:SetCam(Player.NearCam) end
+      end
+      if now - pdk.t0 > 75 then
+        local by = {}
+        for k, n in pairs(s.byKind) do by[#by + 1] = k .. " " .. n end
+        T.log("RESULT cops: %d reactions to cops (%s), %d peds hit, %d busts in 75 s; module stuck %d, finished %d, taken over by the AI %d, in a path but busy with the stock AI %d, scans %d at %.2f ms avg / %.2f ms max",
+              c, table.concat(by, ", "), pdk.hits, pdk.busts, s.stuck, s.finished, s.takenOver, s.busy, s.scans,
+              s.scans > 0 and s.scanTime / s.scans * 1000 or 0, s.maxScanTime * 1000)
+        T.log("RESULT frames: %d, avg %.1f ms, max %.1f ms", pdk.frames, pdk.frames > 0 and pdk.dtSum / pdk.frames * 1000 or 0,
+              pdk.dtMax * 1000)
+        if s.stuck > 0 then T.log("RESULT FAIL %d peds stuck mid-animation", s.stuck) end
+        pdk = nil
+        T.quit()
+      end
+    end },
+}
+
+-- ped_dodge_car: does the stock game already make peds dodge the player's
+-- car? Three times: the car is put 35 m in front of a walking ped, facing
+-- it, and driven at it with the real UP key (pedDodgeCars is off, so this
+-- is the stock AI). Logs the ped's AI State (1 anticipate, 2 avoid, 3 hit)
+-- and its sequences; shots pdc<n>_*.
+local pdc = nil
+scenarios.ped_dodge_car = {
+  { at = 30, run = function(T)
+      placeOnOpenRoad(T)
+      pdc = { n = 0, next = os.clock() + 1.0, used = {}, results = {},
+              conflict = os.getenv("MODTOWN_TEST_TO") == "conflict" }
+      T.log("ped_dodge_car: pedDodgeCars %s%s", tostring(modCfg.pedDodgeCars),
+            pdc.conflict and ", forcing our dive just before the stock reaction" or "")
+      onfootApi().peddodge.trace = function(fmt, ...) T.log("TRACE " .. fmt, ...) end
+    end },
+  { from = 31, to = 1e9, each = function(T, f)
+      if not pdc then return end
+      local now = os.clock()
+      local t = pdc.cur
+      if t then
+        local ped = t.ped
+        local p = ped.Position
+        local anim = ped.Instance.AnimationInstance
+        local name = pdSeqName(anim, anim.State)
+        local carPos = T.carPos()
+        local dist = pdFlat(p, carPos)
+        local speed = Player.Car.CarSim.Speed
+        local step = t.lastP and pdFlat(p, t.lastP) or 0
+        t.lastP = p
+        if step > 10 then t.recycled = true end
+        if not t.recycled and step > t.maxStep then t.maxStep = step end
+        if dist < t.closest then t.closest, t.closestSpeed = dist, speed end
+        if ped.State > t.maxState then t.maxState = ped.State end
+        -- to=conflict: our dive starts just before the stock AI notices the
+        -- car (~21 m), so its avoid logic takes over a ped mid-dive
+        if pdc.conflict and not t.forced and dist < 27 and ped.State == 0 then
+          t.forced = true
+          local d = Vector3(p.x - carPos.x, 0, p.z - carPos.z)
+          local len = math.max(0.01, math.sqrt(d.x * d.x + d.z * d.z))
+          T.log("car try %d: forcing our reaction on ped #%d at %.1f m: %s", pdc.n, t.i, dist,
+                tostring(onfootApi().peddodge.forceReact(t.i, 0.3, d.x / len, d.z / len)))
+        end
+        if name ~= t.lastName or ped.State ~= t.lastState then
+          T.log("car try %d: ped #%d state %d %s, car %.1f m away at %.1f m/s", pdc.n, t.i, ped.State, name, dist, speed)
+          t.lastName, t.lastState = name, ped.State
+          if PD_REACTING[name] then t.seqs[name] = true end
+        end
+        if ped.State > 0 and not t.reactedAt then
+          t.reactedAt, t.reactDist, t.reactSpeed = now, dist, speed
+          T.log("SHOT pdc%d_react", pdc.n)
+        end
+        if t.reactedAt and now - t.reactedAt > 0.5 and not t.shot2 then t.shot2 = true; T.log("SHOT pdc%d_dive", pdc.n) end
+        local age = now - t.t0
+        if age > 3.5 and not t.released then t.released = true; T.log("KEYS release") end
+        if age > 7 or t.recycled then
+          local seqs = {}
+          for k in pairs(t.seqs) do seqs[#seqs + 1] = k end
+          T.log("RESULT car try %d: ped #%d max AI state %d (%s), sequences %s; reacted %s; closest %.1f m at %.1f m/s; max step %.2f m%s",
+                pdc.n, t.i, t.maxState, ({ [0] = "never reacted", "anticipate", "avoid", "hit" })[t.maxState] or "?",
+                #seqs > 0 and table.concat(seqs, ",") or "none",
+                t.reactedAt and string.format("at %.1f m, car %.1f m/s", t.reactDist, t.reactSpeed) or "never",
+                t.closest, t.closestSpeed or 0, t.maxStep, t.recycled and " (recycled)" or "")
+          table.insert(pdc.results, t.maxState)
+          pdc.cur, pdc.next = nil, now + 0.5
+        end
+        return
+      end
+      if now < pdc.next then return end
+      if pdc.n >= (pdc.conflict and 6 or 3) then
+        local reacted = 0
+        for _, s in ipairs(pdc.results) do if s > 0 then reacted = reacted + 1 end end
+        T.log("RESULT stock: %d of %d peds reacted to the player's car by themselves", reacted, #pdc.results)
+        T.quit()
+        return
+      end
+      local t = pdFindPed(T.carPos(), 30.0, 6.0, pdc.used)
+      if not t then
+        if now - pdc.next > 15 then T.log("RESULT FAIL no walking pedestrian with a clear run found"); T.quit() end
+        return
+      end
+      pdc.n = pdc.n + 1
+      pdc.used[t.i] = true
+      -- car faces -Z: forward = -row 2 = towards the ped
+      local d = t.fwd * -1.0
+      local s, c = -d.x, -d.z
+      local y = t.spot.y + 0.6
+      Player.Car:GetICS():SetMatrix(Matrix34(c, 0, -s, 0, 1, 0, s, 0, c, t.spot.x, y, t.spot.z))
+      Player.Car:GetICS().Velocity = Vector3(0, 0, 0)
+      local mid = t.p + t.fwd * 10.0
+      local perp = Vector3(t.fwd.z, 0, -t.fwd.x)
+      aimFreecam(mid + perp * 14.0 + Vector3(0, 6.0, 0), mid + Vector3(0, 0.8, 0))
+      t.t0, t.maxStep, t.closest, t.maxState, t.seqs = now, 0, math.huge, 0, {}
+      pdc.cur = t
+      T.log("car try %d: ped #%d at %s walking %s; car at %s facing it", pdc.n, t.i, T.vecStr(t.p), T.vecStr(t.fwd),
+            T.vecStr(t.spot))
+      T.log("SHOT pdc%d_start", pdc.n)
+      T.log("KEYS down UP")
+    end },
+}
+
 -- with the audio-unregister fix
 -- respawn_probe: city layout for picking respawn spots
 -- respawn_spots: every respawn anchor of the city (and a few fallback

@@ -28,6 +28,7 @@ M.info = {
 
 local cfg = require("scripts/ModtownMadness/config")
 local reactions = require("scripts/ModtownMadness/reactions")
+local peddodge = require("scripts/ModtownMadness/peddodge")
 
 -------------------------------------------------------------------------------
 -- state
@@ -1330,6 +1331,27 @@ local function onUpdate()
     end
     if not cameraOverride then updateCamera() end
   end
+  -- pedestrians dive out of the way of a sprinting player, and of cops
+  -- chasing you (peddodge.lua)
+  local cops = nil
+  if wanted > 0 and cfg.pedDodge and cfg.pedDodgeCops then
+    local here = playerPosition()
+    forEachCop(function(i, cop)
+      if cop.InPursuit then
+        local ics = cop.Car:GetICS()
+        local p = ics:GetPosition()
+        if p:Dist(here) < cfg.pedDodgeCopRange then
+          cops = cops or {}
+          cops[#cops + 1] = { pos = p, vel = ics.Velocity }
+        end
+      end
+    end)
+  end
+  if onFoot then
+    peddodge.update(dt, pedPos, (moving == "run" and not action and not air) and "sprint" or nil, cops)
+  else
+    peddodge.update(dt, Player.Car.Instance:GetMatrix():GetRow(3), "car", cops)
+  end
 end
 
 local function onStateBegin()
@@ -1347,6 +1369,8 @@ local function onStateBegin()
   reactions.init(cfg, log)
   reactions.reset()
   reactions.attach()
+  peddodge.init(cfg, log)
+  peddodge.reset()
 end
 
 -- Take the cars left behind out of the level's rooms before it is torn down,
@@ -1393,6 +1417,8 @@ M.api = {
   copSteerStats = function() return copSteerStats, copHook end,
   canJump = function() return canJump() end,
   reactions = reactions, -- tests: heldCars(), stats(), isHeld(i)
+  peddodge = peddodge,   -- tests: stats(), activeList(), isActive(i), supported()
+  isRunning = function() return moving == "run" end,
   getPedVariant = function() return ped and pedProp(ped, "Variant"), ped and pedProp(ped, "VariantCount") end,
   -- cars left behind: list of { car = vehCar, basename = ..., variant = ... }
   getParkedCars = function() return parked end,

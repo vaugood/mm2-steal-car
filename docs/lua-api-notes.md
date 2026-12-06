@@ -500,10 +500,13 @@ C++ source and disassembly (`objdump -d` on `midtown2.exe`; names from
   `aiPedestrianInstance::SetMatrix` is an empty function (`ret 4`) and the
   instance's `GetMatrix` binding returns a copy. `Instance.AnimationInstance.State`
   (read-only) is the index of the current sequence (3 = WALK). They avoid
-  the player's car with their own ANTIC/dive logic
+  the player's car with their own logic
   (`aiPedestrian::DetectPlayerCollision`, `AvoidPlayer`), which reads the
-  player car, so they don't react to the on-foot player by themselves (the
-  modtown hook lets Lua start their dive sequences, below). `ped.Audio:PlayAvoidanceReaction(f)` / `PlayImpactReaction(f)` play
+  player car, so they don't react to the on-foot player (or to AI cop
+  cars) by themselves (the modtown hook lets Lua start their dive
+  sequences, below). (Corrected: this said their logic was ANTIC/dive; in
+  `ped_dodge_car` the peds a car drove at ran and backed away, RUN then
+  BACKUP, and never dived. See "Peds dodging" below.) `ped.Audio:PlayAvoidanceReaction(f)` / `PlayImpactReaction(f)` play
   their shouts (audio only).
 - **C++ that would make this real**: now in the modtown hook, see below.
 
@@ -583,6 +586,48 @@ see a difference). Checked with `hook_probe` and `traffic_yield`.
   older notes and config comments call it m/s (`bustSpeed`,
   `maxExitSpeed`, the cops' "60-90 m/s" above were mph, 27-40 m/s). Use
   `car:GetICS().Velocity` for m/s.
+- **Peds dodging (peddodge branch, `ped_dodge*` scenarios):**
+  - Stock peds react to the player's car, but not with a dive: driven at
+    from 30 m (`ped_dodge_car`, ~20 m/s when they noticed), 3 of 3 went to
+    AI State 1 about 21 m out and played **RUN, then BACKUP** (then
+    BACKUP_WALK, WALK); none was hit (closest 1.5-3.7 m at ~40 m/s).
+  - `StartSequence` from the mod's `onUpdate` works on peds in State 0:
+    `WALK_LDIVE`/`WALK_RDIVE` from WALK chain into `xDIVE_GROUNDx`,
+    `GROUND_STANDx`, then STAND, about 2.4 s, and the ped walks on by
+    itself afterwards. The dive carries it ~4 m (about 2 m sideways and
+    2 m along its old heading). `STAND_ANTIC` from STAND reaches ANTIC
+    within ~0.1 s; `ANTIC_xDIVE` from there dives the same way (2.2 s to
+    STAND). No jumps: over 0.1 s windows a diving ped never went above
+    8.7 m/s (`ped_dodge`, sf and London).
+  - **A standing ped's AI can override a started sequence at once**: once
+    in 5 tries, `StartSequence(STAND_ANTIC)` returned true and the ped
+    stayed in STAND (then walked off). The mod retries with a direct dive.
+  - The ped's left is `(cos h, 0, -sin h)` (forward `(sin h, 0, cos h)`,
+    y up); LDIVE goes that way.
+  - Sequence indices are not the CSV order listed in the `pedScriptedPed`
+    section (LDIVE_GROUNDL is 11, GROUND_STANDL 12): use `LookupSequence`.
+  - `AIMAP.NumPedestrians` was 100 in both sf and London Cruise; one scan
+    of all of them (`AIMAP:Pedestrian(i).Position` plus a box test) costs
+    about 0.4-0.8 ms.
+  - **While one of our dive sequences plays, the stock AI stops watching
+    the player's car**: `aiPedestrian::Update` skips its avoid detection
+    for the dive/ground/stand-up sequences (not for STAND_ANTIC, ANTIC,
+    WALK_ANTIC). `ped_dodge_car to=conflict` (force a dive at 27 m) got
+    2 of 6 peds hit that the stock RUN/BACKUP would have saved, which is
+    why `pedDodgeCars` is off by default.
+  - Peds do get out of the way of chasing cops this way
+    (`ped_dodge_cops`, 23 dives in one London run, 0-4 in sf); the stock
+    AI ignores AI cop cars entirely.
+- **Renderer crash that looks like a freeze** (not caused by the mod):
+  `c0000005` at `vglBegin+0x45` (0x4A5545) from
+  `psdl_draw_buildings_thing` / `sdlPage16Handler::Draw`, reading
+  `[edx*4+0x661ac4]` with EDX from global 0x682b8c holding a float world
+  coordinate (0xC4224CB7, about -649). The hook's "Guru Meditation" box
+  keeps the window responding, so the runner used to report "game
+  frozen?"; `run.ps1` now saves `modtown_shot_at_kill.png` of the game
+  window. Seen in about 4 of 30 peddodge runs (cop chases, around the
+  first bust respawn) and in the lost-e-key branch without peddodge;
+  not in 6 control runs. Cause still open.
 - Not done: making the on-foot ped an `aiMap` player (the ped and car AI
   read many fields of the player's `vehCar`/`vehCarSim`), and steering
   peds (their heading is recomputed from their sidewalk target each frame;
