@@ -11,7 +11,8 @@
 -- Built on what the probe/autotest runs confirmed (docs/lua-api-notes.md):
 --   * pedScriptedPed walks/runs with stock animations and follows the ground
 --   * Car:SetDrivable(false, 3) parks the car against real key presses
---   * PHYS:Collide raycasts report walls (not cars)
+--   * PHYS:Collide raycasts report walls (not cars: those are checked
+--     against their body boxes, see "cars are solid")
 --   * camera switches can be detected with CamView:IsCurrentCamera
 --   * Player:ReInit can rebuild the player car as a traffic model, given the
 --     audio fix and tuning from tools/make-traffic-tuning.ps1; clearing a
@@ -245,6 +246,131 @@ local function blockedByWall(from, dir)
   return hit ~= nil
 end
 
+-------------------------------------------------------------------------------
+-- cars are solid
+-------------------------------------------------------------------------------
+-- The wall ray (PHYS:Collide) doesn't see cars, so the pedestrian checks
+-- itself against each nearby car's body box: a walk into a car is turned
+-- along its side (or stops, head on), and anything that still ends up
+-- inside a box (a jump, a dive, a slow car rolling into us) is pushed back
+-- out through the nearest side. Cars faster than hitMinSpeed aren't solid
+-- here: they knock you down instead (checkCarHits).
+
+local function dot(a, b) return a.x * b.x + a.y * b.y + a.z * b.z end
+
+-- Calls fn(key, matrix, speed, front, back, side) for each car near `pos`
+-- (traffic and police). speed is m/s along the car's facing (-Z);
+-- front/back/side are the car's half-sizes.
+local function forEachCarNear(pos, radius, fn)
+  for i = 0, AIMAP.NumAmbientVehicles - 1 do
+    local amb = AIMAP:Vehicle(i)
+    if amb ~= nil and amb.Instance.Flags ~= 0 then  -- skip hidden ones
+      local m = amb:GetMatrix()
+      if m:GetRow(3):Dist(pos) < radius then
+        fn("traffic #" .. i, m, reactions.speedOf(i, amb), amb.FrontBumperDistance, amb.BackBumperDistance,
+           math.max(amb.LSideDistance, amb.RSideDistance))
+      end
+    end
+  end
+  for i = 0, AIMAP.NumPolice - 1 do
+    local cop = AIMAP:Police(i)
+    local car = cop and cop.Car
+    if car ~= nil then
+      local m = car.Instance:GetMatrix()
+      if m:GetRow(3):Dist(pos) < radius then fn("police #" .. i, m, car.CarSim.Speed, 2.4, 2.4, 1.0) end
+    end
+  end
+end
+
+-- Calls fn(matrix, front, back, side) for each car the pedestrian bumps
+-- into near `pos`: the player's own (parked) car, the cars left behind, and
+-- slow traffic and police.
+local function forEachSolidCar(pos, fn)
+  if not cfg.carsSolid then return end
+  local function sized(m, size)  -- full width, height, length
+    if m:GetRow(3):Dist(pos) < cfg.carBlockScan then fn(m, size.z / 2, size.z / 2, size.x / 2) end
+  end
+  sized(Player.Car.Instance:GetMatrix(), Player.Car.CarSim.Size)
+  for _, e in ipairs(parked) do sized(e.car:GetICS():GetMatrix(), e.car.CarSim.Size) end
+  forEachCarNear(pos, cfg.carBlockScan, function(_, m, speed, front, back, side)
+    if math.abs(speed) < cfg.hitMinSpeed then fn(m, front, back, side) end
+  end)
+end
+
+local function flatUnit(a)
+  local len = math.sqrt(a.x * a.x + a.z * a.z)
+  if len < 1e-6 then return v(0, 0, 1) end
+  return v(a.x / len, 0, a.z / len)
+end
+
+-- Horizontal distance from `pos` to a car's body box (negative: that deep
+-- inside) and the outward direction there. nil when `pos` is far above or
+-- below the car. Cars face -Z: the box reaches `front` along -Z.
+local function carContact(pos, m, front, back, side)
+  local d = pos - m:GetRow(3)
+  if math.abs(d.y) > cfg.carBlockHeight then return nil end
+  local ax, az = flatUnit(m:GetRow(0)), flatUnit(m:GetRow(2))
+  local lx, lz = d.x * ax.x + d.z * ax.z, d.x * az.x + d.z * az.z
+  local ex = lx - math.max(-side, math.min(side, lx))
+  local ez = lz - math.max(-front, math.min(back, lz))
+  local dist = math.sqrt(ex * ex + ez * ez)
+  if dist > 1e-4 then return dist, (ax * ex + az * ez) * (1 / dist) end
+  -- inside: out through the nearest side
+  local depth, n = side - lx, ax
+  if side + lx < depth then depth, n = side + lx, ax * -1.0 end
+  if back - lz < depth then depth, n = back - lz, az end
+  if front + lz < depth then depth, n = front + lz, az * -1.0 end
+  return -depth, n
+end
+
+-- A walking direction (horizontal, unit) with the part that pushes into a
+-- car we're touching taken out, so we slide along its side. Head on, too
+-- little is left and we stop (nil).
+local function slideAlongCars(pos, dir)
+  local touch = cfg.pedRadius + cfg.carContactMargin
+  forEachSolidCar(pos, function(m, front, back, side)
+    local dist, n = carContact(pos, m, front, back, side)
+    if dist and dist < touch then
+      local into = dot(dir, n)
+      if into < 0 then dir = dir - n * into end
+    end
+  end)
+  local len = math.sqrt(dir.x * dir.x + dir.z * dir.z)
+  if len < cfg.carSlideMin then return nil end
+  return v(dir.x / len, 0, dir.z / len)
+end
+
+-- `pos` moved out of any car body it got into; also whether it moved.
+local function pushOutOfCars(pos)
+  local pushed = false
+  forEachSolidCar(pos, function(m, front, back, side)
+    local dist, n = carContact(pos, m, front, back, side)
+    if dist and dist < cfg.pedRadius then
+      pos = pos + n * (cfg.pedRadius - dist)
+      pushed = true
+    end
+  end)
+  return pos, pushed
+end
+
+-- How far (up to `dist`) the ped can go from `from` along `dir` before it
+-- runs into a car body (for dives and knock-downs).
+local function clearOfCars(from, dir, dist)
+  local step, done = 0.2, 0
+  while done < dist do
+    local nextDone = math.min(dist, done + step)
+    local p = from + dir * nextDone
+    local blocked = false
+    forEachSolidCar(p, function(m, front, back, side)
+      local d = carContact(p, m, front, back, side)
+      if d and d < cfg.pedRadius then blocked = true end
+    end)
+    if blocked then return done end
+    done = nextDone
+  end
+  return dist
+end
+
 local function updateWalking(dt)
   local inp = readInput()
   local steer = inp.steering or 0
@@ -260,6 +386,7 @@ local function updateWalking(dt)
     dir = fwd * -1.0
   end
 
+  if dir then dir = slideAlongCars(pedPos, dir) end
   if dir and blockedByWall(pedPos, dir) then dir = nil end
 
   if dir then
@@ -276,6 +403,12 @@ local function updateWalking(dt)
   -- and use the matrix (snapped to the ground) for height
   local m = ped:GetMatrix()
   pedPos = m:GetRow(3)
+  -- a step that still got into a car (or a slow car moved into us)
+  local out, pushed = pushOutOfCars(pedPos)
+  if pushed then
+    ped:SetPosition(out)
+    pedPos = out
+  end
 end
 
 -------------------------------------------------------------------------------
@@ -305,6 +438,7 @@ local function startDive(dir, dist)
   local origin = pedPos + v(0, cfg.wallCheckHeight, 0)
   local hit = PHYS:Collide(origin, origin + dir * (dist + 0.5))
   if hit then dist = math.max(0, hit.NormalizedDistance * (dist + 0.5) - 0.5) end
+  dist = clearOfCars(pedPos, dir, dist)
   local side = (dir.x * leftOf(heading).x + dir.z * leftOf(heading).z) >= 0 and 1 or -1
   -- body forward with `dir` on its left (side 1) or right (side -1);
   -- peds face -Z like cars (getting out of a car showed this)
@@ -391,6 +525,11 @@ local function updateAir(dt)
   end
   air.vy = air.vy - cfg.gravity * dt
   local nextPos = pedPos + air.vel * dt + v(0, air.vy * dt, 0)
+  local outOfCar, pushed = pushOutOfCars(nextPos)
+  if pushed then  -- jumped against a car: drop down beside it
+    nextPos = outOfCar
+    air.vel = v(0, 0, 0)
+  end
   local ground = groundBelow(nextPos, math.max(1.5, -air.vy * dt + 0.5))
   if ground and nextPos.y <= ground then
     if air.vy <= 0 or ground - nextPos.y > 0.6 then
@@ -406,32 +545,6 @@ local function updateAir(dt)
   ped:Update()
   if air.t > 5 then land(ground or pedPos.y) end -- fell out of the world
 end
-
--- Calls fn(key, matrix, speed, front, back, side) for each car near `pos`
--- (traffic and police). speed is m/s along the car's facing (-Z);
--- front/back/side are the car's half-sizes.
-local function forEachCarNear(pos, radius, fn)
-  for i = 0, AIMAP.NumAmbientVehicles - 1 do
-    local amb = AIMAP:Vehicle(i)
-    if amb ~= nil and amb.Instance.Flags ~= 0 then  -- skip hidden ones
-      local m = amb:GetMatrix()
-      if m:GetRow(3):Dist(pos) < radius then
-        fn("traffic #" .. i, m, reactions.speedOf(i, amb), amb.FrontBumperDistance, amb.BackBumperDistance,
-           math.max(amb.LSideDistance, amb.RSideDistance))
-      end
-    end
-  end
-  for i = 0, AIMAP.NumPolice - 1 do
-    local cop = AIMAP:Police(i)
-    local car = cop and cop.Car
-    if car ~= nil then
-      local m = car.Instance:GetMatrix()
-      if m:GetRow(3):Dist(pos) < radius then fn("police #" .. i, m, car.CarSim.Speed, 2.4, 2.4, 1.0) end
-    end
-  end
-end
-
-local function dot(a, b) return a.x * b.x + a.y * b.y + a.z * b.z end
 
 -- Knocked down by a car moving at `vel` (m/s).
 local function getHit(vel, who)

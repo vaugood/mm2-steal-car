@@ -1536,80 +1536,267 @@ scenarios.play = {
 -- Repros from the 2026-12-05 play-test (docs/playtest-2026-12-05.md)
 -------------------------------------------------------------------------------
 
--- Horizontal distance from `pos` to the player car's body box (0 = inside),
--- plus the position across (lx) and along (lz) the car.
-local function distToPlayerCar(pos)
-  local m = Player.Car.Instance:GetMatrix()
-  local size = Player.Car.CarSim.Size -- full width, height, length
+-- Signed horizontal distance from `pos` to a car body box (negative: that
+-- deep inside), the box given like the mod's: half-sizes, front along -Z.
+local function boxDistance(pos, m, front, back, side)
+  local function flat(a) local l = math.sqrt(a.x * a.x + a.z * a.z); return a.x / l, a.z / l end
   local d = pos - m:GetRow(3)
-  local r0, r2 = m:GetRow(0), m:GetRow(2)
-  local lx = d.x * r0.x + d.y * r0.y + d.z * r0.z
-  local lz = d.x * r2.x + d.y * r2.y + d.z * r2.z
-  local ex = math.max(0, math.abs(lx) - size.x / 2)
-  local ez = math.max(0, math.abs(lz) - size.z / 2)
-  return math.sqrt(ex * ex + ez * ez), lx, lz
+  local ax, axz = flat(m:GetRow(0))
+  local zx, zz = flat(m:GetRow(2))
+  local lx, lz = d.x * ax + d.z * axz, d.x * zx + d.z * zz
+  local ex = lx - math.max(-side, math.min(side, lx))
+  local ez = lz - math.max(-front, math.min(back, lz))
+  local out = math.sqrt(ex * ex + ez * ez)
+  if out > 0 then return out, lx, lz end
+  return -math.min(side - math.abs(lx), back - lz, front + lz), lx, lz
 end
 
--- walk_into_car: get out with the real E key (logs whether the very first
--- key press of the run worked), face the parked car and hold UP for 2.5 s.
--- Expected: the pedestrian stops at the car's side. Bug: walks into it and
--- out the other side (cars aren't in the wall check's PHYS:Collide).
+-- walk_into_car [to=own|slide|parked|traffic][_off]: walk with the real UP
+-- key into a car and check the pedestrian is blocked by it, then get in
+-- with the real E key from where it stopped.
+--   own      the player's own car, head on from its side
+--   slide    the same, 2 m out at 25 degrees: it should slide along the side
+--   parked   a stand-in left behind (steal a traffic car, as onfoot_parked)
+--   traffic  a traffic car stopped for you (stand in its lane, as traffic_yield)
+--   _off     control run: cars not solid (the old bug: you walk through)
+-- RESULT lines: never inside the box, stopped against it (or slid along it),
+-- E got in. Shots: before_walk, mid_walk, against_car (side view from the
+-- free camera), behind_ped (the on-foot camera), got_in.
 local wic = nil
+local function wicTarget()
+  local t = wic.target
+  if t.kind == "own" then
+    local s = Player.Car.CarSim.Size
+    return Player.Car.Instance:GetMatrix(), s.z / 2, s.z / 2, s.x / 2
+  elseif t.kind == "parked" then
+    local s = t.entry.car.CarSim.Size
+    return t.entry.car:GetICS():GetMatrix(), s.z / 2, s.z / 2, s.x / 2
+  else
+    local amb = t.amb
+    return amb:GetMatrix(), amb.FrontBumperDistance, amb.BackBumperDistance,
+           math.max(amb.LSideDistance, amb.RSideDistance)
+  end
+end
+local function wicDist(p)
+  local m, front, back, side = wicTarget()
+  return boxDistance(p, m, front, back, side)
+end
+-- a free camera to the side of the walk, looking down at the ped and car
+local function wicCamera()
+  local m = wicTarget()
+  local c = m:GetRow(3)
+  local d = wic.start - c
+  local len = math.sqrt(d.x * d.x + d.z * d.z)
+  local dir = Vector3(d.x / len, 0, d.z / len)
+  local mid = c + dir * (len * 0.5)
+  local perp = Vector3(dir.z, 0, -dir.x)
+  aimFreecam(mid + perp * 7.0 + Vector3(0, 6, 0), mid)
+end
+local function wicAim(T, api)
+  local m, front, back, side = wicTarget()
+  local c = m:GetRow(3)
+  local p
+  if wic.target.kind == "traffic" then
+    p = api.getPosition()  -- in its lane, where it stopped for us
+  else
+    p = c - m:GetRow(0) * (side + (wic.mode == "slide" and 2.0 or 3.0))  -- out from its left side
+  end
+  local h = math.atan(c.x - p.x, c.z - p.z)
+  if wic.mode == "slide" then h = h + math.rad(25) end
+  api.placePed(p, h)
+  wic.start = p
+  wic.carStart = c
+  api.setCameraOverride(true)
+  T.log("aim at %s car: ped %s, %.2f m from its body, heading %.0f deg (%s)", wic.target.kind, T.vecStr(p),
+        (wicDist(p)), math.deg(h), wic.mode == "slide" and "25 deg off its centre" or "at its centre")
+end
+
 scenarios.walk_into_car = {
-  { at = 30, run = placeOnOpenRoad },
-  { at = 60, run = function(T)
-      wic = { phase = "exit", t = os.clock(), taps = 1 }
-      T.log("KEYS tap E")
+  { at = 30, run = function(T)
+      placeOnOpenRoad(T)
+      local to = os.getenv("MODTOWN_TEST_TO") or "own"
+      local mode, off = to:match("^(%a+)(_off)$")
+      wic = { phase = "exit", t = os.clock(), taps = 1, mode = mode or to, minDist = math.huge, inside = 0, contact = 0, frames = 0 }
+      modCfg.carsSolid = (off == nil)
+      -- stealing raises the wanted level; keep the cops out of this test
+      if wic.mode == "parked" then modCfg.maxWanted = 0 end
+      T.log("walk_into_car: %s, cars solid %s", wic.mode, tostring(modCfg.carsSolid))
     end },
-  { from = 61, to = 1e9, each = function(T)
+  { at = 60, run = function(T) T.log("KEYS tap E") end },
+  { from = 61, to = 1e9, each = function(T, f)
       if not wic then return end
       local api, now = onfootApi(), os.clock()
       local dt = now - wic.t
+      local function go(phase) wic.phase, wic.t = phase, now end
       if wic.phase == "exit" and dt > 2.0 then
         if api.isOnFoot() then
-          T.log("RESULT E tap %d of the run got the player out", wic.taps)
-          wic.phase, wic.t = "aim", now
+          T.log("E got the player out (tap %d)", wic.taps)
         elseif wic.taps < 2 then
-          T.log("RESULT first E tap of the run was ignored (still driving); tapping again")
+          T.log("first E tap of the run was ignored (still driving); tapping again")
           wic.taps, wic.t = wic.taps + 1, now
           T.log("KEYS tap E")
+          return
         else
           T.log("second E tap ignored too; exitCar via API: %s", tostring(api.exitCar()))
-          wic.phase, wic.t = "aim", now
+        end
+        go("setup")
+      elseif wic.phase == "setup" then
+        if wic.mode == "own" or wic.mode == "slide" then
+          wic.target = { kind = "own" }
+          wic.expect = tostring(Player.Car.CarDamage.Name)
+          go("aim")
+        elseif wic.mode == "parked" then
+          -- steal the nearest traffic car, move it 20 m up the road and get
+          -- out: the old car is left parked as a stand-in
+          local oldName = tostring(Player.Car.CarDamage.Name)
+          local mo = Player.Car:GetICS():GetMatrix()
+          local old = Matrix34(mo.m00, mo.m01, mo.m02, mo.m10, mo.m11, mo.m12, mo.m20, mo.m21, mo.m22, mo.m30, mo.m31, mo.m32)
+          local t = nearestAmbient(api.getPosition())
+          local m = t.amb:GetMatrix()
+          api.placePed(m:GetRow(3) - m:GetRow(0) * 2.0)
+          T.log("steal '%s': %s", tostring(t.amb.Instance:GetName()), tostring(api.enterCar()))
+          local p = old:GetRow(3) - old:GetRow(2) * 20.0
+          Player.Car:GetICS():SetMatrix(Matrix34(old.m00, old.m01, old.m02, old.m10, old.m11, old.m12,
+                                                 old.m20, old.m21, old.m22, p.x, p.y + 0.3, p.z))
+          wic.expect = oldName
+          go("park_exit")
+        else
+          -- stand 30 m ahead of a moving traffic car in its lane, facing it
+          local best
+          local carPos = T.carPos()
+          for i = 0, AIMAP.NumAmbientVehicles - 1 do
+            local amb = AIMAP:Vehicle(i)
+            if amb and amb.Speed > 5 and amb.Instance.Flags ~= 0 then
+              local m = amb:GetMatrix()
+              local p = m:GetRow(3)
+              local spot = p - m:GetRow(2) * 30.0
+              local wall = PHYS:Collide(p + Vector3(0, 1.0, 0), spot + Vector3(0, 1.0, 0))
+              local d = p:Dist(carPos)
+              if not wall and d > 40 and spot:Dist(carPos) > 25 and (not best or d < best.d) then
+                best = { amb = amb, i = i, d = d, spot = spot, back = m:GetRow(2) }
+              end
+            end
+          end
+          if best then
+            api.placePed(best.spot, math.atan(best.back.x, best.back.z))
+            wic.target = { kind = "traffic", amb = best.amb, i = best.i }
+            wic.expect = tostring(best.amb.Instance:GetName()):gsub("_[Bb][Oo][Dd][Yy]$", "")
+            T.log("standing 30 m ahead of traffic #%d '%s' doing %.1f m/s", best.i, wic.expect, best.amb.Speed)
+            go("wait_stop")
+          elseif dt > 20 then
+            T.log("RESULT FAIL no suitable traffic car found")
+            T.quit()
+          end
+        end
+      elseif wic.phase == "park_exit" and dt > 0.5 then
+        T.log("out of the stolen car: %s", tostring(api.exitCar()))
+        local e = onfootApi().getParkedCars()[1]
+        if not e then T.log("RESULT FAIL no stand-in was left"); T.quit(); return end
+        wic.target = { kind = "parked", entry = e }
+        T.log("stand-in '%s' at %s", e.basename, T.vecStr(e.car:GetICS():GetPosition()))
+        go("aim")
+      elseif wic.phase == "wait_stop" then
+        local R = api.reactions
+        local speed = R.speedOf(wic.target.i, wic.target.amb)
+        -- other traffic close by (a junction) would block the walk itself
+        local crowd = 0
+        if R.isHeld(wic.target.i) and speed < 0.2 and dt > 1.0 then
+          local p = api.getPosition()
+          for i = 0, AIMAP.NumAmbientVehicles - 1 do
+            local amb = AIMAP:Vehicle(i)
+            if i ~= wic.target.i and amb and amb.Instance.Flags ~= 0 and amb:GetMatrix():GetRow(3):Dist(p) < 6 then
+              crowd = crowd + 1
+            end
+          end
+        end
+        if R.isHeld(wic.target.i) and speed < 0.2 and dt > 1.0 and crowd == 0 then
+          T.log("traffic #%d stopped for the ped, %.2f m from its body", wic.target.i, (wicDist(api.getPosition())))
+          go("aim")
+        elseif dt > 10 or crowd > 0 then
+          -- (stopped by its AI, e.g. at lights, or turned off): try another
+          wic.tries = (wic.tries or 0) + 1
+          T.log("traffic #%d: no clear stop for the ped (held %s, speed %.1f, AI speed %.1f, %d other cars within 6 m); try %d",
+                wic.target.i, tostring(R.isHeld(wic.target.i)), speed, wic.target.amb.Speed, crowd, wic.tries)
+          if wic.tries >= 4 then T.log("RESULT FAIL no traffic car stopped for the ped"); T.quit(); return end
+          go("setup")
         end
       elseif wic.phase == "aim" then
-        local p, c = api.getPosition(), T.carPos()
-        api.placePed(p, math.atan(c.x - p.x, c.z - p.z))
-        local dist, lx = distToPlayerCar(p)
-        wic.lx0 = lx
-        local o = p + Vector3(0, 1.0, 0)
-        local dir = Vector3(c.x - p.x, 0, c.z - p.z)
-        local len = math.sqrt(dir.x * dir.x + dir.z * dir.z)
-        local hit = PHYS:Collide(o, o + dir * (4.0 / len))
-        T.log("facing the car: %.2f m from its body (across %.2f); wall ray toward it: %s", dist, lx,
-              hit and string.format("hit at %.2f m", hit.NormalizedDistance * 4.0) or "no hit within 4 m")
-        T.log("SHOT before_walk")
-        T.log("KEYS down UP")
-        wic.phase, wic.t = "walk", now
-      elseif wic.phase == "walk" and dt > 2.5 then
-        T.log("KEYS release")
-        wic.phase, wic.t = "check", now
-      elseif wic.phase == "check" and dt > 0.6 then
-        local p = api.getPosition()
-        local dist, lx = distToPlayerCar(p)
-        local crossed = (lx > 0) ~= (wic.lx0 > 0)
-        T.log("after walking: ped %s, %.2f m from the car body (across %.2f, started %.2f), car %s",
-              T.vecStr(p), dist, lx, wic.lx0, T.vecStr(T.carPos()))
-        if dist == 0 then
-          T.log("RESULT BUG ped is inside the car body")
-        elseif crossed then
-          T.log("RESULT BUG ped walked through the car to its other side")
-        else
-          T.log("RESULT ok: ped stopped %.2f m from the car", dist)
+        wicAim(T, api)
+        wicCamera()
+        go("shot_before")
+      elseif wic.phase == "shot_before" then
+        wicCamera()
+        if dt > 0.5 then
+          T.log("SHOT before_walk")
+          T.log("KEYS down UP")
+          wic.trail = {}
+          go("walk")
         end
-        T.log("SHOT after_walk")
-        wic.phase, wic.t = "end", now
-      elseif wic.phase == "end" and dt > 1.5 then
+      elseif wic.phase == "walk" then
+        wicCamera()
+        local p = api.getPosition()
+        local d = wicDist(p)
+        wic.frames = wic.frames + 1
+        if d < wic.minDist then wic.minDist = d end
+        if d < modCfg.pedRadius * 0.5 then wic.inside = wic.inside + 1 end
+        if d < modCfg.pedRadius + 0.1 then wic.contact = wic.contact + 1 end
+        table.insert(wic.trail, { t = dt, p = p, d = d })
+        if not wic.midShot and (d < 0 or dt > 1.6) then
+          wic.midShot = true
+          T.log("SHOT mid_walk")
+          T.log("mid walk: ped %.2f m from the car body", d)
+        end
+        if dt > 3.0 then
+          T.log("KEYS release")
+          go("check")
+        end
+      elseif wic.phase == "check" and dt > 0.5 then
+        wicCamera()
+        local p = api.getPosition()
+        local d, lx, lz = wicDist(p)
+        -- movement over the last 0.5 s of holding UP, and in all
+        local last = wic.trail[#wic.trail]
+        local before = last
+        for k = #wic.trail, 1, -1 do
+          if last.t - wic.trail[k].t <= 0.5 then before = wic.trail[k] end
+        end
+        local lateMove = last.p:Dist(before.p)
+        local total = p:Dist(wic.start)
+        local solid = modCfg.carsSolid
+        local carMoved = (wicTarget()):GetRow(3):Dist(wic.carStart)
+        T.log("after walking: ped %s, %.2f m from the car body (local %.2f, %.2f), walked %.2f m, moved %.2f m in the last 0.5 s; the car moved %.2f m since the aim",
+              T.vecStr(p), d, lx, lz, total, lateMove, carMoved)
+        d = last.d  -- judged where UP was last held (traffic sometimes shunts the parked car after)
+        T.log("RESULT %s never inside the %s car: closest %.2f m from its body, %d of %d frames inside",
+              (wic.minDist > 0.1) and "PASS" or "FAIL", wic.target.kind, wic.minDist, wic.inside, wic.frames)
+        if wic.mode == "slide" then
+          T.log("RESULT %s slid along it: touching it %d frames, walked %.2f m in all, still moving %.2f m / 0.5 s at the end",
+                (wic.contact > 10 and total > 2.5) and "PASS" or "FAIL", wic.contact, total, lateMove)
+        else
+          T.log("RESULT %s stopped against it: %.2f m from its body with UP held, moved %.2f m in the last 0.5 s",
+                (d > 0.1 and d < modCfg.pedRadius + 0.25 and lateMove < 0.15) and "PASS" or "FAIL", d, lateMove)
+        end
+        T.log("SHOT against_car")
+        go("shot_behind")
+      elseif wic.phase == "shot_behind" and dt > 0.6 then
+        Player.CamView:SetCam(Player.XCam)  -- back to the on-foot camera (not read as a view switch)
+        api.setCameraOverride(false)
+        go("shot_behind2")
+      elseif wic.phase == "shot_behind2" and dt > 0.6 then
+        T.log("SHOT behind_ped")
+        go("enter")
+      elseif wic.phase == "enter" and dt > 0.6 then
+        wic.enterFrom = wicDist(api.getPosition())
+        T.log("KEYS tap E")
+        go("entered")
+      elseif wic.phase == "entered" and dt > 1.0 then
+        local name = tostring(api.getCarName())
+        local ok = not api.isOnFoot() and name == wic.expect
+        T.log("RESULT %s E from %.2f m beside the car: on foot %s, driving '%s' (expected '%s')",
+              ok and "PASS" or "FAIL", wic.enterFrom, tostring(api.isOnFoot()), name, wic.expect)
+        T.log("SHOT got_in")
+        go("end")
+      elseif wic.phase == "end" and dt > 1.2 then
         T.quit()
       end
     end },
