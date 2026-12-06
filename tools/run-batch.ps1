@@ -42,6 +42,13 @@ foreach ($run in $Runs) {
   $unknown = (Test-Path $auto) -and (Select-String $auto -Pattern 'UNKNOWN SCENARIO' -Quiet)
   $outcome = if ($unknown) { 'FAIL' } elseif ($finished) { 'PASS' } elseif ($fatal) { 'CRASH' } elseif ($killed) { 'KILLED' } else { 'FAIL' }
   $detail = if ($fatal) { $fatal.Line.Trim() } elseif ($killed) { ($killed.Line -replace '^\S+\s+', '') } else { $lastStep }
+  # A scenario that reached its end can still have failed its own check:
+  # it says so with a "RESULT FAIL ..." line.
+  $resultFail = if (Test-Path $auto) { Select-String $auto -Pattern 'RESULT FAIL' | Select-Object -First 1 }
+  if ($resultFail -and $outcome -eq 'PASS') {
+    $outcome = 'FAIL'
+    $detail = ($resultFail.Line -replace '^\S+\s+\S+\s+', '')
+  }
   # The level actually loaded. A run in the wrong city is a FAIL whatever
   # the scenario did (London runs once loaded sf unnoticed for a day).
   $levelHit = Select-String (Join-Path $dir.FullName 'mm2.log') -Pattern "Loading level '(\w+)'" -ErrorAction SilentlyContinue | Select-Object -First 1

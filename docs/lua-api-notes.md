@@ -288,6 +288,28 @@ Limits found in the C++ source:
   Widen `ChaseRange` while it chases you (restore it afterwards), and
   recruit nearest-first: far cops otherwise take the limited slots and
   keep the near ones out.
+- **What a chasing cop does near a stopped car** (game code, disassembled
+  `aiPoliceOfficer::FollowPerpetrator` 0x53E410, plus the `COPS` lines of
+  `wanted_busted`): while the perp is slower than 10 m/s (or in neutral)
+  the cop is forced into FollowPerp (`PoliceState` 2), which every frame
+  routes to the perp car's own position with target speed
+  `perp speed + flat distance - 12.5` m/s, finish radius 5 m and **"avoid
+  players" off**. So it charges in flat out (rubber-banding adds 3% speed
+  a frame: cops logged at 60-90 m/s), can't brake in time, rams the car
+  and keeps driving into it: a stopped car is shoved along at 5-25 m/s for
+  as long as cops are on it (over 10 m/s the nearest cop may switch to
+  Apprehend/Push, `ApprehendState` 4). The car's speed therefore says
+  nothing about whether the player is trying to get away: read the
+  player's input (`Input:GetThrottle()`/`GetBrakes()`). Cops end up 4-10 m
+  from a stopped car (centre to centre).
+- **Chasing cops can head the wrong way or stall**: recruited 130-250 m
+  off, a cop's route sometimes leads away first (130 -> 230 m), or it loops
+  between Backup (`State` 1) and Shortcut (2) ~180 m off for 10 s+.
+  `CancelPursuit()` then `ChaseVehicle()` routes it anew (`ChaseVehicle`
+  on a cop already chasing that car returns true and changes nothing).
+  `cop.IsDamagedOut` is read-only; a wrecked cop refuses `ChaseVehicle`.
+- Frame counts aren't seconds: test runs often go below 60 fps. Time
+  things with `os.clock()` (what the mod's `dt` uses).
 - `AIMAP.PoliceForce` (`aiPoliceForce`): `.NumPerps`,
   `:GetNumChasers(car)` (takes the car, not an index).
 - The modsystem (mm2hook's `lua/modsystem.lua`) ignored `onModLoaded`

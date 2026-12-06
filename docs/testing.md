@@ -41,7 +41,9 @@ frame by frame, logs to `modtown_autotest.log` (flushed per line, with a
 heartbeat every second) and quits. `run.ps1` kills the game if that log goes
 quiet for 10 s (frozen, e.g. on a fatal error), if the window stops
 responding for 15 s, or on timeout. `run-batch.ps1` prints PASS / CRASH /
-KILLED / FAIL and the level that actually loaded.
+KILLED / FAIL and the level that actually loaded. A run that reached its
+end but logged a `RESULT FAIL ...` line is a FAIL (with that line as the
+detail); other RESULT lines still need reading.
 
 ### Choosing the city
 
@@ -94,8 +96,8 @@ Several take a parameter through `to=` in a batch run (e.g.
 | `ped_visible` | screenshots of the third- and first-person views |
 | `cam_height`, `cam_polar` | camera experiments (the free camera's 10 m floor; the orbit camera) |
 | `police_chase` | `ChaseVehicle` on the nearest cop |
-| `wanted_busted` | steal a car, sit still: the cops come and bust you |
-| `wanted_escape` | losing the cops and their cool-down |
+| `wanted_busted` | steal a car, sit still: the cops come and bust you. `COPS` lines each second (per chasing cop: distance, speed, `PoliceState`, `ApprehendState`, vehicle `State`); `RESULT BUSTED ...` with times, or `RESULT FAIL ESCAPED` / `NOT BUSTED in 60 s` |
+| `wanted_escape` | sitting still doesn't lose the cops (even with no escape distance), driving away (real UP) does; then their cool-down |
 | `respawn_busted` | get out (E), steal a car, sit still until busted; then the respawn (on foot, health, wanted 0, own car at the kerb), walk to the car, get in (E) and drive (UP); shots `busted`, `respawned`, `driving` |
 | `respawn_wasted` | get out (E), stand in front of traffic with one-hit damage while wanted; same respawn checks and shots (`wasted`, ...) |
 | `respawn_probe` | logs the AI map (intersections, paths, sidewalks) for picking respawn spots |

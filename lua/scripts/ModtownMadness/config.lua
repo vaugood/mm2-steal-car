@@ -45,11 +45,14 @@ return {
   -- wanted level
   maxWanted = 3,
   alertRange = { 250, 450, 800 }, -- m; cops this close join the chase, per star
+  dispatchRange = 1500,   -- m; nobody in alertRange chasing a player who sits still: send the nearest cop this close
   escapeDistance = 120,   -- m; no chasing cop this close...
-  escapeTime = 10.0,      -- s ...for this long and you've lost them
-  bustDistance = 10.0,    -- m between car centres; a cop this close...
-  bustSpeed = 2.0,        -- m/s ...while you're slower than this (or on foot)...
+  escapeTime = 10.0,      -- s ...for this long while you're on the move (sitting still doesn't count) and you've lost them
+  bustDistance = 15.0,    -- m between car centres; a cop this close (cops on a stopped car settle ~12.5 m off)...
+  bustSpeed = 2.0,        -- m/s ...while you're slower than this, or not driving (no throttle/reverse: being shoved
+                          --       along by the cops doesn't count), or on foot...
   bustTime = 2.0,         -- s ...for this long: busted
+  copStallTime = 6.0,     -- s a chasing cop may go without getting 10 m closer to a still player before it's re-sent
   copCooldown = 20.0,     -- s cops ignore you after you're busted or escape
   starEvery = 40.0,       -- s of chase before the wanted level goes up a star
 
