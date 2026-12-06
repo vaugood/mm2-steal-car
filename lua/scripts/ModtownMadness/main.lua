@@ -45,6 +45,9 @@ local action = nil         -- a dive or knock-down in progress (see startDive)
 local air = nil            -- a jump in progress (see startJump)
 local health = cfg.maxHealth
 local wasted = false
+local parked = {}          -- cars left behind, oldest first (see "cars left behind")
+local parkedPool = {}      -- hidden ones waiting for reuse
+local playerBasename = nil -- model the player car was last rebuilt as
 
 -- Optional virtual input for automated tests: when set, it replaces the
 -- player's controls. Fields: throttle, brake, steering (0..1 / -1..1),
@@ -661,8 +664,9 @@ local function distanceToCar(pos, m, front, back, side)
   return math.sqrt(ex * ex + ez * ez)
 end
 
--- Nearest car within reach of the pedestrian: { kind = "own" } or
--- { kind = "traffic", amb = aiVehicleAmbient, basename = ... }, or nil.
+-- Nearest car within reach of the pedestrian: { kind = "own" },
+-- { kind = "traffic", amb = aiVehicleAmbient, basename = ... },
+-- { kind = "parked", parked = <car left behind> }, or nil.
 local function nearestEnterableCar()
   local best, bestDist = nil, cfg.enterReach
   local size = Player.Car.CarSim.Size  -- full width, height, length
@@ -680,6 +684,11 @@ local function nearestEnterableCar()
       end
     end
   end
+  for _, e in ipairs(parked) do
+    local s = e.car.CarSim.Size
+    local d = distanceToCar(pedPos, e.car:GetICS():GetMatrix(), s.z / 2, s.z / 2, s.x / 2)
+    if d < bestDist then best, bestDist = { kind = "parked", parked = e }, d end
+  end
   return best, bestDist, own
 end
 
@@ -691,25 +700,117 @@ local function unregisterCarAudio()
   if active then active:Set3D(true); active:Reset() end
 end
 
+-------------------------------------------------------------------------------
+-- cars left behind
+-------------------------------------------------------------------------------
+-- There is only one player car, so taking another car rebuilds it
+-- (Player:ReInit). The car you leave is replaced by a stand-in: a bare
+-- vehCar of the same model and paint, built from Lua, put where you left it
+-- and declared to the physics manager every frame while you're near (like
+-- the game's own AI cars), so it is drawn in place, is solid and can be
+-- pushed. Walk up to it and press E to drive it again (the player car is
+-- rebuilt as that model and the stand-in goes away). Stand-ins can't be
+-- freed from Lua, so they are pooled per model and reused; damage isn't
+-- carried over. (`parked` and `parkedPool` are declared with the state.)
+
+local function currentBasename()
+  return playerBasename or tostring(Player.Car.CarDamage.Name)
+end
+
+local function copyMatrix(m)
+  return Matrix34(m.m00, m.m01, m.m02, m.m10, m.m11, m.m12,
+                  m.m20, m.m21, m.m22, m.m30, m.m31, m.m32)
+end
+
+-- Out of the world: no room means not drawn and not collided with.
+local function hideStandIn(entry)
+  Level:MoveToRoom(entry.car.Instance, 0)
+  table.insert(parkedPool, entry)
+end
+
+local function removeParked(entry)
+  for i, e in ipairs(parked) do
+    if e == entry then table.remove(parked, i) break end
+  end
+  hideStandIn(entry)
+end
+
+-- Leaves a stand-in of `basename` in paint `variant` at matrix `mtx`.
+local function leaveParkedCar(basename, variant, mtx)
+  local entry = nil
+  for i, e in ipairs(parkedPool) do
+    if e.basename == basename then entry = table.remove(parkedPool, i) break end
+  end
+  if entry == nil then
+    local car = vehCar()
+    car:Init(basename, variant, 0, false, false)
+    entry = { car = car, basename = basename }
+    table.insert(keepAlive, entry)
+  end
+  entry.variant = variant
+  pcall(function() entry.car.Instance:SetVariant(variant) end)
+  -- Reset puts the model and physics at the reset position (in a room);
+  -- then the exact matrix
+  entry.car.CarSim.ResetPosition = mtx:GetRow(3)
+  entry.car:Reset()
+  entry.car:GetICS():SetMatrix(mtx)
+  Level:Reparent(entry.car.Instance)
+  table.insert(parked, entry)
+  if #parked > cfg.maxParkedCars then removeParked(parked[1]) end
+  log("left '%s' parked at %.1f, %.1f, %.1f", basename, mtx.m30, mtx.m31, mtx.m32)
+end
+
+-- Each frame: stand-ins near the player get physics, with the handbrake on.
+-- (Far ones stay drawn where they were last updated.)
+local function updateParkedCars(here)
+  for _, e in ipairs(parked) do
+    local car = e.car
+    if car:GetICS():GetPosition():Dist(here) < cfg.parkedSimRange then
+      car.CarSim.Handbrake = 1
+      PHYS:DeclareMover(car.Instance, 2, 0x1B)
+    end
+  end
+end
+
+-- Rebuilds the player car as `basename` at `mtx` in paint `variant`, and
+-- leaves the car it was parked where it stood.
+local function switchPlayerCar(basename, variant, mtx)
+  local oldName = currentBasename()
+  local oldVariant = Player.Car.Instance.Variant
+  local oldMtx = copyMatrix(Player.Car:GetICS():GetMatrix())
+  unregisterCarAudio()
+  Player:ReInit(basename)
+  Player.Car:GetICS():SetMatrix(mtx)  -- ReInit puts the car near the origin
+  pcall(function() Player.Car.Instance:SetVariant(variant) end)  -- keep its paint
+  playerBasename = basename
+  leaveParkedCar(oldName, oldVariant, oldMtx)
+end
+
 -- Rebuild the player car as the traffic car and take its place. The traffic
 -- car itself is hidden and stops colliding (its AI keeps running unseen; it
 -- gets recycled like any other traffic car). The player's previous car
--- disappears: progressive, leaving it parked needs a spawnable car.
+-- stays parked where it was left.
 local function takeOverTrafficCar(target)
   if not target.basename or not hasPlayerTuning(target.basename) then
     log("can't drive '%s' yet: run tools/make-traffic-tuning.ps1", tostring(target.basename))
     return false
   end
   local amb = target.amb
-  local mtx = amb:GetMatrix()
   local variant = amb.Instance.Variant
-  unregisterCarAudio()
-  Player:ReInit(target.basename)
-  Player.Car:GetICS():SetMatrix(mtx)  -- ReInit puts the car near the origin
-  pcall(function() Player.Car.Instance:SetVariant(variant) end)  -- keep its paint
+  switchPlayerCar(target.basename, variant, copyMatrix(amb:GetMatrix()))
   amb.Instance.Flags = 0
   log("took over traffic car '%s' (paint %s)", target.basename, tostring(variant))
   raiseWanted("Car stolen!")
+  return true
+end
+
+-- Back into a car you left: no crime, it's yours.
+local function takeParkedCar(target)
+  local e = target.parked
+  local mtx = copyMatrix(e.car:GetICS():GetMatrix())
+  removeParked(e)  -- first, so the car we leave behind can reuse it
+  switchPlayerCar(e.basename, e.variant, mtx)
+  log("back in your '%s'", e.basename)
   return true
 end
 
@@ -721,6 +822,7 @@ local function enterCar()
     return false
   end
   if target.kind == "traffic" and not takeOverTrafficCar(target) then return false end
+  if target.kind == "parked" then takeParkedCar(target) end
   -- No way to remove a scripted ped from the world yet: move it far
   -- outside the city so it isn't seen. (Progressive: replace with a proper
   -- hide/despawn once mm2hook exposes one.)
@@ -751,6 +853,7 @@ local function onUpdate()
   end
 
   updateWanted(dt)
+  if #parked > 0 then updateParkedCars(playerPosition()) end
 
   if onFoot then
     if action then
@@ -782,6 +885,15 @@ local function onStateBegin()
   virtualInput = nil
   action, health, wasted = nil, cfg.maxHealth, false
   wanted, calmFor, bustedFor, chaseTime, recruitIn, copsCooling, copRange = 0, 0, 0, 0, 0, {}, {}
+  -- stand-ins of the previous level are gone with it (kept alive, unused)
+  parked, parkedPool, playerBasename = {}, {}, nil
+end
+
+-- Take the cars left behind out of the level's rooms before it is torn down,
+-- so the level doesn't hold instances that Lua owns.
+local function onStateEnd()
+  for _, e in ipairs(parked) do pcall(hideStandIn, e) end
+  parked = {}
 end
 
 local function onReset()
@@ -816,10 +928,15 @@ M.api = {
   wantedStats = function() return wantedStats end,
   canJump = function() return canJump() end,
   getPedVariant = function() return ped and pedProp(ped, "Variant"), ped and pedProp(ped, "VariantCount") end,
+  -- cars left behind: list of { car = vehCar, basename = ..., variant = ... }
+  getParkedCars = function() return parked end,
+  -- tests: turn the on-foot player to face a world heading (radians)
+  setHeading = function(h) heading = h end,
 }
 
 M.onUpdate = onUpdate
 M.onStateBegin = onStateBegin
+M.onStateEnd = onStateEnd
 M.onReset = onReset
 
 return M

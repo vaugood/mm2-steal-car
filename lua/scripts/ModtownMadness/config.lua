@@ -21,6 +21,10 @@ return {
   enterReach = 2.0,       -- m from the car's body; how close you must be to get in
   exitSideOffset = 2.2,   -- m; where you appear, to the car's left
 
+  -- cars you leave behind when you take another one
+  maxParkedCars = 3,      -- the oldest left car disappears past this many
+  parkedSimRange = 150,   -- m; left cars this close to you get physics (can be pushed)
+
   -- walking
   turnRate = 2.6,         -- radians per second at full steering
   lookAhead = 2.0,        -- m; how far ahead the walk target is placed

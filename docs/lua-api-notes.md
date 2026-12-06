@@ -235,6 +235,30 @@ Limits found in the C++ source:
   `Instance:Detach()` is undone the next frame; moving it with
   `Instance:SetPosition` far away froze the game.
 - `PHYS:Collide` rays hit the world but not cars.
+- **Spawning an extra car from Lua works** (`parked_probe`,
+  `onfoot_parked`): `local car = vehCar(); car:Init(basename, variant, 0,
+  false, false)` builds a full car (model, wheels, physics; no audio), then
+  `car.CarSim.ResetPosition = pos; car:Reset()` puts it in a room at that
+  spot, `car:GetICS():SetMatrix(m)` sets the exact matrix and
+  `Level:Reparent(car.Instance)` fixes its room. On its own it isn't
+  updated: the model stays drawn at the origin and the player drives
+  through it. **`PHYS:DeclareMover(car.Instance, 2, 0x1B)` every frame**
+  (what the game's cops do) makes the physics manager simulate it: the
+  model follows the ICS, it is solid and gets pushed when hit. Movers are
+  re-declared each frame, and a declaration from Lua's `onUpdate` counts.
+  `car.CarSim.Handbrake = 1` keeps it still (the game doesn't rewrite a
+  non-player car's inputs). `aiVehiclePhysicsWrapper():Init(id, basename,
+  false, 0)` gives the same (plus audio and AI) but no paint argument.
+  Lua can't free these (the factory marks them for cleanup at shutdown):
+  pool and reuse them. `Level:MoveToRoom(car.Instance, 0)` takes one out of
+  the world (not drawn, not collided).
+- **Ending a game (`Game:BeDone()`) reloads every Lua mod** on the way to
+  the menu (`onModLoaded` runs again, Lua state is gone). Tearing the
+  level down with a Lua-built car still in it didn't crash (`parked_menu`;
+  an earlier version of it looped menu -> Cruise 13 times without a crash).
+- Parked cars placed by the level are bangers (`giz_pcarNN_l`, see the
+  hook's `gizParkedCarMgrHandler`), with their own banger data: no use for
+  a player car model.
 - **HUD text:** `Player.HUD:SetMessage(text, seconds, 0)` shows a message in
   the game's own HUD style. ImGui windows (`onRenderUi`,
   `onRenderPersistentUi`) only draw while the F10 overlay is open.

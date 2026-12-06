@@ -61,6 +61,9 @@ Several take a parameter through `to=` in a batch run (e.g.
 | `onfoot` | the on-foot mod via its API: exit, enter, walk, run into a wall, turn, camera toggle |
 | `onfoot_keys` | the same loop with real keys: E, walk, car stays parked, back in, drive off |
 | `onfoot_traffic` | get out, take over a passing traffic car, drive it |
+| `onfoot_parked` | real keys: steal a traffic car, the old car stays parked (screenshot of both), walk back, get in, drive it; the stolen car is left parked in turn |
+| `parked_probe to=<method>` | spawning an extra car from Lua (`wrapper`, `vehcar`, `+_reset`, `+_mover`), then driving into it |
+| `parked_menu [to=none]` | leave a car parked, end the game to the menu, quit from there (level teardown with Lua-built cars) |
 | `onfoot_hit` | get hit by a traffic car (health, knock-down), then dive with the real key |
 | `onfoot_jump` | standing and running jumps with real keys: peak height, distance, landing (needs the modtown hook) |
 | `ped_variety` | get out four times: a new random ped and outfit each time, with screenshots |
