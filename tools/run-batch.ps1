@@ -42,9 +42,17 @@ foreach ($run in $Runs) {
   $unknown = (Test-Path $auto) -and (Select-String $auto -Pattern 'UNKNOWN SCENARIO' -Quiet)
   $outcome = if ($unknown) { 'FAIL' } elseif ($finished) { 'PASS' } elseif ($fatal) { 'CRASH' } elseif ($killed) { 'KILLED' } else { 'FAIL' }
   $detail = if ($fatal) { $fatal.Line.Trim() } elseif ($killed) { ($killed.Line -replace '^\S+\s+', '') } else { $lastStep }
-  # The level actually loaded (the requested city isn't always honoured).
+  # The level actually loaded. A run in the wrong city is a FAIL whatever
+  # the scenario did (London runs once loaded sf unnoticed for a day).
   $levelHit = Select-String (Join-Path $dir.FullName 'mm2.log') -Pattern "Loading level '(\w+)'" -ErrorAction SilentlyContinue | Select-Object -First 1
   $level = if ($levelHit) { $levelHit.Matches[0].Groups[1].Value } else { '?' }
+  if ($levelHit -and $level -ne $city) {
+    $detail = "wrong city: asked for '$city' but mm2.log says Loading level '$level' (scenario: $outcome, $detail)"
+    $outcome = 'FAIL'
+  } elseif (-not $levelHit -and $outcome -eq 'PASS') {
+    $detail = "no Loading level line in mm2.log (asked for '$city')"
+    $outcome = 'FAIL'
+  }
   $results += [pscustomobject]@{ Run = $run; Level = $level; Result = $outcome; Folder = $dir.Name; Detail = $detail }
   Write-Host "    $outcome  (level $level)  $detail"
 }

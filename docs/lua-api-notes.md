@@ -208,8 +208,8 @@ Limits found in the C++ source:
   the car normally.
 - **The cruise spawn point varies between runs**, sometimes nose into a
   wall. Tests that drive should place the car first (`placeOnOpenRoad` in
-  the autotest mod: a downward ray for the ground height, then
-  `ICS:SetMatrix`; `ICS:Zero()` there hangs the game).
+  the autotest mod: a fixed open-road spot per city, a downward ray for the
+  ground height, then `ICS:SetMatrix`; `ICS:Zero()` there hangs the game).
 - **Traffic cars are drivable after `Player:ReInit` (with the audio fix)
   once player tuning exists for them.** `tools/make-traffic-tuning.ps1`
   generates it under `mods\` (mm2hook's `UseModsFolder` override folder;
@@ -223,9 +223,16 @@ Limits found in the C++ source:
   `Point`, `Normal` and `NormalizedDistance` (0..1 along the segment); a ray
   down finds the ground. Cars face **-Z** in their own matrix (row 2 points
   backwards).
-- **Choosing the city for automated runs is unreliable.** Setting
-  `MMSTATE.CityName` / `CityList:SetCurrentCity` from the menu didn't control
-  which level loaded; the batch report reads the level actually loaded from
+- **The level comes from `MMSTATE.CityLocale`, not `CityName`, when the
+  menu is skipped.** The level `mmGame::Init` loads is the city list's
+  current city. The list is created in `mmGameManager`'s constructor, which
+  calls `SetCurrentCity(MMSTATE.CityLocale)` (`cityName2`, 0x6B16A4). Before
+  that the Lua `CityList` global is nil (globals are refreshed only when a
+  state begins), so `CityList:SetCurrentCity` can't run early, and setting
+  only `CityName` leaves the level to whatever `CityLocale` held (london
+  runs loaded sf). Set both `CityName` and `CityLocale`. An unknown name
+  makes `SetCurrentCity` fall back to sf and resets `CityLocale` to sf.
+  `CityName` can say london while sf loads: trust `Loading level` in
   `mm2.log`. Setting `MMSTATE.NextState = STATE_GAME` when the mod loads in
   the menu skips the menu entirely (useful for tests).
 

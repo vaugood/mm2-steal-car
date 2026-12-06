@@ -43,6 +43,25 @@ quiet for 10 s (frozen, e.g. on a fatal error), if the window stops
 responding for 15 s, or on timeout. `run-batch.ps1` prints PASS / CRASH /
 KILLED / FAIL and the level that actually loaded.
 
+### Choosing the city
+
+`city=<name>` (default `sf`) sets `MODTOWN_TEST_CITY`. The autotest skips
+the menu, so the level is picked by `MMSTATE.CityLocale` when the game
+creates its city list (see `docs/lua-api-notes.md`); the mod sets it and
+`CityName` as soon as it loads, and logs `city (mod loaded)` and
+`city (game state begins)` lines with the city list, `CityName` and
+`CityLocale`. `run-batch.ps1` reads `Loading level '<name>'` from the run's
+`mm2.log` and reports **FAIL** (`wrong city: asked for ...`) when it differs
+from the requested city, or when a passing run has no such line. (Before
+this check, every London run loaded San Francisco and still showed PASS.)
+
+Scenarios that drive call `placeOnOpenRoad`, which moves the car to a fixed
+open road for the current city (`OPEN_ROAD` in the autotest: sf and
+london; in other cities it keeps the car where it spawned). To add a city,
+run `road_probe city=<name>`: it logs `ROAD cand` lines (clear distance
+ahead/behind/sideways at each traffic car). `open_road` places the car,
+screenshots it and drives 2 s ahead.
+
 Scenarios live in `lua/scripts/ModtownAutotest/main.lua`. Run
 `tools\make-traffic-tuning.ps1` once first: the traffic-car scenarios need it.
 Several take a parameter through `to=` in a batch run (e.g.
@@ -51,6 +70,8 @@ Several take a parameter through `to=` in a batch run (e.g.
 | Scenario | Checks |
 |---|---|
 | `smoke` | the runner itself |
+| `open_road` | `placeOnOpenRoad` for the city: screenshots, then 2 s of real throttle |
+| `road_probe` | lists open-road candidates near traffic cars (for adding a city to `OPEN_ROAD`) |
 | `swap_*` | `Player:ReInit` without the audio fix (`swap_manual` mirrors the manual crash sequence) |
 | `fix_*` | the same with the audio fix |
 | `drive_then_park`, `drive_then_freeze` | old Lua input override / pinning experiments (Lua throttle has no effect; pinning hangs) |

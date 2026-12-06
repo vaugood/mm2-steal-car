@@ -282,32 +282,113 @@ scenarios.onfoot = {
   { at = 800, done = true },
 }
 
--- rebuild the player car as a traffic model (needs generated tuning files)
 -- The cruise spawn point varies between runs and is sometimes against a
--- wall, so first move the car to a known open road in sf (facing -Z).
--- to=none skips the rebuild (control run).
+-- wall, so scenarios that drive first move the car to a known open road.
+-- Per city (MMSTATE.CityName): x, z and optionally a heading in degrees
+-- (0 = facing -Z, 90 = facing -X); without one, the direction with the most
+-- clear road (8 horizontal rays) is used.
+--   sf:     the game's own respawn point after falling out of the world.
+--   london: a wide straight road east of the cruise spawn, ~80 m clear both
+--           ways and ~20 m to each side (found from traffic car positions).
+local OPEN_ROAD = {
+  sf     = { x = -497.2, z = -664.05 },
+  london = { x = 191.6,  z = 198.1, heading = 127 },
+}
 local function placeOnOpenRoad(T)
-  -- The game's own respawn point after falling out of the world; the ground
-  -- height comes from a downward ray so the car isn't placed under the road.
-  local x, z = -497.2, -664.05
-  local down = PHYS:Collide(Vector3(x, 100, z), Vector3(x, -50, z))
+  local city = tostring(MMSTATE.CityName)
+  local spot = OPEN_ROAD[city]
+  local x, z, ref
+  if spot then
+    x, z, ref = spot.x, spot.z, 100
+  else
+    -- unknown city: stay where the car is, only straighten it up
+    local p = T.carPos()
+    x, z, ref = p.x, p.z, p.y + 50
+    T.log("placeOnOpenRoad: no spot for city %s, using the car's position", city)
+  end
+  -- the ground height comes from a downward ray so the car isn't placed
+  -- under the road
+  local down = PHYS:Collide(Vector3(x, ref, z), Vector3(x, ref - 150, z))
   local y = down and (down.Point.y + 0.6) or 20.5
-  -- face the direction with the most clear road (cars drive along -Z)
-  local best, bestA = -1, 0
-  for i = 0, 7 do
-    local a = i * math.pi / 4
+  local o = Vector3(x, y + 1.0, z)
+  local function clearAhead(a)
     local dir = Vector3(-math.sin(a), 0, -math.cos(a))
-    local o = Vector3(x, y + 1.0, z)
     local hit = PHYS:Collide(o, o + dir * 40)
-    local d = hit and hit.NormalizedDistance * 40 or 40
-    if d > best then best, bestA = d, a end
+    return hit and hit.NormalizedDistance * 40 or 40
+  end
+  local best, bestA
+  if spot and spot.heading then
+    bestA = math.rad(spot.heading)
+    best = clearAhead(bestA)
+  else
+    best, bestA = -1, 0
+    for i = 0, 7 do
+      local a = i * math.pi / 4
+      local d = clearAhead(a)
+      if d > best then best, bestA = d, a end
+    end
   end
   local c, s = math.cos(bestA), math.sin(bestA)
   local m = Matrix34(c, 0, -s,  0, 1, 0,  s, 0, c,  x, y, z)
   Player.Car:GetICS():SetMatrix(m)  -- (ICS:Zero() here hangs the game)
-  T.log("placed at y %.2f (ground %s), heading %d deg, clear ahead %.1f m",
-        y, down and "found" or "not found", math.floor(math.deg(bestA) + 0.5), best)
+  T.log("placed in %s at (%.1f, %.2f, %.1f) (ground %s), heading %d deg, clear ahead %.1f m",
+        city, x, y, z, down and "found" or "not found", math.floor(math.deg(bestA) + 0.5), best)
 end
+
+-- rebuild the player car as a traffic model (needs generated tuning files)
+-- to=none skips the rebuild (control run).
+
+-- Places the car with placeOnOpenRoad, screenshots it, then drives 2 s
+-- straight ahead with the real UP key: the car should cover open road
+-- without hitting anything.
+scenarios.open_road = {
+  { at = 30, run = function(T) T.carState("spawn"); placeOnOpenRoad(T) end },
+  { at = 90, run = function(T) T.carState("placed"); T.log("SHOT open_road_placed") end },
+  { at = 120, run = function(T) T.openRoadStart = T.carPos(); T.log("KEYS down UP") end },
+  { at = 240, run = function(T)
+      T.log("KEYS release")
+      local a, b = T.openRoadStart, T.carPos()
+      local d = math.sqrt((b.x - a.x) ^ 2 + (b.z - a.z) ^ 2)
+      T.log("RESULT open_road: drove %.1f m in 2 s, speed %.1f m/s", d, Player.Car.CarSim.Speed)
+      T.log("SHOT open_road_driven")
+    end },
+  { at = 330, done = true },
+}
+
+-- Lists open-road candidates in the current city (to add one to OPEN_ROAD):
+-- traffic cars are on roads, so for each one log the clear distance ahead,
+-- behind and to the sides, and the ground height.
+local function roadProbe(T)
+  local function clear(o, dir, len)
+    local hit = PHYS:Collide(o, o + dir * len)
+    return hit and hit.NormalizedDistance * len or len
+  end
+  local cands = {}
+  for i = 0, AIMAP.NumAmbientVehicles - 1 do
+    local m = AIMAP:Vehicle(i):GetMatrix()
+    local p, z = m:GetRow(3), m:GetRow(2)
+    local fwd = Vector3(-z.x, 0, -z.z)
+    local side = Vector3(-fwd.z, 0, fwd.x)
+    local o = Vector3(p.x, p.y + 1.0, p.z)
+    local f, b = clear(o, fwd, 80), clear(o, fwd * -1, 80)
+    local l, r = clear(o, side, 20), clear(o, side * -1, 20)
+    local down = PHYS:Collide(Vector3(p.x, p.y + 50, p.z), Vector3(p.x, p.y - 50, p.z))
+    cands[#cands + 1] = { p = p, f = f, b = b, l = l, r = r, score = math.min(f, b) + math.min(l, r),
+      g = down and down.Point.y or -999, h = math.deg(math.atan(-fwd.x, -fwd.z)) }
+  end
+  table.sort(cands, function(a, b) return a.score > b.score end)
+  for i = 1, math.min(8, #cands) do
+    local c = cands[i]
+    T.log("ROAD cand %s ground %.2f heading %.0f fwd %.1f back %.1f left %.1f right %.1f",
+          T.vecStr(c.p), c.g, c.h, c.f, c.b, c.l, c.r)
+  end
+end
+scenarios.road_probe = {
+  { at = 30, run = function(T) T.carState("start"); roadProbe(T) end },
+  { at = 300, run = roadProbe },
+  { at = 600, run = roadProbe },
+  { at = 610, done = true },
+}
 
 scenarios.traffic_swap = {
   { at = 30, run = placeOnOpenRoad },
@@ -1276,10 +1357,37 @@ local function quitGame()
 end
 T.quit = quitGame  -- scenarios can end early
 
+-- Logs what decides the level: the city list (nil until the game state
+-- begins when the menu is skipped) and MMSTATE's two city fields.
+local function cityDiag(phase)
+  local parts = {}
+  if CityList == nil then
+    parts[#parts + 1] = "CityList nil"
+  else
+    local ok, err = pcall(function()
+      parts[#parts + 1] = string.format("NumCities %s", tostring(CityList.NumCities))
+      for i = 0, CityList.NumCities - 1 do
+        local ci = CityList:GetCityInfoByIndex(i)
+        parts[#parts + 1] = string.format("[%d]%s/%s", i, tostring(ci and ci.RaceDir), tostring(ci and ci.MapName))
+      end
+      parts[#parts + 1] = string.format("Exists(%s)=%s GetCityID=%s", CITY,
+        tostring(CityList:Exists(CITY)), tostring(CityList:GetCityID(CITY)))
+    end)
+    if not ok then parts[#parts + 1] = "error " .. tostring(err) end
+  end
+  log("city (%s): %s, CityName %s, CityLocale %s", phase, table.concat(parts, " "),
+      tostring(MMSTATE.CityName), tostring(MMSTATE.CityLocale))
+end
+
 local function applyGameSettings()
   MMSTATE.GameMode = GAMEMODE_CRUISE
   MMSTATE.CityName = CITY
-  -- the level to load comes from the city list's current city, not CityName
+  -- The level to load comes from the city list's current city, not CityName.
+  -- The list doesn't exist yet while we skip the menu (CityList is nil until
+  -- the game state begins): mmGameManager's constructor creates it and sets
+  -- its current city from MMSTATE.CityLocale (cityName2, 0x6B16A4). So that
+  -- is the field that picks the level here.
+  MMSTATE.CityLocale = CITY
   if CityList ~= nil and CityList:Exists(CITY) then CityList:SetCurrentCity(CITY) end
   MMSTATE.VehicleName = CAR
   MMSTATE.NextState = STATE_GAME
@@ -1351,6 +1459,7 @@ local function onModLoaded()
   if Game == nil then
     applyGameSettings()
     log("mod loaded in menu: set city %s, car %s early", CITY, CAR)
+    cityDiag("mod loaded")
   end
   return true
 end
@@ -1387,12 +1496,16 @@ end
 
 local function onStateBegin()
   if not active() then return end
+  cityDiag(Game ~= nil and "game state begins" or "menu state begins")
   if Game ~= nil then
     frame, nextStep, testPed = 0, 1, nil
     log("======== Cruise started: scenario '%s', city %s, car %s",
         tostring(scenarioName), tostring(MMSTATE.CityName), tostring(MMSTATE.VehicleName))
-    if MMSTATE.CityName ~= CITY then
-      log("WARNING: wanted city %s but MMSTATE.CityName is %s", CITY, tostring(MMSTATE.CityName))
+    -- CityName agreeing proves nothing (it said london while sf loaded);
+    -- run-batch checks the level mm2.log reports.
+    if MMSTATE.CityName ~= CITY or MMSTATE.CityLocale ~= CITY then
+      log("WARNING: wanted city %s but CityName is %s, CityLocale %s", CITY,
+          tostring(MMSTATE.CityName), tostring(MMSTATE.CityLocale))
     end
   end
 end
