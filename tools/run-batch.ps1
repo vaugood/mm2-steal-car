@@ -30,8 +30,19 @@ foreach ($run in $Runs) {
   $before = @(Get-ChildItem (Join-Path $root 'logs') -Directory -ErrorAction SilentlyContinue | ForEach-Object Name)
   # Pass game options by name: splatting an array would bind them to
   # run.ps1's positional parameters instead.
-  & (Join-Path $PSScriptRoot 'run.ps1') -Test $scenario -City $city -Car $car -TimeoutSec $TimeoutSec -GameArgs $gameArgs *> $null
+  # A runner error (e.g. a log file still in use when it's saved) ends this
+  # run as ERROR, not the whole batch.
+  $runError = $null
+  try {
+    & (Join-Path $PSScriptRoot 'run.ps1') -Test $scenario -City $city -Car $car -TimeoutSec $TimeoutSec -GameArgs $gameArgs *> $null
+  } catch { $runError = "run.ps1 failed: $($_.Exception.Message)" }
   $dir = Get-ChildItem (Join-Path $root 'logs') -Directory | Where-Object { $before -notcontains $_.Name } | Sort-Object Name | Select-Object -Last 1
+  if ($runError -or -not $dir -or -not (Test-Path (Join-Path $dir.FullName 'run-info.txt'))) {
+    $detail = if ($runError) { $runError } else { 'no run-info.txt saved' }
+    $results += [pscustomobject]@{ Run = $run; Level = '?'; Result = 'ERROR'; Folder = $(if ($dir) { $dir.Name } else { '-' }); Detail = $detail }
+    Write-Host "    ERROR  $detail"
+    continue
+  }
 
   $auto = Join-Path $dir.FullName 'modtown_autotest.log'
   $info = Get-Content (Join-Path $dir.FullName 'run-info.txt')
@@ -42,6 +53,13 @@ foreach ($run in $Runs) {
   $unknown = (Test-Path $auto) -and (Select-String $auto -Pattern 'UNKNOWN SCENARIO' -Quiet)
   $outcome = if ($unknown) { 'FAIL' } elseif ($finished) { 'PASS' } elseif ($fatal) { 'CRASH' } elseif ($killed) { 'KILLED' } else { 'FAIL' }
   $detail = if ($fatal) { $fatal.Line.Trim() } elseif ($killed) { ($killed.Line -replace '^\S+\s+', '') } else { $lastStep }
+  # A scenario that checks its outcome logs 'RESULT FAIL ...' (or 'RESULT BUG ...')
+  # when the check fails: reaching the end is then not a PASS.
+  $failHit = if (Test-Path $auto) { Select-String $auto -Pattern 'RESULT (FAIL|BUG)\b' | Select-Object -First 1 }
+  if ($failHit -and $outcome -eq 'PASS') {
+    $outcome = 'FAIL'
+    $detail = $failHit.Line -replace '^\S+\s+\S+\s+', ''
+  }
   # The level actually loaded. A run in the wrong city is a FAIL whatever
   # the scenario did (London runs once loaded sf unnoticed for a day).
   $levelHit = Select-String (Join-Path $dir.FullName 'mm2.log') -Pattern "Loading level '(\w+)'" -ErrorAction SilentlyContinue | Select-Object -First 1

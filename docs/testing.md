@@ -34,14 +34,31 @@ changing the hook DLL, `mm2hook.ini`, the hook's Lua or `mods\`.
 Every run takes a machine-wide **game lock** (`tools\GameLock.ps1`) and
 also waits while any `midtown2.exe` is running, because tests press real
 keys into whichever game window is in front. Runs from several sessions
-take turns.
+take turns. The lock is held until the run's logs and screenshots are out
+of the test bed (the next run clears them as it starts; releasing it before
+that lost screenshots).
 
 The autotest mod skips the menu, starts Cruise, runs the named scenario
 frame by frame, logs to `modtown_autotest.log` (flushed per line, with a
 heartbeat every second) and quits. `run.ps1` kills the game if that log goes
 quiet for 10 s (frozen, e.g. on a fatal error), if the window stops
 responding for 15 s, or on timeout. `run-batch.ps1` prints PASS / CRASH /
-KILLED / FAIL and the level that actually loaded.
+KILLED / FAIL / ERROR and the level that actually loaded.
+
+### PASS, FAIL and `RESULT FAIL`
+
+PASS only means the scenario reached its end (`finished; quitting`), unless
+the scenario says otherwise: a scenario that checks its outcome logs a line
+starting `RESULT FAIL <why>` (or `RESULT BUG <what>`) when the check fails,
+and `run-batch.ps1` then reports **FAIL** with that line as the detail
+(the first such line wins). Successful checks log `RESULT ok ...`. Other
+`RESULT` lines are measurements to read, not verdicts, so still read the
+log. Scenarios with verdicts so far: `traffic_yield`, `onfoot_parked`,
+`respawn_*` (also `never busted` / `never wasted`), `walk_into_car`
+(`RESULT BUG`).
+Give a new check a deliberately broken mode (`to=...`) and show that it
+FAILs. **ERROR** means the runner itself failed (e.g. a file in the test
+bed was still in use when the run was saved); the batch goes on.
 
 ### Choosing the city
 
@@ -82,12 +99,12 @@ Several take a parameter through `to=` in a batch run (e.g.
 | `onfoot` | the on-foot mod via its API: exit, enter, walk, run into a wall, turn, camera toggle |
 | `onfoot_keys` | the same loop with real keys: E, walk, car stays parked, back in, drive off |
 | `onfoot_traffic` | get out, take over a passing traffic car, drive it |
-| `onfoot_parked` | real keys: steal a traffic car, the old car stays parked (screenshot of both), walk back, get in, drive it; the stolen car is left parked in turn |
+| `onfoot_parked [to=near_own]` | real keys: steal a traffic car, the old car stays parked (screenshot of both), walk back, get in, drive it; the stolen car is left parked in turn. The car to steal is >= 12 m from yours and >= 9 m from other traffic, the ped stands beside it on the side away from your car; FAILs if E put you in any other car, the old car wasn't left parked or you didn't get back into it. `to=near_own` (broken on purpose) stands at your own car: must FAIL |
 | `parked_probe to=<method>` | spawning an extra car from Lua (`wrapper`, `vehcar`, `+_reset`, `+_mover`), then driving into it |
 | `parked_menu [to=none]` | leave a car parked, end the game to the menu, quit from there (level teardown with Lua-built cars) |
 | `onfoot_hit` | get hit by a traffic car (health, knock-down), then dive with the real key |
 | `onfoot_jump` | standing and running jumps with real keys: peak height, distance, landing (needs the modtown hook) |
-| `traffic_yield [to=off]` | stand in a traffic car's lane (real E, real keys to walk off), watched from above: it brakes, stops short, "honks", drives on; `to=off` is the control (it drives through you) |
+| `traffic_yield [to=off\|wrong_lane]` | stand in a traffic car's lane (real E, real keys to walk off), watched from above: it brakes, stops short, "honks", drives on. The ped goes on the car's own AI-map lane line 30 m ahead, on a lane that runs straight 70 m (London roads have 4 lanes a side), and follows the car across the road until it is held, because AI cars still change lanes. FAILs unless the car is held and stopped in your lane with its bumper within `yieldStopGap` + 3 m before you walk off. `to=off` is the control (it drives through you; FAILs if held); `to=wrong_lane` (broken on purpose) stands 7 m to the side: must FAIL |
 | `react_probe` | holding a traffic car by writing its live matrix (the AI rebuilds it every frame) |
 | `horn_probe [to=wave]` | loading/playing a wave with `AudSoundBase` (the 22k horn froze the game) |
 | `ped_variety` | get out four times: a new random ped and outfit each time, with screenshots |

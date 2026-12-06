@@ -306,6 +306,14 @@ Limits found in the C++ source:
   lanes on one side (one-way); 379 of 428 sf paths have sidewalks.
   `AIMAP.NumIntersections` / `AIMAP:Intersection(i).Center` give the
   junctions (sf: x -2147..158, z -2380..1482).
+- **Traffic lanes** (`traffic_yield`): a traffic car drives on its path's
+  lane vertex line (0.0-0.5 m off it); `amb.CurrentRoadId` is the
+  `AIMAP:Path` index and `amb.CurrentLane` the lane index on its side
+  (matched `GetLaneVertex(.., lane, side)` in London, 4 lanes a side on the
+  wide roads, ~4 m apart). AI cars **change lanes mid-road** (seen: lane 2
+  to 1 within 25 m, London path 84), so "30 m ahead along its heading" can
+  end up a lane or two off. `AIMAP:Vehicle(i)` returns a new userdata each
+  call: compare traffic cars by index, not with `==`.
 - **Respawn = `ReInit` + `ICS:SetMatrix` + ped teleport, tested.** Busted
   in a stolen car and wasted on foot both respawn 170-700 m away without
   a crash (audio fix before `ReInit`); the rebuilt car is placed with the
