@@ -95,8 +95,12 @@ Working:
 - Third-person and first-person views, toggled by the change-view control.
 - Get back in your car, or take over any traffic car within reach: the
   player car is rebuilt as that model in its place and paint, and the
-  original disappears. Needs `tools/make-traffic-tuning.ps1` run once
-  (generates player tuning for 21 traffic models under `mods\`).
+  traffic original disappears. Needs `tools/make-traffic-tuning.ps1` run
+  once (generates player tuning for 21 traffic models under `mods\`).
+- The car you leave stays parked where you left it (same model and paint,
+  pushable, solid to other cars) and you can get back into it with E. Up to
+  `maxParkedCars` (3) stay; past that the oldest goes. Damage isn't carried
+  over to the parked copy or back.
 - Getting hit by traffic or police cars: knocked down along the car's path,
   health lost by speed, "WASTED" at zero (health refills after getting up).
 - Dive left/right (Left Ctrl, steer right for right) with the stock dives.
@@ -114,7 +118,8 @@ Working:
 Not yet:
 
 - A real jump pose (needs new animation data), landing on cars, climbing.
-- Leaving your old car parked when you take another: it disappears for now.
+- Parked cars you left: damage isn't kept; not checked whether traffic AI
+  steers around them; far from you (over 150 m) they get no physics.
 - Busted/wasted have no consequences beyond the message.
 - Traffic and pedestrians don't react to the player on foot; get-in/out is
   instant (no transitions).

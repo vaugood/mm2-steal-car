@@ -22,6 +22,9 @@ M.info = {
 local scenarioName = os.getenv("MODTOWN_TEST")
 local CITY = os.getenv("MODTOWN_TEST_CITY") or "sf"
 local CAR = os.getenv("MODTOWN_TEST_CAR") or "vpbullet"
+-- parked_menu: "quit when the menu comes back" (the hook reloads Lua on the
+-- way to the menu, so this survives in a file)
+local MENU_FLAG = "modtown_menu_flag.txt"
 
 -------------------------------------------------------------------------------
 -- logging
@@ -559,6 +562,228 @@ scenarios.traffic_remove = {
   { at = 230, run = function(T) if victim then victimState(T, "after +1s") end end },
   { at = 400, run = function(T) T.log("SHOT later"); if victim then victimState(T, "after +4s") end end },
   { at = 430, done = true },
+}
+
+-- parked_probe: can Lua spawn a parked copy of a car? MODTOWN_TEST_TO picks
+-- the method (wrapper = aiVehiclePhysicsWrapper, vehcar = bare vehCar).
+-- It goes 12 m ahead of the player car; then we drive into it.
+local probe = {}
+local function probeState(T, label)
+  local car = probe.car
+  if not car then T.log("%s: no probe car", label) return end
+  local inst = car.Instance
+  T.log("%s: ICS %s model %s room %s flags 0x%X visible %s | player %s speed %.2f",
+        label, T.vecStr(car:GetICS():GetPosition()), T.vecStr(inst:GetMatrix():GetRow(3)),
+        tostring(inst.CurrentRoom), inst.Flags, tostring(inst.Visible), T.vecStr(T.carPos()), Player.Car.CarSim.Speed)
+end
+scenarios.parked_probe = {
+  { at = 30, run = placeOnOpenRoad },
+  { at = 60, run = function(T)
+      local method = os.getenv("MODTOWN_TEST_TO") or "wrapper"
+      local basename = tostring(Player.Car.CarDamage.Name)
+      local variant = Player.Car.Instance.Variant
+      local m = Player.Car.Instance:GetMatrix()
+      local pos = m:GetRow(3) - m:GetRow(2) * 12.0
+      local spot = Matrix34(m.m00, m.m01, m.m02, m.m10, m.m11, m.m12, m.m20, m.m21, m.m22, pos.x, pos.y, pos.z)
+      T.log("method %s, basename '%s' variant %s", method, basename, tostring(variant))
+      probe.mover = method:find("mover") ~= nil
+      if method:find("wrapper") then
+        local w = aiVehiclePhysicsWrapper()
+        table.insert(keepAlive, w)
+        w:Init(40, basename, false, 0)
+        probe.car = w.Car
+      else
+        local car = vehCar()
+        table.insert(keepAlive, car)
+        car:Init(basename, variant, 0, false, false)
+        probe.car = car
+      end
+      probeState(T, "after Init")
+      if method:find("reset") then
+        local sim = probe.car.CarSim
+        sim.ResetPosition = pos
+        sim.ResetRotation = math.atan(-m:GetRow(2).x, -m:GetRow(2).z)
+        probe.car:Reset()
+        probeState(T, "after Reset")
+      end
+      probe.car:GetICS():SetMatrix(spot)
+      probeState(T, "after SetMatrix")
+      Level:Reparent(probe.car.Instance)
+      probeState(T, "after Reparent")
+    end },
+  { at = 61, run = function(T) probeState(T, "+1") end },
+  { from = 61, to = 480, each = function(T)
+      if probe.car and probe.mover then
+        probe.car.CarSim.Handbrake = 1
+        PHYS:DeclareMover(probe.car.Instance, 2, 0x1B)
+      end
+    end },
+  { from = 62, to = 200, each = function(T)
+      if probe.car then
+        local p = probe.car:GetICS():GetPosition()
+        aimFreecam(p + Vector3(7, 4, 7), p + Vector3(0, 0.8, 0))
+      end
+    end },
+  { at = 120, run = function(T) probeState(T, "+1s"); T.log("SHOT probe") end },
+  { at = 201, run = function(T) Player.CamView:SetCam(Player.NearCam) end },
+  -- drive into it
+  { at = 210, run = function(T) T.log("KEYS down UP") end },
+  { at = 330, run = function(T) probeState(T, "drove 2s"); T.log("SHOT crash") end },
+  { at = 331, run = function(T) T.log("KEYS release") end },
+  { at = 420, run = function(T)
+      probeState(T, "end")
+      T.log("RESULT player %.1f m from probe car", T.carPos():Dist(probe.car:GetICS():GetPosition()))
+      T.log("SHOT end")
+    end },
+  { at = 480, done = true },
+}
+
+-- onfoot_parked: steal a traffic car with E; the car you got out of stays
+-- parked where you left it. Drive... (staged: the stolen car is moved 20 m
+-- up the road), get out with E, walk back with real keys, get in with E and
+-- drive it away.
+local pk = {}
+local function parkedList() return onfootApi().getParkedCars() end
+local function parkedState(T, label)
+  local list = parkedList()
+  local parts = {}
+  for i, e in ipairs(list) do
+    parts[#parts + 1] = string.format("#%d '%s' paint %s at %s room %s", i, e.basename, tostring(e.variant),
+                                      T.vecStr(e.car:GetICS():GetPosition()), tostring(e.car.Instance.CurrentRoom))
+  end
+  T.log("%s: driving '%s' at %s, on foot %s | %d parked: %s", label, tostring(Player.Car.CarDamage.Name),
+        T.vecStr(T.carPos()), tostring(onfootApi().isOnFoot()), #list, table.concat(parts, "; "))
+end
+scenarios.onfoot_parked = {
+  { at = 30, run = placeOnOpenRoad },
+  { at = 60, run = function(T)
+      pk.oldName = tostring(Player.Car.CarDamage.Name)
+      local m = Player.Car:GetICS():GetMatrix()  -- copied: the car is rebuilt later
+      pk.oldMtx = Matrix34(m.m00, m.m01, m.m02, m.m10, m.m11, m.m12, m.m20, m.m21, m.m22, m.m30, m.m31, m.m32)
+      pk.oldSpot = T.carPos()
+      T.log("KEYS tap E")
+    end },
+  { at = 100, run = function(T)
+      footState(T, "got out")
+      local best
+      for i = 0, AIMAP.NumAmbientVehicles - 1 do
+        local amb = AIMAP:Vehicle(i)
+        if amb ~= nil and amb.Instance.Flags ~= 0 then
+          local d = amb:GetMatrix():GetRow(3):Dist(pk.oldSpot)
+          if best == nil or d < best.d then best = { amb = amb, d = d } end
+        end
+      end
+      pk.taken = best and best.amb
+      T.log("traffic car to steal: %s, %.1f m away", best and tostring(best.amb.Instance:GetName()) or "none",
+            best and best.d or -1)
+    end },
+  -- keep the ped beside the (moving) traffic car until the real E lands
+  { from = 100, to = 160, each = function(T)
+      if pk.taken and onfootApi().isOnFoot() then
+        local m = pk.taken:GetMatrix()
+        onfootApi().placePed(m:GetRow(3) - m:GetRow(0) * 2.0)
+      end
+    end },
+  { at = 110, run = function(T) T.log("KEYS tap E") end },
+  { at = 170, run = function(T)
+      parkedState(T, "after stealing")
+      local list = parkedList()
+      local e = list[1]
+      T.log("RESULT stole: on foot %s, %d car(s) left parked, old car '%s' %.2f m from where it was left",
+            tostring(onfootApi().isOnFoot()), #list, e and e.basename or "-",
+            e and e.car:GetICS():GetPosition():Dist(pk.oldSpot) or -1)
+      -- staging: the stolen car 20 m up the road from the old one
+      local m = pk.oldMtx
+      local p = pk.oldSpot - m:GetRow(2) * 20.0
+      Player.Car:GetICS():SetMatrix(Matrix34(m.m00, m.m01, m.m02, m.m10, m.m11, m.m12, m.m20, m.m21, m.m22,
+                                             p.x, p.y + 0.3, p.z))
+      T.log("staged the stolen car at %s", T.vecStr(p))
+    end },
+  -- side view of both cars
+  { from = 175, to = 262, each = function(T)
+      local m = pk.oldMtx
+      local mid = pk.oldSpot - m:GetRow(2) * 10.0
+      aimFreecam(mid + m:GetRow(0) * 18.0 + Vector3(0, 7, 0), mid)
+    end },
+  { at = 230, run = function(T) parkedState(T, "both cars"); T.log("SHOT both_cars") end },
+  { at = 263, run = function(T) Player.CamView:SetCam(Player.NearCam) end },
+  { at = 280, run = function(T) T.log("KEYS tap E") end },
+  { at = 320, run = function(T)
+      footState(T, "out of the stolen car")
+      T.log("KEYS down UP"); T.log("KEYS down SPACE")
+      pk.walking = true
+    end },
+  { from = 320, to = 900, each = function(T, f)
+      local api = onfootApi()
+      local e = parkedList()[1]
+      if not e then return end
+      if pk.walking then
+        local d = e.car:GetICS():GetPosition() - api.getPosition()
+        api.setHeading(math.atan(d.x, d.z))
+        local dist = math.sqrt(d.x * d.x + d.z * d.z)
+        if f == 350 then footState(T, "walking back"); T.log("SHOT walk_back") end
+        if dist < 3.2 then
+          pk.walking = false
+          pk.arrived = f
+          T.log("KEYS release")
+          footState(T, string.format("reached the old car (%.1f m from its centre)", dist))
+        elseif f == 900 then
+          T.log("RESULT never reached the old car (%.1f m)", dist)
+        end
+      end
+    end },
+  { from = 320, to = 1000, each = function(T, f)
+      if pk.arrived and f == pk.arrived + 30 then T.log("SHOT at_old_car"); T.log("KEYS tap E") end
+      if pk.arrived and f == pk.arrived + 80 then
+        parkedState(T, "after E at the old car")
+        T.log("RESULT back in: on foot %s, driving '%s' (left '%s'), %d parked, now parked: '%s'",
+              tostring(onfootApi().isOnFoot()), tostring(Player.Car.CarDamage.Name), pk.oldName,
+              #parkedList(), parkedList()[1] and parkedList()[1].basename or "-")
+        pk.start = T.carPos()
+        T.log("KEYS down UP")
+      end
+      if pk.arrived and f == pk.arrived + 140 then T.log("SHOT driving_old_car") end
+      if pk.arrived and f == pk.arrived + 170 then
+        T.log("RESULT drove the old car %.2f m", T.carPos():Dist(pk.start))
+        T.log("KEYS release")
+        Player.CamView:SetCam(Player.FreeCam)
+      end
+      -- look back at where the stolen car was left
+      if pk.arrived and f > pk.arrived + 170 then
+        local e = parkedList()[1]
+        if e then
+          local p = e.car:GetICS():GetPosition()
+          aimFreecam(p + Vector3(8, 5, 8), p + Vector3(0, 0.8, 0))
+        end
+      end
+      if pk.arrived and f == pk.arrived + 220 then parkedState(T, "end"); T.log("SHOT stolen_car_parked") end
+      if pk.arrived and f == pk.arrived + 280 then T.quit() end
+    end },
+  { at = 1100, done = true },
+}
+
+-- parked_menu: leave a car parked, then end the game back to the menu (the
+-- level is torn down with a Lua-built car in it) and quit from the menu.
+-- to=none skips stealing (control run).
+scenarios.parked_menu = {
+  { at = 30, run = placeOnOpenRoad },
+  { at = 60, run = function(T) T.log("exit: %s", tostring(onfootApi().exitCar())) end },
+  { at = 100, run = function(T)
+      if os.getenv("MODTOWN_TEST_TO") == "none" then T.log("control: no steal"); return end
+      local t = nearestAmbient(onfootApi().getPosition())
+      if not t then T.log("no traffic cars"); return end
+      local m = t.amb:GetMatrix()
+      onfootApi().placePed(m:GetRow(3) - m:GetRow(0) * 2.0)
+      T.log("enter: %s", tostring(onfootApi().enterCar()))
+      parkedState(T, "after stealing")
+    end },
+  { at = 200, run = function(T)
+      T.log("ending the game (Game:BeDone)")
+      local f = io.open(MENU_FLAG, "w")
+      if f then f:write("1"); f:close() end
+      Game:BeDone()
+    end },
+  { at = 600, done = true },
 }
 
 -- onfoot_traffic: get out, stand next to a traffic car, get in, drive it
@@ -1612,6 +1837,14 @@ local function onModLoaded()
   -- The menu picks the level from the current city when it builds its
   -- screens, so set it as early as possible (setting it at BeDone() time
   -- only took effect on the next launch).
+  if Game == nil and scenarioName == "parked_menu" then
+    local f = io.open(MENU_FLAG, "r")
+    if f then
+      f:close(); os.remove(MENU_FLAG)
+      log("back in the menu after the game ended")
+      quitGame()
+    end
+  end
   if Game == nil then
     applyGameSettings()
     log("mod loaded in menu: set city %s, car %s early", CITY, CAR)
