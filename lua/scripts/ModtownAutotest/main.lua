@@ -2679,6 +2679,379 @@ scenarios.respawn_wasted = {
   { at = 3000, done = true },
 }
 
+-------------------------------------------------------------------------------
+-- parked cars on hills
+-------------------------------------------------------------------------------
+-- The steepest straight road in the city (AI map lane segments, away from
+-- junctions, slope below maxSlope): a kerb-side spot and the downhill
+-- direction. { pos, fwd (downhill, flat), slope }.
+local function findHill(T, maxSlope)
+  local function flat(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.z - b.z) ^ 2) end
+  local best
+  for i = 0, AIMAP.NumPaths - 1 do
+    local path = AIMAP:Path(i)
+    local n = path and path.NumVerts or 0
+    for side = 0, 1 do
+      local lanes = n >= 2 and path:GetLaneCount(side) or 0
+      if lanes > 0 then
+        for s = 0, n - 2 do
+          local a, b = path:GetLaneVertex(s, lanes - 1, side), path:GetLaneVertex(s + 1, lanes - 1, side)
+          local len = flat(a, b)
+          local mid = (a + b) * 0.5
+          if len > 10 and flat(mid, path:GetCenterVertex(0)) > 25 and flat(mid, path:GetCenterVertex(n - 1)) > 25 then
+            local slope = math.abs(b.y - a.y) / len
+            if slope < maxSlope and (not best or slope > best.slope) then
+              local hi, lo = a, b
+              if a.y < b.y then hi, lo = b, a end
+              local fwd = Vector3(lo.x - hi.x, 0, lo.z - hi.z) * (1 / len)
+              -- towards the kerb when there's a sidewalk
+              local pos, out = mid, nil
+              if path:GetSidewalkCount(side) > 0 then
+                local w = (path:GetSidewalkVertex(s, 0, side) + path:GetSidewalkVertex(s + 1, 0, side)) * 0.5
+                pos = mid + (w - mid) * 0.5
+                local d = flat(mid, w)
+                if d > 0.1 then out = Vector3((mid.x - w.x) / d, 0, (mid.z - w.z) / d) end
+              end
+              -- out: from the kerb towards the middle of the road (camera side)
+              out = out or Vector3(fwd.z, 0, -fwd.x)
+              best = { pos = pos, fwd = fwd, out = out, slope = slope, path = i, seg = s, side = side }
+            end
+          end
+        end
+      end
+    end
+  end
+  if best then
+    T.log("hill: path %d seg %d side %d slope %.3f at %s, downhill %s", best.path, best.seg, best.side,
+          best.slope, T.vecStr(best.pos), T.vecStr(best.fwd))
+  end
+  return best
+end
+
+-- Upright matrix at `pos` (ground from a ray + lift) facing `fwd`.
+local function hillMatrix(pos, fwd, lift)
+  local g = groundY(pos) or pos.y
+  local back = fwd * -1.0
+  local side = Vector3(back.z, 0, -back.x)  -- up x back
+  return Matrix34(side.x, side.y, side.z, 0, 1, 0, back.x, back.y, back.z, pos.x, g + (lift or 0.6), pos.z)
+end
+
+local function stopCar(car)
+  local ics = car:GetICS()
+  ics.Velocity = Vector3(0, 0, 0)
+  ics.AngVelocity = Vector3(0, 0, 0)
+end
+
+-- hill_probe: what holds a car still on a slope? Each method gets a fresh
+-- start on the hill (placed, stopped), 1 s to settle, then 5 s measured.
+-- Player-car methods first, then a Lua-built stand-in (like the mod's).
+local hp = {}
+local playerHold = {
+  drv3      = { once = function(car) car:SetDrivable(false, 3) end },
+  drv1      = { once = function(car) car:SetDrivable(false, 1) end },
+  drv1_hb   = { once = function(car) car:SetDrivable(false, 1) end,
+                each = function(car) car.CarSim.Handbrake = 1 end },
+  drv3_hb   = { once = function(car) car:SetDrivable(false, 3) end,
+                each = function(car) car.CarSim.Handbrake = 1 end },
+  idle      = { once = function(car) car:SetDrivable(true, 3) end },
+}
+local standHold = {
+  s_hb       = function(car) car.CarSim.Handbrake = 1 end,
+  s_brake    = function(car) car.CarSim.Brake = 1 end,
+  s_hb_brake = function(car) car.CarSim.Handbrake = 1; car.CarSim.Brake = 1 end,
+  s_none     = function(car) end,
+}
+local function probeList()
+  local to = os.getenv("MODTOWN_TEST_TO")
+  local list = {}
+  if to and to ~= "" then
+    for name in to:gmatch("[^,]+") do list[#list + 1] = name end
+  else
+    list = { "drv3", "idle", "drv1", "drv1_hb", "drv3_hb", "s_none", "s_hb", "s_brake", "s_hb_brake" }
+  end
+  return list
+end
+local function simInputs(car)
+  local s = car.CarSim
+  return string.format("thr %.2f brake %.2f hb %.2f steer %.2f gear %s", s.Throttle, s.Brake, s.Handbrake,
+                       s.Steering, tostring(s.Transmission.Gear))
+end
+local HP_SEG = 420  -- frames per method: 60 settle + 300 measured + spare
+scenarios.hill_probe = {
+  { at = 30, run = function(T)
+      hp.hill = findHill(T, 0.35)
+      hp.list = probeList()
+      modCfg.trafficYields = false
+      onfootApi().setCameraOverride(true)
+    end },
+  { from = 60, to = 60 + HP_SEG * 10, each = function(T, f)
+      if not hp.hill then return end
+      local k = math.floor((f - 60) / HP_SEG) + 1
+      local name = hp.list[k]
+      if not name then T.quit() return end
+      local t = (f - 60) % HP_SEG
+      -- "<method>[@<model>][+kick]": stand-in model, and a 3 m/s shove downhill
+      -- once settled (a bump: does it stop again?)
+      local base, model = name:match("^([%w_]+)@?([%w_]*)")
+      local kick = name:find("+kick", 1, true) ~= nil
+      if model == "" then model = tostring(Player.Car.CarDamage.Name) end
+      local isStand = standHold[base] ~= nil
+      local m = hillMatrix(hp.hill.pos, hp.hill.fwd)
+      if t == 0 then
+        if isStand then
+          hp.stands = hp.stands or {}
+          if hp.stand and hp.stands[model] ~= hp.stand then Level:MoveToRoom(hp.stand.Instance, 0) end
+          if not hp.stands[model] then
+            local car = vehCar()
+            table.insert(keepAlive, car)
+            car:Init(model, 0, 0, false, false)
+            car.CarSim.ResetPosition = m:GetRow(3)
+            car:Reset()
+            hp.stands[model] = car
+          end
+          hp.stand = hp.stands[model]
+          hp.stand:GetICS():SetMatrix(m)
+          stopCar(hp.stand)
+          hp.stand.CarSim.Brake, hp.stand.CarSim.Handbrake = 0, 0  -- no carry-over between methods
+          Level:Reparent(hp.stand.Instance)
+          -- the player car out of the way, 30 m downhill (it may roll on)
+          local down = hp.hill.pos + hp.hill.fwd * 30
+          Player.Car:SetDrivable(false, 3)
+          Player.Car:GetICS():SetMatrix(hillMatrix(down, hp.hill.fwd))
+          stopCar(Player.Car)
+        else
+          Player.Car:SetDrivable(true, 3)
+          Player.Car:GetICS():SetMatrix(m)
+          stopCar(Player.Car)
+          if playerHold[base].once then playerHold[base].once(Player.Car) end
+        end
+        T.log("method %s: placed at %s", name, T.vecStr(m:GetRow(3)))
+      end
+      local car = isStand and hp.stand or Player.Car
+      if isStand then
+        standHold[base](car)
+        PHYS:DeclareMover(car.Instance, 2, 0x1B)
+      elseif playerHold[base].each then
+        playerHold[base].each(car)
+      end
+      local p = car:GetICS():GetPosition()
+      aimFreecam(p + hp.hill.out * 9 + Vector3(0, 4, 0), p + Vector3(0, 0.8, 0))
+      if t == 60 then
+        hp.start = p
+        T.log("method %s: settled at %s (%.2f m from placed), %s", name, T.vecStr(p), p:Dist(m:GetRow(3)), simInputs(car))
+        if kick then car:GetICS().Velocity = hp.hill.fwd * 3.0 end
+      end
+      if t > 60 and t <= 360 and (t - 60) % 60 == 0 then
+        T.log("method %s: +%ds drift %.2f m vel %s %s", name, (t - 60) / 60, p:Dist(hp.start),
+              T.vecStr(car:GetICS().Velocity), simInputs(car))
+      end
+      if t == 200 then T.log("SHOT hill_%s", name) end
+      if t == 360 then
+        T.log("RESULT hill_probe %s: drift %.2f m in 5 s (slope %.3f)", name, p:Dist(hp.start), hp.hill.slope)
+      end
+    end },
+  { at = 60 + HP_SEG * 10 + 1, done = true },
+}
+
+-- parked_hill [to=off]: on the steepest road in the city, with real keys:
+--  1. get out (E): the player car stays parked; drift over 10 s;
+--  2. get back in (E) and drive off (UP);
+--  3. back on the hill, get out, steal a traffic car (E): the old car is
+--     left as a stand-in; its drift over 10 s;
+--  4. drive the stolen car (UP) into the stand-in: it must still be pushed,
+--     then come to rest again;
+--  5. get out, walk up to the stand-in, get in (E), drive off (UP).
+-- to=off turns the mod's parked-car hold off (control run).
+local ph
+local function phCam(T, p)
+  aimFreecam(p + ph.hill.out * 10 + ph.hill.fwd * 3 + Vector3(0, 4, 0), p + Vector3(0, 0.8, 0))
+end
+local function phStand() local e = parkedList()[1]; return e and e.car end
+local function phTrack(T, label, car, f0, f)
+  -- per-second drift log while a parked car is measured
+  local p = car:GetICS():GetPosition()
+  local near = nearestTraffic(p) or 999
+  if near < ph.nearest then ph.nearest = near end
+  if (f - f0) % 60 == 0 then
+    T.log("%s +%ds: drift %.2f m vel %s | %s | nearest traffic %.1f m", label, (f - f0) / 60, p:Dist(ph.p0),
+          T.vecStr(car:GetICS().Velocity), simInputs(car), near)
+  end
+  phCam(T, p)
+end
+scenarios.parked_hill = {
+  { at = 30, run = function(T)
+      ph = { nearest = 999 }
+      ph.hill = findHill(T, 0.35)
+      if (os.getenv("MODTOWN_TEST_TO") or "") == "off" then modCfg.parkHold = false end
+      T.log("parkHold %s", tostring(modCfg.parkHold))
+      modCfg.trafficYields = false
+      Player.Car:GetICS():SetMatrix(hillMatrix(ph.hill.pos, ph.hill.fwd))
+      stopCar(Player.Car)
+      ph.name = tostring(Player.Car.CarDamage.Name)
+    end },
+  { at = 90, run = function(T)
+      T.carState("on the hill")
+      ph.left = T.carPos()  -- where the car is left: drift counts from here
+      T.log("KEYS tap E")
+    end },
+  -- 1. the player car, parked
+  { at = 130, run = function(T)
+      footState(T, "got out")
+      onfootApi().setCameraOverride(true)
+      ph.p0, ph.nearest = ph.left, 999
+      T.log("SHOT hill_car_parked")
+    end },
+  { from = 131, to = 730, each = function(T, f)
+      phTrack(T, "player car", Player.Car, 130, f)
+      if f == 690 then T.log("SHOT hill_car_10s") end  -- (shots land up to 0.3 s late)
+    end },
+  { at = 730, run = function(T)
+      T.log("RESULT parked_hill player car: drift %.2f m in 10 s after getting out (slope %.3f, nearest traffic %.1f m)",
+            T.carPos():Dist(ph.p0), ph.hill.slope, ph.nearest)
+      onfootApi().setCameraOverride(false)
+    end },
+  -- 2. back in, drive off
+  { at = 745, run = function(T) T.log("KEYS tap E") end },
+  { at = 800, run = function(T)
+      T.log("RESULT parked_hill got back in: %s", tostring(not onfootApi().isOnFoot()))
+      ph.d0 = T.carPos()
+      T.log("KEYS down UP")
+    end },
+  { at = 860, run = function(T) T.log("SHOT hill_drive_off") end },
+  { at = 890, run = function(T)
+      T.log("RESULT parked_hill drove off %.1f m in 1.5 s (speed %.1f)", T.carPos():Dist(ph.d0), Player.Car.CarSim.Speed)
+      T.log("KEYS up UP"); T.log("KEYS down DOWN")
+    end },
+  { at = 950, run = function(T) T.log("KEYS release") end },
+  -- 3. back on the hill (staged), out, steal a traffic car
+  { at = 960, run = function(T)
+      if onfootApi().isOnFoot() then T.log("still on foot: skip re-staging") return end
+      Player.Car:GetICS():SetMatrix(hillMatrix(ph.hill.pos, ph.hill.fwd))
+      stopCar(Player.Car)
+      -- held until we get out: idle in the car (handbrake only) it can roll
+      -- off this hill before the E lands (seen: 10.6 m/s, too fast to get out)
+      Player.Car:SetDrivable(false, 3)
+    end },
+  -- E until we're out (it's refused while the car's Speed is over maxExitSpeed)
+  { from = 961, to = 1065, each = function(T, f)
+      if onfootApi().isOnFoot() then return end
+      if f % 10 == 0 then
+        T.log("staged: speed %.2f vel %s %s", Player.Car.CarSim.Speed, T.vecStr(Player.Car:GetICS().Velocity),
+              simInputs(Player.Car))
+      end
+      if f >= 1020 and (f - 1020) % 30 == 0 then T.log("KEYS tap E") end
+    end },
+  { at = 1070, run = function(T)
+      footState(T, "out again")
+      local best
+      for i = 0, AIMAP.NumAmbientVehicles - 1 do
+        local amb = AIMAP:Vehicle(i)
+        -- not one overlapping the parked car: the player car is rebuilt where
+        -- the traffic car is, and would shove the stand-in aside (seen: 3.2 m)
+        if amb ~= nil and amb.Instance.Flags ~= 0 and amb:GetMatrix():GetRow(3):Dist(T.carPos()) > 10 then
+          local d = amb:GetMatrix():GetRow(3):Dist(onfootApi().getPosition())
+          if best == nil or d < best.d then best = { amb = amb, d = d } end
+        end
+      end
+      ph.taken = best and best.amb
+      T.log("traffic car to steal: %s, %.1f m away", best and tostring(best.amb.Instance:GetName()) or "none", best and best.d or -1)
+    end },
+  { from = 1070, to = 1130, each = function(T)
+      if ph.taken and onfootApi().isOnFoot() then
+        local m = ph.taken:GetMatrix()
+        onfootApi().placePed(m:GetRow(3) - m:GetRow(0) * 2.0)
+      end
+    end },
+  -- the stand-in is built at the player car's matrix: drift counts from here
+  { at = 1075, run = function(T) ph.left = T.carPos(); T.log("KEYS tap E") end },
+  { at = 1140, run = function(T)
+      parkedState(T, "after stealing")
+      local car = phStand()
+      if not car then T.log("RESULT parked_hill FAIL no stand-in left") return end
+      ph.p0, ph.nearest = ph.left, 999
+      local p = car:GetICS():GetPosition()
+      T.log("stand-in %.2f m from where the car was left, about 1 s after", p:Dist(ph.p0))
+      -- the stolen car 12 m downhill of the stand-in, facing up at it
+      -- (held with its brakes until we drive it: an idle driven car, handbrake
+      -- only, rolls away down a hill this steep: 141 m in 10 s for va_limo_f)
+      Player.Car:GetICS():SetMatrix(hillMatrix(p + ph.hill.fwd * 12, ph.hill.fwd * -1))
+      stopCar(Player.Car)
+      Player.Car:SetDrivable(false, 3)
+      T.log("SHOT hill_standin_parked")
+    end },
+  { from = 1141, to = 1740, each = function(T, f) local c = phStand(); if c then phTrack(T, "stand-in", c, 1140, f) end end },
+  { at = 1740, run = function(T)
+      local car = phStand()
+      if not car then return end
+      T.log("RESULT parked_hill stand-in: drift %.2f m in 11 s after it was left (slope %.3f, nearest traffic %.1f m)",
+            car:GetICS():GetPosition():Dist(ph.p0), ph.hill.slope, ph.nearest)
+      T.log("SHOT hill_standin_10s")
+      ph.prePush = car:GetICS():GetPosition()
+      T.log("stolen car %.1f m downhill of the stand-in, speed %.2f; KEYS down UP", T.carPos():Dist(ph.prePush),
+            Player.Car.CarSim.Speed)
+      Player.Car:SetDrivable(true, 3)
+      T.log("KEYS down UP")
+    end },
+  -- 4. drive into it (uphill)
+  { from = 1741, to = 2240, each = function(T, f)
+      local car = phStand()
+      if not car then return end
+      local p = car:GetICS():GetPosition()
+      phCam(T, p)
+      local moved = p:Dist(ph.prePush)
+      ph.maxMoved = math.max(ph.maxMoved or 0, moved)
+      if not ph.hit and (moved > 0.3 or f == 1920) then
+        ph.hit, ph.hitSpeed = f, Player.Car.CarSim.Speed
+        T.log("KEYS up UP"); T.log("KEYS down DOWN")
+        T.log("stand-in moved %.2f m at +%.1f s, player speed %.1f", moved, (f - 1740) / 60, Player.Car.CarSim.Speed)
+        T.log("SHOT hill_push")
+      end
+      if ph.hit and f == ph.hit + 45 then
+        T.log("KEYS release")
+        Player.Car:SetDrivable(false, 3)  -- don't roll back down before we get out
+      end
+      if ph.hit and f == ph.hit + 90 then
+        T.log("RESULT parked_hill push: stand-in moved %.2f m (max %.2f) when hit at %.1f", moved, ph.maxMoved,
+              ph.hitSpeed or -1)
+        ph.rest = p
+      end
+      if ph.hit and f == ph.hit + 270 then
+        T.log("RESULT parked_hill after the push: stand-in drift %.2f m in the next 3 s", p:Dist(ph.rest))
+      end
+    end },
+  -- 5. out, to the stand-in, in, drive off
+  { at = 2250, run = function(T)
+      Player.CamView:SetCam(Player.NearCam)
+      T.log("stolen car speed %.2f before E", Player.Car.CarSim.Speed)
+      T.log("KEYS tap E")
+    end },
+  { at = 2300, run = function(T)
+      local car = phStand()
+      footState(T, "out of the stolen car")
+      if not car or not onfootApi().isOnFoot() then return end
+      local m = car:GetICS():GetMatrix()
+      onfootApi().placePed(m:GetRow(3) - m:GetRow(0) * 2.0)
+    end },
+  { at = 2320, run = function(T) T.log("KEYS tap E") end },
+  { at = 2370, run = function(T)
+      parkedState(T, "after E at the stand-in")
+      T.log("RESULT parked_hill back in the old car: %s (on foot %s, driving '%s', old car '%s')",
+            tostring(not onfootApi().isOnFoot() and tostring(Player.Car.CarDamage.Name) == ph.name),
+            tostring(onfootApi().isOnFoot()), tostring(Player.Car.CarDamage.Name), ph.name)
+      ph.d1 = T.carPos()
+      -- reverse up the hill: the car we just left is usually right below,
+      -- touching our front bumper (from the push), and holds against a push
+      -- from a standing start
+      T.log("KEYS down DOWN")
+    end },
+  { at = 2470, run = function(T) T.log("SHOT hill_old_car_driving") end },
+  { at = 2490, run = function(T)
+      T.log("RESULT parked_hill drove the old car %.1f m in 2 s (reversing uphill)", T.carPos():Dist(ph.d1))
+      T.log("KEYS release")
+    end },
+  { at = 2540, done = true },
+}
+
 scenarios.fix_same       = swapScenario({ to = "same", fix = true })
 scenarios.fix_other       = swapScenario({ to = OTHER_CAR, fix = true })
 scenarios.fix_manual      = swapScenario({ to = OTHER_CAR, at = 3600, ped = true, hide = true, fix = true })

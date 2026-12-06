@@ -105,7 +105,10 @@ Working:
 - The car you leave stays parked where you left it (same model and paint,
   pushable, solid to other cars) and you can get back into it with E. Up to
   `maxParkedCars` (3) stay; past that the oldest goes. Damage isn't carried
-  over to the parked copy or back.
+  over to the parked copy or back. Parked cars (yours while you're on
+  foot, and the ones you left) hold on hills with their brakes on all four
+  wheels: on SF's steepest road (slope 0.35) they stay within a few cm for
+  10 s and can still be shoved by a car (`parked_hill`).
 - Getting hit by traffic or police cars: knocked down along the car's path,
   health lost by speed, "WASTED" at zero.
 - Dive left/right (Left Ctrl, steer right for right) with the stock dives.

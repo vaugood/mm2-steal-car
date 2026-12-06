@@ -259,8 +259,9 @@ Limits found in the C++ source:
   (what the game's cops do) makes the physics manager simulate it: the
   model follows the ICS, it is solid and gets pushed when hit. Movers are
   re-declared each frame, and a declaration from Lua's `onUpdate` counts.
-  `car.CarSim.Handbrake = 1` keeps it still (the game doesn't rewrite a
-  non-player car's inputs). `aiVehiclePhysicsWrapper():Init(id, basename,
+  `car.CarSim.Handbrake = 1` keeps it still on flat ground (the game
+  doesn't rewrite a non-player car's inputs); add `Brake = 1` for hills
+  (see "Holding a car still"). `aiVehiclePhysicsWrapper():Init(id, basename,
   false, 0)` gives the same (plus audio and AI) but no paint argument.
   Lua can't free these (the factory marks them for cleanup at shutdown):
   pool and reuse them. `Level:MoveToRoom(car.Instance, 0)` takes one out of
@@ -323,17 +324,58 @@ Limits found in the C++ source:
 - **Respawn = `ReInit` + `ICS:SetMatrix` + ped teleport, tested.** Busted
   in a stolen car and wasted on foot both respawn 170-700 m away without
   a crash (audio fix before `ReInit`); the rebuilt car is placed with the
-  ground height from a downward ray + 0.6 m and drives off normally. A car
-  parked with `SetDrivable(false, 3)` is in neutral and **rolls down
-  hills** (1 m in its first second on an SF hill), so respawn spots skip
-  sloped sidewalk segments. `ped:SetPosition` across the map works (the
-  ped follows the level rooms itself).
+  ground height from a downward ray + 0.6 m and drives off normally.
+  (Corrected: this note said a car parked with `SetDrivable(false, 3)`
+  rolls down hills, "1 m in its first second". That metre was the car
+  dropping the 0.6 m onto a sloped kerb and settling; parked, it holds
+  even on SF's steepest road, see "Holding a car still" below.) Respawn
+  spots still skip pavements steeper than `respawnMaxSlope` (now 0.12) so
+  the upright drop stays gentle. `ped:SetPosition` across the map works
+  (the ped follows the level rooms itself).
 - **`Level.Name` is the level actually loaded** (`sf` in a run where
   `MMSTATE.CityName` said `london`); use it, not CityName, to pick
   per-city data.
 - `MMSTATE.CityName` is the *requested* city, not necessarily the loaded
   one (automated London runs load sf while CityName says london);
   `MMSTATE.VehicleName` is the starting car's basename (`vpbullet`).
+## Holding a car still (parked-no-roll branch)
+
+From the disassembly (`midtown2.map` names; section 1 offsets + 0x401000)
+and `hill_probe` / `parked_hill` on SF's steepest road (AI path 181,
+slope 0.347, about 19 degrees, at -1145, 68, 337):
+
+- `vehCarSim` inputs: `Brake` (+0x154C), `Handbrake` (+0x1550), `Steering`
+  (+0x1554), throttle in the engine (+0x2BC). `vehCarSim::Update` feeds the
+  wheels with `vehWheel::SetInputs(steer, brake, handbrake)`: **`Brake` goes
+  to all four wheels, `Handbrake` only to the rear two** (the fronts get
+  it only when negative; the rears' brake is dropped when throttle is on
+  below 1 mph, for reversing). A wheel's brake amount is
+  `brake * BrakeCoef + handbrake * HandbrakeCoef` (loaded values).
+- `vehCar::SetDrivable(false, mode)` clears flag 2 at `vehCar+0xE8` and
+  stores the mode at `+0xEC`; then **`vehCar::PreUpdate` rewrites the inputs
+  every frame**, before physics: mode 3 and 2: `Brake = 1`, throttle,
+  steering and handbrake 0 (mode 3 also selected neutral once); mode 1:
+  `Brake = 1` and neutral every frame, other inputs left alone. So Lua
+  writes to a parked player car's inputs are overwritten in mode 2/3 (the
+  hook's comment in `car.h` says the same).
+- **What holds:** the foot brake. A parked player car (mode 3, brake on all
+  wheels) moved 0.00-0.07 m in 10 s after getting out on that road. A
+  Lua-built stand-in with only `Handbrake = 1` (rear wheels) also ends up
+  holding there, but slides more on the way: dropped onto the road it
+  moved 0.5-2.6 m before stopping (0.0-0.6 m with `Brake = 1`), and shoved
+  downhill at 3 m/s it ran on 0.65-0.70 m (0.13-0.39 m with `Brake = 1`;
+  vpbullet, va_limo_f, va_bus_f). With no input it rolls freely (38-49 m
+  in 5 s). Nothing in the game rewrites a stand-in's inputs, so the mod
+  sets both `Brake` and `Handbrake` on its stand-ins each frame
+  (`parkHold` in `config.lua`). Braked cars still get pushed when hit.
+- An idle **driven** car (player in it, no key held: the game sets only
+  `Handbrake = 1`) does roll off a road this steep: a stolen va_limo_f ran
+  141 m in 10 s, and vpbullet once reached 10 m/s. Stock behaviour, not
+  touched by the mod.
+- Zeroing velocity (`ICS.Velocity`, `AngVelocity`: plain field writes,
+  setting momentum too) is safe as a one-off (the tests use it to stage
+  cars); it wasn't needed to hold a car.
+
 ## Traffic and pedestrian reactions (world-reactions branch)
 
 What the hook gives Lua for the world's own cars and people, read from the

@@ -125,7 +125,9 @@ end
 -- we're on foot (writing its inputs from Lua is too late: physics has
 -- already run). SetDrivable(false, 3) cuts the car off from the controls
 -- and puts it in neutral; tested with real key presses, the car stays put
--- and drives normally again after SetDrivable(true, 3).
+-- and drives normally again after SetDrivable(true, 3). In that mode the
+-- game's vehCar::PreUpdate sets Brake = 1 (all four wheels) every frame,
+-- which holds it even on SF's steepest hills (parked_hill).
 local function parkCar(parked)
   Player.Car:SetDrivable(not parked, 3)
 end
@@ -877,13 +879,17 @@ local function leaveParkedCar(basename, variant, mtx)
   log("left '%s' parked at %.1f, %.1f, %.1f", basename, mtx.m30, mtx.m31, mtx.m32)
 end
 
--- Each frame: stand-ins near the player get physics, with the handbrake on.
--- (Far ones stay drawn where they were last updated.)
+-- Each frame: stand-ins near the player get physics, with the brakes on.
+-- (Far ones stay drawn where they were last updated.) The handbrake alone
+-- only holds the rear wheels: on a steep hill a stand-in that's dropped or
+-- bumped slid 0.5-2.6 m before it stopped; with the foot brake too (all four
+-- wheels) it stops within 0.1-0.4 m, and it still gets pushed when hit. Nothing in the game rewrites a stand-in's inputs.
 local function updateParkedCars(here)
   for _, e in ipairs(parked) do
     local car = e.car
     if car:GetICS():GetPosition():Dist(here) < cfg.parkedSimRange then
       car.CarSim.Handbrake = 1
+      if cfg.parkHold then car.CarSim.Brake = 1 end
       PHYS:DeclareMover(car.Instance, 2, 0x1B)
     end
   end
@@ -995,7 +1001,8 @@ local function sidewalkSpot(anchor, avoid, minDist)
               local a, b = path:GetSidewalkVertex(s, 0, side), path:GetSidewalkVertex(s + 1, 0, side)
               local lane = lerp(path:GetLaneVertex(s, lanes - 1, side), path:GetLaneVertex(s + 1, lanes - 1, side), 0.5)
               -- not at a junction (they're at the path's ends)
-              -- flat ground only: a parked car is in neutral and rolls down hills
+              -- not too steep: the car is placed upright and drops onto the kerb
+              -- (once down, its brakes hold it even on SF's steepest hills)
               if flatDist(a, b) > cfg.respawnMinSegment
                  and math.abs(b.y - a.y) / flatDist(a, b) < cfg.respawnMaxSlope
                  and flatDist(walk, path:GetCenterVertex(0)) > cfg.respawnJunctionClear

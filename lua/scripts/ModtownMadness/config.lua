@@ -24,6 +24,7 @@ return {
   -- cars you leave behind when you take another one
   maxParkedCars = 3,      -- the oldest left car disappears past this many
   parkedSimRange = 150,   -- m; left cars this close to you get physics (can be pushed)
+  parkHold = true,        -- parked cars hold on hills (brakes on all four wheels); false = old behaviour
 
   -- walking
   turnRate = 2.6,         -- radians per second at full steering
@@ -68,7 +69,8 @@ return {
   respawnCarKerb = 0.4,   -- 0 = outer traffic lane, 1 = pedestrians' sidewalk line
   respawnPedAhead = 4.0,  -- m along the pavement from the parked car
   respawnMinSegment = 8.0, -- m; ignore sidewalk segments shorter than this (corners)
-  respawnMaxSlope = 0.03, -- rise per metre; steeper pavements are skipped (the car would roll)
+  respawnMaxSlope = 0.12, -- rise per metre; steeper pavements are skipped (a parked car holds
+                          -- even on 0.35, parked_hill; this keeps the upright drop onto the kerb gentle)
   respawnJunctionClear = 20.0, -- m; keep this far from the junctions at a road's ends
   respawnFallbackDistance = 80, -- m; cities without spots: nearest pavement this far off
   -- per city (level name): anchors {x, z, label}; the nearest one of the
