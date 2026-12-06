@@ -641,9 +641,22 @@ scenarios.parked_probe = {
 -- onfoot_parked: steal a traffic car with E; the car you got out of stays
 -- parked where you left it. Drive... (staged: the stolen car is moved 20 m
 -- up the road), get out with E, walk back with real keys, get in with E and
--- drive it away.
+-- drive it away. The car to steal is one well away from your car and other
+-- traffic, and the run FAILs if E got you into any other car.
+-- to=near_own (deliberately broken): the ped stands at your own car instead,
+-- so E takes your own car back and the run must FAIL.
 local pk = {}
 local function parkedList() return onfootApi().getParkedCars() end
+-- Horizontal distance from pos to a car's body (as the mod measures it for
+-- E): a box `side` wide each way, `front` ahead (cars face -Z), `back` behind.
+local function bodyDistance(pos, m, front, back, side)
+  local d = pos - m:GetRow(3)
+  local r0, r2 = m:GetRow(0), m:GetRow(2)
+  local lx, lz = d.x * r0.x + d.y * r0.y + d.z * r0.z, d.x * r2.x + d.y * r2.y + d.z * r2.z
+  local ex = math.max(0, math.abs(lx) - side)
+  local ez = math.max(0, lz - back, -front - lz)
+  return math.sqrt(ex * ex + ez * ez)
+end
 local function parkedState(T, label)
   local list = parkedList()
   local parts = {}
@@ -656,32 +669,78 @@ local function parkedState(T, label)
 end
 scenarios.onfoot_parked = {
   { at = 30, run = placeOnOpenRoad },
-  { at = 60, run = function(T)
+  -- get out with E; the car may still be settling after placeOnOpenRoad (too
+  -- fast to get out: the E was ignored and the next one got you out instead
+  -- of stealing), so tap again until you're out
+  { from = 60, to = 98, each = function(T, f)
+      if onfootApi().isOnFoot() or Player.Car.CarSim.Speed > 2 or f < (pk.nextTap or 60) then return end
+      T.log("KEYS tap E")
+      pk.nextTap = f + 25
+    end },
+  { at = 100, run = function(T)
+      footState(T, "got out")
+      if not onfootApi().isOnFoot() then T.log("RESULT FAIL never got out of your car"); T.quit(); return end
       pk.oldName = tostring(Player.Car.CarDamage.Name)
       local m = Player.Car:GetICS():GetMatrix()  -- copied: the car is rebuilt later
       pk.oldMtx = Matrix34(m.m00, m.m01, m.m02, m.m10, m.m11, m.m12, m.m20, m.m21, m.m22, m.m30, m.m31, m.m32)
       pk.oldSpot = T.carPos()
-      T.log("KEYS tap E")
-    end },
-  { at = 100, run = function(T)
-      footState(T, "got out")
-      local best
+      -- A traffic car well away from your own car and from other traffic,
+      -- so it is clearly the nearest car once the ped stands beside it (on
+      -- the open road in London passing traffic is ~2 m from your car, and E
+      -- then took your own car back instead).
+      local cars = {}
       for i = 0, AIMAP.NumAmbientVehicles - 1 do
         local amb = AIMAP:Vehicle(i)
-        if amb ~= nil and amb.Instance.Flags ~= 0 then
-          local d = amb:GetMatrix():GetRow(3):Dist(pk.oldSpot)
-          if best == nil or d < best.d then best = { amb = amb, d = d } end
+        if amb ~= nil and amb.Instance.Flags ~= 0 then cars[#cars + 1] = { amb = amb, i = i } end
+      end
+      local best
+      for _, c in ipairs(cars) do
+        local p = c.amb:GetMatrix():GetRow(3)
+        local d = p:Dist(pk.oldSpot)
+        if d >= 12 and d <= 150 then
+          local crowd = math.huge
+          for _, o in ipairs(cars) do
+            if o.i ~= c.i then crowd = math.min(crowd, o.amb:GetMatrix():GetRow(3):Dist(p)) end
+          end
+          if crowd > 9 and (best == nil or d < best.d) then best = { amb = c.amb, i = c.i, d = d, crowd = crowd } end
         end
       end
-      pk.taken = best and best.amb
-      T.log("traffic car to steal: %s, %.1f m away", best and tostring(best.amb.Instance:GetName()) or "none",
-            best and best.d or -1)
+      -- (compare traffic cars by index: AIMAP:Vehicle returns a new userdata each call)
+      pk.taken, pk.takenIndex = best and best.amb, best and best.i
+      pk.ownSize = Player.Car.CarSim.Size
+      pk.broken = os.getenv("MODTOWN_TEST_TO") == "near_own"
+      T.log("traffic car to steal: %s, %.1f m from your car, next traffic %.1f m from it%s",
+            best and tostring(best.amb.Instance:GetName()) or "none", best and best.d or -1,
+            best and best.crowd or -1, pk.broken and " (to=near_own: ped placed at your own car instead)" or "")
+      if not best then T.log("RESULT FAIL no traffic car to steal"); T.quit() end
     end },
-  -- keep the ped beside the (moving) traffic car until the real E lands
+  -- keep the ped beside the (moving) traffic car, on its side away from your
+  -- car, until the real E lands; note how far each car's body is
   { from = 100, to = 160, each = function(T)
       if pk.taken and onfootApi().isOnFoot() then
         local m = pk.taken:GetMatrix()
-        onfootApi().placePed(m:GetRow(3) - m:GetRow(0) * 2.0)
+        local c, side = m:GetRow(3), m:GetRow(0)
+        local off = math.max(pk.taken.LSideDistance, pk.taken.RSideDistance) + 0.8
+        local a, b = c + side * off, c - side * off
+        local spot = (a:Dist(pk.oldSpot) > b:Dist(pk.oldSpot)) and a or b
+        if pk.broken then spot = pk.oldSpot + pk.oldMtx:GetRow(0) * (pk.ownSize.x / 2 + 0.6) end
+        onfootApi().placePed(spot)
+        local tgt = bodyDistance(spot, m, pk.taken.FrontBumperDistance, pk.taken.BackBumperDistance,
+                                 math.max(pk.taken.LSideDistance, pk.taken.RSideDistance))
+        local own = bodyDistance(spot, pk.oldMtx, pk.ownSize.z / 2, pk.ownSize.z / 2, pk.ownSize.x / 2)
+        local other = math.huge
+        for i = 0, AIMAP.NumAmbientVehicles - 1 do
+          local amb = AIMAP:Vehicle(i)
+          if amb ~= nil and i ~= pk.takenIndex and amb.Instance.Flags ~= 0 then
+            local am = amb:GetMatrix()
+            if am:GetRow(3):Dist(spot) < 15 then
+              other = math.min(other, bodyDistance(spot, am, amb.FrontBumperDistance, amb.BackBumperDistance,
+                                                   math.max(amb.LSideDistance, amb.RSideDistance)))
+            end
+          end
+        end
+        pk.margins = string.format("target body %.2f m, own car %.2f m, other traffic %s", tgt, own,
+                                   other < math.huge and string.format("%.2f m", other) or "none within 15 m")
       end
     end },
   { at = 110, run = function(T) T.log("KEYS tap E") end },
@@ -689,9 +748,19 @@ scenarios.onfoot_parked = {
       parkedState(T, "after stealing")
       local list = parkedList()
       local e = list[1]
-      T.log("RESULT stole: on foot %s, %d car(s) left parked, old car '%s' %.2f m from where it was left",
-            tostring(onfootApi().isOnFoot()), #list, e and e.basename or "-",
-            e and e.car:GetICS():GetPosition():Dist(pk.oldSpot) or -1)
+      local want = tostring(pk.taken.Instance:GetName()):gsub("_[Bb][Oo][Dd][Yy]$", ""):lower()
+      local got = tostring(Player.Car.CarDamage.Name):lower()
+      local moved = e and e.car:GetICS():GetPosition():Dist(pk.oldSpot) or -1
+      T.log("ped when E was pressed: %s", tostring(pk.margins))
+      T.log("RESULT stole: on foot %s, driving '%s' (meant '%s'), %d car(s) left parked, old car '%s' %.2f m from where it was left",
+            tostring(onfootApi().isOnFoot()), got, want, #list, e and e.basename or "-", moved)
+      local why
+      if onfootApi().isOnFoot() then why = "still on foot after E"
+      elseif got ~= want then why = string.format("got into '%s', not the traffic car '%s'", got, want)
+      elseif #list ~= 1 or e.basename ~= pk.oldName then why = string.format("old car '%s' not left parked", pk.oldName)
+      elseif moved > 0.5 then why = string.format("old car moved %.2f m", moved) end
+      if why then T.log("RESULT FAIL steal: %s", why); T.quit(); return end
+      T.log("RESULT ok: stole '%s', '%s' left parked", want, pk.oldName)
       -- staging: the stolen car 20 m up the road from the old one
       local m = pk.oldMtx
       local p = pk.oldSpot - m:GetRow(2) * 20.0
@@ -707,13 +776,23 @@ scenarios.onfoot_parked = {
     end },
   { at = 230, run = function(T) parkedState(T, "both cars"); T.log("SHOT both_cars") end },
   { at = 263, run = function(T) Player.CamView:SetCam(Player.NearCam) end },
-  { at = 280, run = function(T) T.log("KEYS tap E") end },
-  { at = 320, run = function(T)
-      footState(T, "out of the stolen car")
-      T.log("KEYS down UP"); T.log("KEYS down SPACE")
-      pk.walking = true
+  -- get out of the stolen car (it's in a traffic lane and can get shunted:
+  -- tap again once it's slow), then walk back
+  { from = 280, to = 400, each = function(T, f)
+      if pk.out then return end
+      if onfootApi().isOnFoot() then
+        pk.out = f
+        footState(T, "out of the stolen car")
+        T.log("KEYS down UP"); T.log("KEYS down SPACE")
+        pk.walking = true
+      elseif f == 400 then
+        T.log("RESULT FAIL never got out of the stolen car (speed %.1f)", Player.Car.CarSim.Speed)
+      elseif Player.Car.CarSim.Speed < 2 and f >= (pk.nextTap2 or 280) then
+        T.log("KEYS tap E")
+        pk.nextTap2 = f + 25
+      end
     end },
-  { from = 320, to = 900, each = function(T, f)
+  { from = 280, to = 900, each = function(T, f)
       local api = onfootApi()
       local e = parkedList()[1]
       if not e then return end
@@ -721,14 +800,14 @@ scenarios.onfoot_parked = {
         local d = e.car:GetICS():GetPosition() - api.getPosition()
         api.setHeading(math.atan(d.x, d.z))
         local dist = math.sqrt(d.x * d.x + d.z * d.z)
-        if f == 350 then footState(T, "walking back"); T.log("SHOT walk_back") end
+        if f == pk.out + 30 then footState(T, "walking back"); T.log("SHOT walk_back") end
         if dist < 3.2 then
           pk.walking = false
           pk.arrived = f
           T.log("KEYS release")
           footState(T, string.format("reached the old car (%.1f m from its centre)", dist))
         elseif f == 900 then
-          T.log("RESULT never reached the old car (%.1f m)", dist)
+          T.log("RESULT FAIL never reached the old car (%.1f m)", dist)
         end
       end
     end },
@@ -739,6 +818,9 @@ scenarios.onfoot_parked = {
         T.log("RESULT back in: on foot %s, driving '%s' (left '%s'), %d parked, now parked: '%s'",
               tostring(onfootApi().isOnFoot()), tostring(Player.Car.CarDamage.Name), pk.oldName,
               #parkedList(), parkedList()[1] and parkedList()[1].basename or "-")
+        if onfootApi().isOnFoot() or tostring(Player.Car.CarDamage.Name) ~= pk.oldName then
+          T.log("RESULT FAIL not back in the old car '%s'", pk.oldName)
+        end
         pk.start = T.carPos()
         T.log("KEYS down UP")
       end
@@ -1778,7 +1860,13 @@ scenarios.react_probe = {
 -- well away from the parked car (traffic already stops for the player's
 -- car), wait, then walk out of the way with real keys. The car should
 -- brake, stop short, honk, and drive on once you're clear.
--- to=off turns the reaction off (control: the car drives through you).
+-- The ped stands on the car's own lane line (AI map) 30 m on, on a straight
+-- stretch. The run FAILs unless the car is held and stops in your lane
+-- within the stopping zone (front bumper at most yieldStopGap + 3 m from you)
+-- before you walk off, without hitting you.
+-- to=off turns the reaction off (control: the car drives through you; FAILs
+-- if it was held). to=wrong_lane (deliberately broken): the ped stands 7 m
+-- to the side, two lanes over, so the run must FAIL.
 local yieldT = {}
 local function yieldState(T, label)
   local t = yieldT.car
@@ -1797,23 +1885,152 @@ local function yieldState(T, label)
         math.floor(api.getHealth() + 0.5), tostring(api.isDown()), #R.heldCars())
   return d, held
 end
-local function findYieldCar(T)
-  local carPos = T.carPos()
+-- The AI map's traffic lanes as polylines (aiPath lane vertices, see
+-- docs/lua-api-notes.md), built once per run.
+local laneLines
+local function buildLaneLines()
+  laneLines = {}
+  for i = 0, AIMAP.NumPaths - 1 do
+    local path = AIMAP:Path(i)
+    local n = path and path.NumVerts or 0
+    if n >= 2 then
+      for side = 0, 1 do
+        local lanes = path:GetLaneCount(side)
+        for lane = 0, lanes - 1 do
+          local L = { path = i, side = side, lane = lane, lanes = lanes, pts = {},
+                      x0 = math.huge, x1 = -math.huge, z0 = math.huge, z1 = -math.huge }
+          for s = 0, n - 1 do
+            local v = path:GetLaneVertex(s, lane, side)
+            L.pts[#L.pts + 1] = v
+            L.x0, L.x1 = math.min(L.x0, v.x), math.max(L.x1, v.x)
+            L.z0, L.z1 = math.min(L.z0, v.z), math.max(L.z1, v.z)
+          end
+          laneLines[#laneLines + 1] = L
+        end
+      end
+    end
+  end
+end
+
+-- The lane a car at p heading along fwd (flat, unit) drives in: the lane
+-- line within maxOff m of it that runs its way. { line, k (segment), along
+-- (m into it), dir (+1 with the vertex order, -1 against), off }.
+local function laneOf(p, fwd, maxOff)
   local best
-  for i = 0, AIMAP.NumAmbientVehicles - 1 do
-    local amb = AIMAP:Vehicle(i)
-    if amb and amb.Speed > 6 and amb.Instance.Flags ~= 0 then
-      local m = amb:GetMatrix()
-      local p = m:GetRow(3)
-      local spot = p - m:GetRow(2) * 30.0  -- 30 m ahead (cars face -Z)
-      local wall = PHYS:Collide(p + Vector3(0, 1.0, 0), spot + Vector3(0, 1.0, 0))
-      local d = p:Dist(carPos)
-      if not wall and d > 60 and spot:Dist(carPos) > 30 and (not best or d < best.d) then
-        best = { amb = amb, i = i, d = d, spot = spot, back = m:GetRow(2) }
+  for _, L in ipairs(laneLines) do
+    if p.x > L.x0 - maxOff and p.x < L.x1 + maxOff and p.z > L.z0 - maxOff and p.z < L.z1 + maxOff then
+      local pts = L.pts
+      for k = 1, #pts - 1 do
+        local a, b = pts[k], pts[k + 1]
+        local dx, dz = b.x - a.x, b.z - a.z
+        local len = math.sqrt(dx * dx + dz * dz)
+        if len > 0.5 then
+          local ux, uz = dx / len, dz / len
+          local along = (p.x - a.x) * ux + (p.z - a.z) * uz
+          local off = math.abs((p.x - a.x) * uz - (p.z - a.z) * ux)
+          local c = ux * fwd.x + uz * fwd.z
+          if along >= 0 and along <= len and off < maxOff and math.abs(c) > 0.97
+             and math.abs(p.y - a.y) < 4 and (not best or off < best.off) then
+            best = { line = L, k = k, along = along, dir = c > 0 and 1 or -1, off = off }
+          end
+        end
       end
     end
   end
   return best
+end
+
+-- The point `dist` m on along the car's lane and the lane's direction there,
+-- or nil unless the lane runs straight on (each piece within ~10 deg of fwd)
+-- for `need` m without the path ending (junctions are at path ends).
+local function aheadInLane(hit, fwd, dist, need)
+  local pts, dir = hit.line.pts, hit.dir
+  local a, b = pts[hit.k], pts[hit.k + 1]
+  local k = hit.along / math.sqrt((b.x - a.x) ^ 2 + (b.z - a.z) ^ 2)
+  local pos = a + (b - a) * k
+  local idx = (dir == 1) and hit.k + 1 or hit.k
+  local travelled, spot, spotDir = 0, nil, nil
+  while idx >= 1 and idx <= #pts do
+    local nxt = pts[idx]
+    local dx, dz = nxt.x - pos.x, nxt.z - pos.z
+    local seg = math.sqrt(dx * dx + dz * dz)
+    if seg > 0.5 and (dx * fwd.x + dz * fwd.z) / seg < 0.985 then return nil end
+    if seg > 0 then
+      if not spot and travelled + seg >= dist then
+        spot = pos + (nxt - pos) * ((dist - travelled) / seg)
+        spotDir = Vector3(dx / seg, 0, dz / seg)
+      end
+      if travelled + seg >= need then return spot, spotDir end
+      travelled = travelled + seg
+    end
+    pos = nxt
+    idx = idx + dir
+  end
+  return nil
+end
+
+-- A fast traffic car well away from the parked car, centred in its lane on
+-- a straight stretch: the spot 30 m ahead of it in that lane.
+local function findYieldCar(T)
+  if not laneLines then
+    buildLaneLines()
+    T.log("AI map: %d traffic lane lines in %d paths", #laneLines, AIMAP.NumPaths)
+  end
+  local carPos = T.carPos()
+  local best
+  for i = 0, AIMAP.NumAmbientVehicles - 1 do
+    local amb = AIMAP:Vehicle(i)
+    if amb and amb.Speed > 6 and amb.Instance.Flags ~= 0 and not amb.InAccident then
+      local m = amb:GetMatrix()
+      local p = m:GetRow(3)
+      local d = p:Dist(carPos)
+      local f = m:GetRow(2)
+      local fl = math.sqrt(f.x * f.x + f.z * f.z)
+      local fwd = Vector3(-f.x / fl, 0, -f.z / fl)  -- cars face -Z
+      if d > 60 and (not best or d < best.d) then
+        local hit = laneOf(p, fwd, 1.0)
+        -- 30 m on, and the lane going straight on 40 m past that (AI cars
+        -- change lanes ahead of the junction where they turn)
+        local spot, dir
+        if hit then spot, dir = aheadInLane(hit, fwd, 30.0, 70.0) end
+        if spot then
+          local down = PHYS:Collide(spot + Vector3(0, 3, 0), spot - Vector3(0, 5, 0))
+          if down then spot = Vector3(spot.x, down.Point.y, spot.z) end
+          local wall = PHYS:Collide(p + Vector3(0, 1.0, 0), spot + Vector3(0, 1.0, 0))
+          if not wall and spot:Dist(carPos) > 30 then
+            best = { amb = amb, i = i, d = d, spot = spot, dir = dir, back = m:GetRow(2), lane = hit }
+          end
+        end
+      end
+    end
+  end
+  return best
+end
+
+-- Horizontal distance from p to a lane line.
+local function lineOffset(L, p)
+  local best = math.huge
+  for k = 1, #L.pts - 1 do
+    local a, b = L.pts[k], L.pts[k + 1]
+    local dx, dz = b.x - a.x, b.z - a.z
+    local len2 = dx * dx + dz * dz
+    local t = len2 > 0 and math.max(0, math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / len2)) or 0
+    local ex, ez = p.x - (a.x + dx * t), p.z - (a.z + dz * t)
+    best = math.min(best, math.sqrt(ex * ex + ez * ez))
+  end
+  return best
+end
+
+-- Is the ped in the car's lane, ahead of it, and how far its front bumper
+-- is from the ped (as the mod's gapAhead measures it).
+local function laneGap(amb, m, pedPos)
+  local d = pedPos - m:GetRow(3)
+  local side, f = m:GetRow(0), m:GetRow(2)
+  local lat = math.abs(d.x * side.x + d.y * side.y + d.z * side.z)
+  local lz = -(d.x * f.x + d.y * f.y + d.z * f.z)
+  local half = math.max(amb.LSideDistance, amb.RSideDistance)
+  local inLane = lz > 0 and lat <= half + modCfg.yieldPedRadius + 0.3
+  return inLane, lz - amb.FrontBumperDistance - modCfg.yieldPedRadius, lat
 end
 scenarios.traffic_yield = {
   { at = 30, run = function(T)
@@ -1830,13 +2047,59 @@ scenarios.traffic_yield = {
         local best = findYieldCar(T)
         if not best then return end
         yieldT.car, yieldT.placedAt = best, f
-        api.placePed(best.spot, math.atan(best.back.x, best.back.z))  -- facing the car
+        yieldT.mode = os.getenv("MODTOWN_TEST_TO")
+        local spot = best.spot
+        if yieldT.mode == "wrong_lane" then
+          local r = best.amb:GetMatrix():GetRow(0)
+          spot = spot + Vector3(r.x, 0, r.z) * 7.0
+        end
+        api.placePed(spot, math.atan(best.back.x, best.back.z))  -- facing the car
         api.setCameraOverride(true)  -- we watch with the free camera
-        T.log("standing 30 m ahead of #%d '%s' doing %.1f m/s (%.0f m from the parked car)", best.i,
-              tostring(best.amb.Instance:GetName()), best.amb.Speed, best.spot:Dist(T.carPos()))
+        yieldT.stopped, yieldT.everHeld, yieldT.minGap = 0, false, math.huge
+        local L = best.lane
+        T.log("standing 30 m ahead of #%d '%s' doing %.1f m/s (%.0f m from the parked car), in its lane: path %d side %d lane %d of %d (car %.2f m off the lane line)%s",
+              best.i, tostring(best.amb.Instance:GetName()), best.amb.Speed, best.spot:Dist(T.carPos()),
+              L.line.path, L.line.side, L.line.lane, L.line.lanes, L.off,
+              yieldT.mode == "wrong_lane" and " -- to=wrong_lane: moved 7 m to the side" or "")
         return
       end
       local since = f - yieldT.placedAt
+      -- AI cars still change lanes now and then (London has 4 lanes a side):
+      -- until the car is held (or close), keep the ped as far across the road
+      -- as the car is, at the same spot along it
+      if not yieldT.settled and yieldT.mode ~= "wrong_lane" then
+        local t = yieldT.car
+        local m = t.amb:GetMatrix()
+        local _, gap = laneGap(t.amb, m, api.getPosition())
+        local held = api.reactions.isHeld(t.i)
+        if held or gap < 16 or since > 240 then
+          yieldT.settled = true
+          T.log("ped settles: car held %s, bumper gap %.1f m; ped moved across %.1f m to follow the car's lane",
+                tostring(held), gap, yieldT.followed or 0)
+        else
+          local side = Vector3(-t.dir.z, 0, t.dir.x)
+          local d = m:GetRow(3) - t.spot
+          local lat = d.x * side.x + d.z * side.z
+          local want = t.spot + side * lat
+          local cur = api.getPosition()
+          if math.sqrt((want.x - cur.x) ^ 2 + (want.z - cur.z) ^ 2) > 0.3 then
+            api.placePed(Vector3(want.x, cur.y, want.z), math.atan(t.back.x, t.back.z))
+            yieldT.followed = math.max(yieldT.followed or 0, math.abs(lat))
+          end
+        end
+      end
+      -- until you walk off: is it held, and stopped in your lane in the zone?
+      if since >= 1 and since < 310 then
+        local t = yieldT.car
+        local held = api.reactions.isHeld(t.i)
+        local inLane, gap = laneGap(t.amb, t.amb:GetMatrix(), api.getPosition())
+        if held then yieldT.everHeld = true end
+        if inLane then yieldT.minGap = math.min(yieldT.minGap, gap) end
+        if held and inLane and gap <= modCfg.yieldStopGap + 3.0 and api.reactions.speedOf(t.i, t.amb) < 0.5 then
+          yieldT.stopped = yieldT.stopped + 1
+        end
+        if api.getHealth() < 100 then yieldT.hit = true end
+      end
       -- watch from above and to the side: the ped, and the road towards the car
       -- camera above the road between the ped and the car (where it's
       -- shown), looking down at both
@@ -1863,12 +2126,31 @@ scenarios.traffic_yield = {
           T.log("held #%d shown at %s, its AI at %s; ped at %s", h.index, T.vecStr(h.pos), T.vecStr(h.aiPos), T.vecStr(api.getPosition()))
         end
       end
-      if since % 15 == 0 and since <= 600 then yieldState(T, string.format("+%.2fs", since / 60)) end
+      if since % 15 == 0 and since <= 600 then
+        yieldState(T, string.format("+%.2fs", since / 60))
+        local t = yieldT.car
+        local m = t.amb:GetMatrix()
+        local inLane, gap, lat = laneGap(t.amb, m, api.getPosition())
+        T.log("   lane: ped %s, car %s, across %.2f m, in lane %s, gap %.1f; car %.2f m off the lane line; AI lane %s road %s",
+              T.vecStr(api.getPosition()), T.vecStr(m:GetRow(3)), lat, tostring(inLane), gap,
+              lineOffset(t.lane.line, m:GetRow(3)), tostring(t.amb.CurrentLane), tostring(t.amb.CurrentRoadId))
+      end
       if since == 20 then T.log("SHOT yield_approach") end
       if since == 300 then
         local d, held = yieldState(T, "waiting")
         T.log("RESULT waiting: car %.1f m from ped, held %s, shown speed %.1f, honks %d",
               d, tostring(held), api.reactions.speedOf(yieldT.car.i, yieldT.car.amb), api.reactions.stats().honks)
+        local verdict = string.format("held %s, stopped in your lane within %.1f m for %d frames, closest bumper gap in your lane %.1f m, hit %s",
+                                      tostring(yieldT.everHeld), modCfg.yieldStopGap + 3.0, yieldT.stopped,
+                                      math.min(yieldT.minGap, 999), tostring(yieldT.hit or false))
+        if yieldT.mode == "off" then
+          if yieldT.everHeld then T.log("RESULT FAIL control (to=off): the car was held: %s", verdict)
+          else T.log("RESULT ok control (to=off): not held: %s", verdict) end
+        elseif not yieldT.everHeld or yieldT.stopped < 20 or yieldT.hit then
+          T.log("RESULT FAIL car didn't yield in your lane: %s", verdict)
+        else
+          T.log("RESULT ok yielded: %s", verdict)
+        end
       end
       if since == 280 then T.log("SHOT yield_stopped") end
       -- walk out of its way: turn right a quarter, then run
@@ -1894,7 +2176,7 @@ scenarios.traffic_yield = {
       end
       if since == 1140 then T.quit() end
     end },
-  { at = 1700, run = function(T) T.log("RESULT no suitable traffic car found") end },
+  { at = 1700, run = function(T) T.log("RESULT FAIL no suitable traffic car found") end },
   { at = 1710, done = true },
 }
 

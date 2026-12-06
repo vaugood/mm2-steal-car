@@ -172,9 +172,13 @@ if ($CaptureOnly) {
   $exitCode = $p.ExitCode
   if ($hungSince) { Note 'game exited while not responding (likely killed or crashed while frozen)' }
   Note ('game exited with code {0} (0x{1:X8}) after {2:N0} s' -f $exitCode, ([int64]$exitCode -band 0xFFFFFFFFL), ($end - $start).TotalSeconds)
-  } finally { Exit-GameLock }
+  } catch { Exit-GameLock; throw }
 }
 
+# Keep the lock until the game's files are out of the test bed: the next run
+# (another session waiting for the lock) deletes them as it starts, which
+# lost screenshots and broke the shot move ("Access to the path is denied").
+try {
 # Capture folder
 $stamp = if ($CaptureOnly) { $end.ToString('yyyyMMdd-HHmmss') + '-capture' }
          elseif ($Test) { $start.ToString('yyyyMMdd-HHmmss') + "-$Test" + $(if ($allArgs -contains '-noaudio') { '-noaudio' } else { '' }) }
@@ -192,6 +196,7 @@ foreach ($f in 'modtown_probe.log', 'modtown_autotest.log', 'modtown_play_out.tx
   if (Test-Path $src) { Move-Item $src (Join-Path $dest $f) }
 }
 Get-ChildItem (Join-Path $game 'modtown_shot_*.png') -ErrorAction SilentlyContinue | Move-Item -Destination $dest
+} finally { Exit-GameLock }
 
 # Windows crash (1000), hang (1002) and error-report (1001) events for the game.
 $events = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = $start.AddSeconds(-5) } -ErrorAction SilentlyContinue |
