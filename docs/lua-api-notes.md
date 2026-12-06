@@ -308,7 +308,11 @@ Limits found in the C++ source:
   Apprehend/Push, `ApprehendState` 4). The car's speed therefore says
   nothing about whether the player is trying to get away: read the
   player's input (`Input:GetThrottle()`/`GetBrakes()`). Cops end up 4-10 m
-  from a stopped car (centre to centre).
+  from a stopped car (centre to centre). (The speeds above were read from
+  `CarSim.Speed`, which is mph: 27-40 m/s; `cops_box to=off` measured the
+  first cop within 10 m at 20.7 m/s, car shoved 11 m.) The modtown hook's
+  `SetSpeedCap` / `SetChaseTarget` (below, "Modtown hook bindings") fix
+  both the ramming and chasing the car instead of the on-foot player.
 - **Chasing cops can head the wrong way or stall**: recruited 130-250 m
   off, a cop's route sometimes leads away first (130 -> 230 m), or it loops
   between Backup (`State` 1) and Shortcut (2) ~180 m off for 10 s+.
@@ -524,6 +528,31 @@ see a difference). Checked with `hook_probe` and `traffic_yield`.
   RDIVE, RDIVE_GROUNDR, WALK_RDIVE, WALK_LDIVE, RUN, BACKUP, BACKUP_WALK,
   RUN_WALK. Their own avoid logic (state 1/2, reading the player's car)
   still doesn't see the on-foot player; the mod picks who dives.
+- **`aiPoliceOfficer:SetChaseTarget(pos)`**, `:ClearChaseTarget()`,
+  `.HasChaseTarget`: a chasing cop drives to `pos` instead of to the car
+  it follows (`FollowedCar` stays; the police force still counts it as
+  that car's chaser). The hook's reimplemented `aiPoliceOfficer::Update`
+  then measures its distance (`.FollowDistance`, flat; also what
+  `ChaseRange` is checked against) to the point, forces FollowPerp (no
+  ram/push/block manoeuvres, which steer at the car) and routes with its
+  own copy of the game's `FollowPerpetrator` (0x53E410: `aiMap::CalcRoute`
+  + `RegisterRoute`, target speed `perp speed + distance - 12.5`, finish
+  radius 5 m, "avoid players" off) with the point as the end, facing from
+  the cop to it, perp speed 0.
+- **`aiPoliceOfficer:SetSpeedCap(maxSpeed)`** (m/s), `:ClearSpeedCap()`,
+  `.SpeedCap` (-1 when none): the route's target speed is capped, the
+  rubber-banding boost is skipped above the cap, and after `DriveRoute` a
+  cop faster than the cap gets throttle 0 and brake `(speed - cap) / 2`
+  (0.25..1), or full brake at a cap below 0.5 (holds it still). Only
+  while it drives forward (state Forward/Shortcut; backing up out of a jam
+  is left alone). Without either override `Update` runs the stock path.
+- Both last 4 officer updates unless set again (set them every frame;
+  pausing doesn't count down); `Reset` drops them. Kept in a side table,
+  not in the class (its size lays out the police array).
+- `vehCarSim.Speed` in Lua is **mph** (`GetSpeedMPH`), not m/s: several
+  older notes and config comments call it m/s (`bustSpeed`,
+  `maxExitSpeed`, the cops' "60-90 m/s" above were mph, 27-40 m/s). Use
+  `car:GetICS().Velocity` for m/s.
 - Not done: making the on-foot ped an `aiMap` player (the ped and car AI
   read many fields of the player's `vehCar`/`vehCarSim`), and steering
   peds (their heading is recomputed from their sidewalk target each frame;

@@ -129,6 +129,17 @@ Working:
   getting closer is re-sent. `wanted_busted`/`respawn_busted`: busted in
   14/14 runs (sf + London), 2.0 s after the first cop arrives (was 10/14,
   10-22 s after arrival).
+- Cops box you in instead of ramming, and chase you on foot (modtown hook:
+  `aiPoliceOfficer` `SetSpeedCap` / `SetChaseTarget`, config `copsBrake`,
+  `copsChaseOnFoot`, `copBrake*`, `copStop*`). While you're on foot or
+  your car is under 8 m/s, chasing cops brake along a 5 m/s² curve and
+  stop ~10 m (car) / ~6 m (on foot) off; on foot they drive to you, not
+  to the car you left, and the usual bust rule applies. `cops_box`: first
+  cop within 10 m at 1.4-4.7 m/s, car shoved 0-1.7 m, no damage (4 runs,
+  sf + London; control: 20.7 m/s, shoved 11 m, damage +1955).
+  `foot_bust` (100-110 m from the car): busted 6.6-14 s after the wanted
+  level in 3/3 runs (sf + London); control: cops parked at the car, not
+  busted in 60 s.
 - Busted / wasted: after a short beat (2.5 s / 2 s, the knock-down keeps
   playing) the game cuts to a respawn: WASTED near a "hospital", BUSTED
   near a "police station" (per-city anchors in `config.lua`, snapped to the
@@ -153,11 +164,12 @@ Not yet:
   the AI map, not real hospitals/police stations; London has no anchor
   table yet (London respawns use the nearest pavement 80 m+ away).
   Getting busted doesn't cost money or anything else yet.
-- Cops still ram a stopped car at speed and push it along until the bust
-  (their FollowPerpetrator AI, see `docs/lua-api-notes.md`); Lua can't set
-  an AI car's route speed. Cops chase the player's *car*: on foot far from
-  it you aren't busted, and standing still you don't lose them either;
-  walk or drive away to lose them.
+- Escaping on foot uses the same rule as in a car (no chasing cop within
+  120 m for 10 s while you move); cops now follow you on foot, so on
+  roads you rarely get that far from them. Ideas: lose them through places
+  cars can't go (parks, alleys, the subway), a line-of-sight rule.
+- Cops box you in by braking and stopping around you, but they don't yet
+  block your way out deliberately (no positioning ahead of the car).
 - Pedestrians don't react to the player on foot (they still dodge the
   player's car, stock behaviour): the hook gives Lua no way to move them or
   play their animations (`docs/lua-api-notes.md`, "Traffic and pedestrian
