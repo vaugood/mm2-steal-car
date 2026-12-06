@@ -45,6 +45,9 @@ local action = nil         -- a dive or knock-down in progress (see startDive)
 local air = nil            -- a jump in progress (see startJump)
 local health = cfg.maxHealth
 local wasted = false
+local respawn = nil        -- busted / wasted, waiting to respawn (see startRespawn)
+local homeCar = nil        -- the car basename the game started with
+local lastRespawn = nil    -- description of the last respawn (for tests)
 
 -- Optional virtual input for automated tests: when set, it replaces the
 -- player's controls. Fields: throttle, brake, steering (0..1 / -1..1),
@@ -318,12 +321,7 @@ local function updateAction(dt)
   pedPos = ped:GetMatrix():GetRow(3)
   if action.t >= DIVE_TOTAL_TIME then
     action = nil
-    ped:Stop()
-    if wasted then
-      wasted = false
-      health = cfg.maxHealth
-      log("back on your feet")
-    end
+    ped:Stop()  -- (wasted: the respawn refills health)
   end
 end
 
@@ -439,6 +437,7 @@ local function getHit(vel, who)
   local push = normalize(v(vel.x, 0, vel.z))
   if health <= 0 then
     wasted = true
+    respawn = { kind = "wasted", t = 0 }
     log("WASTED")
     hudMessage("WASTED", 3.0)
   else
@@ -602,7 +601,11 @@ local function updateWanted(dt)
   -- (cops hover a few metres off, so moments out of range only slow it)
   if nearest < cfg.bustDistance and stopped then
     bustedFor = bustedFor + dt
-    if bustedFor >= cfg.bustTime then clearWanted("BUSTED!") return end
+    if bustedFor >= cfg.bustTime then
+      clearWanted("BUSTED!")
+      respawn = { kind = "busted", t = 0 }
+      return
+    end
   else
     bustedFor = math.max(0, bustedFor - dt)
   end
@@ -737,6 +740,170 @@ local function enterCar()
 end
 
 -------------------------------------------------------------------------------
+-- busted / wasted: respawn
+-------------------------------------------------------------------------------
+-- After a short beat (the knock-down plays, or you sit there busted), cut to
+-- a respawn: WASTED near a hospital, BUSTED near a police station (per-city
+-- anchors in config.lua; elsewhere the nearest pavement some way off). You
+-- come back on foot with full health and no wanted level; the car you were
+-- in is gone and your own car (the one the game started with) waits at the
+-- kerb next to you. (The player always has a car in MM2, Player.Car can't be
+-- despawned, so rebuilding it as the original model is how the stolen or
+-- wrecked car is "lost".) Spots are snapped to the AI map's sidewalk lines:
+-- pedestrians' paths, clear of traffic lanes.
+
+local function flatDist(a, b)
+  local dx, dz = a.x - b.x, a.z - b.z
+  return math.sqrt(dx * dx + dz * dz)
+end
+
+local function lerp(a, b, k) return a + (b - a) * k end
+
+-- The middle of the sidewalk segment nearest `anchor` (and at least `minDist`
+-- from `avoid`, if given): { walk, kerb, fwd }. kerb is between the outer
+-- traffic lane and the sidewalk line, where a parked car goes.
+local function sidewalkSpot(anchor, avoid, minDist)
+  local best, bestD = nil, math.huge
+  for i = 0, AIMAP.NumPaths - 1 do
+    local path = AIMAP:Path(i)
+    local n = path and path.NumVerts or 0
+    if n >= 2 and (flatDist(path:GetCenterVertex(0), anchor) < bestD + 400
+                   or flatDist(path:GetCenterVertex(n - 1), anchor) < bestD + 400) then
+      for side = 0, 1 do
+        local lanes = path:GetLaneCount(side)
+        if lanes > 0 and path:GetSidewalkCount(side) > 0 then
+          for s = 0, n - 2 do
+            local walk = lerp(path:GetSidewalkVertex(s, 0, side), path:GetSidewalkVertex(s + 1, 0, side), 0.5)
+            local d = flatDist(walk, anchor)
+            if d < bestD and not (avoid and flatDist(walk, avoid) < minDist) then
+              local a, b = path:GetSidewalkVertex(s, 0, side), path:GetSidewalkVertex(s + 1, 0, side)
+              local lane = lerp(path:GetLaneVertex(s, lanes - 1, side), path:GetLaneVertex(s + 1, lanes - 1, side), 0.5)
+              -- not at a junction (they're at the path's ends)
+              -- flat ground only: a parked car is in neutral and rolls down hills
+              if flatDist(a, b) > cfg.respawnMinSegment
+                 and math.abs(b.y - a.y) / flatDist(a, b) < cfg.respawnMaxSlope
+                 and flatDist(walk, path:GetCenterVertex(0)) > cfg.respawnJunctionClear
+                 and flatDist(walk, path:GetCenterVertex(n - 1)) > cfg.respawnJunctionClear then
+                best, bestD = { walk = walk, kerb = lerp(lane, walk, cfg.respawnCarKerb),
+                                fwd = normalize(v(b.x - a.x, 0, b.z - a.z)), gap = flatDist(lane, walk) }, d
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+  return best
+end
+
+-- Ground height under `p` (nil if none within reach).
+local function groundAt(p)
+  local hit = PHYS:Collide(p + v(0, 4, 0), p - v(0, 20, 0))
+  return hit and hit.Point.y or nil
+end
+
+local function cityName()
+  local ok, name = pcall(function() return Level.Name end)
+  if ok and name and name ~= "" then return string.lower(name) end
+  return string.lower(tostring(MMSTATE.CityName))
+end
+
+-- Where to respawn after `kind` ("wasted" / "busted") at `here`.
+local function pickRespawnSpot(kind, here)
+  local spots = cfg.respawnSpots[cityName()]
+  local list = spots and spots[kind == "busted" and "police" or "hospital"]
+  local anchor, name = nil, nil
+  for _, s in ipairs(list or {}) do
+    local p = v(s[1], here.y, s[2])
+    if anchor == nil or flatDist(p, here) < flatDist(anchor, here) then anchor, name = p, s[3] end
+  end
+  local spot
+  if anchor then spot = sidewalkSpot(anchor) end
+  if spot == nil then
+    -- no table for this city: the nearest pavement a safe way off
+    spot = sidewalkSpot(here, here, cfg.respawnFallbackDistance)
+    name = nil
+  end
+  if spot then spot.name = name end
+  return spot
+end
+
+local function placeCar(pos, fwd)
+  -- cars face -Z: row 2 points backwards; row 0 = up x row 2
+  local back = fwd * -1.0
+  local side = cross(v(0, 1, 0), back)
+  Player.Car:GetICS():SetMatrix(Matrix34(side.x, side.y, side.z, 0, 1, 0, back.x, back.y, back.z,
+                                         pos.x, pos.y, pos.z))
+  -- (ICS:Zero() would hang the game; the rebuilt car is at rest anyway)
+end
+
+local function doRespawn(kind)
+  local here = playerPosition()
+  local spot = pickRespawnSpot(kind, here)
+  if spot == nil then
+    log("respawn: no sidewalk found; staying at %.0f, %.0f", here.x, here.z)
+    spot = { walk = here, kerb = here + v(3, 0, 0), fwd = v(0, 0, 1) }
+  end
+  local kerb = spot.kerb
+  -- stand a little way along the pavement from the car, not against its door
+  local walk = spot.walk + spot.fwd * cfg.respawnPedAhead
+  walk = v(walk.x, groundAt(walk) or walk.y, walk.z)
+  kerb = v(kerb.x, (groundAt(kerb) or kerb.y) + 0.6, kerb.z)
+
+  if wanted > 0 then clearWanted(kind == "busted" and "BUSTED!" or "WASTED") end
+
+  -- the car you were in is gone; your own car is parked at the kerb
+  unregisterCarAudio()
+  Player:ReInit(homeCar)
+  placeCar(kerb, spot.fwd)
+  parkCar(true)
+
+  -- you, on the pavement, facing your car
+  if air then air = nil; ped.SnapToGround = true end
+  action = nil
+  if ped == nil or (not onFoot and cfg.newPedEachExit) then pickPed() end
+  ped:SetMatrix(lookAtMatrix(walk, walk + normalize(v(kerb.x - walk.x, 0, kerb.z - walk.z))))
+  placePed(walk, headingFromVector(kerb - walk))
+  ped:Update()
+  pedPos = ped:GetMatrix():GetRow(3)
+  if not onFoot then
+    onFoot = true
+    firstPerson = false
+    useOnFootCamera()
+  end
+  health, wasted = cfg.maxHealth, false
+  local msg = kind == "busted" and "Released on bail" or "Discharged from hospital"
+  lastRespawn = string.format("respawn (%s, city '%s'): from %.0f, %.0f to %.1f, %.1f, %.1f (%s); car '%s' at kerb (lane-sidewalk %.1f m)",
+      kind, cityName(), here.x, here.z, walk.x, walk.y, walk.z, tostring(spot.name or "nearest pavement"),
+      tostring(homeCar), spot.gap or -1)
+  log("%s", lastRespawn)
+  hudMessage(msg, 3.0)
+end
+
+-- The beat before the cut: no control, the knock-down keeps playing.
+local function updateRespawn(dt)
+  if respawn.t == 0 then
+    log("%s: respawning in %.1f s", respawn.kind, cfg.respawnDelay[respawn.kind])
+    if onFoot then
+      if not action and not air then ped:Stop(); moving = nil end
+    else
+      parkCar(true)  -- busted in a car: it stops where it is
+    end
+  end
+  respawn.t = respawn.t + dt
+  if onFoot then
+    if action then updateAction(dt)
+    elseif air then updateAir(dt)
+    else ped:Update() end
+  end
+  if respawn.t >= cfg.respawnDelay[respawn.kind] then
+    local kind = respawn.kind
+    respawn = nil
+    doRespawn(kind)
+  end
+end
+
+-------------------------------------------------------------------------------
 -- hooks
 -------------------------------------------------------------------------------
 local function onUpdate()
@@ -745,6 +912,13 @@ local function onUpdate()
   local now = os.clock()
   local dt = lastClock and math.min(now - lastClock, 0.1) or (1 / 60)
   lastClock = now
+
+  if homeCar == nil then homeCar = MMSTATE.VehicleName or Player.Car.CarDamage.Name end
+  if respawn then
+    updateRespawn(dt)
+    if onFoot and not cameraOverride then updateCamera() end
+    return
+  end
 
   if ioKeyboard.GetKeyDown(cfg.enterExitKey) and not action and not air then
     if onFoot then enterCar() else exitCar() end
@@ -780,11 +954,12 @@ local function onStateBegin()
   onFoot, ped, pedName, moving, savedCamera, lastClock = false, nil, nil, nil, nil, nil
   pedCache, air = {}, nil
   virtualInput = nil
-  action, health, wasted = nil, cfg.maxHealth, false
+  action, health, wasted, respawn, homeCar = nil, cfg.maxHealth, false, nil, nil
   wanted, calmFor, bustedFor, chaseTime, recruitIn, copsCooling, copRange = 0, 0, 0, 0, 0, {}, {}
 end
 
 local function onReset()
+  respawn = nil
   if onFoot then
     onFoot = false
     parkCar(false)
@@ -812,6 +987,9 @@ M.api = {
   getWanted = function() return wanted end,
   raiseWanted = function(reason) raiseWanted(reason or "test") end,
   isDown = function() return action ~= nil end,
+  respawnPending = function() return respawn and respawn.kind or nil end,
+  lastRespawn = function() return lastRespawn end,
+  getCarName = function() return Player.Car.CarDamage.Name end,
   isInAir = function() return air ~= nil end,
   wantedStats = function() return wantedStats end,
   canJump = function() return canJump() end,

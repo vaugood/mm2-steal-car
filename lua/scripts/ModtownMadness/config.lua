@@ -49,6 +49,24 @@ return {
   copCooldown = 20.0,     -- s cops ignore you after you're busted or escape
   starEvery = 40.0,       -- s of chase before the wanted level goes up a star
 
+  -- busted / wasted: respawn on foot, own car parked at the kerb beside you
+  respawnDelay = { busted = 2.5, wasted = 2.0 }, -- s between the message and the cut
+  respawnCarKerb = 0.4,   -- 0 = outer traffic lane, 1 = pedestrians' sidewalk line
+  respawnPedAhead = 4.0,  -- m along the pavement from the parked car
+  respawnMinSegment = 8.0, -- m; ignore sidewalk segments shorter than this (corners)
+  respawnMaxSlope = 0.03, -- rise per metre; steeper pavements are skipped (the car would roll)
+  respawnJunctionClear = 20.0, -- m; keep this far from the junctions at a road's ends
+  respawnFallbackDistance = 80, -- m; cities without spots: nearest pavement this far off
+  -- per city (level name): anchors {x, z, label}; the nearest one of the
+  -- right kind is used, snapped to the closest sidewalk. Picked from the
+  -- AI map's intersections, not from real buildings.
+  respawnSpots = {
+    sf = {
+      hospital = { { -745.8, 48.3, "hospital" }, { -1189.3, 1022.2, "hospital" }, { -1756.7, -791.9, "hospital" } },
+      police   = { { -651.3, -737.6, "police" }, { -41.7, 25.4, "police" }, { -1312.0, 48.2, "police" } },
+    },
+  },
+
   -- third-person camera
   camDistance = 4.5,      -- m behind the pedestrian
   camHeight = 2.0,        -- m above the feet

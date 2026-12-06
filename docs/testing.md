@@ -69,6 +69,9 @@ Several take a parameter through `to=` in a batch run (e.g.
 | `police_chase` | `ChaseVehicle` on the nearest cop |
 | `wanted_busted` | steal a car, sit still: the cops come and bust you |
 | `wanted_escape` | losing the cops and their cool-down |
+| `respawn_busted` | get out (E), steal a car, sit still until busted; then the respawn (on foot, health, wanted 0, own car at the kerb), walk to the car, get in (E) and drive (UP); shots `busted`, `respawned`, `driving` |
+| `respawn_wasted` | get out (E), stand in front of traffic with one-hit damage while wanted; same respawn checks and shots (`wasted`, ...) |
+| `respawn_probe` | logs the AI map (intersections, paths, sidewalks) for picking respawn spots |
 | `chaos [city=..] to=<minutes>` | soak test: random play with real keys (drive, get out, walk, jump, dive, steal, stand in traffic, wanted); logs `CHECK FAIL <rule>` when an always-true rule breaks; give run-batch a `-TimeoutSec` above the length |
 | `play` | turn-based play driven by `tools\play.ps1` (below) |
 | `wanted_many city=london [to=unsafe]` | 3 stars with more cops in range than the limit: nearest cops recruited, no churn, no crash (`to=unsafe` reproduces the `StartSiren` crash) |
@@ -91,6 +94,15 @@ scenario asks `run.ps1` for real input by logging a line:
 
 Both arrive up to ~0.3 s late (the log is polled every 250 ms), so leave
 about a second between the last `SHOT` and the end of the scenario.
+
+**`city=london` currently loads sf** (seen 2026-12-05 in every run since the
+autotest started setting the city in `onModLoaded` and skipping the menu;
+the report's level column shows it). London-only behaviour is untested
+until that's fixed.
+
+Mod `log()` lines (`Display`) don't reliably reach the saved `mm2.log`
+(the game is ended with `os.exit`); expose what a test needs through the
+mod's `api` and log it from the scenario.
 
 Limits: test windows take focus while keys are sent. Only one game can run
 at a time (the game lock enforces it).
