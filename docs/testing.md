@@ -54,6 +54,7 @@ and `run-batch.ps1` then reports **FAIL** with that line as the detail
 (the first such line wins). Successful checks log `RESULT ok ...`. Other
 `RESULT` lines are measurements to read, not verdicts, so still read the
 log. Scenarios with verdicts so far: `traffic_yield`, `onfoot_parked`,
+`wanted_busted`, `wanted_escape`,
 `respawn_*` (also `never busted` / `never wasted`), `walk_into_car`
 (`RESULT BUG`).
 Give a new check a deliberately broken mode (`to=...`) and show that it
@@ -114,8 +115,8 @@ Several take a parameter through `to=` in a batch run (e.g.
 | `ped_visible` | screenshots of the third- and first-person views |
 | `cam_height`, `cam_polar` | camera experiments (the free camera's 10 m floor; the orbit camera) |
 | `police_chase` | `ChaseVehicle` on the nearest cop |
-| `wanted_busted` | steal a car, sit still: the cops come and bust you |
-| `wanted_escape` | losing the cops and their cool-down |
+| `wanted_busted` | steal a car, sit still: the cops come and bust you. `COPS` lines each second (per chasing cop: distance, speed, `PoliceState`, `ApprehendState`, vehicle `State`); `RESULT BUSTED ...` with times, or `RESULT FAIL ESCAPED` / `NOT BUSTED in 60 s` |
+| `wanted_escape` | sitting still doesn't lose the cops (even with no escape distance), driving away (real UP) does; then their cool-down |
 | `respawn_busted` | get out (E), steal a car, sit still until busted; then the respawn (on foot, health, wanted 0, own car at the kerb), walk to the car, get in (E) and drive (UP); shots `busted`, `respawned`, `driving` |
 | `respawn_wasted` | get out (E), stand in front of traffic with one-hit damage while wanted; same respawn checks and shots (`wasted`, ...) |
 | `respawn_probe` | logs the AI map (intersections, paths, sidewalks) for picking respawn spots |

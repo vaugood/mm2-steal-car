@@ -121,7 +121,14 @@ Working:
   stock hook they switch off and everything else still works.
 - Wanted level: stealing a car gives a star; cops in range are sent after
   you with the game's police AI; more stars over a long chase. Lose them
-  (120 m for 10 s) or get busted (a cop on you while stopped).
+  (no cop within 120 m for 10 s while you keep moving; sitting still
+  doesn't lose them) or get busted (a cop within 15 m for 2 s while you're
+  on foot, slow, or not pressing throttle/reverse: the cops' AI shoves a
+  stopped car along, so its speed can't tell). Sitting still with nobody
+  in range brings the nearest cop (up to 1.5 km); a chasing cop that stops
+  getting closer is re-sent. `wanted_busted`/`respawn_busted`: busted in
+  14/14 runs (sf + London), 2.0 s after the first cop arrives (was 10/14,
+  10-22 s after arrival).
 - Busted / wasted: after a short beat (2.5 s / 2 s, the knock-down keeps
   playing) the game cuts to a respawn: WASTED near a "hospital", BUSTED
   near a "police station" (per-city anchors in `config.lua`, snapped to the
@@ -146,11 +153,11 @@ Not yet:
   the AI map, not real hospitals/police stations; London has no anchor
   table yet (London respawns use the nearest pavement 80 m+ away).
   Getting busted doesn't cost money or anything else yet.
-- Getting busted is unreliable: sitting still in a stolen car, cops
-  sometimes stop ~120 m away (then "You lost the cops" fires) or ram the
-  car up to 24 m/s, which resets the bust timer (seen in `respawn_busted`,
-  1 of 3 runs never busted). `wanted_busted` can't tell a bust from an
-  escape.
+- Cops still ram a stopped car at speed and push it along until the bust
+  (their FollowPerpetrator AI, see `docs/lua-api-notes.md`); Lua can't set
+  an AI car's route speed. Cops chase the player's *car*: on foot far from
+  it you aren't busted, and standing still you don't lose them either;
+  walk or drive away to lose them.
 - Pedestrians don't react to the player on foot (they still dodge the
   player's car, stock behaviour): the hook gives Lua no way to move them or
   play their animations (`docs/lua-api-notes.md`, "Traffic and pedestrian

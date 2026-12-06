@@ -32,8 +32,9 @@ status, `docs/lua-api-notes.md` for what the hook's Lua API really does, and
 - Before calling a change done, run the regression set:
   `smoke, onfoot, onfoot_keys, onfoot_traffic, onfoot_hit, onfoot_jump,
   ped_variety, wanted_busted, wanted_escape, wanted_many city=london`.
-- A "PASS" from run-batch only means the scenario reached its end. Read the
-  RESULT lines in `logs\<run>\modtown_autotest.log`.
+- A "PASS" from run-batch only means the scenario reached its end (and
+  logged no `RESULT FAIL` line). Read the RESULT lines in
+  `logs\<run>\modtown_autotest.log`.
 - When something crashes, find the root cause (the crash address is in
   `mm2.log`; `midtown2.map` names game functions; hook source is in
   `..\mm2hook-src\Dummiesman`). Reproduce it with a scenario and run a

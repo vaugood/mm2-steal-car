@@ -601,6 +601,7 @@ local chaseTime = 0        -- s at the current star
 local recruitIn = 0        -- s until we look for more cops
 local copsCooling = {}     -- cop index -> s left ignoring the player
 local copRange = {}        -- cop index -> its own ChaseRange, while we widen it
+local copProgress = {}     -- cop index -> { best = closest distance, t = s since it got closer }
 
 -- How many cops may chase one car: mm2hook.ini MaximumCopsLimit (0 means
 -- unlimited). ChaseVehicle refuses any more.
@@ -626,7 +627,7 @@ local function playerPosition()
 end
 
 -- counters for tests (recruit passes, ChaseVehicle calls, accepted chases)
-local wantedStats = { passes = 0, tries = 0, accepted = 0 }
+local wantedStats = { passes = 0, tries = 0, accepted = 0, dispatched = 0, resent = 0 }
 
 local function raiseWanted(reason)
   if wanted >= cfg.maxWanted then return end
@@ -644,9 +645,42 @@ local function clearWanted(message)
     copsCooling[i] = cfg.copCooldown
     if copRange[i] then cop.ChaseRange = copRange[i]; copRange[i] = nil end
   end)
-  wanted, calmFor, bustedFor = 0, 0, 0
+  wanted, calmFor, bustedFor, copProgress = 0, 0, 0, {}
   log("wanted cleared: %s", message)
   hudMessage(message, 3.0)
+end
+
+-- Is the player sitting still, not trying to get away? On foot: not
+-- walking. In a car: slow, or not pressing throttle/reverse. The cops' own
+-- AI drives into a stopped car (FollowPerpetrator aims at the car itself
+-- with "avoid players" off) and shoves it along at 5-25 m/s for as long as
+-- they're on it, so the car's speed alone says nothing about the player.
+local function playerStill()
+  if onFoot then return moving == nil end
+  if math.abs(Player.Car.CarSim.Speed) < cfg.bustSpeed then return true end
+  local inp = readInput()
+  return (inp.throttle or 0) < 0.1 and (inp.brake or 0) < 0.1
+end
+
+-- Send cop `c` ({ i, cop, d }) after the player's car. A cop gives up
+-- beyond its own ChaseRange (250 m in the stock cities); widen it while it
+-- chases us, or a far recruit drops out the next frame (restored in
+-- clearWanted). ChaseVehicle can refuse (chaser limit, wrecked cop); it then
+-- leaves the cop without a target car, and StartSiren reads that target: a
+-- null-pointer crash (seen in London). Only sound accepted chases.
+local function sendCop(c, range)
+  local cop = c.cop
+  if not copRange[c.i] then copRange[c.i] = cop.ChaseRange end
+  cop.ChaseRange = math.max(copRange[c.i], range + 100, c.d + 100)
+  wantedStats.tries = wantedStats.tries + 1
+  if cop:ChaseVehicle(Player.Car) and cop.FollowedCar ~= nil then
+    wantedStats.accepted = wantedStats.accepted + 1
+    cop:StartSiren()
+    return true
+  end
+  cop.ChaseRange = copRange[c.i]
+  copRange[c.i] = nil
+  return false
 end
 
 local function updateWanted(dt)
@@ -664,18 +698,22 @@ local function updateWanted(dt)
   if wanted == 0 then return end
 
   local here = playerPosition()
+  local still = playerStill()
   local range = cfg.alertRange[math.min(wanted, #cfg.alertRange)]
   recruitIn = recruitIn - dt
-  local nearest, chasing, idle = math.huge, 0, {}
+  local nearest, chasing, idle, chasers = math.huge, 0, {}, {}
   forEachCop(function(i, cop)
     local d = cop.Car.Instance:GetMatrix():GetRow(3):Dist(here)
     if cop.InPursuit then
       chasing = chasing + 1
       if d < nearest then nearest = d end
-    elseif d < range and not copsCooling[i] then
+      chasers[#chasers + 1] = { i = i, cop = cop, d = d }
+    elseif not copsCooling[i] and not cop.IsDamagedOut and d < cfg.dispatchRange then
       table.insert(idle, { i = i, cop = cop, d = d })
     end
   end)
+  -- nobody left who could come for us (all wrecked or cooling down)
+  local noneLeft = chasing == 0 and #idle == 0
   if recruitIn <= 0 then
     wantedStats.passes = wantedStats.passes + 1
     -- Nearest first, and only up to the limit: recruiting past it is
@@ -684,40 +722,56 @@ local function updateWanted(dt)
     local limit = maxChasers()
     for _, c in ipairs(idle) do
       if chasing >= limit then break end
-      local cop = c.cop
-      -- A cop gives up beyond its own ChaseRange (250 m in the stock
-      -- cities); widen it to this star's range while it chases us, or a
-      -- far recruit drops out the next frame. Restored in clearWanted.
-      if not copRange[c.i] then copRange[c.i] = cop.ChaseRange end
-      cop.ChaseRange = math.max(copRange[c.i], range + 100)
-      wantedStats.tries = wantedStats.tries + 1
-      -- ChaseVehicle can still refuse (a wrecked cop); it then leaves the
-      -- cop without a target car, and StartSiren reads that target: a
-      -- null-pointer crash (seen in London). Only sound accepted chases.
-      if cop:ChaseVehicle(Player.Car) and cop.FollowedCar ~= nil then
-        wantedStats.accepted = wantedStats.accepted + 1
-        cop:StartSiren()
+      -- in range, or (dispatch) the nearest one when nobody chases a
+      -- player who sits still: otherwise you "lost the cops" in places
+      -- with no cop within range (London) without having moved
+      local dispatch = c.d >= range and chasing == 0 and still
+      if c.d >= range and not dispatch then break end
+      if sendCop(c, range) then
         chasing = chasing + 1
         if c.d < nearest then nearest = c.d end
-      else
-        cop.ChaseRange = copRange[c.i]
-        copRange[c.i] = nil
+        if dispatch then
+          wantedStats.dispatched = wantedStats.dispatched + 1
+          log("dispatched cop #%d from %.0f m", c.i, c.d)
+        end
       end
     end
   end
   if recruitIn <= 0 then recruitIn = 1.0 end
 
-  -- lose them: no chasing cop near for a while
+  -- Chasing cops get stuck (backing up and re-routing in a loop, seen
+  -- ~180 m off for 10 s+). While the player sits still, re-send any that
+  -- haven't got 10 m closer for a while: a fresh ChaseVehicle routes anew.
+  for _, c in ipairs(chasers) do
+    local p = copProgress[c.i]
+    if not still or c.d <= cfg.bustDistance then
+      copProgress[c.i] = nil
+    elseif not p or c.d < p.best - 10 then
+      copProgress[c.i] = { best = c.d, t = 0 }
+    else
+      p.t = p.t + dt
+      if p.t >= cfg.copStallTime then
+        c.cop:CancelPursuit()
+        local ok = sendCop(c, range)
+        wantedStats.resent = wantedStats.resent + 1
+        log("cop #%d stalled %.0f m off: re-sent (%s)", c.i, c.d, tostring(ok))
+        copProgress[c.i] = { best = c.d, t = 0 }
+      end
+    end
+  end
+
+  -- lose them: no chasing cop near while you keep moving. Sitting still
+  -- doesn't count (it holds the count): cops that are slow to arrive, or
+  -- stuck, used to let a parked player "lose" them without moving.
   if nearest > cfg.escapeDistance then
-    calmFor = calmFor + dt
+    if not still or noneLeft then calmFor = calmFor + dt end
     if calmFor >= cfg.escapeTime then clearWanted("You lost the cops") return end
   else
     calmFor = 0
   end
 
-  -- busted: a cop right on us while we're stopped or on foot
-  local stopped = onFoot or math.abs(Player.Car.CarSim.Speed) < cfg.bustSpeed
-  -- (cops hover a few metres off, so moments out of range only slow it)
+  -- busted: a cop right on us while we sit still (or are on foot)
+  local stopped = onFoot or still
   if nearest < cfg.bustDistance and stopped then
     bustedFor = bustedFor + dt
     if bustedFor >= cfg.bustTime then
@@ -1182,7 +1236,7 @@ local function onStateBegin()
   pedCache, air = {}, nil
   virtualInput = nil
   action, health, wasted, respawn, homeCar = nil, cfg.maxHealth, false, nil, nil
-  wanted, calmFor, bustedFor, chaseTime, recruitIn, copsCooling, copRange = 0, 0, 0, 0, 0, {}, {}
+  wanted, calmFor, bustedFor, chaseTime, recruitIn, copsCooling, copRange, copProgress = 0, 0, 0, 0, 0, {}, {}, {}
   -- stand-ins of the previous level are gone with it (kept alive, unused)
   parked, parkedPool, playerBasename = {}, {}, nil
   reactions.init(cfg, log)

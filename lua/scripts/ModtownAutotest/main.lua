@@ -1085,7 +1085,69 @@ local function wantedState(T, label)
   T.log("%s: wanted %d, %d cops chasing, nearest %s, car speed %.1f m/s", label, onfootApi().getWanted(), chasing,
         n and string.format("%.0f m", n) or "-", Player.Car.CarSim.Speed)
 end
-local bustSeen
+-- Watches a "sit still and get busted" run: once a second a COPS line with
+-- every chasing cop (distance, speed, PoliceState 1 apprehend / 2 follow,
+-- ApprehendState 3 ram / 4-5 push / 6-7 block, vehicle State 0 forward /
+-- 1 backup / 3 stop) and how fast our car is being shoved; at the end a
+-- RESULT line saying how the wanted level ended. bw.start = frame stolen.
+local bw
+local function bustWatchStart(frame)
+  -- times are game time (os.clock): the game runs below 60 fps here, so
+  -- frame counts understate them
+  bw = { start = frame, t0 = os.clock(), minD = math.huge, maxCarSpeed = 0, maxCopSpeedNear = 0 }
+end
+local function bustWatch(T, frame)
+  if not bw or bw.ended then return end
+  local api = onfootApi()
+  local here = api.isOnFoot() and api.getPosition() or T.carPos()
+  local parts, nearest = {}, math.huge
+  for i = 0, AIMAP.NumPolice - 1 do
+    local cop = AIMAP:Police(i)
+    if cop and cop.InPursuit then
+      local d = cop.Car.Instance:GetMatrix():GetRow(3):Dist(here)
+      local v = cop.Car.CarSim.Speed
+      if d < nearest then nearest = d end
+      if d < 20 and v > bw.maxCopSpeedNear then bw.maxCopSpeedNear = v end
+      parts[#parts + 1] = string.format("#%d %.0fm %.1fm/s ps%s as%s st%s", i, d, v, tostring(cop.PoliceState),
+                                        tostring(cop.ApprehendState), tostring(cop.State))
+    end
+  end
+  local carSpeed = math.abs(Player.Car.CarSim.Speed)
+  if carSpeed > bw.maxCarSpeed then bw.maxCarSpeed = carSpeed end
+  if nearest < bw.minD then bw.minD = nearest end
+  if nearest < 15 and not bw.arrived then
+    bw.arrived = os.clock()
+    T.log("cop within 15 m %.1f s after the theft", bw.arrived - bw.t0)
+  end
+  if (frame - bw.start) % 60 == 0 then
+    T.log("COPS +%ds (%.1f s) wanted %d car %.1fm/s | %s", (frame - bw.start) // 60, os.clock() - bw.t0, api.getWanted(), carSpeed,
+          #parts > 0 and table.concat(parts, " | ") or "none chasing")
+  end
+  if api.getWanted() == 0 then
+    bw.ended = frame
+    local how = api.respawnPending() or "escaped"
+    local t = os.clock() - bw.t0
+    local after = bw.arrived and string.format("%.1f s after a cop got within 15 m", os.clock() - bw.arrived) or "no cop ever within 15 m"
+    local st = api.wantedStats()
+    T.log("RESULT %s%s %.1f s after the theft, %s; nearest cop %s m, car shoved up to %.1f m/s, cops near us up to %.1f m/s; dispatched %s, re-sent %s",
+          how == "busted" and "" or "FAIL ", string.upper(how), t, after, bw.minD < 1e6 and string.format("%.1f", bw.minD) or "-",
+          bw.maxCarSpeed, bw.maxCopSpeedNear, tostring(st.dispatched), tostring(st.resent))
+    T.log("SHOT %s", how == "busted" and "busted_moment" or "not_busted")
+  end
+end
+local function bustWatchTimeout(T, frame)
+  if bw and not bw.ended then
+    bw.ended = frame
+    local st = onfootApi().wantedStats()
+    T.log("RESULT FAIL NOT BUSTED in %.0f s (wanted %d); nearest cop %s m, car shoved up to %.1f m/s, cops near us up to %.1f m/s; dispatched %s, re-sent %s",
+          os.clock() - bw.t0, onfootApi().getWanted(), bw.minD < 1e6 and string.format("%.1f", bw.minD) or "-",
+          bw.maxCarSpeed, bw.maxCopSpeedNear, tostring(st.dispatched), tostring(st.resent))
+    T.log("SHOT not_busted")
+  end
+end
+
+-- Sit still in a stolen car until busted. Fails if the wanted level ends
+-- any other way (an "escape" while sitting still) or not within 60 s.
 scenarios.wanted_busted = {
   { at = 60, run = function(T) T.log("exit: %s", tostring(onfootApi().exitCar())) end },
   { at = 100, run = function(T)
@@ -1094,18 +1156,14 @@ scenarios.wanted_busted = {
       onfootApi().placePed(m:GetRow(3) - m:GetRow(0) * 2.0)
       T.log("steal '%s': %s", tostring(t.amb.Instance:GetName()), tostring(onfootApi().enterCar()))
       wantedState(T, "after stealing")
+      bustWatchStart(100)
     end },
-  { from = 101, to = 2400, each = function(T, frame)
-      local w = onfootApi().getWanted()
-      if frame % 120 == 0 then wantedState(T, string.format("+%ds", (frame - 100) // 60)) end
-      if w == 0 and not bustSeen then
-        bustSeen = frame
-        wantedState(T, "WANTED CLEARED")
-        T.log("SHOT cleared")
-      end
-      if bustSeen and frame >= bustSeen + 90 then T.quit() end
+  { from = 101, to = 3700, each = function(T, frame)
+      bustWatch(T, frame)
+      if bw.ended and frame >= bw.ended + 90 then T.quit() end
     end },
-  { at = 2400, done = true },
+  { at = 3700, run = bustWatchTimeout },
+  { at = 3790, done = true },
 }
 
 -- wanted_escape: the "lost them" path and the cops' cool-down. Escaping for
@@ -1123,22 +1181,32 @@ local function copDuty(T, label)
   T.log("%s: wanted %d, %d cops pursuing, %d ignoring players", label, onfootApi().getWanted(), pursuing, ignoring)
 end
 scenarios.wanted_escape = {
+  { at = 30, run = placeOnOpenRoad },
   { at = 60, run = function(T)
       modCfg.copCooldown = 4.0
       onfootApi().raiseWanted("test crime")
       copDuty(T, "wanted")
     end },
-  { at = 240, run = function(T) copDuty(T, "+3s"); modCfg.escapeDistance = 0; modCfg.escapeTime = 3.0 end },
-  { from = 241, to = 1200, each = function(T, frame)
+  -- with no distance needed, sitting still must not lose them...
+  { at = 120, run = function(T) copDuty(T, "+1s"); modCfg.escapeDistance = 0; modCfg.escapeTime = 2.0 end },
+  { at = 330, run = function(T)
+      local w = onfootApi().getWanted()
+      T.log("RESULT %ssat still 3.5 s with escape distance 0: wanted %d", w > 0 and "" or "FAIL ", w)
+      T.log("KEYS down UP")  -- ...driving off does
+    end },
+  { from = 331, to = 1500, each = function(T, frame)
       if not escapeSeen and onfootApi().getWanted() == 0 then
         escapeSeen = frame
+        T.log("KEYS release")
         copDuty(T, "cleared")
+        T.log("RESULT lost them after %.1f s of driving, car at %.1f m/s", (frame - 330) / 60, Player.Car.CarSim.Speed)
         T.log("SHOT lost")
       end
+      if not escapeSeen and frame == 750 then T.log("KEYS release"); T.log("RESULT FAIL still wanted after 7 s of driving") end
       if escapeSeen and frame == escapeSeen + 120 then copDuty(T, "cleared +2s") end
       if escapeSeen and frame == escapeSeen + 360 then copDuty(T, "cleared +6s (after cool-down)"); T.quit() end
     end },
-  { at = 1200, done = true },
+  { at = 1500, done = true },
 }
 
 -------------------------------------------------------------------------------
@@ -2629,15 +2697,26 @@ scenarios.respawn_busted = {
   { at = 60, run = function(T) T.log("KEYS tap E") end },
   { at = 110, run = function(T)
       T.log("on foot after E: %s", tostring(onfootApi().isOnFoot()))
-      local t = nearestAmbient(onfootApi().getPosition())
+      -- the nearest traffic car at least 10 m from our own parked car: next
+      -- to it, enterCar took our own car instead (no theft, no wanted level)
+      local own, here, t = T.carPos(), onfootApi().getPosition(), nil
+      for i = 0, AIMAP.NumAmbientVehicles - 1 do
+        local amb = AIMAP:Vehicle(i)
+        if amb ~= nil and amb.Instance.Flags ~= 0 then
+          local p = amb:GetMatrix():GetRow(3)
+          local d = p:Dist(here)
+          if p:Dist(own) > 10 and (t == nil or d < t.dist) then t = { amb = amb, dist = d } end
+        end
+      end
       local m = t.amb:GetMatrix()
       onfootApi().placePed(m:GetRow(3) - m:GetRow(0) * 2.0)
       T.log("steal '%s': %s", tostring(t.amb.Instance:GetName()), tostring(onfootApi().enterCar()))
       rs.carBefore = Player.Car.CarDamage.Name
       wantedState(T, "after stealing")
+      bustWatchStart(110)
     end },
   { from = 111, to = 4000, each = function(T, frame)
-      if frame % 300 == 0 and not rs.downAt then wantedState(T, "waiting") end
+      bustWatch(T, frame)
       respawnTick(T, frame, "busted")
     end },
   { at = 3999, run = function(T) T.log("RESULT FAIL never busted (wanted %d)", onfootApi().getWanted()) end },
