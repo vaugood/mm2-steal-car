@@ -59,6 +59,8 @@ local lastRespawn = nil    -- description of the last respawn (for tests)
 -- run (bool). Set through M.api.setVirtualInput.
 local virtualInput = nil
 local cameraOverride = false -- tests: leave the camera alone
+-- E presses the mod saw, and what came of them (tests: api.inputStats)
+local eStats = { presses = 0, handled = 0, ignored = {} }
 
 local function log(fmt, ...)
   Display("[modtown] " .. string.format(fmt, ...))
@@ -117,6 +119,40 @@ local function readInput()
     run = Input:GetHandBrake() > 0.5,
   }
 end
+
+-- Key presses (E, jump, dive). The game polls the keyboard once a frame
+-- with DirectInput's GetDeviceState (ioKeyboard::Update), a snapshot of
+-- which keys are down, and that state only moves on while the game thread
+-- pumps its window messages, between frames. So a press whose key-down and
+-- key-up both arrive during one long frame (a hitch, or a low frame rate)
+-- never shows up in GetKey or GetKeyDown: e_hammer to=20_slow, 0 of 20 taps
+-- seen at 4 fps. Lua has no event-based key input to fall back on
+-- (docs/lua-api-notes.md, "Input"). What the mod can do:
+--   * with a hook that counts key-down messages (ioKeyboard.GetKeyPressCount,
+--     proposed for the modtown hook), use that: it sees every press;
+--   * otherwise make its own edge from GetKey, sampled every frame whatever
+--     state we're in (respawning, in the air, knocked down), so a held key
+--     never repeats and a press isn't lost to a frame the mod skipped.
+local KEYS = { "enterExitKey", "jumpKey", "diveKey" }
+local keyHeld, keyCount, keyPress = {}, {}, {}
+local pressCount = nil      -- ioKeyboard.GetKeyPressCount if the hook has it
+local function sampleKeys()
+  for _, name in ipairs(KEYS) do
+    local k = cfg[name]
+    local down = ioKeyboard.GetKey(k)
+    local pressed = down and not keyHeld[k]
+    if pressCount then
+      local ok, n = pcall(pressCount, k)
+      if ok and type(n) == "number" then
+        pressed = keyCount[k] ~= nil and n ~= keyCount[k]
+        keyCount[k] = n
+      end
+    end
+    keyPress[k] = pressed and keyHeld[k] ~= nil  -- nothing on the first frame
+    keyHeld[k] = down
+  end
+end
+local function keyPressed(name) return keyPress[cfg[name]] == true end
 
 -------------------------------------------------------------------------------
 -- car parking
@@ -1243,16 +1279,28 @@ local function onUpdate()
   lastClock = now
 
   if homeCar == nil then homeCar = MMSTATE.VehicleName or Player.Car.CarDamage.Name end
+  sampleKeys()
+  local ePressed = keyPressed("enterExitKey")
+  if ePressed then eStats.presses = eStats.presses + 1 end
+  local function eIgnored(why)
+    eStats.ignored[why] = (eStats.ignored[why] or 0) + 1
+    log("E ignored: %s", why)
+  end
   if respawn then
+    if ePressed then eIgnored("respawning") end
     updateRespawn(dt)
     if onFoot and not cameraOverride then updateCamera() end
     return
   end
 
-  if ioKeyboard.GetKeyDown(cfg.enterExitKey) then
+  if ePressed then
     if action or air then
-      log("E ignored: %s", action and ("busy (" .. tostring(action.kind or "action") .. ")") or "in the air")
-    elseif onFoot then enterCar() else exitCar() end
+      eIgnored(action and ("busy (" .. tostring(action.kind or "action") .. ")") or "in the air")
+    else
+      local ok
+      if onFoot then ok = enterCar() else ok = exitCar() end
+      if ok then eStats.handled = eStats.handled + 1 else eIgnored(onFoot and "can't get in" or "can't get out") end
+    end
   end
 
   updateWanted(dt)
@@ -1266,11 +1314,11 @@ local function onUpdate()
     elseif air then
       updateAir(dt)
       if air then checkCarHits() end
-    elseif ioKeyboard.GetKeyDown(cfg.jumpKey) and canJump() then
+    elseif keyPressed("jumpKey") and canJump() then
       startJump()
       updateAir(dt)
     else
-      if ioKeyboard.GetKeyDown(cfg.diveKey) then
+      if keyPressed("diveKey") then
         -- dive left, or right while steering right
         local side = readInput().steering > cfg.inputDeadzone and -1 or 1
         startDive(leftOf(heading) * side, cfg.diveDistance)
@@ -1288,6 +1336,10 @@ local function onStateBegin()
   onFoot, ped, pedName, moving, savedCamera, lastClock = false, nil, nil, nil, nil, nil
   pedCache, air = {}, nil
   virtualInput = nil
+  keyHeld, keyCount, keyPress = {}, {}, {}
+  local okKeys, f = pcall(function() return ioKeyboard.GetKeyPressCount end)
+  pressCount = okKeys and type(f) == "function" and f or nil
+  log("key presses: %s", pressCount and "hook press counter" or "GetKey edge (a press inside one long frame is lost)")
   action, health, wasted, respawn, homeCar = nil, cfg.maxHealth, false, nil, nil
   wanted, calmFor, bustedFor, chaseTime, recruitIn, copsCooling, copRange, copProgress = 0, 0, 0, 0, 0, {}, {}, {}
   -- stand-ins of the previous level are gone with it (kept alive, unused)
@@ -1348,6 +1400,8 @@ M.api = {
   setHeading = function(h) heading = h end,
   -- tests: where a respawn of `kind` from `here` would go (no side effects)
   respawnSpotFor = function(kind, here) return pickRespawnSpot(kind, here) end,
+  -- tests: E presses seen { presses, handled, ignored = { [why] = n } }
+  inputStats = function() return eStats end,
 }
 
 M.onUpdate = onUpdate
