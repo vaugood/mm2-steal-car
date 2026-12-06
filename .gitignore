@@ -55,6 +55,8 @@
 /mm2hook.ini
 /mm2hook.log
 /MM2Hook.pdb
+/MM2Hook.stock.pdb
+/dinput.stock.dll
 /lua/*.lua
 /lua/scripts/CoreMods/
 # mm2hook's Lua API definitions, kept locally for reference
@@ -73,3 +75,8 @@
 # OS clutter
 Thumbs.db
 desktop.ini
+
+# Generated from the game's data by tools/make-traffic-tuning.ps1
+/mods/tune/
+/mods/aud/
+/modtown_shot_*.png

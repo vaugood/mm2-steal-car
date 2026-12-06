@@ -1,0 +1,112 @@
+diff --git a/lua/modsystem.lua b/lua/modsystem.lua
+index 23dbb59..1065cff 100644
+--- a/lua/modsystem.lua
++++ b/lua/modsystem.lua
+@@ -164,7 +164,8 @@ local function processMod(modName, loadedMod)
+         -- call onModLoaded
+         local loadResult = true
+         if type(loadedMod.onModLoaded) == 'function' then
+-          local ok, loadResult = pcall(loadedMod.onModLoaded)
++          local ok
++          ok, loadResult = pcall(loadedMod.onModLoaded)
+           if not ok then
+             Error("  onModLoaded failed, mod will not be loaded")
+             Error(loadResult)
+diff --git a/src/modules/ped/pedanim.h b/src/modules/ped/pedanim.h
+index 63d29e6..32ee783 100644
+--- a/src/modules/ped/pedanim.h
++++ b/src/modules/ped/pedanim.h
+@@ -61,6 +61,8 @@ namespace MM2
+         pedAnimationSequence* GetSequence(int index)            { return &Animations[index]; }
+         int GetSequenceCount() const                            { return AnimationCount; }
+         int GetHashTableIndex() const                           { return HashTableIndex; }
++        // pedAnimationInstance::Load passes &this[0x68] to modShader::LoadShaderSet as variantCount
++        int GetVariantCount() const                             { return *reinterpret_cast<const int*>(reinterpret_cast<const byte*>(this) + 0x68); }
+ 
+         int LookupSequence(const char* name) const              { return hook::Thunk<0x57A7A0>::Call<int>(this, name); }
+         void DrawSkeleton(int variant, crSkeleton* skeleton)    { hook::Thunk<0x57AB60>::Call<void>(this, variant, skeleton); }
+diff --git a/src/modules/ped/pedscripted.cpp b/src/modules/ped/pedscripted.cpp
+index 918d4b2..5d85dfb 100644
+--- a/src/modules/ped/pedscripted.cpp
++++ b/src/modules/ped/pedscripted.cpp
+@@ -173,6 +173,50 @@ void pedScriptedPed::SetMatrix(Matrix34 const& matrix)
+     m_Forward.Normalize();
+ }
+ 
++bool pedScriptedPed::GetSnapToGround() const
++{
++    return m_SnapToGround;
++}
++
++void pedScriptedPed::SetSnapToGround(bool snap)
++{
++    m_SnapToGround = snap;
++    this->SetPosition(m_Position);
++}
++
++int pedScriptedPed::GetVariant() const
++{
++    return m_Animation.GetVariant();
++}
++
++void pedScriptedPed::SetVariant(int variant)
++{
++    int count = this->GetVariantCount();
++    if (variant < 0 || variant >= count)
++        variant = 0; // an out-of-range variant reads past the shader set
++    m_Animation.SetVariant(variant);
++}
++
++int pedScriptedPed::GetVariantCount() const
++{
++    auto anim = m_Animation.GetAnimation();
++    return (anim != nullptr) ? anim->GetVariantCount() : 0;
++}
++
++int pedScriptedPed::GetCurrentFrame() const
++{
++    return m_Animation.GetCurrentFrame();
++}
++
++int pedScriptedPed::GetSequenceFrameCount(const char* name) const
++{
++    auto anim = m_Animation.GetAnimation();
++    if (anim == nullptr) return 0;
++    int index = anim->LookupSequence(name);
++    if (index < 0 || index >= anim->GetSequenceCount()) return 0;
++    return anim->GetSequence(index)->FrameCount;
++}
++
+ void MM2::pedScriptedPed::UpdateWalkRun()
+ {
+     Vector3 dirToTarget = m_Target - m_Position;
+@@ -256,5 +300,10 @@ void pedScriptedPed::BindLua(LuaState L)
+         .addFunction("SetPosition", &SetPosition)
+         .addFunction("GetMatrix", &GetMatrix)
+         .addFunction("SetMatrix", &SetMatrix)
++        .addProperty("SnapToGround", &GetSnapToGround, &SetSnapToGround)
++        .addProperty("Variant", &GetVariant, &SetVariant)
++        .addPropertyReadOnly("VariantCount", &GetVariantCount)
++        .addPropertyReadOnly("Frame", &GetCurrentFrame)
++        .addFunction("GetSequenceFrameCount", &GetSequenceFrameCount)
+         .endClass();
+ }
+diff --git a/src/modules/ped/pedscripted.h b/src/modules/ped/pedscripted.h
+index 13486c6..6213ae1 100644
+--- a/src/modules/ped/pedscripted.h
++++ b/src/modules/ped/pedscripted.h
+@@ -71,6 +71,14 @@ namespace MM2
+         void SetPosition(Vector3 const & position);
+         void SetMatrix(Matrix34 const& matrix);
+ 
++        bool GetSnapToGround() const;
++        void SetSnapToGround(bool snap);
++        int GetVariant() const;
++        void SetVariant(int variant);
++        int GetVariantCount() const;
++        int GetCurrentFrame() const;
++        int GetSequenceFrameCount(const char* name) const;
++
+         void UpdateWalkRun();
+         void UpdateAnimation();
+         void Update();

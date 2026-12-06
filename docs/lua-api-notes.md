@@ -46,7 +46,9 @@ These are notes from reading code, not yet tested in game unless marked.
 
 - `Player.Car` is a `vehCar`; `Player.Car.Instance` is its `vehCarModel`.
 - `vehCarModel.Visible` can hide the player's car model.
-- `vehCar:SetDrivable(drivable, mode)` may let us park/freeze a car.
+- `vehCar:SetDrivable(false, 3)` parks the player's car: it ignores the player's
+  controls and sits in neutral; `SetDrivable(true, 3)` gives control back.
+  (Mode 2 also works; modes 0 and 1 don't block input.)
 - `mmPlayer:ReInit(basename)` rebuilds the player's car as another model.
   Candidate for "enter a car": ReInit to the traffic car's model, move to its
   position, then remove or hide the traffic car.
@@ -55,8 +57,10 @@ These are notes from reading code, not yet tested in game unless marked.
 - Traffic: `AIMAP.NumAmbientVehicles` and `AIMAP:Vehicle(n)` give
   `aiVehicleAmbient` objects; `:GetMatrix()` for position; `.Instance`
   (`aiVehicleInstance`) has `:GetName()`, `:GetData()` and `Variant`
-  (colour). Mapping a traffic car to a basename usable by `ReInit` is still
-  to be confirmed.
+  (colour). The `ReInit` basename is the instance name without `_BODY`.
+  Traffic speed: `amb.Speed` (`aiObstacle`); size:
+  `FrontBumperDistance`, `BackBumperDistance`, `LSideDistance`,
+  `RSideDistance`.
 
 ## On-foot player: `pedScriptedPed`
 
@@ -85,20 +89,30 @@ animations, as the plan wants.
   LDIVE_GROUNDL, RDIVE_GROUNDR, GROUND_STANDL, GROUND_STANDL2, GROUND_STANDR,
   GROUND_STANDR2. Each CSV row also names a default next sequence, so a dive
   chains into getting up and standing.
-- **There is no jump animation.** Jumping will need a substitute (e.g. part
-  of a dive or ground sequence) or new animation data.
+- **There is no jump animation.** The mod's jump borrows STAND_ANTIC/ANTIC
+  (the "brace" peds do when a car comes at them) from standing, and RUN for
+  a running jump.
 - The city data lists only 2 pedestrian types (`pedmodel_man`,
-  `pedmodel_woman`); the variety of looks comes from variants
-  (`pedAnimationInstance:SetVariant`), which `pedScriptedPed` doesn't expose
-  to Lua yet.
+  `pedmodel_woman`); the variety of looks comes from variants (outfits).
+  Each model has **48**; screenshots confirm they differ (hair, shirt, vest).
 - `ped:SetPosition/GetPosition/SetMatrix/GetMatrix`.
+
+Added by the modtown hook build (`mm2hook/modtown.patch`, built and
+installed by `tools/build-mm2hook.ps1 -Install`; the stock hook lacks them,
+so read them with `pcall`):
+
+- `ped.SnapToGround` (bool, default true). Off: `SetPosition` places the
+  body exactly, so Lua can move it through the air. Setting it re-applies
+  the current position.
+- `ped.Variant` (outfit, out-of-range values become 0), `ped.VariantCount`
+  (read from `pedAnimation` + 0x68: `pedAnimationInstance::Load` passes that
+  address to `modShader::LoadShaderSet` as its variant count).
+- `ped.Frame` (current animation frame), `ped:GetSequenceFrameCount(name)`.
 
 Limits found in the C++ source:
 
-- **Always snaps to the ground** (a downward raycast from 5 m above to 10 m
-  below). A jump would be pulled straight back down. Jumping needs a C++
-  change (e.g. exposing the snap flag or a vertical offset) or another
-  approach.
+- On the stock hook it **always snaps to the ground** (a downward raycast
+  from 5 m above to 10 m below); see `SnapToGround` above.
 - **No wall collision.** It walks through buildings. We need our own check,
   e.g. raycasting ahead with `PHYS:Collide(start, end)` (returns a
   `LuaRaycastResult` with `Point`, `Normal`, `NormalizedDistance`).
@@ -114,9 +128,16 @@ Limits found in the C++ source:
   `.CurrentCamera`.
 - Stock player cameras: `NearCam`, `FarCam`, `IndCam` (camTrackCS),
   `DashCam`, `PovCam` (camPovCS), `FreeCam` (camAICS), and others.
-- `Player.FreeCam` can be placed anywhere with `:SetMatrix()` /
-  `:SetPosition()`. Candidate for the on-foot third-person camera (placed
-  behind the ped each frame) and first-person camera (at head height).
+- **`Player.FreeCam` can't be the on-foot camera:** it honours x/z from
+  `:SetMatrix()` but never goes lower than 10 m above the ground (its
+  `Height` isn't readable or writable from Lua). The first on-foot camera
+  looked at the street from 10 m up and never showed the pedestrian.
+- **`Player.XCam` (camPolarCS, an orbit camera) works:** write `cam.Target`
+  (a Matrix34) every frame to centre it on any point, and set `Azimuth`
+  (world angle, radians; the camera sits at `(sin, cos)` of it from the
+  target), `Distance`, `Height` and `Incline`. Position = target +
+  Distance x (cos Incline along the azimuth, sin Incline up) + Height.
+  First person: orbit a point just ahead of the eyes at a short distance.
 - The change-view control isn't exposed as a binding. Idea that respects the
   player's own binding: while on foot, watch for the game switching
   `Player.CamView.CurrentCamera` (which happens when the player presses
@@ -167,15 +188,35 @@ Limits found in the C++ source:
   false once doesn't stick (the next read was true again). Hiding the car
   while on foot means setting it every frame.
 - Traffic car instance names look like `va_compact_s_BODY` and are not in the
-  player car list (`VehicleList:Exists` is false). Mapping a traffic car to a
-  drivable car is still open.
-- `vehCar:SetDrivable(false, 3)` runs without errors but **does not stop
-  the player driving**: the car still responded to controls.
-- **Parking works by writing the car's inputs every frame:**
-  `Player.Car.CarSim.Throttle/Brake/Handbrake/Steering` are writable and
-  Lua's per-frame writes take effect (full throttle from Lua drove the car to
-  18 m/s; holding Brake=1, Handbrake=1 stopped it and kept it stopped).
-  Not yet verified against a human pressing keys at the same time.
+  player car list (`VehicleList:Exists` is false). They become drivable with
+  generated tuning (below).
+- `vehCar:SetDrivable(false, 3)` **does** park the car against real key
+  presses (verified with `park_keys`: 0.01 m with the throttle held, and
+  it drives normally after `SetDrivable(true, 3)`). An earlier manual test
+  here said it didn't; that test was muddled.
+- **Lua can't drive or reliably park the car through its inputs.**
+  (Corrected; an earlier note here said it could.) The game rewrites
+  `Player.Car.CarSim.Throttle/Brake/Handbrake/Steering` from the keyboard
+  every frame, and physics runs before Lua's `onUpdate` writes land: on
+  flat road, full Lua throttle didn't move the car at all. The earlier
+  "18 m/s" run had spawned on a slope and rolled. With no key held the game
+  itself sets `Handbrake = 1`, so an idle car stays put anyway. Expect a
+  human pressing keys while on foot to drive the empty car.
+- **Real key presses for tests:** a scenario logs `KEYS down UP`,
+  `KEYS up UP`, `KEYS tap E` or `KEYS release`, and `tools/run.ps1` sends the
+  keys to the game window as scan codes (`tools/GameKeys.ps1`). This drives
+  the car normally.
+- **The cruise spawn point varies between runs**, sometimes nose into a
+  wall. Tests that drive should place the car first (`placeOnOpenRoad` in
+  the autotest mod: a downward ray for the ground height, then
+  `ICS:SetMatrix`; `ICS:Zero()` there hangs the game).
+- **Traffic cars are drivable after `Player:ReInit` (with the audio fix)
+  once player tuning exists for them.** `tools/make-traffic-tuning.ps1`
+  generates it under `mods\` (mm2hook's `UseModsFolder` override folder;
+  loose files in the game folder itself are ignored). Without it, ReInit
+  silently keeps the previous car's tuning, with no error in the log.
+  Tested: va_compact_s, va_cab_l and va_bus_f drive and brake under real
+  key input.
 - **Don't pin the car with `ICS:SetMatrix` + `ICS:Zero()` every frame:** the
   game stopped responding.
 - **Raycasts work:** `PHYS:Collide(from, to)` returns `nil` or a hit with
@@ -188,10 +229,45 @@ Limits found in the C++ source:
   `mm2.log`. Setting `MMSTATE.NextState = STATE_GAME` when the mod loads in
   the menu skips the menu entirely (useful for tests).
 
+- **Hiding a traffic car:** `amb.Instance.Flags = 0` (normally 0x2D8) makes
+  it invisible and not collidable, and it stays that way (screenshots before
+  and after). Its AI keeps driving it unseen until it's recycled.
+  `Instance:Detach()` is undone the next frame; moving it with
+  `Instance:SetPosition` far away froze the game.
+- `PHYS:Collide` rays hit the world but not cars.
+- **HUD text:** `Player.HUD:SetMessage(text, seconds, 0)` shows a message in
+  the game's own HUD style. ImGui windows (`onRenderUi`,
+  `onRenderPersistentUi`) only draw while the F10 overlay is open.
+- **Police:** `AIMAP.NumPolice` (19 in San Francisco Cruise) and
+  `AIMAP:Police(i)` (`aiPoliceOfficer`: `.Car`, `.InPursuit`,
+  `.ChasePlayers`). `cop:ChaseVehicle(Player.Car)` + `cop:StartSiren()` sends
+  a cop after the player (182 m away, it arrived in about 10 s).
+  `cop:CancelPursuit()` alone doesn't stick: the game's own cruise police
+  re-acquire a nearby player within 2 s, so also set `cop.ChasePlayers =
+  false` for a while.
+- **`StartSiren` crashes on a cop without a target.** `ChaseVehicle`
+  returns false when the car already has `MaximumCopsLimit` chasers
+  (mm2hook.ini, default 3; read it with `HookConfig.Get`) or the cop is
+  wrecked, and leaves `cop.FollowedCar` nil. The game's
+  `aiPoliceOfficer::StartSiren` reads the target car (offset 0x9774) and
+  crashes on nil: seen in London, reproduced by `wanted_many to=unsafe`.
+  Only call it after `ChaseVehicle` returned true. `StopSiren` is safe.
+- **Cops give up beyond `cop.ChaseRange`** (250 m in the stock cities):
+  a cop sent after a car farther away drops the chase the next frame.
+  Widen `ChaseRange` while it chases you (restore it afterwards), and
+  recruit nearest-first: far cops otherwise take the limited slots and
+  keep the near ones out.
+- `AIMAP.PoliceForce` (`aiPoliceForce`): `.NumPerps`,
+  `:GetNumChasers(car)` (takes the car, not an index).
+- The modsystem (mm2hook's `lua/modsystem.lua`) ignored `onModLoaded`
+  returning false (a shadowing `local`); fixed in `mm2hook/modtown.patch`,
+  and mods should check for themselves anyway.
+- The on-foot pedestrian faces -Z like cars (`ped:SetMatrix` with a
+  look-at matrix turns it).
 ## Open questions to test in game
 
-1. ~~Can `mmPlayer:ReInit` swap cars mid-game?~~ Not from Lua: it crashes
-   (see above). Still open: how to get a drivable basename for a traffic car.
+1. ~~Can `mmPlayer:ReInit` swap cars mid-game?~~ Yes, with the audio fix,
+   including into traffic cars once their tuning is generated (see above).
 2. Does hiding `Player.Car.Instance.Visible` plus `SetDrivable(false, ...)`
    give a clean "parked" car while on foot?
 3. Does a `pedScriptedPed` appear and animate correctly in Cruise mode?

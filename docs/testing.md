@@ -24,6 +24,18 @@ tools\run.cmd -Test onfoot
 powershell -ExecutionPolicy Bypass -File tools\run-batch.ps1 -Runs 'onfoot','fix_same','swap_same -noaudio'
 ```
 
+Test runs don't use this folder: they run in the **test bed**
+(`..\mm2-testbed`, made by `tools\make-testbed.ps1`, a copy of the game
+folder), with the mod scripts of whichever checkout started the run copied
+in, and save logs to that checkout's `logs\`. So git worktrees can run tests
+too, and your own folder is never touched. Refresh the test bed after
+changing the hook DLL, `mm2hook.ini`, the hook's Lua or `mods\`.
+
+Every run takes a machine-wide **game lock** (`tools\GameLock.ps1`) and
+also waits while any `midtown2.exe` is running, because tests press real
+keys into whichever game window is in front. Runs from several sessions
+take turns.
+
 The autotest mod skips the menu, starts Cruise, runs the named scenario
 frame by frame, logs to `modtown_autotest.log` (flushed per line, with a
 heartbeat every second) and quits. `run.ps1` kills the game if that log goes
@@ -31,20 +43,77 @@ quiet for 10 s (frozen, e.g. on a fatal error), if the window stops
 responding for 15 s, or on timeout. `run-batch.ps1` prints PASS / CRASH /
 KILLED / FAIL and the level that actually loaded.
 
-Scenarios live in `lua/scripts/ModtownAutotest/main.lua`:
+Scenarios live in `lua/scripts/ModtownAutotest/main.lua`. Run
+`tools\make-traffic-tuning.ps1` once first: the traffic-car scenarios need it.
+Several take a parameter through `to=` in a batch run (e.g.
+`'traffic_swap to=va_bus_f'`, `'park_keys to=drivable3'`).
 
 | Scenario | Checks |
 |---|---|
 | `smoke` | the runner itself |
 | `swap_*` | `Player:ReInit` without the audio fix (`swap_manual` mirrors the manual crash sequence) |
 | `fix_*` | the same with the audio fix |
-| `drive_then_park`, `drive_then_freeze` | parking by input override / by pinning (the latter hangs) |
+| `drive_then_park`, `drive_then_freeze` | old Lua input override / pinning experiments (Lua throttle has no effect; pinning hangs) |
 | `raycast` | `PHYS:Collide` around the car |
+| `traffic_swap [to=car\|none]` | rebuild as a traffic car, drive and brake with real keys |
+| `park_keys to=method` | which way of parking holds the car against a real held throttle |
+| `traffic_remove to=method` | hiding a traffic car (`flags0` works), with screenshots |
 | `onfoot` | the on-foot mod via its API: exit, enter, walk, run into a wall, turn, camera toggle |
+| `onfoot_keys` | the same loop with real keys: E, walk, car stays parked, back in, drive off |
+| `onfoot_traffic` | get out, take over a passing traffic car, drive it |
+| `onfoot_hit` | get hit by a traffic car (health, knock-down), then dive with the real key |
+| `onfoot_jump` | standing and running jumps with real keys: peak height, distance, landing (needs the modtown hook) |
+| `ped_variety` | get out four times: a new random ped and outfit each time, with screenshots |
+| `ped_visible` | screenshots of the third- and first-person views |
+| `cam_height`, `cam_polar` | camera experiments (the free camera's 10 m floor; the orbit camera) |
+| `police_chase` | `ChaseVehicle` on the nearest cop |
+| `wanted_busted` | steal a car, sit still: the cops come and bust you |
+| `wanted_escape` | losing the cops and their cool-down |
+| `chaos [city=..] to=<minutes>` | soak test: random play with real keys (drive, get out, walk, jump, dive, steal, stand in traffic, wanted); logs `CHECK FAIL <rule>` when an always-true rule breaks; give run-batch a `-TimeoutSec` above the length |
+| `play` | turn-based play driven by `tools\play.ps1` (below) |
+| `wanted_many city=london [to=unsafe]` | 3 stars with more cops in range than the limit: nearest cops recruited, no churn, no crash (`to=unsafe` reproduces the `StartSiren` crash) |
 
 Steps are `{ at = frame, run = fn }`, `{ from = f1, to = f2, each = fn }`
-(every frame) and a final `{ at = frame, done = true }`.
+(every frame, also given the frame number) and a final
+`{ at = frame, done = true }`; `T.quit()` ends a run early.
 
-Limits: tests can't press real keys, so anything about real player input
-(e.g. the car ignoring the player's throttle while parked) still needs a
-manual check. Only one game can run at a time.
+### Real keys and screenshots
+
+Lua can't drive the car (the game rewrites its inputs every frame), so a
+scenario asks `run.ps1` for real input by logging a line:
+
+- `KEYS down UP`, `KEYS up UP`, `KEYS tap E`, `KEYS release` (names in
+  `tools/GameKeys.ps1`): sent as scan codes to the game window, which is
+  brought to the front first. Presses are skipped if the game isn't in
+  front, so they never land in another window.
+- `SHOT <label>`: saves the game window as `modtown_shot_<label>.png` in the
+  run's log folder.
+
+Both arrive up to ~0.3 s late (the log is polled every 250 ms), so leave
+about a second between the last `SHOT` and the end of the scenario.
+
+Limits: test windows take focus while keys are sent. Only one game can run
+at a time (the game lock enforces it).
+
+MM2 stops updating while its window isn't in front, which looks like a
+freeze (this was the "London load freeze": another window popped up). The
+runner brings the game back to the front when its log goes quiet, and only
+counts silence while it's in front.
+
+## Turn-based play (`tools\play.ps1`)
+
+For exploratory testing by an agent (`.claude/agents/mm2-tester.md`) or by
+hand. The `play` scenario keeps the game paused (`ROOT.Paused`) between
+commands; each command runs the game briefly with real keys, pauses it
+again, and prints the situation plus a screenshot path:
+
+```powershell
+tools\play.ps1 -Start -City london
+tools\play.ps1 step 2 UP          # hold UP for 2 s
+tools\play.ps1 tap E              # get out
+tools\play.ps1 look               # describe + screenshot, no time passes
+tools\play.ps1 quit
+```
+
+Commands go through `modtown_play_in.txt` / `modtown_play_out.txt` in the
+test bed. The game quits by itself after 10 minutes without a command.

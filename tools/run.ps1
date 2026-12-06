@@ -19,6 +19,11 @@
   tools\run.cmd -Test smoke     # unattended: autotest mod starts Cruise, runs
                                 # the scenario and quits (see
                                 # lua/scripts/ModtownAutotest/main.lua)
+
+  Test runs (-Test) use the test bed (tools\make-testbed.ps1), a separate
+  copy of the game, with this checkout's mod scripts copied in; logs still
+  land in this checkout's logs\. Every run takes the game lock
+  (GameLock.ps1), so runs from several sessions take turns.
 #>
 param(
   [switch]$CaptureOnly,
@@ -41,8 +46,18 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$root = Split-Path -Parent $PSScriptRoot
-$exe = Join-Path $root 'midtown2.exe'
+. (Join-Path $PSScriptRoot 'GameLock.ps1')
+$root = Split-Path -Parent $PSScriptRoot   # this checkout: scripts and logs
+# where the game runs: the test bed for tests, else this folder
+$game = $root
+if ($Test) {
+  $game = Get-TestBedPath
+  if (-not (Test-Path (Join-Path $game 'midtown2.exe'))) {
+    throw "no test bed at $game; run tools\make-testbed.ps1 from the main game folder"
+  }
+}
+$exe = Join-Path $game 'midtown2.exe'
+if (-not (Test-Path $exe)) { throw "no midtown2.exe in $game (worktrees can only run tests: -Test)" }
 $defaultArgs = @('-nomovie', '-windowed')
 $allArgs = @($defaultArgs + @($GameArgs | Where-Object { $_ })) | Select-Object -Unique
 
@@ -64,8 +79,16 @@ if ($CaptureOnly) {
   $exitCode = 'unknown (capture only)'
   Note "capture only; looking back $Minutes minutes for Windows events"
 } else {
-  if (Get-Process midtown2 -ErrorAction SilentlyContinue) {
+  if (-not $Test -and (Get-Process midtown2 -ErrorAction SilentlyContinue)) {
     throw 'Midtown Madness 2 is already running. Close it first, or use -CaptureOnly after it exits.'
+  }
+  Enter-GameLock
+  try {
+  if ($Test) {
+    Sync-ModScripts $root $game
+    foreach ($f in 'modtown_probe.log', 'modtown_autotest.log', 'modtown_play_in.txt', 'modtown_play_out.txt') { Remove-Item (Join-Path $game $f) -ErrorAction SilentlyContinue }
+    Remove-Item (Join-Path $game 'modtown_shot_*.png') -ErrorAction SilentlyContinue
+    if ($game -ne $root) { Note "test bed $game, mod scripts from $root" }
   }
   $start = Get-Date
   if ($Test) {
@@ -77,7 +100,7 @@ if ($CaptureOnly) {
     Remove-Item Env:MODTOWN_TEST -ErrorAction SilentlyContinue
   }
   Note "launching: midtown2.exe $($allArgs -join ' ')"
-  $p = Start-Process $exe -ArgumentList $allArgs -WorkingDirectory $root -PassThru
+  $p = Start-Process $exe -ArgumentList $allArgs -WorkingDirectory $game -PassThru
   Remove-Item Env:MODTOWN_TEST, Env:MODTOWN_TEST_CITY, Env:MODTOWN_TEST_CAR -ErrorAction SilentlyContinue
 
   # Wait for exit, noting changes in the window's responsiveness. In
@@ -85,7 +108,25 @@ if ($CaptureOnly) {
   $wasResponding = $true
   $hungSince = $null
   $killed = $null
-  while (-not $p.WaitForExit(2000)) {
+  $focusLostAt = $null
+  $focusedAgainAt = $null
+  # Autotest scenarios can ask for real key presses (see GameKeys.ps1), so
+  # poll their log often.
+  . (Join-Path $PSScriptRoot 'GameKeys.ps1')
+  $keyLinesSeen = 0
+  $pollMs = if ($Test) { 250 } else { 2000 }
+  while (-not $p.WaitForExit($pollMs)) {
+    if ($Test) {
+      $autoLogPath = Join-Path $game 'modtown_autotest.log'
+      if (Test-Path $autoLogPath) {
+        $lines = @(Get-Content $autoLogPath -ErrorAction SilentlyContinue)
+        for ($i = $keyLinesSeen; $i -lt $lines.Count; $i++) {
+          $r = Invoke-GameKeyLine $lines[$i] $p $game
+          if ($r) { Note $r }
+        }
+        $keyLinesSeen = $lines.Count
+      }
+    }
     try { $p.Refresh(); $responding = $p.Responding } catch { $responding = $true }
     if ($wasResponding -and -not $responding) {
       $hungSince = Get-Date
@@ -96,10 +137,24 @@ if ($CaptureOnly) {
     }
     $wasResponding = $responding
     if ($Test) {
-      $autoLog = Join-Path $root 'modtown_autotest.log'
+      $autoLog = Join-Path $game 'modtown_autotest.log'
       $stalled = $false
       if ((Test-Path $autoLog) -and (Select-String $autoLog -Pattern 'Cruise started' -Quiet)) {
-        $stalled = ((Get-Date) - (Get-Item $autoLog).LastWriteTime).TotalSeconds -ge $StallSec
+        $quiet = ((Get-Date) - (Get-Item $autoLog).LastWriteTime).TotalSeconds
+        # MM2 stops updating while its window isn't in front, which looks
+        # like a freeze (another window popping up did this). Bring it back,
+        # and only count silence while it is in front.
+        $hwnd = $p.MainWindowHandle
+        if ($quiet -ge 2 -and $hwnd -ne [IntPtr]::Zero -and [ModtownKeys]::GetForegroundWindow() -ne $hwnd) {
+          if (-not $focusLostAt) { $focusLostAt = Get-Date; Note 'game window lost focus (the game pauses); bringing it back' }
+          [void][ModtownKeys]::Focus($hwnd)
+          $focusedAgainAt = Get-Date
+        } elseif ($focusLostAt -and [ModtownKeys]::GetForegroundWindow() -eq $hwnd) {
+          Note ('game window in front again after {0:N0} s' -f ((Get-Date) - $focusLostAt).TotalSeconds)
+          $focusLostAt = $null
+        }
+        $since = if ($focusedAgainAt) { [Math]::Min($quiet, ((Get-Date) - $focusedAgainAt).TotalSeconds) } else { $quiet }
+        $stalled = $since -ge $StallSec
       }
       if ($hungSince -and ((Get-Date) - $hungSince).TotalSeconds -ge $HangSec) { $killed = "not responding for $HangSec s" }
       elseif ($stalled) { $killed = "autotest log silent for $StallSec s (game frozen?)" }
@@ -112,10 +167,12 @@ if ($CaptureOnly) {
       }
     }
   }
+  Clear-GameKeys  # never leave a key held down after the game is gone
   $end = Get-Date
   $exitCode = $p.ExitCode
   if ($hungSince) { Note 'game exited while not responding (likely killed or crashed while frozen)' }
   Note ('game exited with code {0} (0x{1:X8}) after {2:N0} s' -f $exitCode, ([int64]$exitCode -band 0xFFFFFFFFL), ($end - $start).TotalSeconds)
+  } finally { Exit-GameLock }
 }
 
 # Capture folder
@@ -126,14 +183,15 @@ $dest = Join-Path $root "logs\$stamp"
 New-Item -ItemType Directory -Force $dest | Out-Null
 
 foreach ($f in 'mm2.log', 'mm2hook.log', 'mm2hook.ini') {
-  $src = Join-Path $root $f
+  $src = Join-Path $game $f
   if (Test-Path $src) { Copy-Item $src $dest }
 }
 # Our logs are appended to across runs; move them so each capture has just its run.
-foreach ($f in 'modtown_probe.log', 'modtown_autotest.log') {
-  $src = Join-Path $root $f
+foreach ($f in 'modtown_probe.log', 'modtown_autotest.log', 'modtown_play_out.txt') {
+  $src = Join-Path $game $f
   if (Test-Path $src) { Move-Item $src (Join-Path $dest $f) }
 }
+Get-ChildItem (Join-Path $game 'modtown_shot_*.png') -ErrorAction SilentlyContinue | Move-Item -Destination $dest
 
 # Windows crash (1000), hang (1002) and error-report (1001) events for the game.
 $events = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = $start.AddSeconds(-5) } -ErrorAction SilentlyContinue |
@@ -154,6 +212,7 @@ if (Test-Path $mm2log) {
   "end:       $end"
   "arguments: $($allArgs -join ' ')"
   "exit code: $exitCode"
+  "game:      $game"
   "exe sha1:  $((Get-FileHash $exe -Algorithm SHA1).Hash)"
   "windows events: $(@($events).Count) ($((@($events) | ForEach-Object { $_.Id }) -join ', '))"
   ''

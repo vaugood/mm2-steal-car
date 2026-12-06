@@ -282,8 +282,983 @@ scenarios.onfoot = {
   { at = 800, done = true },
 }
 
+-- rebuild the player car as a traffic model (needs generated tuning files)
+-- The cruise spawn point varies between runs and is sometimes against a
+-- wall, so first move the car to a known open road in sf (facing -Z).
+-- to=none skips the rebuild (control run).
+local function placeOnOpenRoad(T)
+  -- The game's own respawn point after falling out of the world; the ground
+  -- height comes from a downward ray so the car isn't placed under the road.
+  local x, z = -497.2, -664.05
+  local down = PHYS:Collide(Vector3(x, 100, z), Vector3(x, -50, z))
+  local y = down and (down.Point.y + 0.6) or 20.5
+  -- face the direction with the most clear road (cars drive along -Z)
+  local best, bestA = -1, 0
+  for i = 0, 7 do
+    local a = i * math.pi / 4
+    local dir = Vector3(-math.sin(a), 0, -math.cos(a))
+    local o = Vector3(x, y + 1.0, z)
+    local hit = PHYS:Collide(o, o + dir * 40)
+    local d = hit and hit.NormalizedDistance * 40 or 40
+    if d > best then best, bestA = d, a end
+  end
+  local c, s = math.cos(bestA), math.sin(bestA)
+  local m = Matrix34(c, 0, -s,  0, 1, 0,  s, 0, c,  x, y, z)
+  Player.Car:GetICS():SetMatrix(m)  -- (ICS:Zero() here hangs the game)
+  T.log("placed at y %.2f (ground %s), heading %d deg, clear ahead %.1f m",
+        y, down and "found" or "not found", math.floor(math.deg(bestA) + 0.5), best)
+end
+
+scenarios.traffic_swap = {
+  { at = 30, run = placeOnOpenRoad },
+  { at = 60, run = function(T)
+      local to = os.getenv("MODTOWN_TEST_TO") or "va_compact_s"
+      if to ~= "none" then T.reinit(to, true) else T.carState("no rebuild") end
+    end },
+  { at = 61, run = function(T) T.carState("frame +1") end },
+  { at = 62, run = function(T)
+      local sim = Player.Car.CarSim
+      T.log("carsim: mass %.0f engine hp %.0f speed %.2f", sim.Mass, sim.Engine.MaxHorsePower, sim.Speed)
+    end },
+  -- Drive it with real keys (run.ps1 sends them; see tools/GameKeys.ps1):
+  -- Lua can't, the game resets the car's inputs every frame. Key presses
+  -- arrive up to ~0.3 s after the request.
+  { at = 90, run = function(T) T.log("KEYS down UP") end },
+  { at = 150, run = function(T)
+      local sim = Player.Car.CarSim
+      T.log("input: mmInput thr %.2f | sim thr %.2f hb %.2f | gear %s rpm %.0f",
+            Input:GetThrottle(), sim.Throttle, sim.Handbrake, tostring(sim.Transmission.Gear), sim.Engine.RPM)
+      T.carState("throttle +1s")
+    end },
+  { at = 270, run = function(T) T.carState("throttle +3s"); T.log("speed %.1f m/s", Player.Car.CarSim.Speed) end },
+  { at = 271, run = function(T) T.log("KEYS up UP"); T.log("KEYS down DOWN") end },
+  { at = 400, run = function(T) T.log("KEYS release"); T.carState("braked") end },
+  { at = 420, done = true },
+}
+
+-- on foot with real keys: get out with E, walk with UP. Does the empty car
+-- stay put while the walk key is held?
+local carAtExit
+scenarios.onfoot_keys = {
+  { at = 30, run = placeOnOpenRoad },
+  { at = 60, run = function(T) T.log("KEYS tap E") end },
+  { at = 100, run = function(T) carAtExit = T.carPos(); footState(T, "after E") end },
+  { at = 110, run = function(T) T.log("KEYS down UP") end },
+  { at = 170, run = function(T) footState(T, "walk key 1s"); T.log("SHOT walking") end },
+  { at = 171, run = function(T) T.log("KEYS up UP") end },
+  { at = 260, run = function(T)
+      footState(T, "stopped")
+      T.log("RESULT car moved %.2f m while on foot", T.carPos():Dist(carAtExit))
+    end },
+  -- back in with E (the ped is beside the car's front), then drive off
+  { at = 270, run = function(T) T.log("KEYS tap E") end },
+  { at = 310, run = function(T) footState(T, "after E again"); carAtExit = T.carPos() end },
+  { at = 320, run = function(T) T.log("KEYS down UP") end },
+  { at = 410, run = function(T) T.log("RESULT drove %.2f m after getting back in", T.carPos():Dist(carAtExit)) end },
+  { at = 411, run = function(T) T.log("KEYS release") end },
+  { at = 420, done = true },
+}
+
+-- park_keys: which method keeps the car still while UP is really held?
+-- MODTOWN_TEST_TO picks the method (run-batch: to=<method>).
+local parkStart
+local parkMethods = {
+  none        = { },
+  neutral     = { each = function(car) car.CarSim.Transmission:SetNeutral() end },
+  drivable0   = { once = function(car) car:SetDrivable(false, 0) end },
+  drivable1   = { once = function(car) car:SetDrivable(false, 1) end },
+  drivable2   = { once = function(car) car:SetDrivable(false, 2) end, undo = function(car) car:SetDrivable(true, 2) end },
+  drivable3   = { once = function(car) car:SetDrivable(false, 3) end, undo = function(car) car:SetDrivable(true, 3) end },
+  freeze      = { once = function(car) car:GetICS():Freeze() end },
+  detach      = { each = function(car) car.CarSim.Drivetrain:Detach() end },
+}
+local function parkMethod() return parkMethods[os.getenv("MODTOWN_TEST_TO") or "none"] end
+scenarios.park_keys = {
+  { at = 30, run = placeOnOpenRoad },
+  { at = 80, run = function(T)
+      parkStart = T.carPos()
+      local m = parkMethod()
+      T.log("method '%s'", os.getenv("MODTOWN_TEST_TO") or "none")
+      if m.once then m.once(Player.Car) end
+    end },
+  { from = 80, to = 260, each = function(T)
+      local m = parkMethod()
+      if m.each then m.each(Player.Car) end
+    end },
+  { at = 90, run = function(T) T.log("KEYS down UP") end },
+  { at = 150, run = function(T)
+      local sim = Player.Car.CarSim
+      T.log("+1s: moved %.2f m, speed %.2f, gear %s, rpm %.0f, sim thr %.2f",
+            T.carPos():Dist(parkStart), sim.Speed, tostring(sim.Transmission.Gear), sim.Engine.RPM, sim.Throttle)
+    end },
+  { at = 250, run = function(T)
+      T.log("RESULT +2.7s: moved %.2f m, speed %.2f", T.carPos():Dist(parkStart), Player.Car.CarSim.Speed)
+    end },
+  { at = 251, run = function(T) T.log("KEYS release") end },
+  -- give control back and check the car drives again
+  { at = 260, run = function(T)
+      local m = parkMethod()
+      if m.undo then m.undo(Player.Car); T.log("undone") end
+      parkStart = T.carPos()
+    end },
+  { at = 270, run = function(T) T.log("KEYS down UP") end },
+  { at = 360, run = function(T)
+      T.log("AFTER UNDO +1.5s: moved %.2f m, speed %.2f", T.carPos():Dist(parkStart), Player.Car.CarSim.Speed)
+    end },
+  { at = 361, run = function(T) T.log("KEYS release") end },
+  { at = 370, done = true },
+}
+
+-- traffic_remove: can a traffic car be taken out of the world (for when the
+-- player takes it over)? MODTOWN_TEST_TO picks the method.
+local victim
+local function nearestAmbient(pos)
+  local best
+  for i = 0, AIMAP.NumAmbientVehicles - 1 do
+    local amb = AIMAP:Vehicle(i)
+    if amb ~= nil then
+      local d = amb:GetMatrix():GetRow(3):Dist(pos)
+      if best == nil or d < best.dist then best = { amb = amb, index = i, dist = d } end
+    end
+  end
+  return best
+end
+local function victimState(T, label)
+  local inst = victim.amb.Instance
+  local p = victim.amb:GetMatrix():GetRow(3)
+  local o = p + Vector3(6, 0.8, 0)
+  local hit = PHYS:Collide(o, p + Vector3(-6, 0.8, 0))
+  T.log("%s: #%d '%s' at %s, flags 0x%X, collidable %s, room %s, ray through it: %s", label, victim.index,
+        tostring(inst:GetName()), T.vecStr(p), inst.Flags, tostring(inst:IsCollidable()), tostring(inst.CurrentRoom),
+        hit and string.format("hit at %.1f", hit.NormalizedDistance * 12) or "no hit")
+end
+local removeMethods = {
+  none    = function(inst) end,
+  detach  = function(inst) inst:Detach() end,
+  flags0  = function(inst) inst.Flags = 0 end,
+  faraway = function(inst) inst:SetPosition(Vector3(9000, -200, 9000)) end,
+}
+-- free camera looking at `target` from `pos` (cameras look down -Z)
+local function aimFreecam(pos, target)
+  local function norm(a) local l = math.sqrt(a.x * a.x + a.y * a.y + a.z * a.z); return Vector3(a.x / l, a.y / l, a.z / l) end
+  local back = norm(pos - target)
+  local side = norm(Vector3(back.z, 0, -back.x))  -- up x back
+  local up = Vector3(back.y * side.z - back.z * side.y, back.z * side.x - back.x * side.z, back.x * side.y - back.y * side.x)
+  local cam = Player.FreeCam
+  cam.Speed, cam.RotationSpeed = 0, 0
+  if not Player.CamView:IsCurrentCamera(cam) then Player.CamView:SetCam(cam) end
+  cam:SetMatrix(Matrix34(side.x, side.y, side.z, up.x, up.y, up.z, back.x, back.y, back.z, pos.x, pos.y, pos.z))
+end
+
+scenarios.traffic_remove = {
+  { at = 100, run = function(T)
+      victim = nearestAmbient(T.carPos())
+      if not victim then T.log("no traffic cars"); return end
+      T.log("%d traffic cars; nearest %.1f m away, variant %s", AIMAP.NumAmbientVehicles, victim.dist,
+            tostring(victim.amb.Instance.Variant))
+      victimState(T, "before")
+    end },
+  -- keep a camera on it: 8 m to the side and 4 m up
+  { from = 100, to = 420, each = function(T)
+      if victim then
+        local p = victim.amb:GetMatrix():GetRow(3)
+        aimFreecam(p + Vector3(8, 4, 0), p + Vector3(0, 0.8, 0))
+      end
+    end },
+  { at = 140, run = function(T) T.log("SHOT before") end },
+  { at = 170, run = function(T)
+      if not victim then return end
+      local method = os.getenv("MODTOWN_TEST_TO") or "none"
+      removeMethods[method](victim.amb.Instance)
+      T.log("applied '%s'", method)
+      victimState(T, "after +0")
+    end },
+  { at = 171, run = function(T) if victim then victimState(T, "after +1 frame") end end },
+  { at = 200, run = function(T) T.log("SHOT after") end },
+  { at = 230, run = function(T) if victim then victimState(T, "after +1s") end end },
+  { at = 400, run = function(T) T.log("SHOT later"); if victim then victimState(T, "after +4s") end end },
+  { at = 430, done = true },
+}
+
+-- onfoot_traffic: get out, stand next to a traffic car, get in, drive it
+local taken
+scenarios.onfoot_traffic = {
+  { at = 60, run = function(T) T.log("exit: %s", tostring(onfootApi().exitCar())) end },
+  { at = 100, run = function(T)
+      taken = nearestAmbient(onfootApi().getPosition())
+      if not taken then T.log("no traffic cars"); return end
+      local m = taken.amb:GetMatrix()
+      -- 2 m to the traffic car's left, then get in straight away (it's moving)
+      onfootApi().placePed(m:GetRow(3) - m:GetRow(0) * 2.0)
+      T.log("next to '%s' (#%d, paint %s)", tostring(taken.amb.Instance:GetName()), taken.index,
+            tostring(taken.amb.Instance.Variant))
+      T.log("enter: %s", tostring(onfootApi().enterCar()))
+      T.log("now driving '%s' paint %s; on foot %s; traffic car flags 0x%X", tostring(Player.Car.CarDamage.Name),
+            tostring(Player.Car.Instance.Variant), tostring(onfootApi().isOnFoot()), taken.amb.Instance.Flags)
+      T.carState("after takeover")
+    end },
+  { at = 101, run = function(T) T.carState("takeover +1") end },
+  { at = 130, run = function(T)
+      T.log("carsim: mass %.0f hp %.0f", Player.Car.CarSim.Mass, Player.Car.CarSim.Engine.MaxHorsePower)
+      T.log("SHOT takeover")
+      carAtExit = T.carPos()
+    end },
+  { at = 150, run = function(T) T.log("KEYS down UP") end },
+  { at = 240, run = function(T)
+      T.log("RESULT drove %.2f m in the taken car", T.carPos():Dist(carAtExit))
+      T.log("SHOT driving")
+    end },
+  { at = 250, run = function(T) T.log("KEYS release") end },
+  { at = 260, done = true },
+}
+
+-- onfoot_hit: stand in front of a moving traffic car, get hit; then dive
+-- with the real dive key
+local function hitState(T, label)
+  local api = onfootApi()
+  T.log("%s: health %d, down %s, pos %s", label, math.floor(api.getHealth() + 0.5),
+        tostring(api.isDown()), T.vecStr(api.getPosition()))
+end
+scenarios.onfoot_hit = {
+  { at = 60, run = function(T) T.log("exit: %s", tostring(onfootApi().exitCar())) end },
+  { at = 100, run = function(T)
+      -- the nearest traffic car that's moving
+      local best
+      for i = 0, AIMAP.NumAmbientVehicles - 1 do
+        local amb = AIMAP:Vehicle(i)
+        if amb and amb.Speed > 5 then
+          local d = amb:GetMatrix():GetRow(3):Dist(onfootApi().getPosition())
+          if not best or d < best.d then best = { amb = amb, d = d, i = i } end
+        end
+      end
+      if not best then T.log("no moving traffic"); return end
+      local m = best.amb:GetMatrix()
+      -- 9 m ahead of it, facing it (heading 0 = +Z; the car faces -Z, so its back row is our forward)
+      local back = m:GetRow(2)
+      onfootApi().placePed(m:GetRow(3) - back * 9.0, math.atan(back.x, back.z))
+      T.log("in front of #%d '%s' doing %.1f m/s", best.i, tostring(best.amb.Instance:GetName()), best.amb.Speed)
+      hitState(T, "placed")
+      T.log("SHOT placed")
+    end },
+  { from = 101, to = 220, each = function(T, frame)
+      if frame % 10 == 0 then hitState(T, "frame " .. frame) end
+    end },
+  { at = 140, run = function(T) T.log("SHOT hit") end },
+  { at = 320, run = function(T) hitState(T, "before dive") end },
+  { at = 321, run = function(T) T.log("KEYS tap LCTRL") end },
+  { at = 340, run = function(T) hitState(T, "diving"); T.log("SHOT dive") end },
+  { at = 520, run = function(T) hitState(T, "after dive") end },
+  { at = 530, done = true },
+}
+
+-- cam_height: how does the free camera pick its height? Set y well above
+-- and below the ground+10 seen so far, and try its Height field.
+local camTryY
+scenarios.cam_height = {
+  { at = 30, run = placeOnOpenRoad },
+  { at = 60, run = function(T)
+      onfootApi().exitCar()
+      onfootApi().setCameraOverride(true)
+      local cam = Player.FreeCam
+      local ok, err = pcall(function() T.log("Height read: %s", tostring(cam.Height)) end)
+      if not ok then T.log("Height read error: %s", tostring(err)) end
+    end },
+  { from = 61, to = 300, each = function(T, frame)
+      local cam = Player.FreeCam
+      local p = onfootApi().getPosition()
+      if frame == 61 then camTryY = p.y + 40 end
+      if frame == 120 then camTryY = p.y + 2 end
+      if frame == 180 then
+        local ok, err = pcall(function() cam.Height = 0 end)
+        T.log("set Height = 0: %s", ok and "ok" or tostring(err))
+      end
+      if frame == 240 then
+        local ok, err = pcall(function() cam.Height = -10 end)
+        T.log("set Height = -10: %s", ok and "ok" or tostring(err))
+      end
+      if frame == 119 or frame == 179 or frame == 239 or frame == 299 then
+        T.log("frame %d: set y %.2f, camera y %.2f (ground %.2f)", frame, camTryY, cam:GetMatrix():GetRow(3).y, p.y)
+      end
+      if frame >= 180 then
+        -- try lowering the camera's target: is the floor measured from it?
+        local ok, err = pcall(function() cam.Target = Matrix34(1, 0, 0, 0, 1, 0, 0, 0, 1, p.x, p.y - 30, p.z) end)
+        if frame == 180 then T.log("write Target: %s", ok and "ok" or tostring(err)) end
+      end
+      cam:SetMatrix(Matrix34(1, 0, 0, 0, 1, 0, 0, 0, 1, p.x, camTryY, p.z + 5))
+    end },
+  { at = 290, run = function(T) T.log("SHOT camtest") end },
+  { at = 310, done = true },
+}
+
+-- cam_polar: can an orbit camera (XCam, camPolarCS) be centred on the ped
+-- by writing its Target each frame?
+scenarios.cam_polar = {
+  { at = 30, run = placeOnOpenRoad },
+  { at = 60, run = function(T)
+      onfootApi().exitCar()
+      onfootApi().setCameraOverride(true)
+      local cam = Player.XCam
+      T.log("XCam: Height %s Distance %s Incline %s Azimuth %s AzimuthLock %s",
+            tostring(cam.Height), tostring(cam.Distance), tostring(cam.Incline), tostring(cam.Azimuth), tostring(cam.AzimuthLock))
+      local ok, err = pcall(function()
+        cam.Height, cam.Distance, cam.Incline, cam.AzimuthLock = 2.0, 4.5, 0.2, true
+      end)
+      T.log("write polar settings: %s", ok and "ok" or tostring(err))
+      Player.CamView:SetCam(cam)
+    end },
+  { from = 61, to = 300, each = function(T, frame)
+      local cam = Player.XCam
+      local p = onfootApi().getPosition()
+      if frame >= 120 then
+        local ok, err = pcall(function() cam.Target = Matrix34(1, 0, 0, 0, 1, 0, 0, 0, 1, p.x, p.y, p.z) end)
+        if frame == 120 then T.log("write Target: %s", ok and "ok" or tostring(err)) end
+      end
+      if frame == 119 or frame == 179 or frame == 299 then
+        T.log("frame %d: camera %s | ped %s | car %s | current is XCam %s", frame, T.vecStr(cam:GetMatrix():GetRow(3)),
+              T.vecStr(p), T.vecStr(T.carPos()), tostring(Player.CamView:IsCurrentCamera(cam)))
+      end
+    end },
+  { at = 115, run = function(T) T.log("SHOT polar_car") end },
+  { at = 290, run = function(T) T.log("SHOT polar_target") end },
+  { at = 310, done = true },
+}
+
+-- ped_visible: what the on-foot camera shows, third then first person
+scenarios.ped_visible = {
+  { at = 30, run = placeOnOpenRoad },
+  { at = 60, run = function(T) T.log("exit: %s", tostring(onfootApi().exitCar())); footState(T, "after exit") end },
+  { at = 100, run = function(T) T.log("SHOT third_person") end },
+  -- what the change-view key does: the game switches to another camera
+  { at = 130, run = function(T) Player.CamView:SetCam(Player.NearCam) end },
+  { at = 170, run = function(T) footState(T, "after view change"); T.log("SHOT first_person") end },
+  { at = 240, done = true },
+}
+-- police_chase: are there cops in cruise, and does ChaseVehicle bring the
+-- nearest one after the player?
+local chaser
+local function copState(T, label)
+  local cop = chaser.cop
+  local p = cop.Car.Instance:GetMatrix():GetRow(3)
+  T.log("%s: cop #%d at %.1f m, speed %.1f, InPursuit %s, PoliceState %s, State %s", label, chaser.i,
+        p:Dist(T.carPos()), cop.Car.CarSim.Speed, tostring(cop.InPursuit), tostring(cop.PoliceState), tostring(cop.State))
+end
+scenarios.police_chase = {
+  { at = 60, run = function(T)
+      T.log("%d police", AIMAP.NumPolice)
+      for i = 0, AIMAP.NumPolice - 1 do
+        local cop = AIMAP:Police(i)
+        local d = cop.Car.Instance:GetMatrix():GetRow(3):Dist(T.carPos())
+        T.log("  cop #%d '%s' %.0f m away, ChaseRange %s, ChasePlayers %s, state %s",
+              i, tostring(cop.Car.CarDamage.Name), d, tostring(cop.ChaseRange), tostring(cop.ChasePlayers), tostring(cop.PoliceState))
+        if not chaser or d < chaser.d then chaser = { cop = cop, i = i, d = d } end
+      end
+    end },
+  { at = 61, run = function(T)
+      if not chaser then return end
+      copState(T, "before")
+      chaser.cop:ChaseVehicle(Player.Car)
+      chaser.cop:StartSiren()
+      copState(T, "after ChaseVehicle")
+    end },
+  { at = 180, run = function(T) if chaser then copState(T, "+2s") end end },
+  { at = 420, run = function(T) if chaser then copState(T, "+6s") end end },
+  { at = 780, run = function(T) if chaser then copState(T, "+12s") end end },
+  { at = 1140, run = function(T) if chaser then copState(T, "+18s"); T.log("SHOT chase") end end },
+  { at = 1200, run = function(T) if chaser then chaser.cop:CancelPursuit(); copState(T, "after CancelPursuit") end end },
+  { at = 1320, run = function(T) if chaser then copState(T, "cancel +2s") end end },
+  { at = 1330, done = true },
+}
+
+-- wanted_busted: steal a traffic car, then sit still: cops should come and
+-- bust us
+local function nearestChasingCop(T)
+  local best
+  for i = 0, AIMAP.NumPolice - 1 do
+    local cop = AIMAP:Police(i)
+    if cop and cop.InPursuit then
+      local d = cop.Car.Instance:GetMatrix():GetRow(3):Dist(T.carPos())
+      if not best or d < best then best = d end
+    end
+  end
+  return best
+end
+local function wantedState(T, label)
+  local chasing = 0
+  for i = 0, AIMAP.NumPolice - 1 do
+    local cop = AIMAP:Police(i)
+    if cop and cop.InPursuit then chasing = chasing + 1 end
+  end
+  local n = nearestChasingCop(T)
+  T.log("%s: wanted %d, %d cops chasing, nearest %s", label, onfootApi().getWanted(), chasing,
+        n and string.format("%.0f m", n) or "-")
+end
+local bustSeen
+scenarios.wanted_busted = {
+  { at = 60, run = function(T) T.log("exit: %s", tostring(onfootApi().exitCar())) end },
+  { at = 100, run = function(T)
+      local t = nearestAmbient(onfootApi().getPosition())
+      local m = t.amb:GetMatrix()
+      onfootApi().placePed(m:GetRow(3) - m:GetRow(0) * 2.0)
+      T.log("steal '%s': %s", tostring(t.amb.Instance:GetName()), tostring(onfootApi().enterCar()))
+      wantedState(T, "after stealing")
+    end },
+  { from = 101, to = 2400, each = function(T, frame)
+      local w = onfootApi().getWanted()
+      if frame % 120 == 0 then wantedState(T, string.format("+%ds", (frame - 100) // 60)) end
+      if w == 0 and not bustSeen then
+        bustSeen = frame
+        wantedState(T, "WANTED CLEARED")
+        T.log("SHOT cleared")
+      end
+      if bustSeen and frame >= bustSeen + 90 then T.quit() end
+    end },
+  { at = 2400, done = true },
+}
+
+-- wanted_escape: the "lost them" path and the cops' cool-down. Escaping for
+-- real means outdriving them, so the test shrinks the escape distance (the
+-- mod's config table is shared through require).
+local modCfg = require("scripts/ModtownMadness/config")
+local escapeSeen
+local function copDuty(T, label)
+  local pursuing, ignoring = 0, 0
+  for i = 0, AIMAP.NumPolice - 1 do
+    local cop = AIMAP:Police(i)
+    if cop.InPursuit then pursuing = pursuing + 1 end
+    if not cop.ChasePlayers then ignoring = ignoring + 1 end
+  end
+  T.log("%s: wanted %d, %d cops pursuing, %d ignoring players", label, onfootApi().getWanted(), pursuing, ignoring)
+end
+scenarios.wanted_escape = {
+  { at = 60, run = function(T)
+      modCfg.copCooldown = 4.0
+      onfootApi().raiseWanted("test crime")
+      copDuty(T, "wanted")
+    end },
+  { at = 240, run = function(T) copDuty(T, "+3s"); modCfg.escapeDistance = 0; modCfg.escapeTime = 3.0 end },
+  { from = 241, to = 1200, each = function(T, frame)
+      if not escapeSeen and onfootApi().getWanted() == 0 then
+        escapeSeen = frame
+        copDuty(T, "cleared")
+        T.log("SHOT lost")
+      end
+      if escapeSeen and frame == escapeSeen + 120 then copDuty(T, "cleared +2s") end
+      if escapeSeen and frame == escapeSeen + 360 then copDuty(T, "cleared +6s (after cool-down)"); T.quit() end
+    end },
+  { at = 1200, done = true },
+}
+
+-------------------------------------------------------------------------------
+-- chaos: a long random play session with real keys, to find crashes, hangs
+-- and broken states nobody scripted. Runs for MODTOWN_TEST_TO minutes
+-- (default 10; run-batch: 'chaos city=london to=15', with -TimeoutSec
+-- above that). The runner reports crashes/hangs; the scenario itself logs
+-- "CHECK FAIL <rule>: ..." whenever an always-true rule breaks, and a
+-- RESULT line with counts at the end. MODTOWN_TEST_SEED repeats a run's
+-- choices (the game's own traffic still differs).
+-------------------------------------------------------------------------------
+local chaos
+local function chaosLog(fmt, ...) log("chaos %5.1fs " .. fmt, os.clock() - chaos.t0, ...) end
+
+local function chaosFail(rule, fmt, ...)
+  chaos.fails[rule] = (chaos.fails[rule] or 0) + 1
+  if chaos.fails[rule] <= 3 then -- don't flood the log
+    log("CHECK FAIL %s: " .. fmt, rule, ...)
+    if chaos.fails[rule] == 1 then log("SHOT fail_%s", rule) end
+  end
+end
+
+local function groundAt(pos)
+  local hit = PHYS:Collide(pos + Vector3(0, 3, 0), pos - Vector3(0, 30, 0))
+  return hit and hit.Point.y or nil
+end
+
+local function movingTrafficNear(pos, minSpeed, radius)
+  local best
+  for i = 0, AIMAP.NumAmbientVehicles - 1 do
+    local amb = AIMAP:Vehicle(i)
+    if amb ~= nil and amb.Instance.Flags ~= 0 and amb.Speed >= minSpeed then
+      local d = amb:GetMatrix():GetRow(3):Dist(pos)
+      if d < radius and (best == nil or d < best.d) then best = { amb = amb, d = d } end
+    end
+  end
+  return best
+end
+
+-- Each action: when it may run, and a start function returning how long it
+-- lasts (s). Keys it holds are released before the next action.
+local chaosActions = {
+  { name = "drive", foot = false, w = 5, start = function(T)
+      T.log("KEYS down UP")
+      local r = math.random()
+      if r < 0.3 then T.log("KEYS down LEFT") elseif r < 0.6 then T.log("KEYS down RIGHT") end
+      if math.random() < 0.2 then T.log("KEYS down SPACE") end -- handbrake turns
+      return 2 + math.random() * 6
+    end },
+  { name = "stop_and_exit", foot = false, w = 3, start = function(T)
+      chaos.wantExit = true
+      return 7
+    end },
+  { name = "walk", foot = true, w = 4, start = function(T)
+      T.log("KEYS down UP")
+      if math.random() < 0.5 then T.log("KEYS down SPACE") end
+      if math.random() < 0.4 then T.log("KEYS down " .. (math.random() < 0.5 and "LEFT" or "RIGHT")) end
+      return 1 + math.random() * 4
+    end },
+  { name = "jump", foot = true, w = 3, start = function(T)
+      if math.random() < 0.6 then T.log("KEYS down UP"); T.log("KEYS down SPACE") end
+      T.log("KEYS tap LSHIFT")
+      return 1.5
+    end },
+  { name = "dive", foot = true, w = 2, start = function(T)
+      if math.random() < 0.5 then T.log("KEYS down RIGHT") end
+      T.log("KEYS tap LCTRL")
+      return 3
+    end },
+  { name = "toggle_view", foot = nil, w = 1, start = function(T)
+      T.log("KEYS tap C")
+      return 1
+    end },
+  { name = "steal_traffic", foot = true, w = 3, start = function(T)
+      local api = onfootApi()
+      local near = nearestAmbient(api.getPosition())
+      if not near or near.dist > 80 or near.amb.Instance.Flags == 0 then chaosLog("no traffic near"); return 0.5 end
+      local m = near.amb:GetMatrix()
+      api.placePed(m:GetRow(3) - m:GetRow(0) * 2.0)
+      T.log("KEYS tap E")
+      chaosLog("stealing '%s' %.0f m away", tostring(near.amb.Instance:GetName()), near.dist)
+      return 2
+    end },
+  { name = "back_to_own_car", foot = true, w = 1, start = function(T)
+      local m = Player.Car.Instance:GetMatrix()
+      onfootApi().placePed(m:GetRow(3) - m:GetRow(0) * 2.0)
+      T.log("KEYS tap E")
+      return 2
+    end },
+  { name = "stand_in_traffic", foot = true, w = 2, start = function(T)
+      local api = onfootApi()
+      local car = movingTrafficNear(api.getPosition(), 6, 150)
+      if not car then chaosLog("no moving traffic"); return 0.5 end
+      local m = car.amb:GetMatrix()
+      api.placePed(m:GetRow(3) - m:GetRow(2) * 10.0) -- 10 m ahead (cars face -Z)
+      chaosLog("standing in front of a car doing %.1f m/s", car.amb.Speed)
+      return 4
+    end },
+  { name = "wanted", foot = nil, w = 1, start = function(T)
+      onfootApi().raiseWanted("chaos")
+      return 0.5
+    end },
+}
+
+local function pickChaosAction(onFoot)
+  local total, pool = 0, {}
+  for _, a in ipairs(chaosActions) do
+    if a.foot == nil or a.foot == onFoot then table.insert(pool, a); total = total + a.w end
+  end
+  local r = math.random() * total
+  for _, a in ipairs(pool) do
+    r = r - a.w
+    if r <= 0 then return a end
+  end
+  return pool[#pool]
+end
+
+local function chaosChecks(T)
+  local api = onfootApi()
+  if Player == nil or Player.Car == nil then chaosFail("player", "no player car"); return end
+  local health = api.getHealth()
+  if health < 0 or health > modCfg.maxHealth then chaosFail("health", "health %s", tostring(health)) end
+  local carSpeed = math.abs(Player.Car.CarSim.Speed)
+  if api.isOnFoot() then
+    local p = api.getPosition()
+    if p == nil or p.x ~= p.x or p.y ~= p.y then chaosFail("ped_pos", "position %s", vecStr(p)); return end
+    local g = groundAt(p)
+    if g and not api.isInAir() and math.abs(p.y - g) > 1.5 then
+      chaosFail("ped_ground", "ped %.2f m off the ground at %s", p.y - g, vecStr(p))
+    end
+    -- the parked car must stay put (a knock from traffic is allowed briefly)
+    if carSpeed > 2 then
+      chaos.carMovingFor = chaos.carMovingFor + 1
+      if chaos.carMovingFor >= 3 then chaosFail("parked_car", "parked car moving %.1f m/s for %d s", carSpeed, chaos.carMovingFor) end
+    else chaos.carMovingFor = 0 end
+  else
+    chaos.carMovingFor = 0
+  end
+  local pf = AIMAP.PoliceForce
+  local ok, chasers = pcall(function() return pf:GetNumChasers(Player.Car) end)
+  if ok and chasers and chasers > (tonumber(HookConfig.Get("MaximumCopsLimit")) or 3) and (tonumber(HookConfig.Get("MaximumCopsLimit")) or 3) > 0 then
+    chaosFail("cop_limit", "%d cops chasing", chasers)
+  end
+  -- player car fell out of the world
+  local cp = T.carPos()
+  local cg = groundAt(cp)
+  if cp.y < -50 then chaosFail("car_fell", "car at %s", vecStr(cp)) end
+end
+
+local function chaosTick(T, f)
+  local now = os.clock()
+  local api = onfootApi()
+  if chaos == nil then
+    local seed = tonumber(os.getenv("MODTOWN_TEST_SEED") or "") or os.time()
+    math.randomseed(seed)
+    local minutes = tonumber(os.getenv("MODTOWN_TEST_TO") or "") or 10
+    chaos = { t0 = now, stopAt = now + minutes * 60, nextCheck = now + 1, actionEnds = now,
+              counts = {}, fails = {}, carMovingFor = 0, nextStat = now + 30 }
+    log("chaos: seed %d, %.0f minutes, city %s", seed, minutes, tostring(MMSTATE.CityName))
+  end
+  if now >= chaos.nextCheck then
+    chaos.nextCheck = now + 1
+    local ok, err = pcall(chaosChecks, T)
+    if not ok then chaosFail("check_error", "%s", tostring(err)) end
+  end
+  if now >= chaos.nextStat then
+    chaos.nextStat = now + 30
+    chaosLog("state: %s, health %d, wanted %d, car '%s' %.1f m/s, ped %s", api.isOnFoot() and "on foot" or "driving",
+             math.floor(api.getHealth()), api.getWanted(), tostring(Player.Car.CarDamage.Name),
+             Player.Car.CarSim.Speed, tostring(api.getPedName()))
+  end
+  -- stop_and_exit: wait until slow enough, then E
+  if chaos.wantExit and math.abs(Player.Car.CarSim.Speed) < modCfg.maxExitSpeed * 0.8 then
+    chaos.wantExit = false
+    T.log("KEYS tap E")
+  end
+  if now < chaos.actionEnds then return end
+  T.log("KEYS release")
+  chaos.wantExit = false
+  if now >= chaos.stopAt then
+    local parts = {}
+    for name, n in pairs(chaos.counts) do table.insert(parts, name .. "=" .. n) end
+    table.sort(parts)
+    local failParts, failTotal = {}, 0
+    for rule, n in pairs(chaos.fails) do table.insert(failParts, rule .. "=" .. n); failTotal = failTotal + n end
+    T.log("RESULT chaos %.1f min: actions %s; check fails %d %s", (now - chaos.t0) / 60,
+          table.concat(parts, " "), failTotal, table.concat(failParts, " "))
+    chaos.actionEnds = math.huge
+    chaos.quitAt = f + 90 -- let the last screenshot/keys finish
+    return
+  end
+  if api.isDown() or api.isInAir() then chaos.actionEnds = now + 0.5; return end
+  local a = pickChaosAction(api.isOnFoot())
+  chaos.counts[a.name] = (chaos.counts[a.name] or 0) + 1
+  local ok, dur = pcall(a.start, T)
+  if not ok then chaosFail("action_error", "%s: %s", a.name, tostring(dur)); dur = 1 end
+  chaos.actionEnds = now + (dur or 1)
+end
+
+scenarios.chaos = {
+  { at = 30, run = function(T) placeOnOpenRoad(T); chaos = nil end },
+  { from = 60, to = 1e9, each = function(T, f)
+      if chaos and chaos.quitAt and f >= chaos.quitAt then T.quit() end
+      chaosTick(T, f)
+    end },
+  { at = 1e9, done = true },
+}
+
+-------------------------------------------------------------------------------
+-- play: turn-based play for an agent (tools/play.ps1). The game stays
+-- paused (ROOT.Paused) between commands. Commands arrive one per line in
+-- modtown_play_in.txt as "<id> <command>"; each reply is a block in
+-- modtown_play_out.txt ending "<id> done", plus a screenshot
+-- modtown_shot_p<id>.png. Commands:
+--   step <seconds> [KEY ...]   run the game that long holding those keys
+--   tap <KEY> [seconds]        tap a key, then run (default 0.5 s)
+--   look                       state + screenshot, game stays paused
+--   api <exitCar|enterCar|raiseWanted>
+--   quit
+-- Keys are GameKeys.ps1 names (UP DOWN LEFT RIGHT SPACE LSHIFT LCTRL E C ...).
+-- Quits after 10 minutes without a command.
+-------------------------------------------------------------------------------
+local play = nil
+
+local function playState()
+  local api = onfootApi()
+  local lines = {}
+  local function add(fmt, ...) table.insert(lines, string.format(fmt, ...)) end
+  local here = api.isOnFoot() and api.getPosition() or T.carPos()
+  local m = Player.Car.Instance:GetMatrix()
+  local fwd = api.isOnFoot() and Vector3(math.sin(api.getHeading()), 0, math.cos(api.getHeading())) or (m:GetRow(2) * -1.0)
+  add("mode: %s%s", api.isOnFoot() and "on foot" or "driving", api.isFirstPerson() and " (first person)" or "")
+  add("position: %s, facing (%.2f, %.2f) [x/z], city %s", vecStr(here), fwd.x, fwd.z, tostring(MMSTATE.CityName))
+  add("health %d, wanted %d, %s%s", math.floor(api.getHealth()), api.getWanted(),
+      api.isDown() and "knocked down/diving, " or "", api.isInAir() and "in the air, " or "")
+  add("car: '%s' at %s, speed %.1f m/s, %.1f m away", tostring(Player.Car.CarDamage.Name), vecStr(T.carPos()),
+      Player.Car.CarSim.Speed, T.carPos():Dist(here))
+  local function bearing(p)
+    local d = p - here
+    local ang = math.deg(math.atan(d.x * fwd.z - d.z * fwd.x, d.x * fwd.x + d.z * fwd.z))
+    return string.format("%.0f m, %s %.0f deg", math.sqrt(d.x * d.x + d.z * d.z), ang >= 0 and "right" or "left", math.abs(ang))
+  end
+  local near = {}
+  for i = 0, AIMAP.NumAmbientVehicles - 1 do
+    local amb = AIMAP:Vehicle(i)
+    if amb ~= nil and amb.Instance.Flags ~= 0 then
+      local p = amb:GetMatrix():GetRow(3)
+      if p:Dist(here) < 120 then table.insert(near, { d = p:Dist(here), s = string.format("%s (%s, %.1f m/s)", amb.Instance:GetName(), bearing(p), amb.Speed) }) end
+    end
+  end
+  table.sort(near, function(a, b) return a.d < b.d end)
+  local list = {}
+  for k = 1, math.min(4, #near) do list[k] = near[k].s end
+  add("traffic: %s", #list > 0 and table.concat(list, "; ") or "none within 120 m")
+  local cops = {}
+  for i = 0, AIMAP.NumPolice - 1 do
+    local cop = AIMAP:Police(i)
+    if cop and cop.Car then
+      local p = cop.Car.Instance:GetMatrix():GetRow(3)
+      if p:Dist(here) < 300 then table.insert(cops, { d = p:Dist(here), s = string.format("cop #%d (%s%s)", i, bearing(p), cop.InPursuit and ", chasing" or "") }) end
+    end
+  end
+  table.sort(cops, function(a, b) return a.d < b.d end)
+  local clist = {}
+  for k = 1, math.min(3, #cops) do clist[k] = cops[k].s end
+  add("police: %s", #clist > 0 and table.concat(clist, "; ") or "none within 300 m")
+  return lines
+end
+
+local function playReply(lines)
+  local f = io.open("modtown_play_out.txt", "a")
+  if f then
+    for _, l in ipairs(lines) do f:write(l, "\n") end
+    f:write(string.format("%d done\n", play.id))
+    f:close()
+  end
+end
+
+local function playFinish()
+  ROOT.Paused = true
+  log("SHOT p%d", play.id)
+  local ok, lines = pcall(playState)
+  if not ok then lines = { "state error: " .. tostring(lines) } end
+  table.insert(lines, 1, string.format("%d result:", play.id))
+  table.insert(lines, string.format("screenshot: modtown_shot_p%d.png", play.id))
+  log("play %d finished", play.id)
+  play.busy = nil
+  play.replyAt = os.clock() + 0.6 -- after the screenshot is taken
+  play.pendingReply = lines
+end
+
+local function playCommand(id, cmd)
+  play.id, play.lastCommand = id, os.clock()
+  log("play %d: %s", id, cmd)
+  local words = {}
+  for w in cmd:gmatch("%S+") do table.insert(words, w) end
+  local verb = (words[1] or ""):lower()
+  if verb == "step" then
+    local secs = math.max(0.1, math.min(10, tonumber(words[2]) or 1))
+    local keys = {}
+    for k = 3, #words do keys[#keys + 1] = words[k]:upper() end
+    ROOT.Paused = false
+    for _, k in ipairs(keys) do log("KEYS down %s", k) end
+    -- the runner polls the log every 250 ms; allow for it at both ends
+    play.busy = { releaseAt = os.clock() + secs + 0.25, endAt = os.clock() + secs + 0.6 }
+  elseif verb == "tap" then
+    local secs = math.max(0.1, math.min(10, tonumber(words[3]) or 0.5))
+    ROOT.Paused = false
+    log("KEYS tap %s", (words[2] or ""):upper())
+    play.busy = { releaseAt = os.clock() + secs + 0.25, endAt = os.clock() + secs + 0.6 }
+  elseif verb == "look" then
+    playFinish()
+  elseif verb == "api" then
+    local api = onfootApi()
+    local fn = words[2] and api[words[2]]
+    if type(fn) ~= "function" then
+      play.pendingReply, play.replyAt = { "unknown api '" .. tostring(words[2]) .. "'" }, os.clock()
+      return
+    end
+    ROOT.Paused = false
+    local ok, res = pcall(fn, words[3])
+    log("api %s -> %s %s", words[2], tostring(ok), tostring(res))
+    play.busy = { releaseAt = os.clock() + 0.3, endAt = os.clock() + 0.5 }
+  elseif verb == "quit" then
+    play.pendingReply, play.replyAt = { "bye" }, os.clock()
+    play.quitting = true
+  else
+    play.pendingReply, play.replyAt = { "unknown command '" .. cmd .. "'" }, os.clock()
+  end
+end
+
+-- runs every frame, paused or not
+local function playTick(T)
+  local now = os.clock()
+  if play == nil then
+    play = { lastRead = 0, seen = 0, lastCommand = now, nextBeat = now }
+    os.remove("modtown_play_out.txt")
+    ROOT.Paused = true
+    log("play: ready (paused); waiting for commands in modtown_play_in.txt")
+    play.id = 0
+    log("SHOT p0")
+    play.pendingReply, play.replyAt = playState(), now + 0.6
+    table.insert(play.pendingReply, 1, "0 result:")
+    table.insert(play.pendingReply, "screenshot: modtown_shot_p0.png")
+  end
+  if now >= play.nextBeat then play.nextBeat = now + 3; log("play heartbeat") end -- keeps the runner's stall check quiet
+  if play.pendingReply and now >= play.replyAt then
+    playReply(play.pendingReply)
+    play.pendingReply = nil
+    if play.quitting then ROOT.Paused = false; T.quit() end
+    return
+  end
+  if play.busy then
+    if play.busy.releaseAt and now >= play.busy.releaseAt then log("KEYS release"); play.busy.releaseAt = nil end
+    if now >= play.busy.endAt then playFinish() end
+    return
+  end
+  if play.pendingReply then return end
+  if now - play.lastRead >= 0.2 then
+    play.lastRead = now
+    local f = io.open("modtown_play_in.txt", "r")
+    if f then
+      for line in f:lines() do
+        local id, cmd = line:match("^(%d+)%s+(.+)$")
+        id = tonumber(id)
+        if id and id > play.seen then
+          play.seen = id
+          f:close()
+          playCommand(id, cmd)
+          return
+        end
+      end
+      f:close()
+    end
+  end
+  if now - play.lastCommand > 600 then
+    log("play: no command for 10 minutes, quitting")
+    ROOT.Paused = false
+    T.quit()
+  end
+end
+T.playTick = playTick
+
+scenarios.play = {
+  { at = 30, run = function(T)
+      if os.getenv("MODTOWN_TEST_TO") ~= "here" then placeOnOpenRoad(T) end
+    end },
+  { from = 60, to = 1e9, each = function(T) playTick(T) end },
+  { at = 1e9, done = true },
+}
+
+-- wanted_many: 3 stars, so more cops are in range than MaximumCopsLimit
+-- allows (run in London, where the crash was seen). The mod must not crash.
+-- to=unsafe is the control: it sounds the siren on a cop whose chase was
+-- refused, as the mod used to (expected to crash in StartSiren).
+scenarios.wanted_many = {
+  { at = 30, run = function(T)
+      local api = onfootApi()
+      for _ = 1, 3 do api.raiseWanted("test") end
+      T.log("wanted %d", api.getWanted())
+    end },
+  { from = 31, to = 299, each = function(T, f)
+      if f % 30 ~= 1 then return end
+      local here, parts = T.carPos(), {}
+      for i = 0, AIMAP.NumPolice - 1 do
+        local cop = AIMAP:Police(i)
+        if cop and cop.Car then
+          local d = cop.Car.Instance:GetMatrix():GetRow(3):Dist(here)
+          if d < 800 then
+            table.insert(parts, string.format("#%d %.0fm/%.0f st%d%s", i, d, cop.ChaseRange, cop.PoliceState, cop.InPursuit and " P" or ""))
+          end
+        end
+      end
+      local pf = AIMAP.PoliceForce
+      local ws = onfootApi().wantedStats()
+      T.log("passes %d tries %d accepted %d", ws.passes, ws.tries, ws.accepted)
+      T.log("f%d wanted %d perps %d, chasers on player %s | %s", f, onfootApi().getWanted(), pf.NumPerps,
+            tostring(pf:GetNumChasers(Player.Car)), table.concat(parts, "; "))
+    end },
+  { at = 300, run = function(T)
+      local here = T.carPos()
+      local chasing, inRange, refused = 0, 0, 0
+      for i = 0, AIMAP.NumPolice - 1 do
+        local cop = AIMAP:Police(i)
+        if cop and cop.Car then
+          if cop.InPursuit then chasing = chasing + 1 end
+          if cop.Car.Instance:GetMatrix():GetRow(3):Dist(here) < 800 then inRange = inRange + 1 end
+        end
+      end
+      T.log("RESULT %d cops chasing, %d within 800 m, alive after 4.5 s", chasing, inRange)
+      if os.getenv("MODTOWN_TEST_TO") == "unsafe" then
+        for i = 0, AIMAP.NumPolice - 1 do
+          local cop = AIMAP:Police(i)
+          if cop and not cop.InPursuit and not cop:ChaseVehicle(Player.Car) then
+            refused = refused + 1
+            T.log("cop %d refused the chase; FollowedCar %s; sounding its siren anyway", i, tostring(cop.FollowedCar))
+            cop:StartSiren()
+            T.log("RESULT unsafe siren did not crash")
+            break
+          end
+        end
+        if refused == 0 then T.log("RESULT no cop refused (limit not reached)") end
+      end
+    end },
+  { at = 360, done = true },
+}
+
+-- onfoot_jump: standing jump, then a running jump, with real keys. Logs the
+-- highest point above the take-off spot and how far the run jump carried.
+-- Needs the modtown mm2hook build (pedScriptedPed.SnapToGround).
+local jump = {}
+local function trackJump(T)
+  local api = onfootApi()
+  local p = api.getPosition()
+  if api.isInAir() then
+    if not jump.from then jump.from = p; jump.peak = 0; jump.frames = 0 end
+    jump.peak = math.max(jump.peak, p.y - jump.from.y)
+    jump.frames = jump.frames + 1
+    jump.last = p
+  elseif jump.from and not jump.reported then
+    jump.reported = true
+    local dx, dz = p.x - jump.from.x, p.z - jump.from.z
+    T.log("RESULT %s jump: peak %.2f m, %d frames in the air, carried %.2f m, landed %.2f m from take-off height",
+          jump.label, jump.peak, jump.frames, math.sqrt(dx * dx + dz * dz), p.y - jump.from.y)
+  end
+end
+scenarios.onfoot_jump = {
+  { at = 30, run = placeOnOpenRoad },
+  { at = 60, run = function(T) T.log("KEYS tap E") end },
+  { at = 100, run = function(T)
+      footState(T, "after E")
+      T.log("canJump %s", tostring(onfootApi().canJump()))
+      jump = { label = "standing" }
+    end },
+  { at = 110, run = function(T) T.log("KEYS tap LSHIFT") end },
+  { from = 105, to = 220, each = trackJump },
+  { at = 130, run = function(T) footState(T, "mid standing jump"); T.log("SHOT jump_standing") end },
+  { at = 230, run = function(T) T.log("KEYS down UP") end },
+  { at = 231, run = function(T) T.log("KEYS down SPACE") end },
+  { at = 290, run = function(T) jump = { label = "running" }; T.log("KEYS tap LSHIFT") end },
+  { from = 285, to = 400, each = trackJump },
+  { at = 308, run = function(T) footState(T, "mid running jump"); T.log("SHOT jump_running") end },
+  { at = 340, run = function(T) T.log("KEYS release") end },
+  { at = 420, run = function(T) footState(T, "end") end },
+  { at = 440, done = true },
+}
+
+-- ped_variety: get out and back in a few times; each time should be a new
+-- random pedestrian and outfit.
+local function varietyOut(T, n)
+  local api = onfootApi()
+  local var, count = api.getPedVariant()
+  T.log("RESULT exit %d: ped %s outfit %s of %s", n, tostring(api.getPedName()), tostring(var), tostring(count))
+  T.log("SHOT ped_%d", n)
+end
+scenarios.ped_variety = {
+  { at = 30, run = placeOnOpenRoad },
+  { at = 60, run = function(T) T.log("KEYS tap E") end },
+  { at = 110, run = function(T) varietyOut(T, 1) end },
+  { at = 160, run = function(T) T.log("KEYS tap E") end },
+  { at = 200, run = function(T) T.log("KEYS tap E") end },
+  { at = 250, run = function(T) varietyOut(T, 2) end },
+  { at = 300, run = function(T) T.log("KEYS tap E") end },
+  { at = 340, run = function(T) T.log("KEYS tap E") end },
+  { at = 390, run = function(T) varietyOut(T, 3) end },
+  { at = 440, run = function(T) T.log("KEYS tap E") end },
+  { at = 480, run = function(T) T.log("KEYS tap E") end },
+  { at = 530, run = function(T) varietyOut(T, 4) end },
+  { at = 600, done = true },
+}
+
 -- with the audio-unregister fix
-scenarios.fix_same        = swapScenario({ to = "same", fix = true })
+scenarios.fix_same       = swapScenario({ to = "same", fix = true })
 scenarios.fix_other       = swapScenario({ to = OTHER_CAR, fix = true })
 scenarios.fix_manual      = swapScenario({ to = OTHER_CAR, at = 3600, ped = true, hide = true, fix = true })
 
@@ -299,6 +1274,7 @@ local function quitGame()
   if logFile then logFile:close(); logFile = nil end
   os.exit(0)
 end
+T.quit = quitGame  -- scenarios can end early
 
 local function applyGameSettings()
   MMSTATE.GameMode = GAMEMODE_CRUISE
@@ -379,15 +1355,30 @@ local function onModLoaded()
   return true
 end
 
+-- The hook's modsystem ignores onModLoaded returning false (the result is
+-- stored in a shadowing local), so every hook below must check for itself.
+local function active() return scenarioName ~= nil and scenarioName ~= "" end
+
 local function onStartup()
+  if not active() then return end
   if Game == nil then applyGameSettings() end
 end
 
 local function onUpdate()
+  if not active() then return end
   if Game == nil then onUpdateMenu() else onUpdateGame() end
 end
 
+-- While the game is paused only onUpdatePaused runs; the play scenario
+-- keeps reading commands then.
+local function onUpdatePaused()
+  if not active() or Game == nil or scenarioName ~= "play" then return end
+  local ok, err = pcall(T.playTick, T)
+  if not ok then log("play (paused) error: %s", tostring(err)) end
+end
+
 local function onStateEnd()
+  if not active() then return end
   if Game == nil and started then
     applyGameSettings()
     log("menu ending: re-applied city %s, car %s", CITY, CAR)
@@ -395,6 +1386,7 @@ local function onStateEnd()
 end
 
 local function onStateBegin()
+  if not active() then return end
   if Game ~= nil then
     frame, nextStep, testPed = 0, 1, nil
     log("======== Cruise started: scenario '%s', city %s, car %s",
@@ -408,6 +1400,7 @@ end
 M.onModLoaded = onModLoaded
 M.onStartup = onStartup
 M.onUpdate = onUpdate
+M.onUpdatePaused = onUpdatePaused
 M.onStateBegin = onStateBegin
 M.onStateEnd = onStateEnd
 

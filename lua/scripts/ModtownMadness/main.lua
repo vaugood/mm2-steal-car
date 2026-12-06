@@ -1,15 +1,21 @@
 -- Modtown Madness 2: on-foot free roam (first prototype)
 --
 -- Get out of your car, walk around as a random stock pedestrian, and get
--- back in. Movement uses your existing driving controls; your change-view
--- control toggles third/first person. Tunables live in config.lua.
+-- back in, or take over a traffic car. Movement uses your existing driving
+-- controls; your change-view control toggles third/first person. Cars can
+-- knock you down; dive out of the way with Left Ctrl, jump with Left Shift.
+-- Stealing a car makes you wanted by the police. Tunables live in
+-- config.lua. Jumping and outfit variety need the modtown mm2hook build
+-- (vendor patch in mm2hook/); on a stock hook they switch themselves off.
 --
 -- Built on what the probe/autotest runs confirmed (docs/lua-api-notes.md):
 --   * pedScriptedPed walks/runs with stock animations and follows the ground
---   * Lua writes to Player.Car.CarSim inputs each frame override driving,
---     so holding the brakes parks the car (freezing its physics hangs)
---   * PHYS:Collide raycasts report walls
+--   * Car:SetDrivable(false, 3) parks the car against real key presses
+--   * PHYS:Collide raycasts report walls (not cars)
 --   * camera switches can be detected with CamView:IsCurrentCamera
+--   * Player:ReInit can rebuild the player car as a traffic model, given the
+--     audio fix and tuning from tools/make-traffic-tuning.ps1; clearing a
+--     traffic car's instance Flags hides it and turns off its collisions
 
 local M = {}
 
@@ -33,16 +39,27 @@ local heading = 0.0        -- radians; direction the player walks
 local pedPos = nil         -- our own copy of the feet position
 local moving = nil         -- nil / "walk" / "run" (current movement state)
 local firstPerson = false
-local savedFreecam = nil
+local savedCamera = nil     -- the orbit camera's own settings
 local lastClock = nil
+local action = nil         -- a dive or knock-down in progress (see startDive)
+local air = nil            -- a jump in progress (see startJump)
+local health = cfg.maxHealth
+local wasted = false
 
 -- Optional virtual input for automated tests: when set, it replaces the
 -- player's controls. Fields: throttle, brake, steering (0..1 / -1..1),
 -- run (bool). Set through M.api.setVirtualInput.
 local virtualInput = nil
+local cameraOverride = false -- tests: leave the camera alone
 
 local function log(fmt, ...)
   Display("[modtown] " .. string.format(fmt, ...))
+end
+
+-- A message on the game's own HUD, like its race messages.
+local function hudMessage(text, seconds)
+  local hud = Player and Player.HUD
+  if hud then hud:SetMessage(text, seconds or 2.0, 0) end
 end
 
 -------------------------------------------------------------------------------
@@ -96,28 +113,38 @@ end
 -------------------------------------------------------------------------------
 -- car parking
 -------------------------------------------------------------------------------
-local function holdCarParked()
-  local sim = Player.Car.CarSim
-  sim.Throttle, sim.Brake, sim.Handbrake, sim.Steering = 0.0, 1.0, 1.0, 0.0
+-- The game feeds the keyboard to the player car every frame, even while
+-- we're on foot (writing its inputs from Lua is too late: physics has
+-- already run). SetDrivable(false, 3) cuts the car off from the controls
+-- and puts it in neutral; tested with real key presses, the car stays put
+-- and drives normally again after SetDrivable(true, 3).
+local function parkCar(parked)
+  Player.Car:SetDrivable(not parked, 3)
 end
 
 -------------------------------------------------------------------------------
 -- camera
 -------------------------------------------------------------------------------
-local function useFreecam()
-  local cam = Player.FreeCam
-  if savedFreecam == nil then
-    savedFreecam = { speed = cam.Speed, rot = cam.RotationSpeed }
+-- The on-foot camera is the game's orbit camera (XCam, a camPolarCS): it
+-- circles its Target at Distance, raised by Height and Incline, at a world
+-- Azimuth. Writing Target each frame centres it on the pedestrian. (The free
+-- camera can't be used: it never goes lower than 10 m above the ground.)
+local CAM_SETTINGS = { "Height", "Distance", "Incline", "Azimuth", "AzimuthLock" }
+
+local function useOnFootCamera()
+  local cam = Player.XCam
+  if savedCamera == nil then
+    savedCamera = {}
+    for _, k in ipairs(CAM_SETTINGS) do savedCamera[k] = cam[k] end
   end
-  -- stop the freecam's own fly controls; we place it every frame
-  cam.Speed, cam.RotationSpeed = 0, 0
+  cam.AzimuthLock = true
   Player.CamView:SetCam(cam)
 end
 
 local function restoreCamera()
-  local cam = Player.FreeCam
-  if savedFreecam then
-    cam.Speed, cam.RotationSpeed = savedFreecam.speed, savedFreecam.rot
+  local cam = Player.XCam
+  if savedCamera then
+    for _, k in ipairs(CAM_SETTINGS) do cam[k] = savedCamera[k] end
   end
   Player.CamView:SetCam(Player.NearCam)
 end
@@ -127,30 +154,32 @@ local function updateCamera()
   -- treat that as "toggle first/third person" and take the camera back.
   -- (Skipped while the view is blending, so a blend isn't read as a switch.)
   local view = Player.CamView
-  if not view.IsTransitioning and not view:IsCurrentCamera(Player.FreeCam) then
+  local cam = Player.XCam
+  if not view.IsTransitioning and not view:IsCurrentCamera(cam) then
     firstPerson = not firstPerson
     log("camera: %s person", firstPerson and "first" or "third")
-    useFreecam()
+    useOnFootCamera()
   end
 
   local fwd = forwardFromHeading(heading)
-  local mtx
+  local target, dist, height, incline
   if firstPerson then
-    local eye = pedPos + v(0, cfg.eyeHeight, 0) + fwd * cfg.eyeForward
-    mtx = lookAtMatrix(eye, eye + fwd)
+    -- orbit a point just ahead of the eyes from behind, so the camera sits
+    -- at the eyes looking forward
+    local lead = 1.0
+    target = pedPos + v(0, cfg.eyeHeight, 0) + fwd * (cfg.eyeForward + lead)
+    dist, height, incline = lead, 0.0, 0.0
   else
-    local target = pedPos + v(0, cfg.camLookHeight, 0)
-    local pos = pedPos + v(0, cfg.camHeight, 0) - fwd * cfg.camDistance
+    target = pedPos + v(0, cfg.camLookHeight, 0)
+    dist, height, incline = cfg.camDistance, cfg.camHeight - cfg.camLookHeight, 0.0
     -- pull the camera in if a wall is between it and the pedestrian
-    local hit = PHYS:Collide(target, pos)
-    if hit then
-      pos = target + (pos - target) * math.max(0.1, hit.NormalizedDistance - 0.05)
-    end
-    mtx = lookAtMatrix(pos, target)
+    local hit = PHYS:Collide(target, target + v(0, height, 0) - fwd * dist)
+    if hit then dist = dist * math.max(0.1, hit.NormalizedDistance - 0.05) end
   end
-  Player.FreeCam:SetMatrix(mtx)
+  cam.Target = Matrix34(1, 0, 0, 0, 1, 0, 0, 0, 1, target.x, target.y, target.z)
+  cam.Azimuth = heading + math.pi  -- behind us
+  cam.Distance, cam.Height, cam.Incline = dist, height, incline
 end
-
 -------------------------------------------------------------------------------
 -- pedestrian
 -------------------------------------------------------------------------------
@@ -158,6 +187,41 @@ local function randomPedName()
   local city = AIMAP.CityData
   local count = city.NumPedTypes
   return city:GetGoodWeatherPedName(math.random(0, count - 1))
+end
+
+-- Properties added by the modtown mm2hook build; nil on a stock hook, so
+-- features that need them switch themselves off.
+local function pedProp(p, name)
+  local ok, val = pcall(function() return p[name] end)
+  if ok then return val end
+  return nil
+end
+
+local function canJump()
+  return ped ~= nil and pedProp(ped, "SnapToGround") ~= nil
+end
+
+local hiddenSpot = v(9000, -200, 9000)
+
+-- A random stock pedestrian in a random one of its outfits (variants).
+-- Peds are cached by name: their level instance can't be removed, so
+-- unused ones wait out of sight.
+local pedCache = {}
+local function pickPed()
+  local name = randomPedName()
+  local p = pedCache[name]
+  if p == nil then
+    p = pedScriptedPed()
+    p:Init(name)
+    pedCache[name] = p
+    table.insert(keepAlive, p)
+  end
+  if ped ~= nil and ped ~= p then ped:SetPosition(hiddenSpot) end
+  ped, pedName = p, name
+  local count = pedProp(p, "VariantCount")
+  if count and count > 1 then p.Variant = math.random(0, count - 1) end
+  log("on-foot player is a '%s' (outfit %s of %s)", name,
+      tostring(pedProp(p, "Variant")), tostring(count or "?"))
 end
 
 local function placePed(pos, h)
@@ -208,6 +272,347 @@ local function updateWalking(dt)
 end
 
 -------------------------------------------------------------------------------
+-- diving and getting hit by cars
+-------------------------------------------------------------------------------
+-- The stock dive sequences (anim/pedmodel_*.csv, 30 fps): WALK_xDIVE (24
+-- frames) and xDIVE_GROUNDx (10) carry the body ~4.4 m sideways, then
+-- GROUND_STANDx (44) gets up. Animations play in place, so we move the ped.
+local DIVE_MOVE_TIME = 34 / 30
+local DIVE_TOTAL_TIME = (24 + 10 + 44) / 30
+
+local function leftOf(h)
+  local f = forwardFromHeading(h)
+  return v(f.z, 0, -f.x)
+end
+
+-- Dive (or get thrown) `dist` metres along `dir` (horizontal, unit length),
+-- stopping short of walls. The body turns so `dir` is its left or right,
+-- whichever is closer to where it faces; the camera keeps its heading. The
+-- sequence chains into getting up by itself. (Progressive: lying on the
+-- ground longer needs a held pose, which the stock sequences don't have.)
+local function startDive(dir, dist)
+  if air then -- knocked out of a jump
+    air = nil
+    ped.SnapToGround = true
+  end
+  local origin = pedPos + v(0, cfg.wallCheckHeight, 0)
+  local hit = PHYS:Collide(origin, origin + dir * (dist + 0.5))
+  if hit then dist = math.max(0, hit.NormalizedDistance * (dist + 0.5) - 0.5) end
+  local side = (dir.x * leftOf(heading).x + dir.z * leftOf(heading).z) >= 0 and 1 or -1
+  -- body forward with `dir` on its left (side 1) or right (side -1);
+  -- peds face -Z like cars (getting out of a car showed this)
+  local bodyFwd = v(-dir.z * side, 0, dir.x * side)
+  ped:Stop()
+  ped:SetMatrix(lookAtMatrix(pedPos, pedPos + bodyFwd))
+  ped:PlayAnimation(side > 0 and "WALK_LDIVE" or "WALK_RDIVE", false)
+  action = { t = 0, from = pedPos, dir = dir, dist = dist }
+  moving = nil
+end
+
+local function updateAction(dt)
+  action.t = action.t + dt
+  local k = math.min(1, action.t / DIVE_MOVE_TIME)
+  local eased = 1 - (1 - k) * (1 - k)
+  ped:SetPosition(action.from + action.dir * (action.dist * eased))
+  ped:Update()
+  pedPos = ped:GetMatrix():GetRow(3)
+  if action.t >= DIVE_TOTAL_TIME then
+    action = nil
+    ped:Stop()
+    if wasted then
+      wasted = false
+      health = cfg.maxHealth
+      log("back on your feet")
+    end
+  end
+end
+
+-------------------------------------------------------------------------------
+-- jumping
+-------------------------------------------------------------------------------
+-- The stock peds have no jump animation, so a jump borrows one: the
+-- "brace" (STAND_ANTIC -> ANTIC, what peds do when a car comes at them) from
+-- standing, or keeps running in the air. The body follows a ballistic arc
+-- with the hook's ground snap off. (Progressive: a real jump pose needs new
+-- animation data.)
+
+local function groundBelow(pos, above)
+  local top = pos + v(0, above or 1.5, 0)
+  local hit = PHYS:Collide(top, pos - v(0, 30, 0))
+  return hit and hit.Point.y or nil
+end
+
+local function startJump()
+  local inp = readInput()
+  local fwd = forwardFromHeading(heading)
+  local speed = 0
+  if moving == "run" then speed = cfg.runSpeed elseif moving == "walk" then speed = cfg.walkSpeed end
+  if (inp.brake or 0) > cfg.inputDeadzone and (inp.throttle or 0) <= cfg.inputDeadzone then
+    speed = -speed -- backing up
+  end
+  ped:Stop()
+  ped.SnapToGround = false
+  ped:SetPosition(pedPos)
+  if moving == "run" then
+    ped:PlayAnimation("RUN", true)
+  else
+    ped:PlayAnimation("STAND_ANTIC", false) -- chains into ANTIC
+  end
+  air = { vel = fwd * speed, vy = cfg.jumpSpeed, t = 0 }
+  moving = nil
+  log("jump (%.1f m/s forward)", speed)
+end
+
+local function land(y)
+  pedPos = v(pedPos.x, y, pedPos.z)
+  ped.SnapToGround = true
+  ped:SetPosition(pedPos)
+  ped:Stop()
+  ped:Update()
+  pedPos = ped:GetMatrix():GetRow(3)
+  log("landed after %.2f s", air.t)
+  air = nil
+end
+
+local function updateAir(dt)
+  air.t = air.t + dt
+  -- a little steering in the air
+  local steer = readInput().steering or 0
+  if math.abs(steer) > cfg.inputDeadzone then
+    heading = heading - steer * cfg.turnRate * dt
+  end
+  local hv = air.vel
+  local hlen = math.sqrt(hv.x * hv.x + hv.z * hv.z)
+  if hlen > 0.01 then
+    local dir = v(hv.x / hlen, 0, hv.z / hlen)
+    if blockedByWall(pedPos, dir) then air.vel = v(0, 0, 0) end
+  end
+  air.vy = air.vy - cfg.gravity * dt
+  local nextPos = pedPos + air.vel * dt + v(0, air.vy * dt, 0)
+  local ground = groundBelow(nextPos, math.max(1.5, -air.vy * dt + 0.5))
+  if ground and nextPos.y <= ground then
+    if air.vy <= 0 or ground - nextPos.y > 0.6 then
+      pedPos = nextPos
+      land(ground)
+      return
+    end
+    nextPos = v(nextPos.x, ground, nextPos.z) -- clipped a kerb going up
+  end
+  pedPos = nextPos
+  -- also faces where we're heading (the body faces -Z, as in startDive)
+  ped:SetMatrix(lookAtMatrix(pedPos, pedPos + forwardFromHeading(heading)))
+  ped:Update()
+  if air.t > 5 then land(ground or pedPos.y) end -- fell out of the world
+end
+
+-- Calls fn(key, matrix, speed, front, back, side) for each car near `pos`
+-- (traffic and police). speed is m/s along the car's facing (-Z);
+-- front/back/side are the car's half-sizes.
+local function forEachCarNear(pos, radius, fn)
+  for i = 0, AIMAP.NumAmbientVehicles - 1 do
+    local amb = AIMAP:Vehicle(i)
+    if amb ~= nil and amb.Instance.Flags ~= 0 then  -- skip hidden ones
+      local m = amb:GetMatrix()
+      if m:GetRow(3):Dist(pos) < radius then
+        fn("traffic #" .. i, m, amb.Speed, amb.FrontBumperDistance, amb.BackBumperDistance,
+           math.max(amb.LSideDistance, amb.RSideDistance))
+      end
+    end
+  end
+  for i = 0, AIMAP.NumPolice - 1 do
+    local cop = AIMAP:Police(i)
+    local car = cop and cop.Car
+    if car ~= nil then
+      local m = car.Instance:GetMatrix()
+      if m:GetRow(3):Dist(pos) < radius then fn("police #" .. i, m, car.CarSim.Speed, 2.4, 2.4, 1.0) end
+    end
+  end
+end
+
+local function dot(a, b) return a.x * b.x + a.y * b.y + a.z * b.z end
+
+-- Knocked down by a car moving at `vel` (m/s).
+local function getHit(vel, who)
+  local speed = math.sqrt(vel.x * vel.x + vel.z * vel.z)
+  health = math.max(0, health - speed * cfg.hitDamagePerMps)
+  -- thrown the way the car was going
+  local push = normalize(v(vel.x, 0, vel.z))
+  if health <= 0 then
+    wasted = true
+    log("WASTED")
+    hudMessage("WASTED", 3.0)
+  else
+    hudMessage(string.format("Health %d", math.floor(health + 0.5)), 2.0)
+  end
+  log("hit by %s at %.1f m/s; health %d", who, speed, math.floor(health + 0.5))
+  startDive(push, math.min(cfg.knockMax, 1.0 + speed * cfg.knockPerMps))
+end
+
+-- Checks every nearby car against the ped; a car moving fast enough whose
+-- body (plus our radius) contains us knocks us down.
+local function checkCarHits()
+  local hitBy = nil
+  forEachCarNear(pedPos, cfg.hitScanRadius, function(key, m, speed, front, back, side)
+    if hitBy or math.abs(speed) < cfg.hitMinSpeed then return end
+    local p = m:GetRow(3)
+    local vel = m:GetRow(2) * -speed  -- cars face -Z
+    local d = pedPos - p
+    if math.abs(d.y) > 2.5 then return end
+    local r = cfg.hitPedRadius
+    local lx, lz = dot(d, m:GetRow(0)), dot(d, m:GetRow(2))  -- cars face -Z
+    if math.abs(lx) <= side + r and lz >= -(front + r) and lz <= back + r then
+      hitBy = { vel = vel, who = key }
+    end
+  end)
+  if hitBy then getHit(hitBy.vel, hitBy.who) end
+end
+
+-------------------------------------------------------------------------------
+-- wanted level
+-------------------------------------------------------------------------------
+-- Crimes raise a wanted level (stars). While wanted, cops within a range
+-- that grows with each star are sent after the player's car with the game's
+-- own police AI. Stay far from every chasing cop long enough to lose them;
+-- let one catch you stopped (or on foot) and you're busted. Afterwards the
+-- cops ignore you for a while: the game's own cruise police would otherwise
+-- pick the chase straight back up.
+local wanted = 0
+local calmFor = 0          -- s with no chasing cop near
+local bustedFor = 0        -- s with a cop on top of us while stopped
+local chaseTime = 0        -- s at the current star
+local recruitIn = 0        -- s until we look for more cops
+local copsCooling = {}     -- cop index -> s left ignoring the player
+local copRange = {}        -- cop index -> its own ChaseRange, while we widen it
+
+-- How many cops may chase one car: mm2hook.ini MaximumCopsLimit (0 means
+-- unlimited). ChaseVehicle refuses any more.
+local function maxChasers()
+  local ok, n = pcall(function() return HookConfig.Get("MaximumCopsLimit") end)
+  n = ok and tonumber(n) or 3
+  if n == nil or n <= 0 then return 99 end
+  return n
+end
+
+local function forEachCop(fn)
+  for i = 0, AIMAP.NumPolice - 1 do
+    local cop = AIMAP:Police(i)
+    if cop ~= nil and cop.Car ~= nil then fn(i, cop) end
+  end
+end
+
+local function stars(n) return string.rep("*", n) end
+
+local function playerPosition()
+  if onFoot then return pedPos end
+  return Player.Car.Instance:GetMatrix():GetRow(3)
+end
+
+-- counters for tests (recruit passes, ChaseVehicle calls, accepted chases)
+local wantedStats = { passes = 0, tries = 0, accepted = 0 }
+
+local function raiseWanted(reason)
+  if wanted >= cfg.maxWanted then return end
+  wanted = wanted + 1
+  chaseTime, calmFor, recruitIn = 0, 0, 0
+  log("wanted %d (%s)", wanted, reason)
+  hudMessage(string.format("%s  WANTED %s", reason, stars(wanted)), 3.0)
+end
+
+-- Call every cop off and have them ignore the player for a while.
+local function clearWanted(message)
+  forEachCop(function(i, cop)
+    if cop.InPursuit then cop:CancelPursuit(); cop:StopSiren() end
+    cop.ChasePlayers = false
+    copsCooling[i] = cfg.copCooldown
+    if copRange[i] then cop.ChaseRange = copRange[i]; copRange[i] = nil end
+  end)
+  wanted, calmFor, bustedFor = 0, 0, 0
+  log("wanted cleared: %s", message)
+  hudMessage(message, 3.0)
+end
+
+local function updateWanted(dt)
+  -- cops whose cool-down is over go back to normal duty
+  for i, left in pairs(copsCooling) do
+    left = left - dt
+    if left <= 0 then
+      local cop = AIMAP:Police(i)
+      if cop then cop.ChasePlayers = true end
+      copsCooling[i] = nil
+    else
+      copsCooling[i] = left
+    end
+  end
+  if wanted == 0 then return end
+
+  local here = playerPosition()
+  local range = cfg.alertRange[math.min(wanted, #cfg.alertRange)]
+  recruitIn = recruitIn - dt
+  local nearest, chasing, idle = math.huge, 0, {}
+  forEachCop(function(i, cop)
+    local d = cop.Car.Instance:GetMatrix():GetRow(3):Dist(here)
+    if cop.InPursuit then
+      chasing = chasing + 1
+      if d < nearest then nearest = d end
+    elseif d < range and not copsCooling[i] then
+      table.insert(idle, { i = i, cop = cop, d = d })
+    end
+  end)
+  if recruitIn <= 0 then
+    wantedStats.passes = wantedStats.passes + 1
+    -- Nearest first, and only up to the limit: recruiting past it is
+    -- refused, and far cops taking the slots kept the near ones out.
+    table.sort(idle, function(a, b) return a.d < b.d end)
+    local limit = maxChasers()
+    for _, c in ipairs(idle) do
+      if chasing >= limit then break end
+      local cop = c.cop
+      -- A cop gives up beyond its own ChaseRange (250 m in the stock
+      -- cities); widen it to this star's range while it chases us, or a
+      -- far recruit drops out the next frame. Restored in clearWanted.
+      if not copRange[c.i] then copRange[c.i] = cop.ChaseRange end
+      cop.ChaseRange = math.max(copRange[c.i], range + 100)
+      wantedStats.tries = wantedStats.tries + 1
+      -- ChaseVehicle can still refuse (a wrecked cop); it then leaves the
+      -- cop without a target car, and StartSiren reads that target: a
+      -- null-pointer crash (seen in London). Only sound accepted chases.
+      if cop:ChaseVehicle(Player.Car) and cop.FollowedCar ~= nil then
+        wantedStats.accepted = wantedStats.accepted + 1
+        cop:StartSiren()
+        chasing = chasing + 1
+        if c.d < nearest then nearest = c.d end
+      else
+        cop.ChaseRange = copRange[c.i]
+        copRange[c.i] = nil
+      end
+    end
+  end
+  if recruitIn <= 0 then recruitIn = 1.0 end
+
+  -- lose them: no chasing cop near for a while
+  if nearest > cfg.escapeDistance then
+    calmFor = calmFor + dt
+    if calmFor >= cfg.escapeTime then clearWanted("You lost the cops") return end
+  else
+    calmFor = 0
+  end
+
+  -- busted: a cop right on us while we're stopped or on foot
+  local stopped = onFoot or math.abs(Player.Car.CarSim.Speed) < cfg.bustSpeed
+  -- (cops hover a few metres off, so moments out of range only slow it)
+  if nearest < cfg.bustDistance and stopped then
+    bustedFor = bustedFor + dt
+    if bustedFor >= cfg.bustTime then clearWanted("BUSTED!") return end
+  else
+    bustedFor = math.max(0, bustedFor - dt)
+  end
+
+  -- a long chase makes it worse
+  chaseTime = chaseTime + dt
+  if chaseTime >= cfg.starEvery and wanted < cfg.maxWanted then raiseWanted("Still running") end
+end
+
+-------------------------------------------------------------------------------
 -- getting out and in
 -------------------------------------------------------------------------------
 local function exitCar()
@@ -220,42 +625,114 @@ local function exitCar()
   local carFwd = mtx:GetRow(2) * -1.0 -- cars face -Z
   local spot = mtx:GetRow(3) - mtx:GetRow(0) * cfg.exitSideOffset
 
-  if ped == nil then
-    pedName = randomPedName()
-    ped = pedScriptedPed()
-    ped:Init(pedName)
-    table.insert(keepAlive, ped)
-    log("on-foot player is a '%s'", pedName)
-  end
+  if ped == nil or cfg.newPedEachExit then pickPed() end
   ped:SetMatrix(mtx)
   placePed(spot, headingFromVector(carFwd))
 
   onFoot = true
   firstPerson = false
-  useFreecam()
+  parkCar(true)
+  useOnFootCamera()
   log("got out at %.1f, %.1f, %.1f", spot.x, spot.y, spot.z)
+  return true
+end
+
+-- Traffic car basename from its instance name ("va_sedans_s_BODY").
+local function trafficBasename(amb)
+  local name = amb.Instance:GetName()
+  return name and (name:gsub("_[Bb][Oo][Dd][Yy]$", ""))
+end
+
+-- Player tuning for traffic cars comes from tools/make-traffic-tuning.ps1.
+-- Without it ReInit silently keeps the previous car's handling.
+local function hasPlayerTuning(basename)
+  local f = io.open("mods/tune/vehicle/" .. basename .. ".vehcarsim", "r")
+  if f then f:close() return true end
+  return false
+end
+
+-- Horizontal distance from `pos` to a car's body: a box `side` wide each
+-- way, reaching `front` ahead (cars face -Z) and `back` behind.
+local function distanceToCar(pos, m, front, back, side)
+  local d = pos - m:GetRow(3)
+  local lx, lz = dot(d, m:GetRow(0)), dot(d, m:GetRow(2))
+  local ex = math.max(0, math.abs(lx) - side)
+  local ez = math.max(0, lz - back, -front - lz)
+  return math.sqrt(ex * ex + ez * ez)
+end
+
+-- Nearest car within reach of the pedestrian: { kind = "own" } or
+-- { kind = "traffic", amb = aiVehicleAmbient, basename = ... }, or nil.
+local function nearestEnterableCar()
+  local best, bestDist = nil, cfg.enterReach
+  local size = Player.Car.CarSim.Size  -- full width, height, length
+  local own = distanceToCar(pedPos, Player.Car.Instance:GetMatrix(), size.z / 2, size.z / 2, size.x / 2)
+  if own <= bestDist then best, bestDist = { kind = "own" }, own end
+  for i = 0, AIMAP.NumAmbientVehicles - 1 do
+    local amb = AIMAP:Vehicle(i)
+    -- skip ones we've already hidden (Flags cleared)
+    if amb ~= nil and amb.Instance.Flags ~= 0 then
+      local m = amb:GetMatrix()
+      local d = m:GetRow(3):Dist(pedPos) < 15 and distanceToCar(pedPos, m, amb.FrontBumperDistance,
+                  amb.BackBumperDistance, math.max(amb.LSideDistance, amb.RSideDistance)) or math.huge
+      if d < bestDist then
+        best, bestDist = { kind = "traffic", amb = amb, basename = trafficBasename(amb) }, d
+      end
+    end
+  end
+  return best, bestDist, own
+end
+
+-- mmPlayer::ReInit frees the old car's audio without unregistering it from
+-- the 3D sound manager, which then crashes (docs/research-swap-crash.md).
+local function unregisterCarAudio()
+  local container = Player.Car.Audio
+  local active = container and container:GetActiveAudio()
+  if active then active:Set3D(true); active:Reset() end
+end
+
+-- Rebuild the player car as the traffic car and take its place. The traffic
+-- car itself is hidden and stops colliding (its AI keeps running unseen; it
+-- gets recycled like any other traffic car). The player's previous car
+-- disappears: progressive, leaving it parked needs a spawnable car.
+local function takeOverTrafficCar(target)
+  if not target.basename or not hasPlayerTuning(target.basename) then
+    log("can't drive '%s' yet: run tools/make-traffic-tuning.ps1", tostring(target.basename))
+    return false
+  end
+  local amb = target.amb
+  local mtx = amb:GetMatrix()
+  local variant = amb.Instance.Variant
+  unregisterCarAudio()
+  Player:ReInit(target.basename)
+  Player.Car:GetICS():SetMatrix(mtx)  -- ReInit puts the car near the origin
+  pcall(function() Player.Car.Instance:SetVariant(variant) end)  -- keep its paint
+  amb.Instance.Flags = 0
+  log("took over traffic car '%s' (paint %s)", target.basename, tostring(variant))
+  raiseWanted("Car stolen!")
   return true
 end
 
 local function enterCar()
   if not onFoot then return false end
-  local carPos = Player.Car.Instance:GetMatrix():GetRow(3)
-  local dist = carPos:Dist(pedPos)
-  if dist > cfg.enterDistance then
-    log("too far from the car to get in (%.1f m)", dist)
+  local target, dist, ownDist = nearestEnterableCar()
+  if not target then
+    log("no car within reach (own car %.1f m away)", ownDist)
     return false
   end
+  if target.kind == "traffic" and not takeOverTrafficCar(target) then return false end
   -- No way to remove a scripted ped from the world yet: move it far
   -- outside the city so it isn't seen. (Progressive: replace with a proper
   -- hide/despawn once mm2hook exposes one.)
   ped:Stop()
-  ped:SetPosition(v(9000, -200, 9000))
+  ped:SetPosition(hiddenSpot)
   ped:Update()
   moving = nil
 
   onFoot = false
+  parkCar(false)
   restoreCamera()
-  log("got back in")
+  log("got in (%s, %.1f m)", target.kind, dist)
   return true
 end
 
@@ -269,25 +746,48 @@ local function onUpdate()
   local dt = lastClock and math.min(now - lastClock, 0.1) or (1 / 60)
   lastClock = now
 
-  if ioKeyboard.GetKeyDown(cfg.enterExitKey) then
+  if ioKeyboard.GetKeyDown(cfg.enterExitKey) and not action and not air then
     if onFoot then enterCar() else exitCar() end
   end
 
+  updateWanted(dt)
+
   if onFoot then
-    holdCarParked()
-    updateWalking(dt)
-    updateCamera()
+    if action then
+      updateAction(dt)  -- diving / knocked down: no control, can't be hit
+    elseif air then
+      updateAir(dt)
+      if air then checkCarHits() end
+    elseif ioKeyboard.GetKeyDown(cfg.jumpKey) and canJump() then
+      startJump()
+      updateAir(dt)
+    else
+      if ioKeyboard.GetKeyDown(cfg.diveKey) then
+        -- dive left, or right while steering right
+        local side = readInput().steering > cfg.inputDeadzone and -1 or 1
+        startDive(leftOf(heading) * side, cfg.diveDistance)
+        updateAction(dt)
+      else
+        updateWalking(dt)
+        checkCarHits()
+      end
+    end
+    if not cameraOverride then updateCamera() end
   end
 end
 
 local function onStateBegin()
-  onFoot, ped, pedName, moving, savedFreecam, lastClock = false, nil, nil, nil, nil, nil
+  onFoot, ped, pedName, moving, savedCamera, lastClock = false, nil, nil, nil, nil, nil
+  pedCache, air = {}, nil
   virtualInput = nil
+  action, health, wasted = nil, cfg.maxHealth, false
+  wanted, calmFor, bustedFor, chaseTime, recruitIn, copsCooling, copRange = 0, 0, 0, 0, 0, {}, {}
 end
 
 local function onReset()
   if onFoot then
     onFoot = false
+    parkCar(false)
     restoreCamera()
   end
 end
@@ -304,6 +804,18 @@ M.api = {
   getHeading = function() return heading end,
   getPedName = function() return pedName end,
   setVirtualInput = function(inp) virtualInput = inp end,
+  -- tests: put the on-foot player somewhere
+  placePed = function(pos, h) if onFoot then placePed(pos, h or heading) end end,
+  -- tests: stop the mod driving the camera
+  setCameraOverride = function(on) cameraOverride = on end,
+  getHealth = function() return health end,
+  getWanted = function() return wanted end,
+  raiseWanted = function(reason) raiseWanted(reason or "test") end,
+  isDown = function() return action ~= nil end,
+  isInAir = function() return air ~= nil end,
+  wantedStats = function() return wantedStats end,
+  canJump = function() return canJump() end,
+  getPedVariant = function() return ped and pedProp(ped, "Variant"), ped and pedProp(ped, "VariantCount") end,
 }
 
 M.onUpdate = onUpdate

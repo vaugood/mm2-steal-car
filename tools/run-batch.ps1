@@ -19,9 +19,11 @@ foreach ($run in $Runs) {
   $parts = @($run -split '\s+' | Where-Object { $_ })
   $scenario = $parts[0]
   $city = 'sf'; $car = 'vpbullet'; $gameArgs = @()
+  Remove-Item Env:MODTOWN_TEST_TO -ErrorAction SilentlyContinue
   foreach ($p in $parts | Select-Object -Skip 1) {
     if ($p -like 'city=*') { $city = $p.Substring(5) }
     elseif ($p -like 'car=*') { $car = $p.Substring(4) }
+    elseif ($p -like 'to=*') { $env:MODTOWN_TEST_TO = $p.Substring(3) }  # scenario-specific target car
     else { $gameArgs += $p }
   }
   Write-Host "=== $run"

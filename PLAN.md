@@ -82,6 +82,44 @@ Each milestone is a starting point for its area, not a final version.
    - Test in Cruise first, then decide how it behaves in race modes.
    - Test alongside common community mods (car packs, other mm2hook add-ons).
 
+## MVP status (2026-12-05)
+
+Lua prototype in `lua/scripts/ModtownMadness/`, tested unattended with real
+key presses and screenshots (see `docs/testing.md`). Not yet play-tested by
+a person.
+
+Working:
+
+- Get out anywhere with E (car is parked with `SetDrivable`), walk/run with
+  the driving controls, stop at walls, as a random stock pedestrian.
+- Third-person and first-person views, toggled by the change-view control.
+- Get back in your car, or take over any traffic car within reach: the
+  player car is rebuilt as that model in its place and paint, and the
+  original disappears. Needs `tools/make-traffic-tuning.ps1` run once
+  (generates player tuning for 21 traffic models under `mods\`).
+- Getting hit by traffic or police cars: knocked down along the car's path,
+  health lost by speed, "WASTED" at zero (health refills after getting up).
+- Dive left/right (Left Ctrl, steer right for right) with the stock dives.
+- Jump (Left Shift): about 0.8 m high; a running jump carries about 5 m.
+  Uses the stock "brace" pose (there's no jump animation).
+- A different random pedestrian and outfit (48 per model) every time you
+  get out.
+- Both need the modtown mm2hook build: `tools/build-mm2hook.ps1 -Install`
+  (NuHook source plus `mm2hook/modtown.patch`; VS2022 Build Tools). On the
+  stock hook they switch off and everything else still works.
+- Wanted level: stealing a car gives a star; cops in range are sent after
+  you with the game's police AI; more stars over a long chase. Lose them
+  (120 m for 10 s) or get busted (a cop on you while stopped).
+
+Not yet:
+
+- A real jump pose (needs new animation data), landing on cars, climbing.
+- Leaving your old car parked when you take another: it disappears for now.
+- Busted/wasted have no consequences beyond the message.
+- Traffic and pedestrians don't react to the player on foot; get-in/out is
+  instant (no transitions).
+- Traffic car handling is a first pass (scaled from one sports car).
+
 After the first release, keep iterating on any area above, or add new ones
 (combat-free interactions, more actions, mission ideas, multiplayer
 considerations).
