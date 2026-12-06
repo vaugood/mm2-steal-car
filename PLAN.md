@@ -143,6 +143,22 @@ Working:
   lane brakes, stops a few metres short, waits ("honks", silently, after a
   second), and drives on once you're out of the way; cars behind it queue
   (untested). Step out too late and it can't stop in time.
+- Pedestrians get out of your way (`peddodge.lua`, `pedDodge` in
+  `config.lua`; needs the modtown hook): sprint at one and it dives aside
+  with its own stock dive and shouts, or braces first and then dives if
+  it was standing; it gets up and walks on by itself. A ped about to dive
+  into a wall dives the other way (or only braces). In `ped_dodge` 6 of 6
+  walking peds dived (sf and London) and 6 of 6 standing ones braced and
+  dived, all up again in 2.1-2.5 s with no snapping; none with the
+  feature off. Scanning the 100 peds costs ~0.5 ms, 10 times a second,
+  only while you sprint or a cop chases you. Peds also dive for cops
+  chasing you (stock peds only watch the player's car). They already run
+  and back away from your own car by themselves (stock, `ped_dodge_car`),
+  so that isn't duplicated (`pedDodgeCars` turns it on anyway, but then
+  the stock avoidance stops while our dive plays and some peds get hit).
+- Open: a renderer crash (`vglBegin+0x45`, see `docs/lua-api-notes.md`)
+  that the runner used to report as a freeze; seen with and without
+  peddodge, mostly around a bust respawn. Needs a look at the hook side.
 
 Not yet:
 
@@ -158,13 +174,13 @@ Not yet:
   an AI car's route speed. Cops chase the player's *car*: on foot far from
   it you aren't busted, and standing still you don't lose them either;
   walk or drive away to lose them.
-- Pedestrians don't react to the player on foot (they still dodge the
-  player's car, stock behaviour): the hook gives Lua no way to move them or
-  play their animations (`docs/lua-api-notes.md`, "Traffic and pedestrian
-  reactions"). Needs C++ bindings: `aiPedestrian::AvoidPlayer` or its
-  matrix/animation state. Ideas once possible: peds brace (ANTIC) or dive
-  from a car driven onto the pavement by the on-foot player's stolen car
-  (stock already), scatter while you're wanted, shout when you bump them.
+- Pedestrians react only by diving or bracing (`peddodge.lua`): Lua can
+  start their animation sequences but can't steer them, so no real
+  fleeing (running away from a crash or a chase) yet; that needs a C++
+  hook into `aiPedestrian`'s heading/target. Peds don't block or bump the
+  on-foot player (you run through one that doesn't dodge). Ideas: shout
+  when you bump them, startle peds near a crash, scatter while you're
+  wanted.
 - Traffic yields by replaying its AI's path with a lag (Lua can't brake
   it): after a long wait it drives on a little faster than traffic and
   jumps to its AI once 120 m from you. Its honk is silent (playing the horn

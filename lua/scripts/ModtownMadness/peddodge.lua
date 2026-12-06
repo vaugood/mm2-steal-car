@@ -1,0 +1,328 @@
+-- Modtown Madness 2: pedestrians get out of the player's way.
+--
+-- The world's pedestrians dodge the player's *car* by themselves (their AI,
+-- aiPedestrian::AvoidPlayer, reads the player's vehCar), but they can't see
+-- the on-foot player. So while you sprint at one, it dives aside with its
+-- own stock dive (or braces first, if it was standing), like it does for a
+-- car. Lua can't steer an AI ped; it can only start one of its animation
+-- sequences (modtown hook: pedAnimationInstance:StartSequence). The dive
+-- sequence's own sideways motion moves the ped (about 2-4 m), then the
+-- game's sequence chain gets it up and walking again, so nothing snaps.
+-- Cops chasing you are threats too: the stock peds only watch the player's
+-- car, so they'd stand in a speeding cop's way.
+--
+-- Needs the modtown mm2hook build (aiPedestrian.Position/Heading/State,
+-- LookupSequence/StartSequence); on the stock hook it switches itself off.
+-- Costs nothing while nothing is coming at them: peds are only scanned
+-- (10 times a second) while you sprint or a cop chases you.
+
+local P = {}
+
+local cfg = nil
+local log = function() end
+
+local supported = nil      -- nil: not checked yet
+local lastPos, velX, velZ = nil, 0, 0
+local scanIn = 0
+local cooldown = {}        -- ped index -> os.clock() before which it won't react again
+local active = {}          -- ped index -> { phase = "brace"/"dive", side = "L"/"R", t0, pos }
+local stats = nil
+
+local function newStats()
+  return { dives = 0, braces = 0, braceDives = 0, overridden = 0, busy = 0, takenOver = 0, walled = 0, stuck = 0, recycled = 0, finished = 0,
+           scans = 0, scanned = 0, scanTime = 0, maxScanTime = 0, maxReactTime = 0, longestDive = 0, lastDive = nil,
+           byKind = {} } -- reactions per threat kind ("sprint", "car", "cop")
+end
+stats = newStats()
+
+local function hasMember(obj, name)
+  local ok, v = pcall(function() return obj[name] end)
+  return ok and v ~= nil
+end
+
+function P.init(config, logFn)
+  cfg = config
+  log = logFn or log
+end
+
+function P.reset()
+  supported, lastPos, velX, velZ, scanIn = nil, nil, 0, 0, 0
+  cooldown, active = {}, {}
+  stats = newStats()
+end
+
+-- sequence names (pedmodel_man / pedmodel_woman share them)
+local WALKING = { "WALK", "STAND_WALK", "RUN", "RUN_WALK", "ANTIC_WALK", "BACKUP_WALK" }
+local DIVING = { "WALK_LDIVE", "WALK_RDIVE", "ANTIC_LDIVE", "ANTIC_RDIVE", "LDIVE", "RDIVE",
+                 "LDIVE_GROUNDL", "RDIVE_GROUNDR", "GROUND_STANDL", "GROUND_STANDL2",
+                 "GROUND_STANDR", "GROUND_STANDR2", "STAND_ANTIC", "ANTIC", "WALK_ANTIC" }
+
+local function isOneOf(anim, state, names)
+  for _, n in ipairs(names) do
+    if anim:LookupSequence(n) == state then return true end
+  end
+  return false
+end
+
+-- tests: a function(fmt, ...) that gets every sequence we start
+P.trace = nil
+local function note(fmt, ...)
+  log(fmt, ...)
+  if P.trace then P.trace(fmt, ...) end
+end
+
+local function start(anim, name)
+  local idx = anim:LookupSequence(name)
+  if P.trace then P.trace("peddodge: start %s (%d) from %d, frame %d", name, idx, anim.State, anim.Frame) end
+  local ok = idx >= 0 and anim:StartSequence(idx)
+  if P.trace then P.trace("peddodge: started %s: %s", name, tostring(ok)) end
+  return ok
+end
+
+local function checkSupport()
+  if AIMAP.NumPedestrians <= 0 then return end
+  local p = AIMAP:Pedestrian(0)
+  if not p then return end
+  local anim = p.Instance and p.Instance.AnimationInstance
+  supported = hasMember(p, "Position") and hasMember(p, "Heading") and hasMember(p, "State")
+              and anim ~= nil and hasMember(anim, "StartSequence") and hasMember(anim, "LookupSequence") or false
+  log("pedestrian dodging: %s", supported and "on" or "off (needs the modtown hook)")
+end
+
+-- Is there a wall within `dist` of the ped's chest along (dx, dz)?
+local function wallAt(pos, dx, dz, dist)
+  local from = Vector3(pos.x, pos.y + 1.0, pos.z)
+  return PHYS:Collide(from, Vector3(from.x + dx * dist, from.y, from.z + dz * dist)) ~= nil
+end
+
+-- Make ped i react to a threat moving along (dirX, dirZ); lat is the ped's
+-- signed distance from that line (+ = on the line's left).
+local function react(i, ped, lat, dirX, dirZ, now)
+  local anim = ped.Instance.AnimationInstance
+  local state = anim.State
+  if isOneOf(anim, state, DIVING) then return end -- already diving or braced (stock or ours)
+  local pos = ped.Position
+  local h = ped.Heading
+  local fx, fz = math.sin(h), math.cos(h)
+  local lx, lz = fz, -fx -- the ped's left (forward = (sin h, cos h), y up)
+  -- escape: straight away from the threat's line
+  local s = (lat >= 0) and 1 or -1
+  local ex, ez = dirZ * s, -dirX * s
+  local dl = lx * ex + lz * ez
+  local left
+  if math.abs(dl) >= 0.4 then
+    left = dl > 0
+  else
+    -- crossing the threat's path: its left/right run along the path, so
+    -- dive the way the threat is going (more time; its walk carries it out)
+    left = (lx * dirX + lz * dirZ) >= 0
+  end
+  -- don't dive into a wall: try the other side, else only brace
+  local reach = cfg.pedDodgeWallCheck
+  local function blocked(isLeft)
+    local k = isLeft and 1 or -1
+    return wallAt(pos, lx * k, lz * k, reach)
+  end
+  local braceOnly = false
+  if blocked(left) then
+    if not blocked(not left) then left = not left else braceOnly = true end
+    stats.walled = stats.walled + 1
+  end
+  local side = left and "L" or "R"
+  local walking = isOneOf(anim, state, WALKING)
+  local ok
+  if walking and not braceOnly then
+    ok = start(anim, side == "L" and "WALK_LDIVE" or "WALK_RDIVE")
+    if ok then
+      active[i] = { phase = "dive", side = side, t0 = now, pos = pos }
+      stats.dives = stats.dives + 1
+    end
+  else
+    -- standing (or nowhere to dive): brace first, like the stock reaction
+    ok = start(anim, walking and "WALK_ANTIC" or "STAND_ANTIC")
+    if ok then
+      active[i] = { phase = "brace", side = side, t0 = now, pos = pos, braceOnly = braceOnly }
+      stats.braces = stats.braces + 1
+    end
+  end
+  if ok then
+    cooldown[i] = now + cfg.pedDodgeCooldown
+    stats.lastDive = { index = i, side = side, phase = active[i].phase, from = pos, anim = state, at = now }
+    if cfg.pedDodgeShout and ped.Audio then ped.Audio:PlayAvoidanceReaction(1.0) end
+    note("ped #%d %s %s (anim %d, %.1f m off your line)", i, active[i].phase == "dive" and "dives" or "braces",
+        side == "L" and "left" or "right", state, lat)
+  end
+end
+
+-- Follow the peds we made react: a braced ped dives once it's in its brace
+-- pose; a diving ped is done once it walks or stands again. One stuck for
+-- too long is stood up.
+local function updateActive(now)
+  for i, e in pairs(active) do
+    local ped = AIMAP:Pedestrian(i)
+    if not ped then
+      active[i] = nil
+    else
+      local pos = ped.Position
+      local anim = ped.Instance.AnimationInstance
+      local state = anim.State
+      local age = now - e.t0
+      if pos:Dist(e.pos) > cfg.pedDodgeRecycleJump then
+        -- recycled into a new ped somewhere else
+        active[i] = nil
+        stats.recycled = stats.recycled + 1
+      elseif ped.State ~= 0 then
+        -- the game's own logic has it now (hit by a car, or avoiding yours):
+        -- never start anything on it again
+        active[i] = nil
+        stats.takenOver = stats.takenOver + 1
+        note("ped #%d taken over by its AI (state %d, anim %d)", i, ped.State, state)
+      elseif e.phase == "brace" then
+        if state == anim:LookupSequence("ANTIC") then
+          if e.braceOnly then
+            start(anim, "ANTIC_WALK")
+            active[i] = { phase = "dive", side = e.side, t0 = e.t0, pos = pos }
+          elseif start(anim, e.side == "L" and "ANTIC_LDIVE" or "ANTIC_RDIVE") then
+            e.phase, e.pos = "dive", pos
+            stats.braceDives = stats.braceDives + 1
+          end
+        elseif not isOneOf(anim, state, DIVING) and not e.retried and not e.braceOnly and age < 0.5 then
+          -- its AI restarted its own sequence over the brace (seen once on a
+          -- ped waiting at a crossing): dive straight from where it is
+          e.retried = true
+          stats.overridden = stats.overridden + 1
+          local walking = isOneOf(anim, state, WALKING)
+          local name = (walking and "WALK_" or "ANTIC_") .. (e.side == "L" and "LDIVE" or "RDIVE")
+          if start(anim, name) then
+            e.phase, e.pos = "dive", pos
+            note("ped #%d: brace overridden (anim %d), %s instead", i, state, name)
+          end
+        elseif age > cfg.pedDodgeBraceTime or not isOneOf(anim, state, DIVING) then
+          -- the game took it over (or the brace never reached ANTIC)
+          e.phase = "dive"
+        end
+      else
+        e.pos = pos -- (the dive moves it; the recycle check is per frame)
+        if not isOneOf(anim, state, DIVING) then
+          active[i] = nil
+          stats.finished = stats.finished + 1
+          if age > stats.longestDive then stats.longestDive = age end
+          if P.trace then P.trace("peddodge: ped #%d done (anim %d) after %.1f s", i, state, age) end
+        elseif age > cfg.pedDodgeStuckTime then
+          start(anim, "STAND")
+          active[i] = nil
+          stats.stuck = stats.stuck + 1
+          note("ped #%d stuck in sequence %d for %.1f s: stood up", i, state, age)
+        end
+      end
+    end
+  end
+end
+
+-- A threat moving at (vx, vz) m/s from pos, as the scan wants it; nil if
+-- too slow to matter.
+local function threat(pos, vx, vz, kind)
+  local speed = math.sqrt(vx * vx + vz * vz)
+  local car = kind ~= "sprint"
+  if speed < (car and cfg.pedDodgeCarMinSpeed or cfg.pedDodgeMinSpeed) then return nil end
+  local ahead = speed * (car and cfg.pedDodgeCarWarnTime or cfg.pedDodgeWarnTime)
+  local width = car and cfg.pedDodgeCarWidth or cfg.pedDodgeWidth
+  return { x = pos.x, y = pos.y, z = pos.z, dirX = vx / speed, dirZ = vz / speed, ahead = ahead, width = width,
+           box = ahead + width, kind = kind }
+end
+
+-- One pass over the city's peds against every threat.
+local function scan(threats, now)
+  local t0 = os.clock()
+  local n = AIMAP.NumPedestrians
+  for i = 0, n - 1 do
+    if not active[i] and (cooldown[i] or 0) <= now then
+      local ped = AIMAP:Pedestrian(i)
+      if ped then
+        local pp = ped.Position
+        for _, th in ipairs(threats) do
+          local rx, rz = pp.x - th.x, pp.z - th.z
+          if math.abs(rx) < th.box and math.abs(rz) < th.box and math.abs(pp.y - th.y) < 2.5 then
+            local along = rx * th.dirX + rz * th.dirZ
+            local lat = rx * th.dirZ - rz * th.dirX -- + = left of the line (left of (x, z) is (z, -x))
+            local inPath = along > 0 and along < th.ahead and math.abs(lat) < th.width
+            if inPath and ped.State ~= 0 then
+              -- the stock AI has it (avoiding your car, or hit): leave it
+              stats.busy = stats.busy + 1
+            elseif inPath then
+              local r0 = os.clock()
+              react(i, ped, lat, th.dirX, th.dirZ, now)
+              local took = os.clock() - r0
+              if took > stats.maxReactTime then stats.maxReactTime = took end
+              if active[i] then
+                stats.byKind[th.kind] = (stats.byKind[th.kind] or 0) + 1
+                stats.lastDive.kind = th.kind
+              end
+              break
+            end
+          end
+        end
+      end
+    end
+  end
+  local spent = os.clock() - t0
+  stats.scans = stats.scans + 1
+  stats.scanned = stats.scanned + n
+  stats.scanTime = stats.scanTime + spent
+  if spent > stats.maxScanTime then stats.maxScanTime = spent end
+end
+
+-- Every frame. pos: the player (on-foot ped, or car while driving);
+-- kind: "sprint" (on foot and running), "car" (driving) or nil (no threat:
+-- walking, diving, in the air, stopped). others: more threats, e.g. cops
+-- chasing you, as { pos = Vector3, vel = Vector3 } (kind "cop").
+function P.update(dt, pos, kind, others)
+  if not cfg or not cfg.pedDodge or dt <= 0 then return end
+  if supported == nil then checkSupport() end
+  if not supported then return end
+  local now = os.clock()
+  if next(active) then updateActive(now) end
+
+  -- the player's own measured velocity (flat), smoothed
+  if pos and lastPos then
+    local ix, iz = (pos.x - lastPos.x) / dt, (pos.z - lastPos.z) / dt
+    if ix * ix + iz * iz > 60 * 60 then ix, iz = 0, 0 end -- teleported
+    local k = math.min(1, dt * 10)
+    velX, velZ = velX + (ix - velX) * k, velZ + (iz - velZ) * k
+  else
+    velX, velZ = 0, 0
+  end
+  lastPos = pos
+
+  scanIn = scanIn - dt
+  if scanIn > 0 then return end
+  local threats = {}
+  if pos and kind and (kind ~= "car" or cfg.pedDodgeCars) then
+    threats[#threats + 1] = threat(pos, velX, velZ, kind)
+  end
+  if others then
+    for _, o in ipairs(others) do
+      threats[#threats + 1] = threat(o.pos, o.vel.x, o.vel.z, "cop")
+    end
+  end
+  if #threats == 0 then return end -- (nothing to scan: try again next frame)
+  scanIn = cfg.pedDodgeScanInterval
+  scan(threats, now)
+end
+-- for tests
+-- make ped i react as if a threat came along (dirX, dirZ), lat m to its side
+function P.forceReact(i, lat, dirX, dirZ)
+  local ped = AIMAP:Pedestrian(i)
+  if ped then react(i, ped, lat, dirX, dirZ, os.clock()) end
+  return active[i] ~= nil
+end
+function P.stats() return stats end
+function P.isActive(i) return active[i] ~= nil end
+function P.activeList()
+  local list = {}
+  for i, e in pairs(active) do list[#list + 1] = { index = i, phase = e.phase, side = e.side, age = os.clock() - e.t0 } end
+  return list
+end
+function P.supported() return supported end
+
+return P

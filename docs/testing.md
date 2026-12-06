@@ -56,7 +56,7 @@ and `run-batch.ps1` then reports **FAIL** with that line as the detail
 log. Scenarios with verdicts so far: `traffic_yield`, `onfoot_parked`,
 `wanted_busted`, `wanted_escape`,
 `respawn_*` (also `never busted` / `never wasted`), `walk_into_car`
-(`RESULT BUG`).
+(`RESULT BUG`), `ped_dodge`.
 Give a new check a deliberately broken mode (`to=...`) and show that it
 FAILs. **ERROR** means the runner itself failed (e.g. a file in the test
 bed was still in use when the run was saved); the batch goes on.
@@ -112,6 +112,9 @@ Several take a parameter through `to=` in a batch run (e.g.
 | `horn_probe [to=wave]` | loading/playing a wave with `AudSoundBase` (the 22k horn froze the game) |
 | `hook_probe` | modtown hook bindings: brake a traffic car to a stop with `SetSpeedCap` (no creep), `PlayAvoidanceHorn` while stopped, let go; then make the nearest ped dive (`StartSequence`) and get up; shots `cap_*`, `dive_*` |
 | `ped_variety` | get out four times: a new random ped and outfit each time, with screenshots |
+| `ped_dodge [to=off\|stand]` | real keys: get out (E), then six times: stand 13 m in front of a walking ped (the last two: a standing one if any), facing it, and sprint at it (UP + SPACE) for 2.6 s, filmed from the side. Per try: which sequence it reacted with and how far off, that it got up again, its fastest move over 0.1 s while reacting (a snap would show), closest approach. Module stats (scan cost, stuck), frame times. FAILs unless 4 of 6 reacted, none stuck, none faster than 16 m/s. `to=off` is the control (FAILs if any reacted); `to=stand` uses only standing peds (brace, then dive). Shots `pd<n>_start/_react/_dive/_down/_after` |
+| `ped_dodge_car [to=conflict]` | stock behaviour: the car is put 30 m in front of a walking ped and driven at it (UP), three times; logs the ped's AI State and sequences (they run and back away by themselves). `to=conflict`: six times, and the mod forces a dive at 27 m (shows the stock avoid AI switching off during our dive) |
+| `ped_dodge_cops [to=off]` | 3 stars for 75 s sitting in the car (wanted again after each bust): peds in a chasing cop's path dive (`pedDodgeCops`); counts reactions and peds the game marks hit, shots `pdk<n>_*`. FAILs only if a ped got stuck |
 | `ped_visible` | screenshots of the third- and first-person views |
 | `cam_height`, `cam_polar` | camera experiments (the free camera's 10 m floor; the orbit camera) |
 | `police_chase` | `ChaseVehicle` on the nearest cop |
