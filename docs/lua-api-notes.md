@@ -241,7 +241,13 @@ Limits found in the C++ source:
   and after). Its AI keeps driving it unseen until it's recycled.
   `Instance:Detach()` is undone the next frame; moving it with
   `Instance:SetPosition` far away froze the game.
-- `PHYS:Collide` rays hit the world but not cars.
+- `PHYS:Collide` rays hit the world but not cars. The on-foot ped is kept
+  out of cars with a Lua box check instead (`main.lua`, "cars are solid"):
+  player car and stand-ins `CarSim.Size` (full width, height, length,
+  centred on the matrix), traffic `Front/BackBumperDistance` and
+  `L/RSideDistance`. Screenshots (`walk_into_car`) show the ped stopping
+  right at the body with these boxes. `ped:SetPosition` after `ped:Update`
+  moves a walking ped without stopping its walk.
 - **Spawning an extra car from Lua works** (`parked_probe`,
   `onfoot_parked`): `local car = vehCar(); car:Init(basename, variant, 0,
   false, false)` builds a full car (model, wheels, physics; no audio), then

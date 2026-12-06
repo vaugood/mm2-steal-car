@@ -92,6 +92,11 @@ Working:
 
 - Get out anywhere with E (car is parked with `SetDrivable`), walk/run with
   the driving controls, stop at walls, as a random stock pedestrian.
+- Cars are solid on foot: your own car, the cars you left, and traffic or
+  police slower than 3 m/s block you (you stop against the body, or slide
+  along it when walking in at an angle); jumps and dives stop at them too.
+  It's a box check in Lua (`PHYS:Collide` doesn't see cars), so you can't
+  stand on a car. Faster cars still knock you down.
 - Third-person and first-person views, toggled by the change-view control.
 - Get back in your car, or take over any traffic car within reach: the
   player car is rebuilt as that model in its place and paint, and the

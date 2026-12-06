@@ -32,6 +32,16 @@ return {
   wallCheckDistance = 0.8, -- m; stop when a wall is closer than this
   wallCheckHeight = 1.0,  -- m above the feet to cast the wall ray
 
+  -- cars are solid on foot (your own, the ones left behind, slow traffic
+  -- and police; faster cars knock you down instead)
+  carsSolid = true,
+  pedRadius = 0.35,       -- m; how close to a car's body you can get
+  carContactMargin = 0.1, -- m; within pedRadius + this you're touching it
+  carSlideMin = 0.35,     -- walking into a car, slide along it unless this little
+                          -- (0..1) of the step is left: then stop, head on
+  carBlockScan = 10.0,    -- m between centres; only cars this close are checked
+  carBlockHeight = 2.0,   -- m; ignore a car this far above or below you
+
   -- diving and getting hit by cars
   diveDistance = 4.4,     -- m sideways; the dive animations cover about this
   maxHealth = 100,

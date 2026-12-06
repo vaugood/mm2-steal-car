@@ -100,6 +100,7 @@ Several take a parameter through `to=` in a batch run (e.g.
 | `respawn_wasted` | get out (E), stand in front of traffic with one-hit damage while wanted; same respawn checks and shots (`wasted`, ...) |
 | `respawn_probe` | logs the AI map (intersections, paths, sidewalks) for picking respawn spots |
 | `chaos [city=..] to=<minutes>` | soak test: random play with real keys (drive, get out, walk, jump, dive, steal, stand in traffic, wanted); logs `CHECK FAIL <rule>` when an always-true rule breaks; give run-batch a `-TimeoutSec` above the length |
+| `walk_into_car [to=own\|slide\|parked\|traffic][_off]` | real keys: get out (E), walk (UP) into your own car (`slide`: at 25 degrees), a stand-in left behind, or a traffic car stopped for you; RESULT lines: never inside its box, stopped against it (or slid along), E gets in from there. `_off` is the control (cars not solid: you walk through). Shots `before_walk`, `mid_walk`, `against_car`, `behind_ped`, `got_in` |
 | `play` | turn-based play driven by `tools\play.ps1` (below) |
 | `wanted_many city=london [to=unsafe]` | 3 stars with more cops in range than the limit: nearest cops recruited, no churn, no crash (`to=unsafe` reproduces the `StartSiren` crash) |
 
