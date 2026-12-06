@@ -522,7 +522,13 @@ local removeMethods = {
   flags0  = function(inst) inst.Flags = 0 end,
   faraway = function(inst) inst:SetPosition(Vector3(9000, -200, 9000)) end,
 }
--- free camera looking at `target` from `pos` (cameras look down -Z)
+-- free camera looking at `target` from `pos` (cameras look down -Z).
+-- Switching to the free camera (camAICS::MakeActive) probes a segment from
+-- y = 1500 down to -5 at wherever the camera still is; at some spots in sf
+-- that probe corrupts memory inside CollideSegment ("Primitive too large")
+-- and the game crashes at vglBegin+0x45 soon after. So park it outside the
+-- city before switching (render_crash; docs/lua-api-notes.md).
+local freecamUnsafe = false  -- render_crash to=unsafe: the old way (control)
 local function aimFreecam(pos, target)
   local function norm(a) local l = math.sqrt(a.x * a.x + a.y * a.y + a.z * a.z); return Vector3(a.x / l, a.y / l, a.z / l) end
   local back = norm(pos - target)
@@ -530,7 +536,10 @@ local function aimFreecam(pos, target)
   local up = Vector3(back.y * side.z - back.z * side.y, back.z * side.x - back.x * side.z, back.x * side.y - back.y * side.x)
   local cam = Player.FreeCam
   cam.Speed, cam.RotationSpeed = 0, 0
-  if not Player.CamView:IsCurrentCamera(cam) then Player.CamView:SetCam(cam) end
+  if not Player.CamView:IsCurrentCamera(cam) then
+    if not freecamUnsafe then cam:SetMatrix(Matrix34(1, 0, 0, 0, 1, 0, 0, 0, 1, 20000, 0, 20000)) end
+    Player.CamView:SetCam(cam)
+  end
   cam:SetMatrix(Matrix34(side.x, side.y, side.z, up.x, up.y, up.z, back.x, back.y, back.z, pos.x, pos.y, pos.z))
 end
 
@@ -3149,6 +3158,59 @@ scenarios.ped_dodge_cops = {
               pdk.dtMax * 1000)
         if s.stuck > 0 then T.log("RESULT FAIL %d peds stuck mid-animation", s.stuck) end
         pdk = nil
+        T.quit()
+      end
+    end },
+}
+
+-- render_crash [to=nocam|nocops|unsafe|nocops_unsafe]: the vglBegin+0x45
+-- renderer crash. Sits in the car for 90 s with 3 stars (cops come, ram,
+-- bust; wanted again after each bust) while the free camera is aimed
+-- (aimFreecam, as the shot scenarios do) at a random spot within 60 m every
+-- 1.5 s (seeded: same spots each run), then handed back to NearCam for
+-- 0.5 s. to=nocam: no free camera; to=nocops: no wanted; unsafe: switch to
+-- the free camera the old way (crashes in sf at the 6th aim).
+local rc = nil
+scenarios.render_crash = {
+  { at = 30, run = function(T)
+      placeOnOpenRoad(T)
+      local to = os.getenv("MODTOWN_TEST_TO") or ""
+      rc = { t0 = os.clock(), cam = to ~= "nocam", cops = not to:find("nocops"), n = 0, next = os.clock() + 1.0, busts = 0 }
+      freecamUnsafe = to:find("unsafe") ~= nil
+      math.randomseed(12345)
+      T.log("render_crash: free camera %s, cops %s, unsafe switch %s", tostring(rc.cam), tostring(rc.cops), tostring(freecamUnsafe))
+    end },
+  { from = 31, to = 1e9, each = function(T, f)
+      if not rc then return end
+      local api, now = onfootApi(), os.clock()
+      if rc.cops and api.getWanted() == 0 and not api.respawnPending() and now - (rc.raised or 0) > 5 then
+        if rc.raised then rc.busts = rc.busts + 1 end
+        for _ = 1, 3 do api.raiseWanted("test") end
+        rc.raised = now
+      end
+      if rc.cam then
+        if now >= rc.next then
+          if rc.aim then
+            rc.aim = nil
+            Player.CamView:SetCam(Player.NearCam)
+            rc.next = now + 0.5
+          else
+            local c = T.carPos()
+            local a = math.random() * 2 * math.pi
+            local d = 5 + math.random() * 55
+            local at = c + Vector3(math.cos(a) * d, 0, math.sin(a) * d)
+            local b = math.random() * 2 * math.pi
+            rc.aim = { cam = at + Vector3(math.cos(b) * 8, 3 + math.random() * 6, math.sin(b) * 8), at = at }
+            rc.n = rc.n + 1
+            T.log("aim %d: camera %s looking at %s", rc.n, T.vecStr(rc.aim.cam), T.vecStr(rc.aim.at))
+            rc.next = now + 1.5
+          end
+        end
+        if rc.aim then aimFreecam(rc.aim.cam, rc.aim.at) end
+      end
+      if now - rc.t0 > 90 then
+        T.log("RESULT render_crash: %d free-camera aims, %d busts, no crash", rc.n, rc.busts)
+        rc = nil
         T.quit()
       end
     end },

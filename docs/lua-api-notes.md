@@ -618,16 +618,42 @@ see a difference). Checked with `hook_probe` and `traffic_yield`.
   - Peds do get out of the way of chasing cops this way
     (`ped_dodge_cops`, 23 dives in one London run, 0-4 in sf); the stock
     AI ignores AI cop cars entirely.
-- **Renderer crash that looks like a freeze** (not caused by the mod):
+- **Renderer crash that looks like a freeze: switching to
+  `Player.FreeCam`** (not the mod's gameplay; our test scripts caused it):
   `c0000005` at `vglBegin+0x45` (0x4A5545) from
   `psdl_draw_buildings_thing` / `sdlPage16Handler::Draw`, reading
-  `[edx*4+0x661ac4]` with EDX from global 0x682b8c holding a float world
-  coordinate (0xC4224CB7, about -649). The hook's "Guru Meditation" box
-  keeps the window responding, so the runner used to report "game
-  frozen?"; `run.ps1` now saves `modtown_shot_at_kill.png` of the game
-  window. Seen in about 4 of 30 peddodge runs (cop chases, around the
-  first bust respawn) and in the lost-e-key branch without peddodge;
-  not in 6 control runs. Cause still open.
+  `[edx*4+0x661ac4]` with EDX = the city texture's `BindIndex - 1`, and
+  that "BindIndex" is an exact sf.psdl vertex coordinate (0xC4224CB8 =
+  -649.2, the z of vertices near (-541, 17, -649); once 0xC3EEE3F5 =
+  -477.8, an x). The hook's "Guru Meditation" box keeps the window
+  responding, so the runner reported "game frozen?" (see
+  `modtown_shot_at_kill.png`); the hook later aborts with "Heap
+  OwOrrun".
+  - Trigger: `camAICS::MakeActive` (0x520BA0, run by
+    `CamView:SetCam(Player.FreeCam)`) probes a segment from y = 1500 down
+    to y = -5 at the free camera's *current* x/z (still where it was last
+    put). At some spots in sf (e.g. x -509, z -613, the downtown blocks
+    39/41, ~880 attributes each) that probe hits `sdlPage16::CollideSegment`'s
+    "CollideSegment: Primitive too large, raise maxPolys" case, and memory
+    is corrupted in that same call: the `Error:` line itself comes out
+    garbled in `mm2.log`, then a city page's texture lookup returns
+    vertex data and the next draw of that texture crashes. Which write
+    inside CollideSegment/`Collect` (0x455830) does it is not pinned.
+  - `render_crash to=unsafe` / `to=nocops_unsafe` (the old way) crashed every
+    time in sf (4 of 4 with cops, 2 of 2 without, 2 of 2 with the mod's
+    `onUpdate` switched off), always on the switch after the camera had
+    sat at that spot. Only switching (never moving the camera): no crash.
+    Not writing `Speed`/`RotationSpeed`, or `SetMatrix` only once: still
+    crashes. The free camera's per-frame probe (40 m down) is harmless.
+  - Fix (autotest `aimFreecam`): park the free camera far outside the
+    city (20000, 0, 20000) before `SetCam`, so MakeActive's probe hits
+    nothing, then set the wanted matrix. Since then: see `render_crash`
+    in `docs/testing.md`. The mod itself never uses FreeCam; if it ever
+    does, do the same.
+  - All earlier sightings (about 4 of 30 `ped_dodge_cops` runs, the
+    lost-e-key `e_hammer _cam` run) came right after the autotest's
+    `aimFreecam`; the cops only mattered because they moved the car
+    (and so the shot spots) into the bad area.
 - Not done: making the on-foot ped an `aiMap` player (the ped and car AI
   read many fields of the player's `vehCar`/`vehCarSim`), and steering
   peds (their heading is recomputed from their sidewalk target each frame;
