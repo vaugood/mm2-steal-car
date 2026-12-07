@@ -150,6 +150,25 @@ Working:
   `foot_bust` (100-110 m from the car): busted 6.6-14 s after the wanted
   level in 3/3 runs (sf + London); control: cops parked at the car, not
   busted in 60 s.
+- Losing the cops on foot (`copsight.lua`, `copSight`/`sight*` in
+  `config.lua`; needs the modtown hook): on foot, cops know where you are
+  only while one of them can see you (within 90 m, 35 m when you're 15 m+
+  off the road network, along a clear line of sight probed against the
+  city in pieces of 10 m; always within 12 m). Unseen, they drive to your
+  last known position and then to random points around it; 10 s unseen
+  after the search started and you've lost them (HUD "Out of sight",
+  "The cops are searching", "Spotted!", "You lost the cops"). Standing
+  still where they search still gets you busted; on foot the bust
+  distance is 10 m (15 m caught you mid-sprint through a gap). In a car
+  nothing changed. `foot_bust` still busts you on the open road (7.3 s
+  after the wanted level, spotted at 64 m). `foot_hide` (run from a road
+  into a place off it): lost them 22.9-28.2 s after the wanted level in
+  London (4 of 4 runs, the south-west park), 48.6-69.2 s in sf (2 of 2,
+  a raised lot at (-527, 900)). Weak so far: in all of those the
+  chasing cop never actually saw the ped (it was held up off the road or
+  behind buildings), and the controls (`to=road`: run along the pavement
+  and stand there) ended STILL WANTED after 100 s, not busted, for the
+  same reason. See "Not yet".
 - Cops block your way out (`copblock.lua`, config `copsBlock`,
   `copBlock*`; modtown hook, Lua only): while your car is slow, one
   chasing cop (the one nearest the spot, not one already close behind you)
@@ -211,10 +230,21 @@ Not yet:
   the AI map, not real hospitals/police stations; London has no anchor
   table yet (London respawns use the nearest pavement 80 m+ away).
   Getting busted doesn't cost money or anything else yet.
-- Escaping on foot uses the same rule as in a car (no chasing cop within
-  120 m for 10 s while you move); cops now follow you on foot, so on
-  roads you rarely get that far from them. Ideas: lose them through places
-  cars can't go (parks, alleys, the subway), a line-of-sight rule.
+- Escaping on foot (`copsight.lua`): cops only chase where a cop last saw
+  you; they still drive off the road after that point (grass, lots, a
+  short flight of stairs), so most "off-road" places don't stop them and
+  few spots in sf really hold a cop up. Spotted only by cops (not traffic
+  or peds), no sound/noise, no search pattern beyond random points around
+  the last known position; the HUD shows a short message, no radar or
+  stars-flashing. A probe check for "a car can't follow" isn't reliable
+  (see `docs/lua-api-notes.md`). Cops sent to a point off the road drive
+  at it and can get stuck behind buildings or on ledges for a minute or
+  more; while stuck they don't see you, so near such pockets you can
+  stand in view and neither get busted nor lose them (`foot_hide
+  to=road`). Needs: re-routing a cop that makes no progress towards its
+  target (as `copStallTime` does for a still player), and a scenario
+  where a cop sees you first and then loses you (none of the runs so far
+  had a sighting before the escape).
 - Blocking: one blocker only, it stops in line (not turned across the
   lane: the hook's route ends facing from the cop to the point), and a
   strong car can still shove it aside. It isn't used on foot. Ideas: a

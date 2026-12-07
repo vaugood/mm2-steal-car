@@ -1874,9 +1874,11 @@ scenarios.cop_hit = {
 -- foot_escape: on foot and wanted, standing still doesn't lose the cops
 -- (even with no escape distance), running away (real UP + handbrake =
 -- run) does. Like wanted_escape, the escape distance is shrunk: this
--- checks the on-foot rule, not whether you can outrun a car.
+-- checks the distance rule, not whether you can outrun a car. That rule
+-- is the one cars use; on foot it applies only with copSight off (with it
+-- on, cops have to lose sight of you: foot_hide), so this turns it off.
 scenarios.foot_escape = {
-  { at = 30, run = placeOnOpenRoad },
+  { at = 30, run = function(T) placeOnOpenRoad(T); modCfg.copSight = false; T.log("copSight off (the distance rule)") end },
   { at = 60, run = function(T) T.log("KEYS tap E") end },
   { at = 110, run = function(T)
       T.log("on foot after E: %s", tostring(onfootApi().isOnFoot()))
@@ -1906,6 +1908,11 @@ scenarios.foot_escape = {
     end },
   { at = 1500, done = true },
 }
+
+-- escaping on foot (copsight): sight_probe, foot_hide (footescape.lua)
+require("scripts/ModtownAutotest/footescape").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, aimFreecam = aimFreecam, modCfg = modCfg,
+})
 
 -------------------------------------------------------------------------------
 -- chaos: a long random play session with real keys, to find crashes, hangs

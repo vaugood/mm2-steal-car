@@ -59,10 +59,13 @@ return {
   dispatchRange = 1500,   -- m; nobody in alertRange chasing a player who sits still: send the nearest cop this close
   escapeDistance = 120,   -- m; no chasing cop this close...
   escapeTime = 10.0,      -- s ...for this long while you're on the move (sitting still doesn't count) and you've lost them
+                          --   (in a car; on foot with copSight, below, they have to lose sight of you instead)
   bustDistance = 15.0,    -- m between car centres; a cop this close (cops on a stopped car settle ~12.5 m off)...
   bustSpeed = 2.0,        -- m/s (4.5 mph) ...while you're slower than this, or not driving (no throttle/reverse: being shoved
                           --       along by the cops doesn't count), or on foot...
   bustTime = 2.0,         -- s ...for this long: busted
+  bustDistanceFoot = 10.0, -- m; on foot, a cop this close instead (they stop ~6 m from you; 15 m caught you
+                           --    while you ran through a gap a car can't follow)
   copStallTime = 6.0,     -- s a chasing cop may go without getting 10 m closer to a still player before it's re-sent
   copCooldown = 20.0,     -- s cops ignore you after you're busted or escape
   starEvery = 40.0,       -- s of chase before the wanted level goes up a star
@@ -75,6 +78,25 @@ return {
   copBrakeFrom = 40.0,    -- m/s; no cap while the curve allows more than this (far off)
   copStopDistance = 10.0, -- m between car centres where a cop stops by your car (< bustDistance)
   copStopDistanceFoot = 6.0, -- m from you on foot (car centre; its bumper is ~2.4 m nearer)
+  -- on foot, cops have to see you (copsight.lua; needs the modtown hook):
+  -- they drive to where they last saw you, search around it, and lose you
+  -- after a while. Off: the in-car rule above (escapeDistance/escapeTime).
+  copSight = true,
+  sightRange = 90.0,      -- m; a cop sees you this far with a clear line to you...
+  sightRangeOffRoad = 35.0, -- m ...or this far when you're off the road network (park, alley, plaza)
+  sightOffRoadDistance = 15.0, -- m from the nearest traffic lane: "off the road network"
+  sightAlways = 12.0,     -- m; this close they see you whatever is in the way
+  sightInterval = 0.25,   -- s between one cop's sight checks
+  sightProbeStep = 10.0,  -- m; the sight line is probed in pieces this long (long probes can
+                          --    overflow the city collision, docs/lua-api-notes.md)
+  sightEyeHeight = 1.3,   -- m above the cop car's centre the line starts
+  sightTargetHeight = 1.4, -- m above your feet it ends
+  sightSearchRadius = 25.0, -- m; a cop this close to the last known position is searching...
+  sightSearchReach = 120.0, -- m ...or this close and not getting 5 m closer for
+  sightSearchStall = 5.0,   -- s this long (the roads don't go nearer)
+  sightSearchSpread = 60.0, -- m; searching cops drive to points this far around it
+  sightSearchHop = 8.0,   -- s before a searching cop picks another point
+  sightLoseTime = 10.0,   -- s unseen after the search started: you've lost them
   -- blocking (copblock.lua): in a slow car, one chasing cop drives round and
   -- stops in front of it, so you can't just drive straight off
   copsBlock = true,
