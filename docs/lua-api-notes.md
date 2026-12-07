@@ -766,7 +766,7 @@ What `copsight.lua` uses, checked with `sight_probe` and `foot_hide`:
     `foot_teleport` (sf, the hook's snap, i.e. before the fix or
     `_hooksnap`): `placePed` there from the open road (`far`) crashed 4
     of 4 (and `sight_probe` 3 of 3 last round); moving the *car* there
-    and getting out with E (`car`, no ped teleport) 2 of 2;
+    and getting out with E (`car`, no ped teleport) 3 of 3;
     `ped:SetPosition` straight from the test (`raw`) 1 of 1; placing the
     ped 40 m south of it, at the city's edge (z 1080), crashed too; 10 m
     along the open road (`short`) never. A single 1600 m vertical
@@ -783,8 +783,11 @@ What `copsight.lua` uses, checked with `sight_probe` and `foot_hide`:
     height where there's no ground, as the hook did), after every walk
     step and wherever it placed the ped (getting out, respawn, dives,
     pushes out of cars, landing a jump). With it, at the apron: `far` 3
-    of 3, `car` and `raw` passed, the ped standing on the apron in the
-    shots; `sight_probe` (default and `nofan`, which crashed) passes. On the
+    of 3, `car` 3 of 3, `raw` 1 of 1 passed, the ped standing on the
+    apron in the shots; `sight_probe` (default and `nofan`, which
+    crashed) passes. Stairs and kerbs work as before (`foot_hide` sf
+    climbs the stairs to the raised lot; `onfoot_jump` lands -0.07 m from
+    take-off height, as before). On the
     stock hook (no `SnapToGround`) nothing can be done from Lua: the
     hook's walk calls the bad snap itself.
   - The real fix belongs in the hook (`segment.Set(start, end, 0,
