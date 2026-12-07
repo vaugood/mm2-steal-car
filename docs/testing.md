@@ -55,7 +55,7 @@ and `run-batch.ps1` then reports **FAIL** with that line as the detail
 `RESULT` lines are measurements to read, not verdicts, so still read the
 log. Scenarios with verdicts so far: `traffic_yield`, `onfoot_parked`,
 `wanted_busted`, `wanted_escape`, `cops_box`, `foot_bust`, `foot_escape`,
-`e_hammer`,
+`e_hammer`, `cam_gc`, `exit_speed`, `cop_hit`, `parked_hill`,
 `respawn_*` (also `never busted` / `never wasted`), `walk_into_car`
 (`RESULT BUG`), `ped_dodge`.
 Give a new check a deliberately broken mode (`to=...`) and show that it
@@ -104,7 +104,7 @@ Several take a parameter through `to=` in a batch run (e.g.
 | `onfoot_parked [to=near_own]` | real keys: steal a traffic car, the old car stays parked (screenshot of both; the stolen car is staged at the kerb ~20 m on, out of the traffic lanes), walk back, get in, drive it; the stolen car is left parked in turn. The car to steal is >= 12 m from yours and >= 9 m from other traffic, the ped stands beside it on the side away from your car; FAILs if E put you in any other car, the old car wasn't left parked or you didn't get back into it. `to=near_own` (broken on purpose) stands at your own car: must FAIL |
 | `e_hammer [to=<n>[_cam][_slow]]` | real keys: E tapped `n` times (default 30), 1.2 s apart, at your own car parked at the kerb (ped kept on the pavement side): every tap must get you out or in exactly once, then E held 2 s must toggle once. Per tap: the game's raw key (`GetKey`, `GetKeyDown`), `imgui.IsKeyPressed`, the presses the mod counted (`api.inputStats`) and why it refused; a trace of the frames on a miss. `_cam`: a free camera handed back just before each tap (as `parked_hill` does). `_slow`: 250 ms frames for 1.2 s from each tap: passes (20 of 20) with the modtown hook's key-press counter (`ioKeyboard.GetKeyPressCount`); on an older hook, without it, it FAILs (0-4 of 20 seen), see `docs/lua-api-notes.md`, "Input" |
 | `parked_probe to=<method>` | spawning an extra car from Lua (`wrapper`, `vehcar`, `+_reset`, `+_mover`), then driving into it |
-| `parked_hill [to=off]` | on the steepest road in the city (from the AI map: sf path 181, slope 0.347; london path 262, 0.330, a ramp in the Underground), real keys: get out (E), the player car's drift over 10 s; back in (E), drive off (UP); out again, steal a traffic car (E), the stand-in's drift over 10 s; drive the stolen car (UP) into it: pushed, then at rest again; get out, back into the old car (E), reverse it up the hill (DOWN: the car just left is against its front bumper). `to=off` turns `parkHold` off (control). Shots `hill_*` |
+| `parked_hill [to=off\|wrong_car]` | on the steepest road in the city (from the AI map: sf path 181, slope 0.347; london path 262, 0.330, a ramp in the Underground), real keys: get out (E), the player car's drift over 10 s; back in (E), drive off (UP); out again, steal a traffic car (E; one within 120 m with no other traffic within 9 m), the stand-in's drift over 10 s; drive the stolen car (UP) into it: pushed, then at rest again; get out, back into the old car (E), reverse it up the hill (DOWN: the car just left is against its front bumper). The last E is staged: the ped stands on the stand-in's kerb side by its rear half and taps only when the stand-in is nearer than the stolen car and all traffic is over `enterReach` + 5 m away (once a passing limo took that E). FAILs if stealing got you any other car, or the last E didn't put you back in the old car (same model, where the stand-in was). `to=off` turns `parkHold` off (control); `to=wrong_car` (broken on purpose) stands by the stolen car: must FAIL. Shots `hill_*` |
 | `hill_probe [to=m1,m2,..]` | what holds a car on that road: each method gets a fresh start, 1 s to settle, 5 s measured. Player car: `drv3`, `drv1`, `drv1_hb`, `drv3_hb`, `idle`; stand-in: `s_none`, `s_hb`, `s_brake`, `s_hb_brake`, each optionally `@<model>` and `+kick` (a 3 m/s shove downhill) |
 | `parked_menu [to=none]` | leave a car parked, end the game to the menu, quit from there (level teardown with Lua-built cars) |
 | `onfoot_hit` | get hit by a traffic car (health, knock-down), then dive with the real key |
@@ -119,11 +119,14 @@ Several take a parameter through `to=` in a batch run (e.g.
 | `ped_dodge_cops [to=off]` | 3 stars for 75 s sitting in the car (wanted again after each bust): peds in a chasing cop's path dive (`pedDodgeCops`); counts reactions and peds the game marks hit, shots `pdk<n>_*`. FAILs only if a ped got stuck |
 | `render_crash [to=nocam\|nocops\|unsafe\|nocops_unsafe]` | 90 s in the car with 3 stars (wanted again after each bust) while the free camera is aimed at a random spot within 60 m every 1.5 s (seeded, so the same spots each run), handed back to NearCam for 0.5 s in between. Must reach the end. `unsafe` aims the old way (the control) (`SetCam` with the camera still where it was) and crashes at `vglBegin+0x45` in sf: see `docs/lua-api-notes.md`, "Renderer crash". `to=nocam`: no free camera; `to=nocops`: no wanted |
 | `ped_visible` | screenshots of the third- and first-person views |
+| `cam_gc [to=unsafe]` | the on-foot camera never reads freed memory: real keys, get out (E), walk (UP) 8 s while the autotest's own `luaNode` (after every mod's `onUpdate`) runs two full `collectgarbage()` cycles each frame (a LuaIntf userdata is finalized in one cycle and freed in the next) and allocates 1024 matrices 40 m above the ped. FAILs if the camera gets over 12 m from the ped, or, back in (E), the orbit camera's own target wasn't put back. `to=unsafe`: the mod's old fresh-`Matrix34`-per-frame target (the control): must FAIL. Shots `cg_*` |
+| `exit_speed` | real keys: drive (UP) 1, 2, 3 s, let go and brake (DOWN, released under 1 m/s: idle, the car rolls on down that road at ~4.4 m/s), tapping E every 0.4 s; logs each E with the car's speed in m/s and `CarSim.Speed` (mph). FAILs if you got out above `maxExitSpeed` or were refused below it (0.3 m/s slack). Shots `es_out_*` |
 | `cam_height`, `cam_polar` | camera experiments (the free camera's 10 m floor; the orbit camera) |
 | `police_chase` | `ChaseVehicle` on the nearest cop |
 | `wanted_busted` | steal a car, sit still: the cops come and bust you. `COPS` lines each second (per chasing cop: distance, speed, `PoliceState`, `ApprehendState`, vehicle `State`); `RESULT BUSTED ...` with times, or `RESULT FAIL ESCAPED` / `NOT BUSTED in 60 s` |
 | `cops_box [to=off]` | get out (E), steal a car, sit still: cops brake along a braking curve and stop around the car (modtown hook). `COPS` lines show each cop's `cap` (speed cap) and `tgt` (chase target); shots `cop_arrived`, `cop_overhead`, `busted_moment`. FAILs unless the first cop within 10 m is under 8 m/s, the car is shoved under 3 m and you're busted. `to=off` (no braking, the game's own chase) is the control: must FAIL |
 | `foot_bust [to=off]` | get out (E), stand on a pavement 100 m+ from the car, wanted: cops drive to you (not the car), stop short and bust you; FAILs unless busted in 60 s. `to=off` (cops chase the car) must FAIL (NOT BUSTED) |
+| `cop_hit` | get out (E), stand in the road, wanted, cops' braking and busts off, damage 1 per m/s; when a cop within 60 m drives over 8 m/s the ped steps into its path (chasing cops otherwise stop ~5 m short). Logs health lost against that cop's speed (m/s and `CarSim.Speed`) the frame before; FAILs if not hit in 60 s or off by over 30 %. 0.97-1.00 per m/s in 3 runs (sf, London); the old mph read would have been ~2.25. Shot `cop_hit` |
 | `foot_escape` | on foot and wanted: standing still doesn't lose them (escape distance 0), running (real UP + SPACE) does |
 | `wanted_escape` | sitting still doesn't lose the cops (even with no escape distance), driving away (real UP) does; then their cool-down |
 | `respawn_busted` | get out (E), steal a car, sit still until busted; then the respawn (on foot, health, wanted 0, own car at the kerb), walk to the car, get in (E) and drive (UP); shots `busted`, `respawned`, `driving` |
@@ -136,7 +139,12 @@ Several take a parameter through `to=` in a batch run (e.g.
 
 Steps are `{ at = frame, run = fn }`, `{ from = f1, to = f2, each = fn }`
 (every frame, also given the frame number) and a final
-`{ at = frame, done = true }`; `T.quit()` ends a run early.
+`{ at = frame, done = true }`; `T.quit()` ends a run early. Steps run in
+the autotest's `onUpdate`, which comes before the mod's (mods update in
+name order). A scenario with `node = true` also gets a `luaNode` added to
+the game after mm2hook's Lua node: whatever it puts in `T.nodeTick` runs
+there, after every mod's `onUpdate` (`cam_gc`). Car speeds: use
+`T.carSpeed([car])` (m/s); `vehCarSim.Speed` is mph.
 
 ### Real keys and screenshots
 
