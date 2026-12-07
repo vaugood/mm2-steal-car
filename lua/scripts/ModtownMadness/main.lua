@@ -179,11 +179,37 @@ end
 -- camera can't be used: it never goes lower than 10 m above the ground.)
 local CAM_SETTINGS = { "Height", "Distance", "Incline", "Azimuth", "AzimuthLock" }
 
+-- The camera keeps a *pointer* to its target (camAppCS::Target is a
+-- Matrix34*, bound with addVariableRef): `cam.Target = Matrix34(...)` points
+-- it into that Lua userdata, which is freed once Lua collects it, and the
+-- camera reads freed memory from then on. So the camera gets one matrix the
+-- mod owns for good (camTarget, never released), moved in place.
+local camTarget = nil
+local savedTarget = nil     -- the orbit camera's own target, put back on exit
+local unsafeCamTarget = false -- tests only: the old way, a fresh matrix each frame
+
+local function aimCamera(cam, pos)
+  if unsafeCamTarget then
+    cam.Target = Matrix34(1, 0, 0, 0, 1, 0, 0, 0, 1, pos.x, pos.y, pos.z)
+    return
+  end
+  if camTarget == nil then
+    camTarget = Matrix34()  -- identity
+    table.insert(keepAlive, camTarget)
+  end
+  camTarget.m30, camTarget.m31, camTarget.m32 = pos.x, pos.y, pos.z
+  cam.Target = camTarget  -- the same pointer every frame (cheap; survives a reset)
+end
+
 local function useOnFootCamera()
   local cam = Player.XCam
   if savedCamera == nil then
     savedCamera = {}
     for _, k in ipairs(CAM_SETTINGS) do savedCamera[k] = cam[k] end
+  end
+  if savedTarget == nil then
+    local ok, t = pcall(function() return cam.Target end)
+    savedTarget = (ok and t) or false
   end
   cam.AzimuthLock = true
   Player.CamView:SetCam(cam)
@@ -194,6 +220,7 @@ local function restoreCamera()
   if savedCamera then
     for _, k in ipairs(CAM_SETTINGS) do cam[k] = savedCamera[k] end
   end
+  if savedTarget then pcall(function() cam.Target = savedTarget end) end
   Player.CamView:SetCam(Player.NearCam)
 end
 
@@ -224,7 +251,7 @@ local function updateCamera()
     local hit = PHYS:Collide(target, target + v(0, height, 0) - fwd * dist)
     if hit then dist = dist * math.max(0.1, hit.NormalizedDistance - 0.05) end
   end
-  cam.Target = Matrix34(1, 0, 0, 0, 1, 0, 0, 0, 1, target.x, target.y, target.z)
+  aimCamera(cam, target)
   cam.Azimuth = heading + math.pi  -- behind us
   cam.Distance, cam.Height, cam.Incline = dist, height, incline
 end
@@ -298,6 +325,19 @@ end
 
 local function dot(a, b) return a.x * b.x + a.y * b.y + a.z * b.z end
 
+-- A vehCar's speed in m/s, from its physics velocity. (vehCarSim.Speed in
+-- Lua is mph: the hook binds GetSpeedMPH.)
+local function carSpeed(car)
+  local vel = car:GetICS().Velocity
+  return math.sqrt(dot(vel, vel))
+end
+
+-- The same along the car's facing (-Z in its matrix `m`), m/s; negative
+-- while it backs up.
+local function carForwardSpeed(car, m)
+  return -dot(car:GetICS().Velocity, m:GetRow(2))
+end
+
 -- Calls fn(key, matrix, speed, front, back, side) for each car near `pos`
 -- (traffic and police). speed is m/s along the car's facing (-Z);
 -- front/back/side are the car's half-sizes.
@@ -317,7 +357,7 @@ local function forEachCarNear(pos, radius, fn)
     local car = cop and cop.Car
     if car ~= nil then
       local m = car.Instance:GetMatrix()
-      if m:GetRow(3):Dist(pos) < radius then fn("police #" .. i, m, car.CarSim.Speed, 2.4, 2.4, 1.0) end
+      if m:GetRow(3):Dist(pos) < radius then fn("police #" .. i, m, carForwardSpeed(car, m), 2.4, 2.4, 1.0) end
     end
   end
 end
@@ -757,7 +797,7 @@ end
 -- they're on it, so the car's speed alone says nothing about the player.
 local function playerStill()
   if onFoot then return moving == nil end
-  if math.abs(Player.Car.CarSim.Speed) < cfg.bustSpeed then return true end
+  if carSpeed(Player.Car) < cfg.bustSpeed then return true end
   local inp = readInput()
   return (inp.throttle or 0) < 0.1 and (inp.brake or 0) < 0.1
 end
@@ -895,8 +935,10 @@ end
 -------------------------------------------------------------------------------
 local function exitCar()
   if onFoot then return false end
-  if Player.Car.CarSim.Speed > cfg.maxExitSpeed then
-    log("car moving too fast to get out (%.1f m/s)", Player.Car.CarSim.Speed)
+  local speed = carSpeed(Player.Car)
+  if speed > cfg.maxExitSpeed then
+    log("car moving too fast to get out (%.1f m/s)", speed)
+    eStats.tooFast = speed  -- tests: the last refusal's speed
     return false
   end
   local mtx = Player.Car.Instance:GetMatrix()
@@ -1372,7 +1414,7 @@ local function onUpdate()
 end
 
 local function onStateBegin()
-  onFoot, ped, pedName, moving, savedCamera, lastClock = false, nil, nil, nil, nil, nil
+  onFoot, ped, pedName, moving, savedCamera, savedTarget, lastClock = false, nil, nil, nil, nil, nil, nil
   pedCache, air = {}, nil
   virtualInput = nil
   keyHeld, keyCount, keyPress = {}, {}, {}
@@ -1448,6 +1490,11 @@ M.api = {
   respawnSpotFor = function(kind, here) return pickRespawnSpot(kind, here) end,
   -- tests: E presses seen { presses, handled, ignored = { [why] = n } }
   inputStats = function() return eStats end,
+  -- tests: the matrix the on-foot camera orbits, and the camera's own
+  -- target saved for when you get back in
+  cameraTargets = function() return camTarget, savedTarget end,
+  -- tests: the old way (a fresh Lua matrix every frame), to show the bug
+  setUnsafeCameraTarget = function(on) unsafeCamTarget = on end,
 }
 
 M.onUpdate = onUpdate

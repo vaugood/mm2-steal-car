@@ -90,8 +90,13 @@ a person.
 
 Working:
 
-- Get out anywhere with E (car is parked with `SetDrivable`), walk/run with
-  the driving controls, stop at walls, as a random stock pedestrian.
+- Get out anywhere with E once the car is below `maxExitSpeed` (3 m/s,
+  about 7 mph; `exit_speed`: refused at 3.6 m/s and up, out at 1.1-2.8;
+  until 2026-12-06 the check read mph, so it was really 1.3 m/s). The car
+  is parked with `SetDrivable`; walk/run with the driving controls, stop at
+  walls, as a random stock pedestrian. The on-foot camera orbits a matrix
+  the mod keeps for good (it used to hand the camera a fresh Lua matrix
+  every frame, which Lua could free under it: `cam_gc`).
 - Cars are solid on foot: your own car, the cars you left, and traffic or
   police slower than 3 m/s block you (you stop against the body, or slide
   along it when walking in at an angle); jumps and dives stop at them too.
@@ -110,7 +115,9 @@ Working:
   wheels: on SF's steepest road (slope 0.35) they stay within a few cm for
   10 s and can still be shoved by a car (`parked_hill`).
 - Getting hit by traffic or police cars: knocked down along the car's path,
-  health lost by speed, "WASTED" at zero.
+  health lost by speed (4 per m/s), "WASTED" at zero. (Police hits read
+  the cop's speed in mph until 2026-12-06: 2.24x too hard, and a cop
+  counted as "fast" from 1.3 m/s.)
 - Dive left/right (Left Ctrl, steer right for right) with the stock dives.
 - Jump (Left Shift): about 0.8 m high; a running jump carries about 5 m.
   Uses the stock "brace" pose (there's no jump animation).
