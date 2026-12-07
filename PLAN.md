@@ -161,14 +161,33 @@ Working:
   still where they search still gets you busted; on foot the bust
   distance is 10 m (15 m caught you mid-sprint through a gap). In a car
   nothing changed. `foot_bust` still busts you on the open road (7.3 s
-  after the wanted level, spotted at 64 m). `foot_hide` (run from a road
-  into a place off it): lost them 22.9-28.2 s after the wanted level in
-  London (4 of 4 runs, the south-west park), 48.6-69.2 s in sf (2 of 2,
-  a raised lot at (-527, 900)). Weak so far: in all of those the
-  chasing cop never actually saw the ped (it was held up off the road or
-  behind buildings), and the controls (`to=road`: run along the pavement
-  and stand there) ended STILL WANTED after 100 s, not busted, for the
-  same reason. See "Not yet".
+  after the wanted level, spotted at 64 m).
+  Cops get where they're sent (foot-chase branch, `sightRoute*` /
+  `sightReroute*`): a cop more than 60 m from its target drives to the
+  road point nearest it (the route's last leg runs straight at the point,
+  and from far off that took cops off the road, where they wedged for the
+  rest of the run); one that gets no closer for 5 s while staying within
+  15 m of one spot (or for 20 s anyway) is re-routed to the road point
+  nearest its target, then to road points around it, up to 3 times; one
+  wedged even on the way to a road point is re-sent once and then dropped
+  from the chase so another comes. A cop that sees you is left where it
+  is. Searching cops drive to road points around the last known position,
+  preferring ones that can see it. `foot_seen_lost` (seen first, then run
+  into a passage): sf (under the elevated freeway, place #11): seen at
+  53-70 m, out of sight 0.5-0.6 s into the run (the line blocked a few
+  metres in front of the ped), lost them 17.5-21.1 s after the wanted
+  level (4 of 4); the control (stand where you were seen) BUSTED. London:
+  not yet (0 of 5): its open places are drivable, and the cop that saw
+  you drives in after you and busts you (place #9), or follows until out
+  of range and then finds you again where it lost you (place #7); the
+  control BUSTED. `foot_hide` (the old runs, re-checked): sf now ends
+  BUSTED (the cop that wedged short of the raised lot now gets there and
+  sees you: the lot never hid you), its control BUSTED (was STILL WANTED);
+  London still LOST THEM with no sighting, and its control still STILL
+  WANTED: the control's ped stands on a lawn strip behind a building
+  corner that can't be seen from the road (with re-routing off, a cop
+  passed within 25 m without seeing it and the control even "lost" them),
+  so it isn't a fair control.
 - Cops block your way out (`copblock.lua`, config `copsBlock`,
   `copBlock*`; modtown hook, Lua only): while your car is slow, one
   chasing cop (the one nearest the spot, not one already close behind you)
@@ -249,14 +268,15 @@ Not yet:
   or peds), no sound/noise, no search pattern beyond random points around
   the last known position; the HUD shows a short message, no radar or
   stars-flashing. A probe check for "a car can't follow" isn't reliable
-  (see `docs/lua-api-notes.md`). Cops sent to a point off the road drive
-  at it and can get stuck behind buildings or on ledges for a minute or
-  more; while stuck they don't see you, so near such pockets you can
-  stand in view and neither get busted nor lose them (`foot_hide
-  to=road`). Needs: re-routing a cop that makes no progress towards its
-  target (as `copStallTime` does for a still player), and a scenario
-  where a cop sees you first and then loses you (none of the runs so far
-  had a sighting before the escape).
+  (see `docs/lua-api-notes.md`). Re-routing (above) keeps most cops on
+  the roads, but a cop can still wedge itself (backing up into the same
+  wall) and get dropped only after ~10-15 s; cops parked by your own car
+  get stuck behind it (the route ignores the player's car). Only one
+  passage per city in `foot_seen_lost`, and none that works in London
+  yet; `foot_hide`'s sf place and London control need replacing (see
+  above). Staying where they last saw you never loses them (by design),
+  so a player has to keep moving after breaking sight; nothing tells the
+  player that.
 - Blocking: one blocker only, it stops in line (not turned across the
   lane: the hook's route ends facing from the cop to the point), and a
   strong car can still shove it aside. It isn't used on foot. Ideas: a

@@ -820,7 +820,38 @@ What `copsight.lua` uses, checked with `sight_probe` and `foot_hide`:
   the ped stopped at too (`foot_hide to=alt1..3`: `RESULT FAIL stuck`),
   while the cop drove round. What did hold a cop up in sf: the raised
   lot at (-527, 900) reached by stairs from (-517, 949); the chasing cop
-  stopped ~40 m off the road, ~60 m short, and stayed there.
+  stopped ~40 m off the road, ~60 m short, and stayed there. (That was the
+  cop being wedged off the road on its way to the ped, see "Why chasing
+  cops get stuck" below, not the lot holding it up: it had never seen the
+  ped. With re-routing on (foot-chase branch) the cop gets to the lot,
+  sees the ped and busts it: the lot never hid you.)
+- **Why chasing cops get stuck (foot-chase branch, per-cop `HIDE` lines
+  with the vehicle state and where each sight line hit).** The route to a
+  `SetChaseTarget` point follows the road network to somewhere near it and
+  then runs straight at the point, so from far off it cuts across whatever
+  is in between: in sf a cop sent to a point 5-7 m from a lane (by the
+  stairs at (-517, 949), and at (-1269, 582)) left the road 130-160 m out,
+  drove down off it and stayed wedged there for the rest of the run, 20-40
+  m from any lane, backing up (vehicle state 2) and driving into the same
+  wall. Re-sending such a cop (CancelPursuit + a fresh ChaseVehicle) did
+  not free it (3 re-sends, same spot). What does work: while a cop is over
+  `sightRouteNear` (60 m) from its target, send it to the road point
+  nearest the target instead (counting a height difference 3x, so not the
+  road on the level above or below); after that change the same sf spots
+  had the cop on the road and seeing the ped within 2-30 s. A cop wedged
+  even so is dropped from the chase after one re-send (cool-down), so
+  another one is recruited.
+- **A cop behind your parked car is stuck too.** The route ignores the
+  player's car ("avoid players" off) and so does the stuck cop: in
+  `foot_hide city=london` the car is staged on the outer lane ~29 m from
+  the ped, and the first cop sat pressed against it ~50 m from the ped for
+  10-40 s, round a bend, its sight line blocked 2-4 m from its eye by the
+  building on the inside of the curve (hit normal horizontal). Earlier
+  logs read that as a cop stuck "in a pocket".
+- **Sight lines over a crest hit the ground**: in sf a cop 25-40 m away on
+  the road above the ped's spot had its line end in the road surface 9-16
+  m out (hit normal y = 1.0, 1.3-2.2 m below its eye). Correct by the
+  probe; just worth knowing when a close cop "doesn't see" you.
 - **Some places can't be reached by the cops' routes**: sf's park at
   (-1287, 1000) is entered from a road by the map's west edge (-1446,
   1033); cops sent there (`SetChaseTarget`) drove away, 349 -> 626 m, and
