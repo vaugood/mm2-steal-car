@@ -345,6 +345,17 @@ Limits found in the C++ source:
 - **HUD text:** `Player.HUD:SetMessage(text, seconds, 0)` shows a message in
   the game's own HUD style. ImGui windows (`onRenderUi`,
   `onRenderPersistentUi`) only draw while the F10 overlay is open.
+  **The HUD has a second message line** (wanted-stars branch, from the
+  disassembly): `SetMessage` (0x42E1F0) writes text node +0x808, stores the
+  duration at +0xA18 and calls `SetMessage2` (0x42E240) with an empty
+  string, so it blanks the second line (text node +0x85C); `mmHUD::Update`
+  (0x42DBC0) counts +0xA18 down and, when it runs out, blanks both lines.
+  `Player.HUD:SetMessage2(text)` sets the second line with no timer of its
+  own: alone it stays up indefinitely; after any `SetMessage` it's gone.
+  The mod keeps the wanted stars there (`WANTED **---`, re-set after each
+  message and every 0.5 s). It draws centred below the first line, in the
+  same yellow font (screenshots `stars_*`, `cops_*`); plain ASCII only
+  (the text is ANSI, `*` and `-` render fine).
 - **Police:** `AIMAP.NumPolice` (19 in San Francisco Cruise) and
   `AIMAP:Police(i)` (`aiPoliceOfficer`: `.Car`, `.InPursuit`,
   `.ChasePlayers`). `cop:ChaseVehicle(Player.Car)` + `cop:StartSiren()` sends
@@ -359,6 +370,32 @@ Limits found in the C++ source:
   `aiPoliceOfficer::StartSiren` reads the target car (offset 0x9774) and
   crashes on nil: seen in London, reproduced by `wanted_many to=unsafe`.
   Only call it after `ChaseVehicle` returned true. `StopSiren` is safe.
+- **More cops than `MaximumCopsLimit` (wanted-stars branch).** The limit
+  is `aiPoliceForce::s_MaxCops`, read from mm2hook.ini once at install
+  (hook `bugfix_handlers.cpp`) and not reachable from Lua; the police force
+  (`aiPoliceForce.cpp`, the hook's own) refuses a 4th cop *per perp car*
+  but keeps up to 16 perps. A cop with a `SetChaseTarget` point drives to
+  that point whatever car it follows (the hook's `Update` measures
+  `FollowDistance` and `ChaseRange` against the point, forces FollowPerp).
+  So a "backup" cop is registered on the car of a cop already chasing the
+  player (`cop:ChaseVehicle(otherCop.Car)`, accepted: a new perp) and
+  given the player's position every frame. `stars_cops` (sf): 6 chasing at
+  5 stars (3 on the player's car, 3 backup on cop #0's car), `NumPerps` 2,
+  `GetNumChasers(Player.Car)` 3; a backup cop drove 430 m in and stopped
+  10 m off, braked like the others. If its target lapses it follows that
+  cop's car (which chases you anyway). Not seen to matter to the game that
+  the "perp" is a police car (`IsPerpBreakingTheLaw` only checks players
+  and opponents).
+- **Right after `Player:ReInit` the new car's `Instance:GetMatrix()` is
+  still at the origin** (only the ICS was set): a crime position read from
+  it came out as (0, 0). Use the matrix you placed it with, or the ICS.
+- **Cops shove a car that isn't being driven**: the box-in braking applied
+  only while the car was under `copBrakeBelow` (8 m/s); a car a cop
+  pushes is faster than that without the player doing anything, so the cop
+  was let off its cap and pushed the car at 25-35 m/s for 30 s
+  (`stars_climb`, after a ram, keys released). The cap now also applies
+  while the player presses neither throttle nor reverse (blocking still
+  goes by the speed alone).
 - **Cops give up beyond `cop.ChaseRange`** (250 m in the stock cities):
   a cop sent after a car farther away drops the chase the next frame.
   Widen `ChaseRange` while it chases you (restore it afterwards), and

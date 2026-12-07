@@ -126,7 +126,27 @@ Working:
 - Both need the modtown mm2hook build: `tools/build-mm2hook.ps1 -Install`
   (NuHook source plus `mm2hook/modtown.patch`; VS2022 Build Tools). On the
   stock hook they switch off and everything else still works.
-- Wanted level: stealing a car gives a star; cops in range are sent after
+- Wanted stars (wanted-stars branch; `wantedStars`, `crimes`, `starHeat`,
+  `starCops`, `escapeScale`, `bustTimeScale`, `copRamFrom` in
+  `config.lua`; `wantedStars = false` gives back the old level below).
+  Crimes go through `crime(kind, pos)` / `api.crime`: stealing a car
+  (`car_steal`, heat 10), `carjack` (20, for the carjack branch), hitting a
+  pedestrian with your car (`ped_hit`, 20: a ped within 10 m the game
+  marks hit), crashing into traffic at 8 m/s+ (`traffic_hit`, 6), ramming
+  a cop car at 4 m/s+ (`cop_ram`, 30). They count only when a cop sees
+  them (within 80 m with a clear sight line, or 15 m), except `cop_ram`
+  (always); car crimes only while you drive (throttle/reverse within 1 s).
+  Heat 10/30/60/100/150 gives 1-5 stars, shown on the HUD's second message
+  line ("WANTED **---"). Stars don't go down while you're chased; losing
+  the cops or a bust clears them; a long chase still adds a star every 40
+  s, up to 3. Per star (1..5): cops chasing at once 3/3/4/5/6 (past the
+  hook's 3 as "backup", see `docs/lua-api-notes.md`), alert range
+  250/450/800/1000/1200 m, escape time/distance and on-foot lose-time x1,
+  1.25, 1.5, 2, 2.5 (10 s/120 m at 1 star), bust time x1, 1, 0.85, 0.75,
+  0.6; from 4 stars cops chasing your car don't box in or block: they ram
+  (capped at 20 m/s within 80 m). 1 star is the old behaviour. Results:
+  see "Wanted stars" below.
+- Wanted level (before stars): stealing a car gives a star; cops in range are sent after
   you with the game's police AI; more stars over a long chase. Lose them
   (no cop within 120 m for 10 s while you keep moving; sitting still
   doesn't lose them) or get busted (a cop within 15 m for 2 s while you're
