@@ -347,6 +347,44 @@ Not yet:
   models). No door animation (the stock models have none).
 - Traffic car handling is a first pass (scaled from one sports car).
 
+### Wanted stars
+
+Results (2026-12-07, sf + London, test bed with the modtown hook):
+
+- `stars_climb`: 0->1 `car_steal` (a cop 16-22 m off with a clear line),
+  1->2 and 2->3 `cop_ram` (real UP into a stopped cop at 5.5-7.7 m/s,
+  damage +2200-2750), 3 stars in 13-17 s. In London the test first moves
+  the car 30 m behind the nearest cop (none near the start road); there
+  the third star once came from a `ped_hit` (a ped within 3 m of a cop,
+  while backing off: not proven it was our car that hit it). Control
+  `to=off` (old wanted level) stays at 1 star.
+- `stars_unseen`: stealing 300 m+ from every cop gives no star (sf,
+  London); controls `to=seen` (sf, London) and `to=nowitness` get 1.
+- `stars_escape`: the escape timer is 10 s at 1 star and 15 s at 3 (sf,
+  London); control `to=flat` 10/10. Measured with no cop chasing, so it
+  checks the per-star timer, not how hard escaping is.
+- `stars_cops`: sitting in the car, most cops chasing at once 1-2 at 1 star,
+  6 at 5 stars (3 of them backup, up to 3 within 60 m); `to=nobackup`
+  stops at 3. Before the ram cap a cop hit the stopped car at 45 m/s
+  (damage +15366, shoved 10.6 m); with it: damage +0, shoved 0-3 m.
+- `carjack_cop`/`carjack_nocop` go through the real `crime()` now
+  (seen at 12 m / unseen at 203 m); `carjack_light` sf was seen by a cop
+  73 m off with a clear line (the old stub's 60 m would have missed it).
+
+Open:
+- `ped_hit` and `traffic_hit` have no verdict scenario; `ped_hit` counts
+  any ped the game marks hit within 10 m while you drive, so a cop's hit
+  next to you can count as yours.
+- Stock speeding pursuits (the game's own cops chasing a fast car) aren't
+  a crime; a long chase still adds stars (up to 3).
+- Ramming at 4-5 stars is capped at 20 m/s near a slow car, so cops now
+  barely push a stopped car; whether 4-5 stars feel aggressive on the
+  move is untested.
+- Backup cops are steered to you from wherever they are and take odd
+  routes from far away.
+- The tests steal with `api.enterCar()` (instant takeover), not the
+  carjack's real E.
+
 After the first release, keep iterating on any area above, or add new ones
 (combat-free interactions, more actions, mission ideas, multiplayer
 considerations).
