@@ -745,15 +745,15 @@ end
 local steerDt = 1 / 60
 local function steerCops(chasers, here)
   if #chasers == 0 or not hasCopHook(chasers[1].cop) then return end
-  local carSpeed = math.abs(Player.Car.CarSim.Speed) * MPH
-  local slow = onFoot or carSpeed < cfg.copBrakeBelow
+  local speed = carSpeed(Player.Car)
+  local slow = onFoot or speed < cfg.copBrakeBelow
   local stop = onFoot and cfg.copStopDistanceFoot or cfg.copStopDistance
   -- in a slow car, one of them drives round and stops in front of it
   -- (copblock.lua); it steers that one itself
   local blocking = nil
   -- (a blocker holding its spot keeps holding while you drive into it)
   if cfg.copsBlock and cfg.copsBrake and not onFoot
-     and (slow or (copblock.holding() and carSpeed < cfg.copBlockHoldBelow)) then
+     and (slow or (copblock.holding() and speed < cfg.copBlockHoldBelow)) then
     blocking = copblock.steer(chasers, Player.Car, steerDt)
   else
     copblock.release(onFoot and "on foot" or "not slow")
