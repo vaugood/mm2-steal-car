@@ -103,10 +103,29 @@ Working:
   It's a box check in Lua (`PHYS:Collide` doesn't see cars), so you can't
   stand on a car. Faster cars still knock you down.
 - Third-person and first-person views, toggled by the change-view control.
-- Get back in your car, or take over any traffic car within reach: the
+- Get back in your car, or take over a traffic car within reach (stopped or
+  slow: see carjacking below): the
   player car is rebuilt as that model in its place and paint, and the
   traffic original disappears. Needs `tools/make-traffic-tuning.ps1` run
   once (generates player tuning for 21 traffic models under `mods\`).
+- Carjacking (carjack branch; `carjack.lua`, `carjack*` in `config.lua`,
+  needs the modtown hook for the hold): E takes a traffic car only while
+  it's stopped or crawling (`carjackMaxSpeed` 2.5 m/s, its shown speed);
+  at a faster one E does nothing. You brace at the door for
+  `carjackPause` (0.6 s) while the car is held with its AI's speed cap,
+  and the driver gets out: a random stock ped and outfit at the driver's
+  door (shifted 1 m forward when you stand in the doorway), braced for
+  0.6 s, then either falls (the stock dive, half the time) or not, runs
+  12 m away from the car and you, walks 30 m and stands; it's put away
+  80 m from you. Then you're in the car, and it's a crime: wanted only if
+  a cop is within 60 m (a stub, `crime()` in main.lua, until the
+  wanted-stars branch's `api.crime` with witness checks is merged).
+  `carjack_light` (sf: a car stopped at a red light by its AI): driving
+  that car 0.65-0.7 s after the carjack started, driver within 1.0 m of
+  the door, 5 m off after 1.4 s (ran) / 3.5 s (fell); control
+  `to=nodriver` FAILs. `carjack_moving`: E beside a car at 11 m/s refused
+  (control `to=off` took it). `carjack_cop` wanted / `carjack_nocop` not.
+  `carjack = false` brings back the old instant takeover of any car.
 - The car you leave stays parked where you left it (same model and paint,
   pushable, solid to other cars) and you can get back into it with E. Up to
   `maxParkedCars` (3) stay; past that the oldest goes. Damage isn't carried
@@ -294,7 +313,13 @@ Not yet:
   jumps to its AI once 120 m from you. Its honk is silent (playing the horn
   wave from Lua froze the game). Hook bindings for
   `aiVehicleSpline::SetSpeed`/`PlayHorn` would make both real.
-- Get-in/out is instant (no transitions).
+- Get-in/out is instant (no transitions), apart from the carjack's pause.
+- Carjacking: the driver flees in a straight line (turning only at walls),
+  so it often runs down the road, not to the pavement; it doesn't react to
+  traffic or get hit. Nearby peds don't react to a carjack. The driver's
+  door side per city is a guess (London: right; not checked against the
+  models). No door animation (the stock models have none). The crime
+  check is a stub: any cop within 60 m sees it, through walls.
 - Traffic car handling is a first pass (scaled from one sports car).
 
 After the first release, keep iterating on any area above, or add new ones

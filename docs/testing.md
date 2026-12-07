@@ -57,7 +57,15 @@ log. Scenarios with verdicts so far: `traffic_yield`, `onfoot_parked`,
 `wanted_busted`, `wanted_escape`, `cops_box`, `cops_block`, `foot_bust`, `foot_escape`,
 `foot_hide`, `foot_seen_lost`, `e_hammer`, `cam_gc`, `exit_speed`, `cop_hit`, `parked_hill`,
 `respawn_*` (also `never busted` / `never wasted`), `walk_into_car`
-(`RESULT BUG`), `ped_dodge`.
+(`RESULT BUG`), `ped_dodge`, `carjack_*`.
+
+Stealing a traffic car: the real E key goes through the carjack (only a
+stopped or slow car, a pause, the driver gets out, wanted only near a cop).
+`api.enterCar()` from a scenario is the old instant takeover (any car within
+reach, always wanted), which the cop scenarios (`wanted_busted`, `cops_box`,
+`respawn_busted`, ...) rely on. Scenarios that steal with the real E
+(`onfoot_parked`, `parked_hill`) hold the target car with `SetSpeedCap(0)`
+first.
 Give a new check a deliberately broken mode (`to=...`) and show that it
 FAILs. **ERROR** means the runner itself failed (e.g. a file in the test
 bed was still in use when the run was saved); the batch goes on.
@@ -101,7 +109,7 @@ Several take a parameter through `to=` in a batch run (e.g.
 | `onfoot` | the on-foot mod via its API: exit, enter, walk, run into a wall, turn, camera toggle |
 | `onfoot_keys` | the same loop with real keys: E, walk, car stays parked, back in, drive off |
 | `onfoot_traffic` | get out, take over a passing traffic car, drive it |
-| `onfoot_parked [to=near_own]` | real keys: steal a traffic car, the old car stays parked (screenshot of both; the stolen car is staged at the kerb ~20 m on, out of the traffic lanes), walk back, get in, drive it; the stolen car is left parked in turn. The car to steal is >= 12 m from yours and >= 9 m from other traffic, the ped stands beside it on the side away from your car; FAILs if E put you in any other car, the old car wasn't left parked or you didn't get back into it. `to=near_own` (broken on purpose) stands at your own car: must FAIL |
+| `onfoot_parked [to=near_own]` | real keys: steal a traffic car, the old car stays parked (screenshot of both; the stolen car is staged at the kerb ~20 m on, out of the traffic lanes), walk back, get in, drive it; the stolen car is left parked in turn. The car to steal is >= 12 m from yours and >= 9 m from other traffic, held still by the test (`SetSpeedCap(0)`: only a slow car can be carjacked), the ped stands beside it on the side away from your car; FAILs if E put you in any other car, the old car wasn't left parked or you didn't get back into it. `to=near_own` (broken on purpose) stands at your own car: must FAIL |
 | `e_hammer [to=<n>[_cam][_slow]]` | real keys: E tapped `n` times (default 30), 1.2 s apart, at your own car parked at the kerb (ped kept on the pavement side): every tap must get you out or in exactly once, then E held 2 s must toggle once. Per tap: the game's raw key (`GetKey`, `GetKeyDown`), `imgui.IsKeyPressed`, the presses the mod counted (`api.inputStats`) and why it refused; a trace of the frames on a miss. `_cam`: a free camera handed back just before each tap (as `parked_hill` does). `_slow`: 250 ms frames for 1.2 s from each tap: passes (20 of 20) with the modtown hook's key-press counter (`ioKeyboard.GetKeyPressCount`); on an older hook, without it, it FAILs (0-4 of 20 seen), see `docs/lua-api-notes.md`, "Input" |
 | `parked_probe to=<method>` | spawning an extra car from Lua (`wrapper`, `vehcar`, `+_reset`, `+_mover`), then driving into it |
 | `parked_hill [to=off\|wrong_car]` | on the steepest road in the city (from the AI map: sf path 181, slope 0.347; london path 262, 0.330, a ramp in the Underground), real keys: get out (E), the player car's drift over 10 s; back in (E), drive off (UP); out again, steal a traffic car (E; one within 120 m with no other traffic within 9 m), the stand-in's drift over 10 s; drive the stolen car (UP) into it: pushed, then at rest again; get out, back into the old car (E), reverse it up the hill (DOWN: the car just left is against its front bumper). The last E is staged: the ped stands on the stand-in's kerb side by its rear half and taps only when the stand-in is nearer than the stolen car and all traffic is over `enterReach` + 5 m away (once a passing limo took that E). FAILs if stealing got you any other car, or the last E didn't put you back in the old car (same model, where the stand-in was). `to=off` turns `parkHold` off (control); `to=wrong_car` (broken on purpose) stands by the stolen car: must FAIL. Shots `hill_*` |
@@ -140,6 +148,9 @@ Several take a parameter through `to=` in a batch run (e.g.
 | `respawn_probe` | logs the AI map (intersections, paths, sidewalks) for picking respawn spots |
 | `chaos [city=..] to=<minutes>` | soak test: random play with real keys (drive, get out, walk, jump, dive, steal, stand in traffic, wanted); logs `CHECK FAIL <rule>` when an always-true rule breaks; give run-batch a `-TimeoutSec` above the length |
 | `walk_into_car [to=own\|slide\|parked\|traffic][_off]` | real keys: get out (E), walk (UP) into your own car (`slide`: at 25 degrees), a stand-in left behind, or a traffic car stopped for you; RESULT lines: never inside its box, stopped against it (or slid along), E gets in from there. `_off` is the control (cars not solid: you walk through). Shots `before_walk`, `mid_walk`, `against_car`, `behind_ped`, `got_in` |
+| `carjack_light [to=fall\|run\|held\|nodriver]` | real keys: get out (E), find a traffic car its own AI has stopped for 1 s+ (lights, a jam) with a clear walk to its driver's door (after 25 s, or `to=held`: one held with `SetSpeedCap(0)` by the test), stand 3.5 m out from the door, walk to it (UP), tap E. FAILs unless you drive THAT car (where it stood), a driver ped is within 1.5 m of the door in the first 1 s of the carjack, and it gets 5 m+ from the door within 8 s. `fall`/`run` force the driver's fall. `to=nodriver` (`carjackDriver` off) is the control for the driver check: must FAIL. Then drives off 1.5 s (UP). Shots `cj_before`, `cj_jack`, `cj_driver_out`, `cj_in_car`, `cj_after`, `cj_after2` (from above), `cj_drive` |
+| `carjack_cop` / `carjack_nocop` | the same with a car within 50 m of a cop (held there by the test with `SetSpeedCap(0)`; the car too after 6 s without an AI-stopped one) / with no cop within 150 m. FAIL unless wanted (the highest level seen after the carjack: the held cop busts you ~2 s later) / not wanted. They're each other's control. The crime check is the stub in main.lua (`crime`, `crimeWitnessRange`) |
+| `carjack_moving [to=off]` | real keys: get out (E), stand 1 m beside a traffic car doing 9 m/s+ (re-placed every frame), tap E: FAILs if you got it (or any car), or if the E wasn't seen. `to=off` (`carjack` off: the old instant takeover) is the control: must FAIL |
 | `play` | turn-based play driven by `tools\play.ps1` (below) |
 | `wanted_many city=london [to=unsafe]` | 3 stars with more cops in range than the limit: nearest cops recruited, no churn, no crash (`to=unsafe` reproduces the `StartSiren` crash) |
 
