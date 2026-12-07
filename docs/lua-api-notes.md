@@ -823,7 +823,8 @@ What `copsight.lua` uses, checked with `sight_probe` and `foot_hide`:
   stopped ~40 m off the road, ~60 m short, and stayed there. (That was the
   cop being wedged off the road on its way to the ped, see "Why chasing
   cops get stuck" below, not the lot holding it up: it had never seen the
-  ped, and with targets snapped to the road it isn't held up there.)
+  ped. With re-routing on (foot-chase branch) the cop gets to the lot,
+  sees the ped and busts it: the lot never hid you.)
 - **Why chasing cops get stuck (foot-chase branch, per-cop `HIDE` lines
   with the vehicle state and where each sight line hit).** The route to a
   `SetChaseTarget` point follows the road network to somewhere near it and
