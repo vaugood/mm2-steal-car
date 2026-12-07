@@ -432,7 +432,7 @@ Results (2026-12-07, cop-steal branch, test bed with the modtown hook):
   `copsteal_moving to=fast` FAIL as they should.
 - Regression set, carjack scenarios and `stars_cops` all PASS.
 - `onfoot_parked` (own car preferred): E chose the old car in every run
-  that pressed it (19 of 19 across four batches), with a queued traffic
+  where it was in reach (19 of 19 across five batches), with a queued traffic
   car nearer by body (0.35-0.64 m vs 0.35-1.06 m) in most of them. The
   last batch of 5 PASSed 5 of 5; earlier misses were the walk back (the
   ped knocked down out of reach, or stuck against queued traffic), now
