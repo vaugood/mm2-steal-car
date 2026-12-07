@@ -160,7 +160,15 @@ Working:
   "The cops are searching", "Spotted!", "You lost the cops"). Standing
   still where they search still gets you busted; on foot the bust
   distance is 10 m (15 m caught you mid-sprint through a gap). In a car
-  nothing changed. `foot_hide`: RESULT_LINE_HIDE
+  nothing changed. `foot_bust` still busts you on the open road (7.3 s
+  after the wanted level, spotted at 64 m). `foot_hide` (run from a road
+  into a place off it): lost them 22.9-28.2 s after the wanted level in
+  London (4 of 4 runs, the south-west park), 48.6-69.2 s in sf (2 of 2,
+  a raised lot at (-527, 900)). Weak so far: in all of those the
+  chasing cop never actually saw the ped (it was held up off the road or
+  behind buildings), and the controls (`to=road`: run along the pavement
+  and stand there) ended STILL WANTED after 100 s, not busted, for the
+  same reason. See "Not yet".
 - Cops block your way out (`copblock.lua`, config `copsBlock`,
   `copBlock*`; modtown hook, Lua only): while your car is slow, one
   chasing cop (the one nearest the spot, not one already close behind you)
@@ -229,7 +237,14 @@ Not yet:
   or peds), no sound/noise, no search pattern beyond random points around
   the last known position; the HUD shows a short message, no radar or
   stars-flashing. A probe check for "a car can't follow" isn't reliable
-  (see `docs/lua-api-notes.md`).
+  (see `docs/lua-api-notes.md`). Cops sent to a point off the road drive
+  at it and can get stuck behind buildings or on ledges for a minute or
+  more; while stuck they don't see you, so near such pockets you can
+  stand in view and neither get busted nor lose them (`foot_hide
+  to=road`). Needs: re-routing a cop that makes no progress towards its
+  target (as `copStallTime` does for a still player), and a scenario
+  where a cop sees you first and then loses you (none of the runs so far
+  had a sighting before the escape).
 - Blocking: one blocker only, it stops in line (not turned across the
   lane: the hook's route ends facing from the cop to the point), and a
   strong car can still shove it aside. It isn't used on foot. Ideas: a

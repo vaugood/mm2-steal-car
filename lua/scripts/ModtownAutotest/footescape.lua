@@ -578,24 +578,28 @@ local function footHide()
               hs.barrier and string.format("%s %d m in", hs.barrierWhy, hs.barrier) or "NONE (cars can follow)")
         local carAt = stageCar(T, hs)
         if mode == "road" then
-          -- the control: the same start, but along the pavement, the way
-          -- away from the staged car (else the ped runs into it)
-          local path = AIMAP:Path(hs.path)
-          local n = path.NumVerts
-          local function along(step)
-            local route = { r }
-            local s = hs.section + step
-            while s >= 0 and s < n and #route < 12 do
-              local q = path:GetSidewalkVertex(s, 0, hs.side)
-              local y = groundAround(q.x, q.z, r.y)
-              route[#route + 1] = v(q.x, y or q.y, q.z)
-              s = s + step
-            end
-            return route
+          -- the control: the same start, then straight along the pavement
+          -- (points every 5 m, parallel to the road), away from the staged
+          -- car, in plain view. Held up (a lamp post, a railing, a ped), it
+          -- stands there. (Into the road itself: a railing kept the ped off
+          -- it in London.)
+          local rd = sight().roadDistance
+          local base = r
+          -- along the road: across the distance-to-a-lane slope here
+          local gx = rd(r + v(1, 0, 0)) - rd(r - v(1, 0, 0))
+          local gz = rd(r + v(0, 0, 1)) - rd(r - v(0, 0, 1))
+          local f = v(-gz, 0, gx)
+          local l = math.sqrt(f.x * f.x + f.z * f.z)
+          if l < 0.01 then f = hs.fwd; l = math.sqrt(f.x * f.x + f.z * f.z) end
+          f = v(f.x / l, 0, f.z / l)
+          if flat(base + f * 10, carAt) < flat(base - f * 10, carAt) then f = f * -1 end
+          T.log("control: from %s (%.1f m from a lane), heading (%.2f, %.2f)", T.vecStr(base), rd(base), f.x, f.z)
+          local route = { r }
+          for k = 0, 24 do
+            local q = base + f * (5 * k)
+            route[#route + 1] = v(q.x, groundAround(q.x, q.z, r.y) or r.y, q.z)
           end
-          local up, down = along(1), along(-1)
-          local function score(rt) return #rt >= 3 and flat(rt[2], carAt) + flat(rt[3], carAt) or -1 end
-          hs.route = score(up) >= score(down) and up or down
+          hs.route = route
           T.log("control: running along the pavement instead, %d points to %s", #hs.route, T.vecStr(hs.route[#hs.route]))
         end
       end },
@@ -668,6 +672,15 @@ local function footHide()
             h.jp = { p = here, t = os.clock() + 0.5 }
           end
           if flat(here, h.prog.p) > 1.5 then h.prog = { p = here, t = os.clock() }
+          elseif os.clock() - h.prog.t > 3 and mode == "road" then
+            -- the control: held up on the pavement (a lamp post, a ped):
+            -- stand there, in plain view by the road
+            h.arrived = os.clock()
+            T.log("KEYS release")
+            T.log("control: held up at %s after %.0f m, %.0f m from a lane: standing here", T.vecStr(here),
+                  flat(here, h.runFrom), sight().roadDistance(here))
+            h.shotAt = frame + 20
+            return
           elseif os.clock() - h.prog.t > 3 then
             T.log("KEYS release")
             T.log("RESULT FAIL stuck at %s, waypoint %d of %d", T.vecStr(here), h.wp, #hs.route)
