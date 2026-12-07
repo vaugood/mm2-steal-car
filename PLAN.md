@@ -126,6 +126,13 @@ Working:
   `to=nodriver` FAILs. `carjack_moving`: E beside a car at 11 m/s refused
   (control `to=off` took it). `carjack_cop` wanted / `carjack_nocop` not.
   `carjack = false` brings back the old instant takeover of any car.
+  London too (driver side right): light, moving, cop, nocop pass. In
+  London no cop was ever within 50 m of traffic, so `carjack_cop` moves
+  one behind the car (it was 50 m off at the crime: weak, but seen).
+  `carjack_light to=held` in sf holds a car on a steep hill; the rebuilt
+  player car then shifts 2.4-4.3 m (up and forward) as the takeover drops
+  it in, so that run's "where it stood" check (3 m) fails about half the
+  time: the old takeover's placement, not the carjack, but not fixed.
 - The car you leave stays parked where you left it (same model and paint,
   pushable, solid to other cars) and you can get back into it with E. Up to
   `maxParkedCars` (3) stay; past that the oldest goes. Damage isn't carried
