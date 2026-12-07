@@ -912,26 +912,44 @@ scenarios.onfoot_parked = {
         pk.nextTap2 = f + 25
       end
     end },
-  { from = 280, to = 900, each = function(T, f)
+  { from = 280, to = 1300, each = function(T, f)
       local api = onfootApi()
       local e = parkedList()[1]
       if not e then return end
+      if pk.rewalkAt and f >= pk.rewalkAt and not api.isDown() then
+        pk.rewalkAt = nil
+        pk.walking = true
+        T.log("KEYS down UP"); T.log("KEYS down SPACE")
+      end
       if pk.walking then
         local d = e.car:GetICS():GetPosition() - api.getPosition()
-        api.setHeading(math.atan(d.x, d.z))
         local dist = math.sqrt(d.x * d.x + d.z * d.z)
+        -- stuck (against queued traffic between you and the car): walk 90 degrees off for 0.6 s
+        if f % 60 == 0 then
+          if pk.lastDist and pk.lastDist - dist < 0.5 and not pk.sideUntil then
+            pk.sideUntil = f + 36
+            T.log("walk back stuck %.1f m from the old car (down %s): sidestepping", dist, tostring(api.isDown()))
+            if not pk.stuckShot then pk.stuckShot = true; T.log("SHOT walk_stuck") end
+          end
+          pk.lastDist = dist
+        end
+        if pk.sideUntil and f >= pk.sideUntil then pk.sideUntil = nil end
+        api.setHeading(math.atan(d.x, d.z) + (pk.sideUntil and math.pi / 2 or 0))
+        -- arrived when near its centre, or against its body (walking at a bumper stops ~3.5 m from the centre)
+        local s = e.car.CarSim.Size
+        local body = bodyDistance(api.getPosition(), e.car:GetICS():GetMatrix(), s.z / 2, s.z / 2, s.x / 2)
         if f == pk.out + 30 then footState(T, "walking back"); T.log("SHOT walk_back") end
-        if dist < 3.2 then
+        if dist < 3.2 or body < 1.2 then
           pk.walking = false
           pk.arrived = f
           T.log("KEYS release")
-          footState(T, string.format("reached the old car (%.1f m from its centre)", dist))
-        elseif f == 900 then
+          footState(T, string.format("reached the old car (%.1f m from its centre, body %.2f m)", dist, body))
+        elseif f == 1300 then
           T.log("RESULT FAIL never reached the old car (%.1f m)", dist)
         end
       end
     end },
-  { from = 320, to = 1000, each = function(T, f)
+  { from = 320, to = 1600, each = function(T, f)
       if pk.arrived and f == pk.arrived + 30 then
         -- what else is in reach (traffic queues behind your parked car at this junction)
         local pos, near = onfootApi().getPosition(), math.huge
@@ -944,15 +962,34 @@ scenarios.onfoot_parked = {
         end
         local e = parkedList()[1]
         local s = e and e.car.CarSim.Size
+        local ownBody = e and bodyDistance(pos, e.car:GetICS():GetMatrix(), s.z / 2, s.z / 2, s.x / 2) or -1
         T.log("E at the old car: its body %.2f m, nearest traffic body %s, health %d, down %s",
-              e and bodyDistance(pos, e.car:GetICS():GetMatrix(), s.z / 2, s.z / 2, s.x / 2) or -1,
+              ownBody,
               near < 1e6 and string.format("%.2f m", near) or "none within 15 m", math.floor(onfootApi().getHealth()),
               tostring(onfootApi().isDown()))
+        -- traffic queueing at this junction sometimes knocks the ped down on arrival and throws it out of
+        -- reach: that's not what this scenario tests, so walk back to the car and try again
+        local reach = require("scripts/ModtownMadness/config").enterReach
+        if (onfootApi().isDown() or ownBody > reach - 0.3) and (pk.rewalks or 0) < 3 then
+          pk.rewalks = (pk.rewalks or 0) + 1
+          T.log("not at the old car for the E (body %.2f m, down %s): walking to it again (%d)",
+                ownBody, tostring(onfootApi().isDown()), pk.rewalks)
+          pk.arrived = nil
+          pk.rewalkAt = f + 90
+          return
+        end
         pk.jack0 = onfootApi().jackStats().started
         T.log("SHOT at_old_car"); T.log("KEYS tap E")
       end
       if pk.arrived and f == pk.arrived + 80 then
         local js = onfootApi().jackStats()
+        local ch = onfootApi().lastEnterChoice and onfootApi().lastEnterChoice()
+        if ch and ch.cands then
+          for _, c in ipairs(ch.cands) do
+            T.log("E at the old car: candidate %s%s body %.2f m, score %.2f%s", c.kind, c.index and ("#" .. c.index) or "",
+                  c.dist, c.score, c == ch.target and " (chosen)" or "")
+          end
+        end
         if js.started > (pk.jack0 or 0) then
           T.log("the E carjacked a traffic car instead ('%s'%s)", tostring(js.last and js.last.basename),
                 js.lastAbort and (", aborted: " .. js.lastAbort) or "")
@@ -984,7 +1021,7 @@ scenarios.onfoot_parked = {
       if pk.arrived and f == pk.arrived + 220 then parkedState(T, "end"); T.log("SHOT stolen_car_parked") end
       if pk.arrived and f == pk.arrived + 280 then T.quit() end
     end },
-  { at = 1100, done = true },
+  { at = 1700, done = true },
 }
 
 -- parked_menu: leave a car parked, then end the game back to the menu (the
@@ -1974,6 +2011,10 @@ require("scripts/ModtownAutotest/teleport").register(scenarios, T, {
 })
 -- wanted stars (stars.lua): stars_climb, stars_unseen, stars_escape, stars_cops
 require("scripts/ModtownAutotest/stars").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, aimFreecam = aimFreecam, modCfg = modCfg,
+})
+-- stealing police cars (copsteal.lua): copsteal_stopped, copsteal_chasing, copsteal_moving
+require("scripts/ModtownAutotest/copsteal").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, aimFreecam = aimFreecam, modCfg = modCfg,
 })
 

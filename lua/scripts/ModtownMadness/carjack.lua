@@ -12,7 +12,11 @@
 -- (docs/lua-api-notes.md, "Ped ground snap"). Feet go on the ground with a
 -- short PHYS:Collide here (groundSnapAbove / groundSnapBelow).
 --
--- Tunables: carjackDriver* in config.lua.
+-- The officer of a police car you steal (main.lua, "stealing police cars")
+-- gets out the same way; with copStealOfficer = "stay" it doesn't run: it
+-- backs off a few metres and stands, turned to face you (eject's opts).
+--
+-- Tunables: carjackDriver* (and copStealOfficer*) in config.lua.
 
 local C = {}
 
@@ -128,9 +132,14 @@ end
 
 -- The driver of the car at matrix `m` gets out at its door. `half`: the
 -- car's half width, `side`: -1 left / 1 right, `playerPos`: where you are.
--- `fall`: true / false, or nil for the configured chance. Returns the
--- driver record (or nil if no ped could be had).
-function C.eject(m, half, side, playerPos, fall)
+-- `fall`: true / false, or nil for the configured chance. `opts` (optional):
+--   stay    after the shock it backs off `backOff` m from the car and then
+--           stands, turned to face you (a police officer whose car you took)
+--   life    s before it's put away (default carjackDriverLife)
+--   officer marks it (tests)
+-- Returns the driver record (or nil if no ped could be had).
+function C.eject(m, half, side, playerPos, fall, opts)
+  opts = opts or {}
   local entry = takePed()
   if entry == nil then return nil end
   local door, out = C.doorSpot(m, half, side)
@@ -154,11 +163,12 @@ function C.eject(m, half, side, playerPos, fall)
   p:Update()
   local d = { entry = entry, door = door, carPos = m:GetRow(3), away = away, fall = fall, phase = "shock", t = 0,
               life = 0, pos = p:GetMatrix():GetRow(3), ran = 0, walked = 0, model = entry.name,
-              variant = prop(p, "Variant") }
+              variant = prop(p, "Variant"), stay = opts.stay, backOff = opts.backOff or 4.0,
+              maxLife = opts.life or cfg.carjackDriverLife, officer = opts.officer }
   table.insert(drivers, d)
   stats.spawned = stats.spawned + 1
-  log("carjack: driver '%s' (outfit %s) out at %.1f, %.1f, %.1f (%s)", entry.name, tostring(d.variant),
-      door.x, door.y, door.z, fall and "falls" or "runs")
+  log("carjack: %s '%s' (outfit %s) out at %.1f, %.1f, %.1f (%s)", opts.officer and "officer" or "driver", entry.name,
+      tostring(d.variant), door.x, door.y, door.z, opts.stay and "stays" or (fall and "falls" or "runs"))
   return d
 end
 
@@ -197,7 +207,34 @@ local function updateDriver(d, dt, playerPos)
   d.t, d.life = d.t + dt, d.life + dt
   if d.phase == "shock" then
     if d.t >= cfg.carjackDriverShock then
-      if d.fall then startFall(d) else startMoving(d, "run") end
+      if d.stay then startMoving(d, "backoff")
+      elseif d.fall then startFall(d) else startMoving(d, "run") end
+    end
+    p:Update()
+  elseif d.phase == "backoff" then
+    -- (an officer) a few steps back from the car, then it stands and watches
+    local dir = freeDir(d.pos, d.away, cfg.wallCheckDistance)
+    if dir == nil or d.walked >= d.backOff or d.t > 6 then
+      p:Stop()
+      d.phase, d.t = "watch", 0
+      d.faced = nil
+    else
+      d.away = dir
+      p:TravelTo(d.pos + dir * 2.0, false)
+      p:Update()
+      local m = p:GetMatrix():GetRow(3)
+      place(p, m)
+      d.walked = d.walked + math.sqrt((m.x - d.pos.x) ^ 2 + (m.z - d.pos.z) ^ 2)
+    end
+  elseif d.phase == "watch" then
+    -- turned to face you (re-turned when you've moved round it)
+    if playerPos then
+      local to = flatUnit(playerPos - d.pos)
+      if d.faced == nil or (to.x * d.faced.x + to.z * d.faced.z) < 0.94 then
+        p:SetMatrix(faceMatrix(d.pos, to))
+        place(p, d.pos)
+        d.faced = to
+      end
     end
     p:Update()
   elseif d.phase == "fall" then
@@ -234,7 +271,7 @@ local function updateDriver(d, dt, playerPos)
   d.pos = p:GetMatrix():GetRow(3)
   -- far from you (or old): put away
   local far = playerPos and math.sqrt((d.pos.x - playerPos.x) ^ 2 + (d.pos.z - playerPos.z) ^ 2) > cfg.carjackDriverForget
-  if far or d.life > cfg.carjackDriverLife then
+  if far or d.life > (d.maxLife or cfg.carjackDriverLife) then
     hide(d)
     return false
   end

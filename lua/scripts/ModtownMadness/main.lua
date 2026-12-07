@@ -58,6 +58,8 @@ local respawn = nil        -- busted / wasted, waiting to respawn (see startResp
 local homeCar = nil        -- the car basename the game started with
 local lastRespawn = nil    -- description of the last respawn (for tests)
 local jack = nil           -- a carjack in progress (see startJack)
+local copStolen = {}       -- cop index -> record: police cars you took (see "stealing police cars");
+                           -- out of the chase and out of the world for good (until a respawn)
 
 -- Optional virtual input for automated tests: when set, it replaces the
 -- player's controls. Fields: throttle, brake, steering (0..1 / -1..1),
@@ -66,6 +68,7 @@ local virtualInput = nil
 local cameraOverride = false -- tests: leave the camera alone
 -- E presses the mod saw, and what came of them (tests: api.inputStats)
 local eStats = { presses = 0, handled = 0, ignored = {} }
+local lastEnterChoice = nil -- tests: the last E on foot: { target, cands, refused, ownDist }
 
 local function log(fmt, ...)
   Display("[modtown] " .. string.format(fmt, ...))
@@ -397,7 +400,7 @@ local function forEachCarNear(pos, radius, fn)
   for i = 0, AIMAP.NumPolice - 1 do
     local cop = AIMAP:Police(i)
     local car = cop and cop.Car
-    if car ~= nil then
+    if car ~= nil and not copStolen[i] then  -- (a stolen one is out of the world)
       local m = car.Instance:GetMatrix()
       if m:GetRow(3):Dist(pos) < radius then fn("police #" .. i, m, carForwardSpeed(car, m), 2.4, 2.4, 1.0) end
     end
@@ -737,10 +740,13 @@ local function maxChasers()
   return n
 end
 
+-- Every cop on duty. A cop whose car you stole (copStolen) isn't one: it's
+-- skipped everywhere (recruiting, steering, sight, blocking, backup, crime
+-- witnesses, busts), so nothing in the mod sends it after you again.
 local function forEachCop(fn)
   for i = 0, AIMAP.NumPolice - 1 do
     local cop = AIMAP:Police(i)
-    if cop ~= nil and cop.Car ~= nil then fn(i, cop) end
+    if cop ~= nil and cop.Car ~= nil and not copStolen[i] then fn(i, cop) end
   end
 end
 
@@ -1150,7 +1156,7 @@ end
 function copsCoolingEnd()
   for i in pairs(copsCooling) do
     local cop = AIMAP:Police(i)
-    if cop then cop.ChasePlayers = true end
+    if cop and not copStolen[i] then cop.ChasePlayers = true end
   end
   copsCooling = {}
 end
@@ -1255,7 +1261,7 @@ local function updateWanted(dt)
     left = left - dt
     if left <= 0 then
       local cop = AIMAP:Police(i)
-      if cop then cop.ChasePlayers = true end
+      if cop and not copStolen[i] then cop.ChasePlayers = true end
       copsCooling[i] = nil
     else
       copsCooling[i] = left
@@ -1442,18 +1448,48 @@ local function distanceToCar(pos, m, front, back, side)
   return math.sqrt(ex * ex + ez * ez)
 end
 
--- Nearest car within reach of the pedestrian: { kind = "own" },
--- { kind = "traffic", amb = aiVehicleAmbient, basename = ... },
--- { kind = "parked", parked = <car left behind> }, or nil. With `jackable`
--- (carjack rules), traffic faster than carjackMaxSpeed doesn't count; the
--- nearest such car within reach comes back as the 4th value
--- ({ speed, dist, basename }) so a refusal can say why.
+-- Which car E takes: of the cars within enterReach of the pedestrian, the
+-- one with the lowest score, which is the distance to its body plus
+--   * enterOwnBonus off for your own car and the cars you left (passing or
+--     queued traffic next to your parked car must not win by a few cm:
+--     onfoot_parked lost ~1 run in 3 to a queued car 0.64 m off while the
+--     old car was 1.15 m off),
+--   * up to enterFacingPenalty for a car behind you (none straight ahead),
+--   * enterMovingPenalty for a car that's still rolling.
+-- Returns { kind = "own" }, { kind = "traffic", amb = aiVehicleAmbient,
+-- basename = ... }, { kind = "parked", parked = <car left behind> },
+-- { kind = "police", cop = aiPoliceOfficer, index = ..., basename = ... }
+-- (copSteal) or nil; then the chosen car's distance, your own car's
+-- distance, and, with `jackable` (carjack rules: traffic faster than
+-- carjackMaxSpeed, police faster than copStealMaxSpeed or wrecked don't
+-- count), the nearest refused car within reach ({ speed, dist, basename,
+-- why }) so a refusal can say why. Also the candidates considered (tests).
 local function nearestEnterableCar(jackable)
-  local best, bestDist = nil, cfg.enterReach
+  local reach = cfg.enterReach
+  local fwd = forwardFromHeading(heading)
+  local cands = {}
   local tooFast = nil
+  local function consider(c, d, m)
+    if d > reach then return end
+    local score = d
+    if c.kind == "own" or c.kind == "parked" then score = score - (cfg.enterOwnBonus or 0) end
+    local to = m:GetRow(3) - pedPos
+    local len = math.sqrt(to.x * to.x + to.z * to.z)
+    if len > 0.01 then
+      local cosA = (to.x * fwd.x + to.z * fwd.z) / len
+      score = score + (cfg.enterFacingPenalty or 0) * (1 - cosA) / 2
+    end
+    if (c.speed or 0) > 0.3 then score = score + (cfg.enterMovingPenalty or 0) end
+    c.dist, c.score = d, score
+    cands[#cands + 1] = c
+  end
+  local function refuse(r)
+    if r.dist <= reach and (tooFast == nil or r.dist < tooFast.dist) then tooFast = r end
+  end
   local size = Player.Car.CarSim.Size  -- full width, height, length
-  local own = distanceToCar(pedPos, Player.Car.Instance:GetMatrix(), size.z / 2, size.z / 2, size.x / 2)
-  if own <= bestDist then best, bestDist = { kind = "own" }, own end
+  local ownM = Player.Car.Instance:GetMatrix()
+  local own = distanceToCar(pedPos, ownM, size.z / 2, size.z / 2, size.x / 2)
+  consider({ kind = "own" }, own, ownM)
   for i = 0, AIMAP.NumAmbientVehicles - 1 do
     local amb = AIMAP:Vehicle(i)
     -- skip ones we've already hidden (Flags cleared)
@@ -1461,25 +1497,47 @@ local function nearestEnterableCar(jackable)
       local m = amb:GetMatrix()
       local d = m:GetRow(3):Dist(pedPos) < 15 and distanceToCar(pedPos, m, amb.FrontBumperDistance,
                   amb.BackBumperDistance, math.max(amb.LSideDistance, amb.RSideDistance)) or math.huge
-      if d < bestDist then
+      if d <= reach then
         -- (the shown speed: a car held back by reactions.lua is slower than its AI)
         local speed = math.abs(reactions.speedOf(i, amb))
         if jackable and speed > cfg.carjackMaxSpeed then
-          if tooFast == nil or d < tooFast.dist then
-            tooFast = { speed = speed, dist = d, basename = trafficBasename(amb) }
-          end
+          refuse({ speed = speed, dist = d, basename = trafficBasename(amb), why = "too fast" })
         else
-          best, bestDist = { kind = "traffic", amb = amb, index = i, basename = trafficBasename(amb), speed = speed }, d
+          consider({ kind = "traffic", amb = amb, index = i, basename = trafficBasename(amb), speed = speed }, d, m)
         end
       end
     end
   end
   for _, e in ipairs(parked) do
     local s = e.car.CarSim.Size
-    local d = distanceToCar(pedPos, e.car:GetICS():GetMatrix(), s.z / 2, s.z / 2, s.x / 2)
-    if d < bestDist then best, bestDist = { kind = "parked", parked = e }, d end
+    local m = e.car:GetICS():GetMatrix()
+    consider({ kind = "parked", parked = e }, distanceToCar(pedPos, m, s.z / 2, s.z / 2, s.x / 2), m)
   end
-  return best, bestDist, own, tooFast
+  if cfg.copSteal then
+    for i = 0, AIMAP.NumPolice - 1 do
+      local cop = AIMAP:Police(i)
+      local car = cop and cop.Car
+      if car ~= nil and not copStolen[i] then
+        local m = car.Instance:GetMatrix()
+        if m:GetRow(3):Dist(pedPos) < 15 then
+          local s = car.CarSim.Size
+          local d = distanceToCar(pedPos, m, s.z / 2, s.z / 2, s.x / 2)
+          local speed = carSpeed(car)
+          local name = tostring(car.CarDamage.Name)
+          if cop.IsDamagedOut then
+            refuse({ speed = speed, dist = d, basename = name, why = "wrecked", police = i })
+          elseif jackable and speed > cfg.copStealMaxSpeed then
+            refuse({ speed = speed, dist = d, basename = name, why = "too fast", police = i })
+          else
+            consider({ kind = "police", cop = cop, index = i, basename = name, speed = speed }, d, m)
+          end
+        end
+      end
+    end
+  end
+  table.sort(cands, function(a, b) return a.score < b.score end)
+  local best = cands[1]
+  return best, best and best.dist, own, tooFast, cands
 end
 
 -- mmPlayer::ReInit frees the old car's audio without unregistering it from
@@ -1626,10 +1684,31 @@ local function driverSide()
   return s[cityName()] or s.default or -1
 end
 
-local function startJack(target)
+local retireCop, unretireCop  -- (stealing police cars, below)
+local copPlaced = nil         -- a stolen police car just placed: { pos, fwd, t, room } (updateStolenPlacement)
+local copStealStats = { started = 0, done = 0, aborted = 0, refused = 0, rehidden = 0, restored = 0 }
+
+-- The car being jacked: its matrix, half width, and body box (front, back, side).
+local function jackCarBox(target)
+  if target.kind == "police" then
+    local car = target.cop.Car
+    local s = car.CarSim.Size
+    return car.Instance:GetMatrix(), s.x / 2, s.z / 2, s.z / 2, s.x / 2
+  end
   local amb = target.amb
-  local m = amb:GetMatrix()
-  holdCar(amb)
+  local half = math.max(amb.LSideDistance, amb.RSideDistance)
+  return amb:GetMatrix(), half, amb.FrontBumperDistance, amb.BackBumperDistance, half
+end
+
+local function startJack(target)
+  local police = target.kind == "police"
+  local m, half = jackCarBox(target)
+  if police then
+    -- off duty at once: it mustn't chase, bust or witness you while you take it
+    retireCop(target.index, target.cop)
+  else
+    holdCar(target.amb)
+  end
   local c = m:GetRow(3)
   heading = headingFromVector(v(c.x - pedPos.x, 0, c.z - pedPos.z))
   ped:Stop()
@@ -1638,14 +1717,25 @@ local function startJack(target)
   setPedPos(pedPos)
   if cfg.carjackPlayerAnim then ped:PlayAnimation(cfg.carjackPlayerAnim, false) end
   local driver = nil
-  if cfg.carjackDriver then
-    driver = carjack.eject(m, math.max(amb.LSideDistance, amb.RSideDistance), driverSide(), pedPos, jackFall)
+  if police then
+    -- the officer gets out: stays by the car watching you, or flees like a driver
+    if cfg.copStealOfficer then
+      local stay = cfg.copStealOfficer == "stay"
+      driver = carjack.eject(m, half, driverSide(), pedPos, false,
+                             { stay = stay, backOff = cfg.copStealOfficerBackOff, life = cfg.copStealOfficerLife,
+                               officer = true })
+    end
+  elseif cfg.carjackDriver then
+    driver = carjack.eject(m, half, driverSide(), pedPos, jackFall)
   end
-  jack = { target = target, t = 0, carPos = c, driver = driver }
-  jackStats.started = jackStats.started + 1
-  jackStats.last = { basename = target.basename, speed = target.speed, index = target.index, carPos = c,
-                     driver = driver, clock = os.clock() }
-  log("carjack: '%s' (traffic #%d, %.1f m/s)", tostring(target.basename), target.index or -1, target.speed or -1)
+  jack = { target = target, t = 0, carPos = c, driver = driver,
+           pause = police and (cfg.copStealPause or cfg.carjackPause) or cfg.carjackPause }
+  local stats = police and copStealStats or jackStats
+  stats.started = stats.started + 1
+  stats.last = { basename = target.basename, speed = target.speed, index = target.index, carPos = c,
+                 driver = driver, clock = os.clock() }
+  log("%s: '%s' (%s #%d, %.1f m/s)", police and "police car steal" or "carjack", tostring(target.basename),
+      police and "police" or "traffic", target.index or -1, target.speed or -1)
   return true
 end
 
@@ -1665,39 +1755,45 @@ local function finishEnter(kind, dist)
   log("got in (%s, %.1f m)", kind, dist or 0)
 end
 
+local takeOverPoliceCar -- (stealing police cars, below)
+
 local function updateJack(dt)
   jack.t = jack.t + dt
   local target = jack.target
-  local amb = target.amb
+  local police = target.kind == "police"
+  local stats = police and copStealStats or jackStats
   local why = nil
-  if amb.Instance.Flags == 0 then why = "car gone" end
+  if not police and target.amb.Instance.Flags == 0 then why = "car gone" end
   if not why then
     -- (a car the cap doesn't hold, e.g. one queued behind your own car in
     -- the AI's "avoid player" state, may creep: fine while it's in reach)
-    local m = amb:GetMatrix()
-    local d = distanceToCar(pedPos, m, amb.FrontBumperDistance, amb.BackBumperDistance,
-                            math.max(amb.LSideDistance, amb.RSideDistance))
+    local m, _, front, back, side = jackCarBox(target)
+    local d = distanceToCar(pedPos, m, front, back, side)
     if d > cfg.enterReach + 1.0 then why = string.format("car drove off (%.1f m)", d) end
   end
   if why then
     jack = nil
-    jackStats.aborted = jackStats.aborted + 1
-    jackStats.lastAbort = why
+    stats.aborted = stats.aborted + 1
+    stats.lastAbort = why
+    if police then unretireCop(target.index) end
     ped:Stop()
-    log("carjack aborted: %s", why)
+    log("%s aborted: %s", police and "police car steal" or "carjack", why)
     return
   end
-  holdCar(amb)
+  if not police then holdCar(target.amb) end
   ped:Update()
-  if jack.t >= cfg.carjackPause then
+  if jack.t >= jack.pause then
     local t = jack.target
     jack = nil
-    if takeOverTrafficCar(t, true) then
-      jackStats.done = jackStats.done + 1
-      jackStats.last.doneClock = os.clock()
-      finishEnter("carjack", 0)
+    local ok
+    if police then ok = takeOverPoliceCar(t) else ok = takeOverTrafficCar(t, true) end
+    if ok then
+      stats.done = stats.done + 1
+      stats.last.doneClock = os.clock()
+      finishEnter(police and "police car" or "carjack", 0)
     else
-      jackStats.aborted = jackStats.aborted + 1
+      stats.aborted = stats.aborted + 1
+      if police then unretireCop(t.index) end
       ped:Stop()
     end
   end
@@ -1713,22 +1809,215 @@ local function takeParkedCar(target)
   return true
 end
 
+-------------------------------------------------------------------------------
+-- stealing police cars
+-------------------------------------------------------------------------------
+-- E at a stopped or crawling police car (copStealMaxSpeed) takes it, the
+-- way a carjack does: the cop is taken off duty at once (retireCop: its
+-- pursuit cancelled, which also unregisters it from the police force, its
+-- siren off, ChasePlayers / ChaseOpponents off so the game's own police AI
+-- never picks a chase back up, and skipped by every cop loop in this file:
+-- forEachCop, the solid / hit checks), the officer gets out (carjack.lua;
+-- copStealOfficer: stays by the car watching you, or flees), and after
+-- copStealPause the player car is rebuilt as the police model in its place.
+-- The cop's own car can't be handed to the player (one player car,
+-- Player:ReInit), so it's moved out of the world (copStealHideAt, far
+-- outside the city: no player within 250 m, so the AI never declares it to
+-- physics) and kept there. Stealing it is the crime cop_car_steal (counts
+-- unseen, enough heat for 2 stars).
+-- After a busted / wasted respawn the stolen cops are put back on duty at
+-- their own spawn points (aiPoliceOfficer:Reset), so the city doesn't run
+-- out of cops (copStealRestoreOnRespawn).
+-- Busts and escapes in a police car work as in any car. (The game's own
+-- police ignore a player in a police car breaking traffic laws, their
+-- IsPerpACop check; the wanted level here doesn't care what you drive.)
+
+-- Can the player car be rebuilt as `basename`? (Police models are player
+-- cars in the stock data: tune/vehicle/vpcop.vehcarsim.)
+local function canDriveModel(basename)
+  if hasPlayerTuning(basename) then return true end
+  local ok, yes = pcall(function() return datAssetManager.Exists("tune/vehicle", basename, "vehcarsim") end)
+  if ok and type(yes) == "boolean" then return yes end
+  return true -- can't tell: try
+end
+
+function retireCop(i, cop)
+  local r = copStolen[i] or { i = i, at = os.clock() }
+  copStolen[i] = r
+  pcall(function() cop:ClearChaseTarget(); cop:ClearSpeedCap() end)
+  r.wasChasing = cop.InPursuit
+  if cop.InPursuit then cop:CancelPursuit() end
+  pcall(function() cop:StopSiren() end)
+  cop.ChasePlayers, cop.ChaseOpponents = false, false
+  copsCooling[i], copProgress[i], copBackupOf[i] = nil, nil, nil
+  if copRange[i] then cop.ChaseRange = copRange[i]; copRange[i] = nil end
+  -- backup cops registered on its car follow that car: call them off (they
+  -- are recruited anew on a chasing cop's car)
+  for j, perp in pairs(copBackupOf) do
+    if perp == i then
+      local o = AIMAP:Police(j)
+      if o and o.InPursuit then o:CancelPursuit(); pcall(function() o:StopSiren() end) end
+      copBackupOf[j] = nil
+    end
+  end
+  log("cop #%d off duty (its car is being stolen; was chasing: %s)", i, tostring(r.wasChasing))
+end
+
+-- a steal that didn't happen: the cop goes back on duty where it is
+function unretireCop(i)
+  local cop = AIMAP:Police(i)
+  copStolen[i] = nil
+  if cop then cop.ChasePlayers, cop.ChaseOpponents = true, true end
+end
+
+local function copHideSpot(i)
+  local h = cfg.copStealHideAt
+  return v(h[1] + 40 * i, h[2], h[3])
+end
+
+local function hideCopCar(i, cop)
+  local ics = cop.Car:GetICS()
+  local p = copHideSpot(i)
+  ics:SetMatrix(Matrix34(1, 0, 0, 0, 1, 0, 0, 0, 1, p.x, p.y, p.z))
+  ics.Velocity = v(0, 0, 0)
+  ics.AngVelocity = v(0, 0, 0)
+  pcall(function() Level:MoveToRoom(cop.Car.Instance, 0) end)  -- not drawn, not collided
+end
+
+function takeOverPoliceCar(target)
+  local cop, i = target.cop, target.index
+  if not canDriveModel(target.basename) then
+    log("can't drive police model '%s' (no player tuning)", tostring(target.basename))
+    return false
+  end
+  local car = cop.Car
+  local variant = car.Instance.Variant
+  local where = copyMatrix(car:GetICS():GetMatrix())
+  -- A cop that has never had physics (no player within 250 m since the
+  -- level started) still stands where its spawn data put it, which can be
+  -- with its centre below the ground (London: on a lawn, wheels sunk out of
+  -- sight). The player car put there fell through the ground and slid off
+  -- 50 m. Lift it to copStealLift above the ground under it.
+  local p = where:GetRow(3)
+  local hit = PHYS:Collide(p + v(0, 2.0, 0), p - v(0, 3.0, 0))
+  local above = hit and (p.y - hit.Point.y)
+  if hit and above < cfg.copStealLift then where.m31 = hit.Point.y + cfg.copStealLift end
+  copStealStats.lastLift = { above = above, lifted = hit ~= nil and above < cfg.copStealLift }
+  log("police car centre %s above the ground%s", above and string.format("%.2f m", above) or "(no ground found)",
+      copStealStats.lastLift.lifted and string.format(": lifted to %.2f m", cfg.copStealLift) or "")
+  -- anything in the car's box (a post the never-simulated cop car stands in)?
+  local size = car.CarSim.Size
+  local ground = hit and hit.Point.y or (p.y - cfg.copStealLift)
+  local ax, az = where:GetRow(0), where:GetRow(2)
+  local hx, hz = size.x / 2, size.z / 2
+  local hits = {}
+  for _, h in ipairs({ 0.4, 0.9 }) do
+    local function at(sx, sz) return v(p.x + ax.x * sx + az.x * sz, ground + h, p.z + ax.z * sx + az.z * sz) end
+    local corners = { at(-hx, -hz), at(hx, -hz), at(hx, hz), at(-hx, hz) }
+    for k = 1, 4 do
+      local a, b = corners[k], corners[k % 4 + 1]
+      if PHYS:Collide(a, b) then hits[#hits + 1] = string.format("edge %d at %.1f m", k, h) end
+    end
+    if PHYS:Collide(corners[1], corners[3]) then hits[#hits + 1] = string.format("diagonal at %.1f m", h) end
+  end
+  copStealStats.lastBox = hits
+  log("police car box: %s", #hits > 0 and table.concat(hits, ", ") or "clear")
+  local copRoom = car.Instance.CurrentRoom
+  switchPlayerCar(target.basename, variant, where)
+  -- File the rebuilt car under the cop's room at once. Its instance keeps
+  -- the room ReInit left it in (by the origin) until something moves it,
+  -- and the hook's out-of-map fix (mmPlayerHandler::Update: player in room
+  -- 0 -> "Zoink", reset to the nearest intersection) fired on the first
+  -- frame in London: the car came out 50 m off, at a junction, and fell.
+  local room = copRoom
+  pcall(function()
+    local r = Level:FindRoomId(where:GetRow(3), copRoom)
+    if r and r > 0 then room = r end
+  end)
+  local roomBefore = Player.Car.Instance.CurrentRoom
+  pcall(function() Level:MoveToRoom(Player.Car.Instance, room) end)
+  copStealStats.lastRoom = { before = roomBefore, after = Player.Car.Instance.CurrentRoom, cop = copRoom,
+                             where = where:GetRow(3), placed = Player.Car:GetICS():GetPosition() }
+  -- watched for a moment: a spot inside the city's collision throws the car out (updateStolenPlacement)
+  copPlaced = { pos = where:GetRow(3), fwd = where:GetRow(2) * -1.0, t = 0, room = room }
+  hideCopCar(i, cop)
+  copStolen[i].hidden = true
+  copStolen[i].basename = target.basename
+  log("took police car #%d '%s' (paint %s)", i, tostring(target.basename), tostring(variant))
+  crime("cop_car_steal", where:GetRow(3))
+  return true
+end
+
+-- Each frame: stolen cops stay off duty and out of the world (should the
+-- game have moved one or started a chase, it's put back: counted).
+local function updateStolenCops()
+  for i, r in pairs(copStolen) do
+    local cop = AIMAP:Police(i)
+    if cop and cop.Car then
+      if cop.InPursuit then cop:CancelPursuit(); pcall(function() cop:StopSiren() end); r.recancelled = (r.recancelled or 0) + 1 end
+      if cop.ChasePlayers or cop.ChaseOpponents then cop.ChasePlayers, cop.ChaseOpponents = false, false end
+      if r.hidden and cop.Car:GetICS():GetPosition():Dist(copHideSpot(i)) > 5 then
+        hideCopCar(i, cop)
+        copStealStats.rehidden = copStealStats.rehidden + 1
+        log("stolen cop #%d's car had moved: hidden again", i)
+      end
+    end
+  end
+end
+
+-- after a respawn: the stolen cops back on duty at their spawn points
+local function restoreStolenCops()
+  for i, r in pairs(copStolen) do
+    local cop = AIMAP:Police(i)
+    if cop then
+      if r.hidden then
+        local ok, err = pcall(function() cop:Reset() end)
+        copStealStats.restored = copStealStats.restored + 1
+        log("cop #%d back on duty at its spawn (%s)", i, ok and "reset" or tostring(err))
+      end
+      cop.ChasePlayers, cop.ChaseOpponents = true, true
+    end
+  end
+  copStolen = {}
+end
+
 -- E on foot. A traffic car is carjacked (carjack on): only a slow one, and
--- you're in after carjackPause. `instant` (tests' api.enterCar): the old
--- takeover, any traffic car at once, always wanted.
+-- you're in after carjackPause; a police car the same way (copSteal, above).
+-- `instant` (tests' api.enterCar): the old takeover, any traffic car at
+-- once, always wanted.
 local function enterCar(instant)
   if not onFoot or jack then return false end
   local jackRules = cfg.carjack and not instant
-  local target, dist, ownDist, tooFast = nearestEnterableCar(jackRules)
+  local target, dist, ownDist, tooFast, cands = nearestEnterableCar(jackRules)
+  lastEnterChoice = { target = target, cands = cands, refused = tooFast, ownDist = ownDist }
   if not target then
     if tooFast then
-      jackStats.refusedFast = jackStats.refusedFast + 1
-      jackStats.lastRefused = tooFast
-      log("'%s' is moving too fast to carjack (%.1f m/s)", tostring(tooFast.basename), tooFast.speed)
+      if tooFast.police then
+        copStealStats.refused = copStealStats.refused + 1
+        copStealStats.lastRefused = tooFast
+      else
+        jackStats.refusedFast = jackStats.refusedFast + 1
+        jackStats.lastRefused = tooFast
+      end
+      log("'%s' can't be taken: %s (%.1f m/s)", tostring(tooFast.basename), tooFast.why or "too fast", tooFast.speed)
     else
       log("no car within reach (own car %.1f m away)", ownDist)
     end
     return false
+  end
+  if #cands > 1 then
+    local parts = {}
+    for k = 1, math.min(#cands, 4) do
+      local c = cands[k]
+      parts[#parts + 1] = string.format("%s%s %.2f m (score %.2f)", c.kind, c.index and ("#" .. c.index) or "", c.dist, c.score)
+    end
+    log("E: %s", table.concat(parts, ", "))
+  end
+  if target.kind == "police" then
+    if jackRules then return startJack(target) end
+    retireCop(target.index, target.cop)
+    if not takeOverPoliceCar(target) then unretireCop(target.index); return false end
+    copStealStats.done = copStealStats.done + 1
   end
   if target.kind == "traffic" and jackRules then return startJack(target) end
   if target.kind == "traffic" and not takeOverTrafficCar(target, false) then return false end
@@ -1833,6 +2122,41 @@ local function placeCar(pos, fwd)
   -- (ICS:Zero() would hang the game; the rebuilt car is at rest anyway)
 end
 
+-- A stolen police car that the physics throws out on its first frames (the
+-- cop stood where no car can: London cop #19 sits sunk into a lawn by a
+-- building, never simulated; the car put there came out 50 m away, off the
+-- map, on the very next frame, with no velocity, and fell) is put at the
+-- kerb of the nearest road instead (the respawn code's sidewalk spots).
+local function updateStolenPlacement(dt)
+  if not copPlaced then return end
+  copPlaced.t = copPlaced.t + dt
+  if onFoot or copPlaced.t > cfg.copStealEjectWatch then copPlaced = nil return end
+  local p = Player.Car:GetICS():GetPosition()
+  if flatDist(p, copPlaced.pos) <= cfg.copStealEjectDistance then return end
+  local spot = sidewalkSpot(copPlaced.pos)
+  local placed = copPlaced
+  copPlaced = nil
+  copStealStats.ejected = (copStealStats.ejected or 0) + 1
+  if not spot then
+    log("stolen police car thrown %.0f m off its spot; no kerb found to put it on", flatDist(p, placed.pos))
+    return
+  end
+  local kerb = v(spot.kerb.x, (groundAt(spot.kerb) or spot.kerb.y) + 0.6, spot.kerb.z)
+  -- facing along the road, the way nearer the cop car's own facing
+  local fwd = spot.fwd
+  if dot(fwd, placed.fwd) < 0 then fwd = fwd * -1.0 end
+  placeCar(kerb, fwd)
+  local ics = Player.Car:GetICS()
+  ics.Velocity = v(0, 0, 0)
+  ics.AngVelocity = v(0, 0, 0)
+  pcall(function()
+    local r = Level:FindRoomId(kerb, placed.room or 0)
+    if r and r > 0 then Level:MoveToRoom(Player.Car.Instance, r) end
+  end)
+  copStealStats.lastEject = { from = placed.pos, thrownTo = p, kerb = kerb }
+  log("stolen police car thrown %.0f m off its spot: put at the kerb %.0f m from it", flatDist(p, placed.pos), flatDist(kerb, placed.pos))
+end
+
 local function doRespawn(kind)
   local here = playerPosition()
   local spot = pickRespawnSpot(kind, here)
@@ -1847,6 +2171,7 @@ local function doRespawn(kind)
   kerb = v(kerb.x, (groundAt(kerb) or kerb.y) + 0.6, kerb.z)
 
   if wanted > 0 then clearWanted(kind == "busted" and "BUSTED!" or "WASTED") end
+  if cfg.copStealRestoreOnRespawn then restoreStolenCops() end
 
   -- the car you were in is gone; your own car is parked at the kerb
   unregisterCarAudio()
@@ -1920,8 +2245,17 @@ local function onUpdate()
   end
   -- drivers you threw out of their cars (carjack.lua)
   carjack.update(dt, playerPosition())
+  updateStolenCops()
   if respawn then
-    if jack then jack = nil; jackStats.aborted = jackStats.aborted + 1 end
+    if jack then
+      if jack.target.kind == "police" then
+        unretireCop(jack.target.index)
+        copStealStats.aborted = copStealStats.aborted + 1
+      else
+        jackStats.aborted = jackStats.aborted + 1
+      end
+      jack = nil
+    end
     if ePressed then eIgnored("respawning") end
     updateRespawn(dt)
     if onFoot and not cameraOverride then updateCamera() end
@@ -1949,6 +2283,7 @@ local function onUpdate()
     end
   end
 
+  updateStolenPlacement(dt)
   updateCrimeWatch(dt)
   updateWanted(dt)
   updateStarsHud(dt)
@@ -2028,6 +2363,7 @@ local function onStateBegin()
   carjack.init(cfg, log)
   carjack.reset()
   jack = nil
+  copStolen, lastEnterChoice, copPlaced = {}, nil, nil
 end
 
 -- Take the cars left behind out of the level's rooms before it is torn down,
@@ -2060,6 +2396,14 @@ M.api = {
   jackStats = function() return jackStats end,
   jackInProgress = function() return jack ~= nil end,
   setJackFall = function(f) jackFall = f end,
+  -- stealing police cars (tests): counters { started, done, aborted, refused,
+  -- rehidden, restored, last, lastRefused, lastAbort }; the stolen cops
+  -- { [index] = { hidden, basename, recancelled, ... } }; where one's car is kept
+  copStealStats = function() return copStealStats end,
+  stolenCops = function() return copStolen end,
+  copHideSpot = function(i) return copHideSpot(i) end,
+  -- tests: what the last E on foot chose from ({ target, cands = { kind, index, dist, score }, refused })
+  lastEnterChoice = function() return lastEnterChoice end,
   crimes = function() return crimeLog end,  -- every crime: { kind, seen, copDist }
   isOnFoot = function() return onFoot end,
   isFirstPerson = function() return firstPerson end,
@@ -2081,7 +2425,7 @@ M.api = {
   raiseWanted = function(reason) raiseWanted(reason or "test") end,
   -- a crime at pos (default: where you are): counts only when a cop sees it
   -- (or it's serious); kinds in config.lua `crimes` ("car_steal", "carjack",
-  -- "ped_hit", "traffic_hit", "cop_ram"; others count crimeDefaultHeat).
+  -- "ped_hit", "traffic_hit", "cop_ram", "cop_car_steal"; others count crimeDefaultHeat).
   -- Returns true when it counted.
   crime = function(kind, pos) return crime(kind, pos) end,
   getHeat = function() return heat end,

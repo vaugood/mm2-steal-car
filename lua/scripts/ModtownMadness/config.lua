@@ -20,6 +20,11 @@ return {
   maxExitSpeed = 3.0,     -- m/s (about 7 mph, a slow roll); can't get out of a car moving faster
   enterReach = 2.0,       -- m from the car's body; how close you must be to get in
   exitSideOffset = 2.2,   -- m; where you appear, to the car's left
+  -- which car E takes when several are within enterReach: the lowest
+  -- "distance to its body + penalties - bonus" (main.lua nearestEnterableCar)
+  enterOwnBonus = 1.0,    -- m; your own car and the cars you left count as this much nearer
+  enterFacingPenalty = 0.6, -- m added for a car straight behind you (less the more you face it)
+  enterMovingPenalty = 0.5, -- m added for a car that's still rolling (over 0.3 m/s)
 
   -- carjacking traffic cars (main.lua "carjack", carjack.lua): only a
   -- stopped or crawling car can be taken; its driver gets out at the door,
@@ -44,6 +49,25 @@ return {
   carjackDriverForget = 80.0, -- m from you: put away (scripted peds can't be removed; pooled)
   carjackDriverLife = 60.0, -- s at most
   carjackDriverPool = 3,  -- scripted peds kept for drivers (more jacks recycle the oldest driver)
+
+  -- stealing police cars (main.lua "stealing police cars"): E at a stopped
+  -- or crawling police car takes it like a carjack; the cop is off duty
+  -- for good (out of the chase, its own car out of the world) until you're
+  -- busted / wasted; crime cop_car_steal
+  copSteal = true,
+  copStealMaxSpeed = 2.5, -- m/s; a police car faster than this can't be taken (nor a wrecked one)
+  copStealPause = 0.6,    -- s between E and being in the car
+  copStealOfficer = "stay", -- the officer gets out and "stay"s (backs off, then stands watching you),
+                            -- "flee"s like a carjacked driver, or false: nobody gets out
+  copStealOfficerBackOff = 4.0, -- m it walks back from the car before it stands
+  copStealOfficerLife = 120.0,  -- s it stays (or until you're carjackDriverForget m off)
+  copStealLift = 0.6,     -- m; the stolen car's centre at least this far above the ground under it
+                          -- (a never-simulated cop can stand sunk into the ground at its spawn)
+  copStealEjectDistance = 6.0, -- m; the stolen car thrown further than this from its spot...
+  copStealEjectWatch = 1.0,    -- s ...this soon after you got in (a spot inside the city's collision) is put
+                               --   at the kerb of the nearest road instead
+  copStealHideAt = { 20000, 0, 20000 }, -- where the cop's own car is kept (far outside every city; + 40 m x per cop)
+  copStealRestoreOnRespawn = true, -- after busted / wasted, stolen cops are back on duty at their spawn points
 
   -- cars you leave behind when you take another one
   maxParkedCars = 3,      -- the oldest left car disappears past this many
@@ -101,6 +125,7 @@ return {
     ped_hit     = { heat = 20, witness = "cop",    label = "Hit a pedestrian!" },
     traffic_hit = { heat = 6,  witness = "cop",    label = "Reckless driving!" },
     cop_ram     = { heat = 30, witness = "always", label = "Rammed a cop!" },
+    cop_car_steal = { heat = 40, witness = "always", label = "Stole a police car!" }, -- 2 stars from nothing
   },
   crimeDefaultHeat = 10,
   crimeNeedsWitness = true, -- false: every crime counts, seen or not
