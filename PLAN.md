@@ -217,9 +217,21 @@ Working:
   and back away from your own car by themselves (stock, `ped_dodge_car`),
   so that isn't duplicated (`pedDodgeCars` turns it on anyway, but then
   the stock avoidance stops while our dive plays and some peds get hit).
+- The on-foot ped no longer crashes the game in some places: the hook's
+  ground snap (`pedScriptedPed::SetPosition`) probes with an unbounded
+  radius (its segment's `InvLength` is left 0), which overflows the city
+  collision in rooms with a very large primitive (sf: the paved apron at
+  (-427, 1120)) and crashes the renderer (`vglBegin+0x45`) a moment
+  later, whether the ped walked, got out of a car, respawned or was
+  teleported there. The mod now keeps the hook's snap off and snaps the
+  feet itself with a short `PHYS:Collide` (`ownGroundSnap`; needs the
+  modtown hook). `foot_teleport` / `respawn_many`, see
+  `docs/lua-api-notes.md`, "Ped ground snap".
 - Open: a renderer crash (`vglBegin+0x45`, see `docs/lua-api-notes.md`)
   that the runner used to report as a freeze; seen with and without
-  peddodge, mostly around a bust respawn. Needs a look at the hook side.
+  peddodge, mostly around a bust respawn. The ped ground snap above is
+  one cause of that crash; whether it was the one seen around respawns
+  isn't shown (the respawn spots tried aren't in a bad room).
 
 Not yet:
 

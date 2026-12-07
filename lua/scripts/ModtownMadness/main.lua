@@ -279,6 +279,39 @@ end
 
 local hiddenSpot = v(9000, -200, 9000)
 
+-- Ground snap. The hook's pedScriptedPed::SetPosition snaps the body to the
+-- ground with a probe it builds by hand (lvlSegment without Set(): its
+-- InvLength stays 0), and the city collision turns that into a probe of
+-- infinite radius: it gathers every polygon of the rooms around the ped.
+-- Where one city primitive is bigger than its 256-polygon buffer (sf: the
+-- paved apron around (-427, 1120)) that overflows ("Primitive too large")
+-- and corrupts memory; the renderer crashes a moment later at vglBegin
+-- (docs/lua-api-notes.md, "Ped ground snap"). It doesn't matter how the ped
+-- gets there: walking, getting out of a car, a respawn or a teleport. So
+-- with the modtown hook (SnapToGround) the hook's snap stays off for good
+-- and the mod snaps the feet itself with an ordinary short PHYS:Collide
+-- (the same 5 m up / 10 m down the hook used). On the stock hook there's no
+-- way to turn it off.
+local function ownSnap()
+  return cfg.ownGroundSnap and ped ~= nil and pedProp(ped, "SnapToGround") ~= nil
+end
+
+-- the hook's own snap: only used when we don't snap ourselves (turning it
+-- on runs the bad probe at once, so never do that while we snap)
+local function hookSnap(on)
+  if ped == nil or ownSnap() or pedProp(ped, "SnapToGround") == nil then return end
+  if ped.SnapToGround ~= on then ped.SnapToGround = on end
+end
+
+-- puts the ped's feet at `pos`, on the ground below it (or keeps its
+-- current height where there's none, as the hook did)
+local function setPedPos(pos)
+  if not ownSnap() then ped:SetPosition(pos); return end
+  local hit = PHYS:Collide(pos + v(0, cfg.groundSnapAbove, 0), pos - v(0, cfg.groundSnapBelow, 0))
+  local y = hit and hit.Point.y or ped:GetMatrix():GetRow(3).y
+  ped:SetPosition(v(pos.x, y, pos.z))
+end
+
 -- A random stock pedestrian in a random one of its outfits (variants).
 -- Peds are cached by name: their level instance can't be removed, so
 -- unused ones wait out of sight.
@@ -294,6 +327,9 @@ local function pickPed()
   end
   if ped ~= nil and ped ~= p then ped:SetPosition(hiddenSpot) end
   ped, pedName = p, name
+  -- a new ped starts with the hook's snap on; switching it off is safe
+  -- (it only places the body), switching it on probes at once
+  if ownSnap() and p.SnapToGround then p.SnapToGround = false end
   local count = pedProp(p, "VariantCount")
   if count and count > 1 then p.Variant = math.random(0, count - 1) end
   log("on-foot player is a '%s' (outfit %s of %s)", name,
@@ -303,7 +339,7 @@ end
 local function placePed(pos, h)
   heading = h
   pedPos = pos
-  ped:SetPosition(pos)
+  setPedPos(pos)
   ped:Stop()
   moving = nil
 end
@@ -480,6 +516,8 @@ local function updateWalking(dt)
   end
 
   ped:Update()
+  -- the walk moved the body; put its feet on the ground
+  if moving and ownSnap() then setPedPos(ped:GetMatrix():GetRow(3)) end
   -- GetPosition is the unsnapped position; keep our copy for the camera
   -- and use the matrix (snapped to the ground) for height
   local m = ped:GetMatrix()
@@ -487,8 +525,8 @@ local function updateWalking(dt)
   -- a step that still got into a car (or a slow car moved into us)
   local out, pushed = pushOutOfCars(pedPos)
   if pushed then
-    ped:SetPosition(out)
-    pedPos = out
+    setPedPos(out)
+    pedPos = ped:GetMatrix():GetRow(3)
   end
 end
 
@@ -514,7 +552,7 @@ end
 local function startDive(dir, dist)
   if air then -- knocked out of a jump
     air = nil
-    ped.SnapToGround = true
+    hookSnap(true)
   end
   local origin = pedPos + v(0, cfg.wallCheckHeight, 0)
   local hit = PHYS:Collide(origin, origin + dir * (dist + 0.5))
@@ -535,7 +573,7 @@ local function updateAction(dt)
   action.t = action.t + dt
   local k = math.min(1, action.t / DIVE_MOVE_TIME)
   local eased = 1 - (1 - k) * (1 - k)
-  ped:SetPosition(action.from + action.dir * (action.dist * eased))
+  setPedPos(action.from + action.dir * (action.dist * eased))
   ped:Update()
   pedPos = ped:GetMatrix():GetRow(3)
   if action.t >= DIVE_TOTAL_TIME then
@@ -568,7 +606,7 @@ local function startJump()
     speed = -speed -- backing up
   end
   ped:Stop()
-  ped.SnapToGround = false
+  hookSnap(false)
   ped:SetPosition(pedPos)
   if moving == "run" then
     ped:PlayAnimation("RUN", true)
@@ -582,8 +620,8 @@ end
 
 local function land(y)
   pedPos = v(pedPos.x, y, pedPos.z)
-  ped.SnapToGround = true
-  ped:SetPosition(pedPos)
+  hookSnap(true)
+  setPedPos(pedPos)
   ped:Stop()
   ped:Update()
   pedPos = ped:GetMatrix():GetRow(3)
@@ -1307,7 +1345,7 @@ local function doRespawn(kind)
   parkCar(true)
 
   -- you, on the pavement, facing your car
-  if air then air = nil; ped.SnapToGround = true end
+  if air then air = nil; hookSnap(true) end
   action = nil
   if ped == nil or (not onFoot and cfg.newPedEachExit) then pickPed() end
   ped:SetMatrix(lookAtMatrix(walk, walk + normalize(v(kerb.x - walk.x, 0, kerb.z - walk.z))))
@@ -1489,6 +1527,11 @@ M.api = {
   setVirtualInput = function(inp) virtualInput = inp end,
   -- tests: put the on-foot player somewhere
   placePed = function(pos, h) if onFoot then placePed(pos, h or heading) end end,
+  -- tests: the pedScriptedPed itself (teleport-crash checks)
+  getPed = function() return ped end,
+  ownGroundSnap = function() return ownSnap() end,
+  -- tests: start the busted / wasted respawn now (the real respawn path)
+  forceRespawn = function(kind) if not respawn then respawn = { kind = kind or "wasted", t = 0 } end end,
   -- tests: stop the mod driving the camera
   setCameraOverride = function(on) cameraOverride = on end,
   getHealth = function() return health end,
