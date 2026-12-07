@@ -61,6 +61,8 @@ return {
                             -- "flee"s like a carjacked driver, or false: nobody gets out
   copStealOfficerBackOff = 4.0, -- m it walks back from the car before it stands
   copStealOfficerLife = 120.0,  -- s it stays (or until you're carjackDriverForget m off)
+  copStealLift = 0.6,     -- m; the stolen car's centre at least this far above the ground under it
+                          -- (a never-simulated cop can stand sunk into the ground at its spawn)
   copStealHideAt = { 20000, 0, 20000 }, -- where the cop's own car is kept (far outside every city; + 40 m x per cop)
   copStealRestoreOnRespawn = true, -- after busted / wasted, stolen cops are back on duty at their spawn points
 

@@ -202,6 +202,8 @@ local function csStopped()
           cs.where = copPos(best.cop)
           local m = best.cop.Car:GetICS():GetMatrix()
           cs.fwd = m:GetRow(2) * -1.0
+          -- the officer gets out at the driver's door (maybe the far side from you)
+          cs.officerDoor = a.carjack.doorSpot(m, best.cop.Car.CarSim.Size.x / 2, driverSide())
           T.log("target: cop #%d '%s' %.0f m from the ped, %.2f m/s, door side %d (driver side %d), PoliceState %s, State %s",
                 best.i, cs.base, best.d, T.carSpeed(best.cop.Car), best.ap.side, driverSide(), tostring(best.cop.PoliceState),
                 tostring(best.cop.State))
@@ -236,7 +238,7 @@ local function csStopped()
             for _, d in ipairs(a.carjack.drivers()) do if d.officer then cs.officer = d end end
             T.log("SHOT cs_jack")
             T.log("police car steal started %.2f s after the tap; officer %s", now - cs.tapAt,
-                  cs.officer and string.format("'%s' %.2f m from the door", tostring(cs.officer.model), flat(cs.officer.pos, cs.ap.door)) or "none")
+                  cs.officer and string.format("'%s' %.2f m from the door", tostring(cs.officer.model), flat(cs.officer.pos, cs.officerDoor)) or "none")
             local ch = a.lastEnterChoice()
             if ch and ch.cands then
               for _, c in ipairs(ch.cands) do T.log("  E candidate %s%s %.2f m score %.2f", c.kind, c.index and ("#" .. c.index) or "", c.dist, c.score) end
@@ -253,7 +255,7 @@ local function csStopped()
           if not cs.jackAt then return end
           local since = now - cs.jackAt
           if cs.officer then
-            local dd = flat(cs.officer.pos, cs.ap.door)
+            local dd = flat(cs.officer.pos, cs.officerDoor)
             if since <= 1.0 then cs.minDoor1 = math.min(cs.minDoor1 or 1e9, dd) end
             cs.maxAway = math.max(cs.maxAway or 0, dd)
           end
@@ -276,6 +278,9 @@ local function csStopped()
                   name, T.vecStr(T.carPos()), moved, last and string.format("'%s' %s", last.kind, last.seen and "counted" or "unseen") or "none",
                   a.getWanted(), a.getHeat())
             copLine(T, "just after", cs.i)
+            local lift = a.copStealStats().lastLift
+            T.log("the police car's centre stood %s above the ground (lifted %s)", lift and lift.above and string.format("%.2f m", lift.above) or "?",
+                  tostring(lift and lift.lifted))
             cs.crime = last
           end
           cs.maxWanted = math.max(cs.maxWanted or 0, a.getWanted())
@@ -296,7 +301,7 @@ local function csStopped()
             else
               local o = cs.officer
               local okDoor = (cs.minDoor1 or 99) <= 1.5
-              local dd = flat(o.pos, cs.ap.door)
+              local dd = flat(o.pos, cs.officerDoor)
               local okStay
               if cfg().copStealOfficer == "stay" then
                 okStay = o.phase == "watch" and dd >= 1.5 and dd <= cfg().copStealOfficerBackOff + 3
@@ -315,7 +320,9 @@ local function csStopped()
             cs.d0 = T.carPos()
             local m = Player.Car:GetICS():GetMatrix()
             cs.fwd0 = m:GetRow(2) * -1.0
-            T.log("drive: KEYS down UP from %s", T.vecStr(cs.d0))
+            cs.preDriveMoved = cs.d0:Dist(cs.carAtTap)
+            T.log("drive: KEYS down UP from %s (%.1f m from where the cop car stood: it stayed put while you sat in it?)",
+                  T.vecStr(cs.d0), cs.preDriveMoved)
             T.log("KEYS down UP")
           end
           if cs.driveAt then
@@ -353,8 +360,9 @@ local function csStopped()
                     okDrive and "" or "FAIL ", u.along, u.speed, t2.turn, cs.relSpeed or -1, c2.speed)
               -- verdicts on the steal itself
               local c = cs.inCheck or { ok = false, name = lower(Player.Car.CarDamage.Name), moved = -1 }
-              T.log("RESULT %spolice car steal: driving '%s' (want '%s'), %.1f m from where it stood, in %.2f s after the steal started",
-                    c.ok and "" or "FAIL ", c.name, cs.base, c.moved, cs.inAt and (cs.inAt - cs.jackAt) or -1)
+              local okIn = c.ok and (cs.preDriveMoved or 99) < 3
+              T.log("RESULT %spolice car steal: driving '%s' (want '%s'), %.1f m from where it stood just after, %.1f m 4 s later, in %.2f s after the steal started",
+                    okIn and "" or "FAIL ", c.name, cs.base, c.moved, cs.preDriveMoved or -1, cs.inAt and (cs.inAt - cs.jackAt) or -1)
               local crimeOk = cs.crime and cs.crime.kind == "cop_car_steal" and cs.crime.seen
               T.log("RESULT %swanted after stealing a police car: %d stars at most (crime %s)", (crimeOk and (cs.maxWanted or 0) >= 2) and "" or "FAIL ",
                     cs.maxWanted or 0, cs.crime and string.format("'%s' %s", cs.crime.kind, cs.crime.seen and "counted" or "not counted") or "none")

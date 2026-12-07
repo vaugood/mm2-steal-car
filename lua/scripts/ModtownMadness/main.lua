@@ -1892,6 +1892,18 @@ function takeOverPoliceCar(target)
   local car = cop.Car
   local variant = car.Instance.Variant
   local where = copyMatrix(car:GetICS():GetMatrix())
+  -- A cop that has never had physics (no player within 250 m since the
+  -- level started) still stands where its spawn data put it, which can be
+  -- with its centre below the ground (London: on a lawn, wheels sunk out of
+  -- sight). The player car put there fell through the ground and slid off
+  -- 50 m. Lift it to copStealLift above the ground under it.
+  local p = where:GetRow(3)
+  local hit = PHYS:Collide(p + v(0, 2.0, 0), p - v(0, 3.0, 0))
+  local above = hit and (p.y - hit.Point.y)
+  if hit and above < cfg.copStealLift then where.m31 = hit.Point.y + cfg.copStealLift end
+  copStealStats.lastLift = { above = above, lifted = hit ~= nil and above < cfg.copStealLift }
+  log("police car centre %s above the ground%s", above and string.format("%.2f m", above) or "(no ground found)",
+      copStealStats.lastLift.lifted and string.format(": lifted to %.2f m", cfg.copStealLift) or "")
   switchPlayerCar(target.basename, variant, where)
   hideCopCar(i, cop)
   copStolen[i].hidden = true
