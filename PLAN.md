@@ -384,6 +384,12 @@ Open:
   routes from far away.
 - The tests steal with `api.enterCar()` (instant takeover), not the
   carjack's real E.
+- `onfoot_parked` FAILed 3/3 on this branch ("not back in the old car")
+  and PASSed 2/2 with master's Lua on the same test bed. In all five runs
+  traffic #263 hits the player walking back (health down to 38-78); on
+  this branch the player came out as `pedmodel_man` each time and was
+  still down when E was pressed (on master `pedmodel_woman`, up again).
+  No crime was seen and no cop was involved; not root-caused.
 
 After the first release, keep iterating on any area above, or add new ones
 (combat-free interactions, more actions, mission ideas, multiplayer
