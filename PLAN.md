@@ -169,8 +169,8 @@ Working:
   plain box-in stops it in front too. With the normal 2 s bust timer a
   still player is usually busted before the blocker is in place; it
   matters when you're crawling away. A strong car still shoves the
-  blocker aside (it stopped vpbullet within 9.7-13 m in 3 s in most runs,
-  once only after 21 m).
+  blocker along: in 3 s of full throttle vpbullet got 9.7-14 m in 5 of 9
+  runs and 21-23 m in 4 (35 m with nobody in front).
 - Busted / wasted: after a short beat (2.5 s / 2 s, the knock-down keeps
   playing) the game cuts to a respawn: WASTED near a "hospital", BUSTED
   near a "police station" (per-city anchors in `config.lua`, snapped to the
