@@ -110,6 +110,30 @@ local function pickCar(seen, skip)
   return best
 end
 
+-- Traffic only drives around the player's car, and in London no cop is
+-- near the open road: then put the car on the road 30 m behind the nearest
+-- cop (its own heading), so traffic and a cop are about together.
+local function nearACop(T)
+  local here, best = T.carPos(), nil
+  for i = 0, AIMAP.NumPolice - 1 do
+    local cop = AIMAP:Police(i)
+    if cop and cop.Car and not cop.IsDamagedOut then
+      local d = copPos(cop):Dist(here)
+      if best == nil or d < best.d then best = { i = i, cop = cop, d = d } end
+    end
+  end
+  if not best or best.d < 120 then
+    T.log("nearest cop %s m off: car stays", best and string.format("%.0f", best.d) or "-")
+    return
+  end
+  local m = best.cop.Car.Instance:GetMatrix()
+  local back = m:GetRow(2)  -- cars face -Z: row 2 points backwards
+  local p = m:GetRow(3) + v(back.x, 0, back.z) * 30
+  Player.Car:GetICS():SetMatrix(Matrix34(m.m00, m.m01, m.m02, m.m10, m.m11, m.m12, m.m20, m.m21, m.m22,
+                                         p.x, p.y + 0.5, p.z))
+  T.log("car moved 30 m behind cop #%d (it was %.0f m off), at %s", best.i, best.d, T.vecStr(p))
+end
+
 local function steal(pick)
   local m = pick.amb:GetMatrix()
   api().placePed(m:GetRow(3) - m:GetRow(0) * 2.0)
@@ -232,6 +256,7 @@ local function starsClimb()
         local c = cfg()
         c.bustTime, c.starEvery = 999, 1e9  -- busts and the long-chase star held off
         if to() == "off" then c.wantedStars = false; T.log("wantedStars OFF (control: the old wanted level)") end
+        nearACop(T)
         wantedLine("start")
       end },
     { at = 60, run = function(T) T.log("KEYS tap E") end },
@@ -276,6 +301,7 @@ local function starsUnseen()
         local mode = to()
         if mode == "nowitness" then cfg().crimeNeedsWitness = false; T.log("crimeNeedsWitness OFF (control)") end
         su = { seen = mode == "seen", skip = {} }
+        if su.seen then nearACop(T) end
         wantedLine("start")
       end },
     { at = 60, run = function(T) T.log("KEYS tap E") end },

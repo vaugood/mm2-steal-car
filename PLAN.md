@@ -117,9 +117,8 @@ Working:
   door (shifted 1 m forward when you stand in the doorway), braced for
   0.6 s, then either falls (the stock dive, half the time) or not, runs
   12 m away from the car and you, walks 30 m and stands; it's put away
-  80 m from you. Then you're in the car, and it's a crime: wanted only if
-  a cop is within 60 m (a stub, `crime()` in main.lua, until the
-  wanted-stars branch's `api.crime` with witness checks is merged).
+  80 m from you. Then you're in the car, and it's a crime (`carjack`,
+  through `crime()`: counts only when a cop sees it, see Wanted stars).
   `carjack_light` (sf: a car stopped at a red light by its AI): driving
   that car 0.65-0.7 s after the carjack started, driver within 1.0 m of
   the door, 5 m off after 1.4 s (ran) / 3.5 s (fell); control
@@ -156,7 +155,7 @@ Working:
   `starCops`, `escapeScale`, `bustTimeScale`, `copRamFrom` in
   `config.lua`; `wantedStars = false` gives back the old level below).
   Crimes go through `crime(kind, pos)` / `api.crime`: stealing a car
-  (`car_steal`, heat 10), `carjack` (20, for the carjack branch), hitting a
+  (`car_steal`, heat 10), `carjack` (20: E at a stopped car; `api.enterCar()` in tests is `car_steal`), hitting a
   pedestrian with your car (`ped_hit`, 20: a ped within 10 m the game
   marks hit), crashing into traffic at 8 m/s+ (`traffic_hit`, 6), ramming
   a cop car at 4 m/s+ (`cop_ram`, 30). They count only when a cop sees
@@ -345,8 +344,7 @@ Not yet:
   so it often runs down the road, not to the pavement; it doesn't react to
   traffic or get hit. Nearby peds don't react to a carjack. The driver's
   door side per city is a guess (London: right; not checked against the
-  models). No door animation (the stock models have none). The crime
-  check is a stub: any cop within 60 m sees it, through walls.
+  models). No door animation (the stock models have none).
 - Traffic car handling is a first pass (scaled from one sports car).
 
 After the first release, keep iterating on any area above, or add new ones
