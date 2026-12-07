@@ -579,6 +579,19 @@ see a difference). Checked with `hook_probe` and `traffic_yield`.
   + `RegisterRoute`, target speed `perp speed + distance - 12.5`, finish
   radius 5 m, "avoid players" off) with the point as the end, facing from
   the cop to it, perp speed 0.
+  **A target within ~12.5 m stops the cop**: the route's target speed is
+  `distance - 12.5` m/s, so a cop sent to a point 7 m off sat still there
+  with no cap holding it (`cops_block`, first version: the blocker stopped
+  beside the car's front corner, 7 m short of its spot). To drive a cop to
+  a point close by, send it to a point further along the same line
+  (`copblock.lua` keeps it at least 20 m and `12.5 + cap + 2` m off, a
+  "carrot") and stop it with `SetSpeedCap` (a braking curve to the real
+  spot, then 0). The route also ignores the player's car on the way
+  ("avoid players" off), so a cop sent past the car has to be steered round
+  it (the blocker first aims along a line 4.5 m to the side).
+  A cop held at cap 0 (full brake) still gets shoved when you drive into
+  it: vpbullet from a standstill hit the blocker after 4.5 m and pushed it
+  ~20 m in 3 s in sf; in London it stopped after 9.5 m.
 - **`aiPoliceOfficer:SetSpeedCap(maxSpeed)`** (m/s), `:ClearSpeedCap()`,
   `.SpeedCap` (-1 when none): the route's target speed is capped, the
   rubber-banding boost is skipped above the cap, and after `DriveRoute` a

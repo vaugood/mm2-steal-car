@@ -1378,6 +1378,178 @@ scenarios.cops_box = {
   { at = 3790, done = true },
 }
 
+-- cops_block [to=off|rev|off_rev]: sit still in your own car on the open road with a
+-- wanted level. One cop should drive round the car and stop in front of it
+-- (copblock.lua) while the others close in from behind. The bust is held
+-- off (bustTime 60 s) while they settle. Verdict: within 25 s of the first
+-- cop arriving, a chasing cop stands (under 1.5 m/s for 1 s) within a cone
+-- ahead of the car (4-16 m ahead of its centre, within 20 degrees of its
+-- facing); the cops didn't ram (first cop within 10 m under 8 m/s, car
+-- shoved under 3 m). Then a real UP for 3 s: how far the car gets
+-- (measured), and with the normal bustTime back, we must be busted.
+-- to=off: no blocking (the plain box-in), the control: must FAIL. rev:
+-- the car faces the other way along the same road.
+-- Shots: cop_arrived, block_view (chase camera), block_overhead,
+-- drive_mid, drive_end, busted_moment (from above).
+local cb
+local function carFrame()
+  local m = Player.Car.Instance:GetMatrix()
+  local f = m:GetRow(2)
+  local fl = math.sqrt(f.x * f.x + f.z * f.z)
+  local fwd = Vector3(-f.x / fl, 0, -f.z / fl)  -- cars face -Z
+  return m:GetRow(3), fwd, Vector3(-fwd.z, 0, fwd.x)
+end
+-- every chasing cop relative to the car: { i, lz (ahead), lx (right), v, cone }
+local function copsAroundCar()
+  local pos, fwd, right = carFrame()
+  local out = {}
+  for i = 0, AIMAP.NumPolice - 1 do
+    local cop = AIMAP:Police(i)
+    if cop and cop.InPursuit then
+      local r = cop.Car.Instance:GetMatrix():GetRow(3) - pos
+      local lz, lx = r.x * fwd.x + r.z * fwd.z, r.x * right.x + r.z * right.z
+      local cone = lz >= 4 and lz <= 16 and math.abs(lx) <= lz * math.tan(math.rad(20))
+      out[#out + 1] = { i = i, lz = lz, lx = lx, v = velMps(cop.Car), cone = cone }
+    end
+  end
+  return out
+end
+local function copsBlockWatch(T, frame)
+  if not cb or not bw or bw.ended then return end
+  local now = os.clock()
+  local dt = cb.last and (now - cb.last) or 0
+  cb.last = now
+  local cops = copsAroundCar()
+  local blockStats, blocker = onfootApi().copblock.stats()
+  if (frame - bw.start) % 60 == 30 then
+    local parts = {}
+    for _, c in ipairs(cops) do
+      parts[#parts + 1] = string.format("#%d ahead %.1f right %.1f %.1fm/s%s%s", c.i, c.lz, c.lx, c.v, c.cone and " CONE" or "",
+                                        (blocker and blocker.i == c.i) and (" blocker:" .. tostring(blocker.phase)) or "")
+    end
+    T.log("BLOCK +%ds %s | picked %d pass %d block %d hold %d stuck %d noRoom %d released %d (last: %s) why %s | %s", (frame - bw.start) // 60, cb.phase,
+          blockStats.picked, blockStats.passFrames, blockStats.blockFrames, blockStats.holdFrames, blockStats.stuck, blockStats.noRoom, blockStats.released,
+          tostring(blockStats.lastRelease), tostring(blockStats.why), #parts > 0 and table.concat(parts, " | ") or "none chasing")
+  end
+  local pos, fwd = carFrame()
+  local function overhead()
+    local p = cb.camAt or pos
+    aimFreecam(p - cb.camFwd * 4 + Vector3(0, 30, 0), p + cb.camFwd * 6)
+  end
+  if cb.phase == "wait" then
+    local inCone
+    for _, c in ipairs(cops) do if c.cone and c.v < 1.5 then inCone = c end end
+    cb.inFor = inCone and (cb.inFor + dt) or 0
+    local timedOut = bw.arrived and now - bw.arrived > 25
+    if cb.inFor >= 1.0 or timedOut then
+      cb.phase, cb.f0 = "seen", frame
+      local after = bw.arrived and string.format("%.1f s after the first cop got within 15 m", now - bw.arrived) or "no cop arrived"
+      if inCone and cb.inFor >= 1.0 then
+        T.log("RESULT block: cop #%d stopped %.1f m ahead, %.1f m to the side (%.0f deg), %s; picked %d, stuck %d, no room %d",
+              inCone.i, inCone.lz, inCone.lx, math.deg(math.atan(math.abs(inCone.lx), inCone.lz)),
+              after, blockStats.picked, blockStats.stuck, blockStats.noRoom)
+      else
+        local near = {}
+        for _, c in ipairs(cops) do near[#near + 1] = string.format("#%d %.1f ahead %.1f right", c.i, c.lz, c.lx) end
+        T.log("RESULT FAIL block: no cop stopped in the cone ahead (%s); cops: %s; picked %d, stuck %d, no room %d (why %s)",
+              after, #near > 0 and table.concat(near, ", ") or "none", blockStats.picked, blockStats.stuck, blockStats.noRoom,
+              tostring(blockStats.why))
+      end
+      local ok = bw.impact ~= nil and bw.impact < 8.0 and bw.carMoved < 3.0
+      T.log("RESULT %sno ram: first cop within 10 m at %s m/s, car shoved %.1f m, damage +%.0f",
+            ok and "" or "FAIL ", bw.impact and string.format("%.1f", bw.impact) or "-", bw.carMoved,
+            Player.Car.CarDamage.DamageAmount - bw.dmg0)
+      T.log("SHOT block_view")
+      cb.camAt, cb.camFwd = pos, fwd
+    end
+  elseif cb.phase == "seen" then
+    if frame == cb.f0 + 20 then onfootApi().setCameraOverride(true) end
+    if frame >= cb.f0 + 20 then overhead() end
+    if frame == cb.f0 + 40 then T.log("SHOT block_overhead") end
+    if frame == cb.f0 + 60 then
+      cb.phase, cb.driveT0, cb.driveFrom, cb.driveFwd = "drive", now, pos, fwd
+      cb.dmgDrive, cb.maxAhead = Player.Car.CarDamage.DamageAmount, 0
+      T.log("KEYS down UP")
+    end
+  elseif cb.phase == "drive" then
+    overhead()
+    local r = pos - cb.driveFrom
+    cb.maxAhead = math.max(cb.maxAhead, r.x * cb.driveFwd.x + r.z * cb.driveFwd.z)
+    -- touching a cop: its centre within the two bodies' reach in front of
+    -- the car (half lengths ~2.4 m each, half widths ~1 m; low-speed
+    -- contacts don't always register damage)
+    for _, c in ipairs(cops) do
+      if not cb.touched and c.lz > 0 and c.lz < 5.4 and math.abs(c.lx) < 2.3 then
+        cb.touched = { i = c.i, at = cb.maxAhead }
+        T.log("drive-off: touching cop #%d (%.1f ahead, %.1f right) after %.1f m (%.1f s)", c.i, c.lz, c.lx, cb.maxAhead, now - cb.driveT0)
+      end
+    end
+    if not cb.hitAt and Player.Car.CarDamage.DamageAmount > cb.dmgDrive + 1 then
+      cb.hitAt = cb.maxAhead
+      local cop, cd = nil, math.huge
+      for _, c in ipairs(cops) do
+        local d = math.sqrt(c.lz * c.lz + c.lx * c.lx)
+        if d < cd then cop, cd = c, d end
+      end
+      cb.hitCop = cop and cd < 7.0 and cop or nil
+      T.log("drive-off: hit something %.1f m ahead of the start (%.1f s); nearest cop %s", cb.hitAt, now - cb.driveT0,
+            cop and string.format("#%d %.1f m ahead, %.1f right", cop.i, cop.lz, cop.lx) or "none")
+    end
+    if not cb.midShot and now - cb.driveT0 > 1.5 then cb.midShot = true; T.log("SHOT drive_mid") end
+    if now - cb.driveT0 > 3.3 then  -- the keys arrive ~0.3 s late
+      T.log("KEYS release")
+      T.log("RESULT %sdrive-off: %s; the car got %.1f m ahead in 3 s (at most), %.1f m/s now, damage +%.0f",
+            (cb.hitCop or cb.touched) and "" or "FAIL ",
+            cb.hitCop and string.format("ran into cop #%d after %.1f m", cb.hitCop.i, cb.hitAt)
+              or cb.touched and string.format("ran into cop #%d after %.1f m (no damage)", cb.touched.i, cb.touched.at)
+              or (cb.hitAt and string.format("hit something (not a cop) after %.1f m", cb.hitAt) or "hit nothing"),
+            cb.maxAhead, velMps(Player.Car), Player.Car.CarDamage.DamageAmount - cb.dmgDrive)
+      T.log("SHOT drive_end")
+      modCfg.bustTime = cb.bustTime
+      cb.phase = "bust"
+    end
+  elseif cb.phase == "bust" then
+    overhead()
+  end
+end
+scenarios.cops_block = {
+  { at = 30, run = function(T)
+      placeOnOpenRoad(T)
+      cb = { phase = "wait", inFor = 0, bustTime = modCfg.bustTime }
+      local to = os.getenv("MODTOWN_TEST_TO") or ""
+      cb.rev = to:find("rev") ~= nil
+      if to:find("off") then
+        modCfg.copsBlock = false; cb.control = true
+        T.log("cop blocking OFF (control)")
+      end
+      modCfg.bustTime = 60  -- held off while the cops settle; put back after the drive-off
+    end },
+  { at = 60, run = function(T)
+      if not cb.rev then return end
+      -- facing the other way along the same road (the cops come from elsewhere)
+      local m = Player.Car.Instance:GetMatrix()
+      local a, c, p = m:GetRow(0), m:GetRow(2), m:GetRow(3)
+      Player.Car:GetICS():SetMatrix(Matrix34(-a.x, -a.y, -a.z, m.m10, m.m11, m.m12, -c.x, -c.y, -c.z, p.x, p.y, p.z))
+      T.log("turned round: facing the other way")
+    end },
+  { at = 90, run = function(T)
+      onfootApi().raiseWanted("test crime")
+      wantedState(T, "wanted")
+      bustWatchStart(90)
+    end },
+  { from = 91, to = 4500, each = function(T, frame)
+      bustWatch(T, frame)
+      copsBlockWatch(T, frame)
+      if bw.ended and frame == bw.ended + 1 then
+        bustWatchBox(T)
+        if cb.phase ~= "bust" then T.log("RESULT FAIL wanted level ended in phase %s", cb.phase) end
+      end
+      if bw.ended and frame >= bw.ended + 90 then T.quit() end
+    end },
+  { at = 4500, run = function(T, frame) bustWatchTimeout(T, frame); bustWatchBox(T) end },
+  { at = 4590, done = true },
+}
+
 -- foot_bust [to=off]: get out (E), walk off (put on a pavement 100 m+
 -- from the car), get a wanted level and stand still. The cops should come
 -- to you, not to the car, stop short of you and bust you. FAILs unless

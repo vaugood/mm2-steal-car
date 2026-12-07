@@ -54,7 +54,7 @@ and `run-batch.ps1` then reports **FAIL** with that line as the detail
 (the first such line wins). Successful checks log `RESULT ok ...`. Other
 `RESULT` lines are measurements to read, not verdicts, so still read the
 log. Scenarios with verdicts so far: `traffic_yield`, `onfoot_parked`,
-`wanted_busted`, `wanted_escape`, `cops_box`, `foot_bust`, `foot_escape`,
+`wanted_busted`, `wanted_escape`, `cops_box`, `cops_block`, `foot_bust`, `foot_escape`,
 `e_hammer`,
 `respawn_*` (also `never busted` / `never wasted`), `walk_into_car`
 (`RESULT BUG`), `ped_dodge`.
@@ -123,6 +123,7 @@ Several take a parameter through `to=` in a batch run (e.g.
 | `police_chase` | `ChaseVehicle` on the nearest cop |
 | `wanted_busted` | steal a car, sit still: the cops come and bust you. `COPS` lines each second (per chasing cop: distance, speed, `PoliceState`, `ApprehendState`, vehicle `State`); `RESULT BUSTED ...` with times, or `RESULT FAIL ESCAPED` / `NOT BUSTED in 60 s` |
 | `cops_box [to=off]` | get out (E), steal a car, sit still: cops brake along a braking curve and stop around the car (modtown hook). `COPS` lines show each cop's `cap` (speed cap) and `tgt` (chase target); shots `cop_arrived`, `cop_overhead`, `busted_moment`. FAILs unless the first cop within 10 m is under 8 m/s, the car is shoved under 3 m and you're busted. `to=off` (no braking, the game's own chase) is the control: must FAIL |
+| `cops_block [to=off]` | in your own car on the open road, wanted, sitting still: one cop drives round the car and stops in front of it (`copblock.lua`), the others close in from behind. The bust is held off (`bustTime` 60 s) while they settle. `BLOCK` lines each second: every chasing cop's offset from the car (`ahead`, `right`), speed, `CONE`, which one blocks and its phase (pass / block / hold). FAILs unless within 25 s of the first cop arriving a cop stands (under 1.5 m/s for 1 s) in the cone ahead (4-16 m ahead of the car's centre, within 20 degrees of its facing), and the cops didn't ram (first within 10 m under 8 m/s, car shoved under 3 m). Then real UP for 3 s: FAILs unless the car runs into a cop (damage while a chasing cop is within 7 m; `RESULT drive-off` also gives after how many metres and how far it got). Then `bustTime` is put back and it must end BUSTED (at once, usually: the bust timer kept counting while it was held off). `to=off` (no blocking) is the control: must FAIL (the cone can still pass by chance when a cop arrives from ahead, as in one London control run; the drive-off then fails, that cop gets out of the way). Shots `cop_arrived`, `block_view` (chase camera), `block_overhead`, `drive_mid`, `drive_end`, `busted_moment` |
 | `foot_bust [to=off]` | get out (E), stand on a pavement 100 m+ from the car, wanted: cops drive to you (not the car), stop short and bust you; FAILs unless busted in 60 s. `to=off` (cops chase the car) must FAIL (NOT BUSTED) |
 | `foot_escape` | on foot and wanted: standing still doesn't lose them (escape distance 0), running (real UP + SPACE) does |
 | `wanted_escape` | sitting still doesn't lose the cops (even with no escape distance), driving away (real UP) does; then their cool-down |
