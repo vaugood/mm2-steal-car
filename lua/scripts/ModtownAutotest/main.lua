@@ -1433,6 +1433,14 @@ end
 -- (its "impact" speed when it rams), for cops_box / foot_bust.
 local bw
 local velMps = T.carSpeed
+-- With wanted stars a stolen car counts only when a cop sees it
+-- (config crimes.car_steal); scenarios about what follows a steal (busts,
+-- box-in, respawn) make it count anyway, as stealing did before.
+local function stealAlwaysCounts(T)
+  local c = require("scripts/ModtownMadness/config")
+  if c.crimes and c.crimes.car_steal then c.crimes.car_steal.witness = "always" end
+  T.log("car_steal counts unseen (test setup)")
+end
 local function flatDist(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.z - b.z) ^ 2) end
 local function copHookInfo(cop)
   local ok, cap = pcall(function() return cop.SpeedCap end)
@@ -1531,7 +1539,7 @@ end
 -- Sit still in a stolen car until busted. Fails if the wanted level ends
 -- any other way (an "escape" while sitting still) or not within 60 s.
 scenarios.wanted_busted = {
-  { at = 60, run = function(T) T.log("exit: %s", tostring(onfootApi().exitCar())) end },
+  { at = 60, run = function(T) stealAlwaysCounts(T); T.log("exit: %s", tostring(onfootApi().exitCar())) end },
   { at = 100, run = function(T)
       local t = nearestAmbient(onfootApi().getPosition())
       local m = t.amb:GetMatrix()
@@ -1615,6 +1623,7 @@ end
 scenarios.cops_box = {
   { at = 30, run = function(T)
       placeOnOpenRoad(T)
+      stealAlwaysCounts(T)
       if os.getenv("MODTOWN_TEST_TO") == "off" then modCfg.copsBrake = false; T.log("cop braking OFF (control)") end
     end },
   { at = 60, run = function(T) T.log("KEYS tap E") end },
@@ -1961,6 +1970,10 @@ require("scripts/ModtownAutotest/footescape").register(scenarios, T, {
 })
 -- moving the on-foot ped far (teleport.lua): foot_teleport
 require("scripts/ModtownAutotest/teleport").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, aimFreecam = aimFreecam, modCfg = modCfg,
+})
+-- wanted stars (stars.lua): stars_climb, stars_unseen, stars_escape, stars_cops
+require("scripts/ModtownAutotest/stars").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, aimFreecam = aimFreecam, modCfg = modCfg,
 })
 
@@ -3971,7 +3984,7 @@ local function respawnTick(T, frame, kind)
 end
 
 scenarios.respawn_busted = {
-  { at = 30, run = function(T) placeOnOpenRoad(T); rs = { carBefore = Player.Car.CarDamage.Name } end },
+  { at = 30, run = function(T) placeOnOpenRoad(T); stealAlwaysCounts(T); rs = { carBefore = Player.Car.CarDamage.Name } end },
   { at = 60, run = function(T) T.log("KEYS tap E") end },
   { at = 110, run = function(T)
       T.log("on foot after E: %s", tostring(onfootApi().isOnFoot()))

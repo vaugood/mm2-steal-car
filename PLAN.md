@@ -117,9 +117,8 @@ Working:
   door (shifted 1 m forward when you stand in the doorway), braced for
   0.6 s, then either falls (the stock dive, half the time) or not, runs
   12 m away from the car and you, walks 30 m and stands; it's put away
-  80 m from you. Then you're in the car, and it's a crime: wanted only if
-  a cop is within 60 m (a stub, `crime()` in main.lua, until the
-  wanted-stars branch's `api.crime` with witness checks is merged).
+  80 m from you. Then you're in the car, and it's a crime (`carjack`,
+  through `crime()`: counts only when a cop sees it, see Wanted stars).
   `carjack_light` (sf: a car stopped at a red light by its AI): driving
   that car 0.65-0.7 s after the carjack started, driver within 1.0 m of
   the door, 5 m off after 1.4 s (ran) / 3.5 s (fell); control
@@ -152,7 +151,27 @@ Working:
 - Both need the modtown mm2hook build: `tools/build-mm2hook.ps1 -Install`
   (NuHook source plus `mm2hook/modtown.patch`; VS2022 Build Tools). On the
   stock hook they switch off and everything else still works.
-- Wanted level: stealing a car gives a star; cops in range are sent after
+- Wanted stars (wanted-stars branch; `wantedStars`, `crimes`, `starHeat`,
+  `starCops`, `escapeScale`, `bustTimeScale`, `copRamFrom` in
+  `config.lua`; `wantedStars = false` gives back the old level below).
+  Crimes go through `crime(kind, pos)` / `api.crime`: stealing a car
+  (`car_steal`, heat 10), `carjack` (20: E at a stopped car; `api.enterCar()` in tests is `car_steal`), hitting a
+  pedestrian with your car (`ped_hit`, 20: a ped within 10 m the game
+  marks hit), crashing into traffic at 8 m/s+ (`traffic_hit`, 6), ramming
+  a cop car at 4 m/s+ (`cop_ram`, 30). They count only when a cop sees
+  them (within 80 m with a clear sight line, or 15 m), except `cop_ram`
+  (always); car crimes only while you drive (throttle/reverse within 1 s).
+  Heat 10/30/60/100/150 gives 1-5 stars, shown on the HUD's second message
+  line ("WANTED **---"). Stars don't go down while you're chased; losing
+  the cops or a bust clears them; a long chase still adds a star every 40
+  s, up to 3. Per star (1..5): cops chasing at once 3/3/4/5/6 (past the
+  hook's 3 as "backup", see `docs/lua-api-notes.md`), alert range
+  250/450/800/1000/1200 m, escape time/distance and on-foot lose-time x1,
+  1.25, 1.5, 2, 2.5 (10 s/120 m at 1 star), bust time x1, 1, 0.85, 0.75,
+  0.6; from 4 stars cops chasing your car don't box in or block: they ram
+  (capped at 20 m/s within 80 m). 1 star is the old behaviour. Results:
+  see "Wanted stars" below.
+- Wanted level (before stars): stealing a car gives a star; cops in range are sent after
   you with the game's police AI; more stars over a long chase. Lose them
   (no cop within 120 m for 10 s while you keep moving; sitting still
   doesn't lose them) or get busted (a cop within 15 m for 2 s while you're
@@ -325,9 +344,52 @@ Not yet:
   so it often runs down the road, not to the pavement; it doesn't react to
   traffic or get hit. Nearby peds don't react to a carjack. The driver's
   door side per city is a guess (London: right; not checked against the
-  models). No door animation (the stock models have none). The crime
-  check is a stub: any cop within 60 m sees it, through walls.
+  models). No door animation (the stock models have none).
 - Traffic car handling is a first pass (scaled from one sports car).
+
+### Wanted stars
+
+Results (2026-12-07, sf + London, test bed with the modtown hook):
+
+- `stars_climb`: 0->1 `car_steal` (a cop 16-22 m off with a clear line),
+  1->2 and 2->3 `cop_ram` (real UP into a stopped cop at 5.5-7.7 m/s,
+  damage +2200-2750), 3 stars in 13-17 s. In London the test first moves
+  the car 30 m behind the nearest cop (none near the start road); there
+  the third star once came from a `ped_hit` (a ped within 3 m of a cop,
+  while backing off: not proven it was our car that hit it). Control
+  `to=off` (old wanted level) stays at 1 star.
+- `stars_unseen`: stealing 300 m+ from every cop gives no star (sf,
+  London); controls `to=seen` (sf, London) and `to=nowitness` get 1.
+- `stars_escape`: the escape timer is 10 s at 1 star and 15 s at 3 (sf,
+  London); control `to=flat` 10/10. Measured with no cop chasing, so it
+  checks the per-star timer, not how hard escaping is.
+- `stars_cops`: sitting in the car, most cops chasing at once 1-2 at 1 star,
+  6 at 5 stars (3 of them backup, up to 3 within 60 m); `to=nobackup`
+  stops at 3. Before the ram cap a cop hit the stopped car at 45 m/s
+  (damage +15366, shoved 10.6 m); with it: damage +0, shoved 0-3 m.
+- `carjack_cop`/`carjack_nocop` go through the real `crime()` now
+  (seen at 12 m / unseen at 203 m); `carjack_light` sf was seen by a cop
+  73 m off with a clear line (the old stub's 60 m would have missed it).
+
+Open:
+- `ped_hit` and `traffic_hit` have no verdict scenario; `ped_hit` counts
+  any ped the game marks hit within 10 m while you drive, so a cop's hit
+  next to you can count as yours.
+- Stock speeding pursuits (the game's own cops chasing a fast car) aren't
+  a crime; a long chase still adds stars (up to 3).
+- Ramming at 4-5 stars is capped at 20 m/s near a slow car, so cops now
+  barely push a stopped car; whether 4-5 stars feel aggressive on the
+  move is untested.
+- Backup cops are steered to you from wherever they are and take odd
+  routes from far away.
+- The tests steal with `api.enterCar()` (instant takeover), not the
+  carjack's real E.
+- `onfoot_parked` FAILed 3/3 on this branch ("not back in the old car")
+  and PASSed 2/2 with master's Lua on the same test bed. In all five runs
+  traffic #263 hits the player walking back (health down to 38-78); on
+  this branch the player came out as `pedmodel_man` each time and was
+  still down when E was pressed (on master `pedmodel_woman`, up again).
+  No crime was seen and no cop was involved; not root-caused.
 
 After the first release, keep iterating on any area above, or add new ones
 (combat-free interactions, more actions, mission ideas, multiplayer

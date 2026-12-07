@@ -258,7 +258,8 @@ function S.stop()
 end
 
 function S.isActive() return active end
-function S.lost() return active and lostFor >= cfg.sightLoseTime end
+-- (loseTime: main.lua scales sightLoseTime by the wanted level)
+function S.lost(loseTime) return active and lostFor >= (loseTime or cfg.sightLoseTime) end
 
 -- Can the cop at `cp` see the player at `here`? (rng = sight range now)
 -- Returns seen, distance, and where the line was blocked (m from the cop) or nil.

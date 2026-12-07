@@ -44,9 +44,6 @@ return {
   carjackDriverForget = 80.0, -- m from you: put away (scripted peds can't be removed; pooled)
   carjackDriverLife = 60.0, -- s at most
   carjackDriverPool = 3,  -- scripted peds kept for drivers (more jacks recycle the oldest driver)
-  -- crimes (STUB until the wanted-stars branch's api.crime lands): a crime
-  -- starts/raises the wanted level only if a cop is this close
-  crimeWitnessRange = 60.0, -- m
 
   -- cars you leave behind when you take another one
   maxParkedCars = 3,      -- the oldest left car disappears past this many
@@ -86,9 +83,55 @@ return {
   knockMax = 7.0,         -- m
   hitScanRadius = 12.0,   -- m; only cars this close are checked
 
-  -- wanted level
-  maxWanted = 3,
-  alertRange = { 250, 450, 800 }, -- m; cops this close join the chase, per star
+  -- wanted level: crimes add heat, heat gives 1-5 stars (main.lua "wanted
+  -- level"). false = the old wanted level: stealing a car always gives a
+  -- star (no witness needed), nothing else is a crime, at most 3 stars, the
+  -- same rules at every star, at most MaximumCopsLimit (mm2hook.ini) cops.
+  wantedStars = true,
+  maxWanted = 5,
+  starHeat = { 10, 30, 60, 100, 150 }, -- heat needed for 1, 2, 3, 4, 5 stars
+  -- crimes (api.crime(kind, pos)): heat added, and who has to see it:
+  --   "cop"    a cop within crimeWitnessRange with a clear line of sight
+  --            (or within crimeWitnessAlways whatever is in the way)
+  --   "always" counts unseen (serious crimes)
+  -- An unknown kind counts as crimeDefaultHeat, witnessed by a cop.
+  crimes = {
+    car_steal   = { heat = 10, witness = "cop",    label = "Car stolen!" },
+    carjack     = { heat = 20, witness = "cop",    label = "Carjacking!" },
+    ped_hit     = { heat = 20, witness = "cop",    label = "Hit a pedestrian!" },
+    traffic_hit = { heat = 6,  witness = "cop",    label = "Reckless driving!" },
+    cop_ram     = { heat = 30, witness = "always", label = "Rammed a cop!" },
+  },
+  crimeDefaultHeat = 10,
+  crimeNeedsWitness = true, -- false: every crime counts, seen or not
+  crimeWitnessRange = 80.0, -- m; a cop this close with a clear line sees a crime (lines probed in sightProbeStep pieces)
+  crimeWitnessAlways = 15.0, -- m; this close it sees it whatever is in the way
+  crimeRepeat = 2.0,      -- s; the same kind of crime counts once in this long (a crash lasts several frames)
+  -- what counts as a crime in a car: a crash (the car jolted by crashJolt m/s
+  -- in one frame, or took crashDamage damage) with a car's centre within
+  -- crashReach m of your car's body, while you drove at it this fast:
+  crashJolt = 3.0,        -- m/s change of velocity in one frame
+  crashDamage = 5.0,      -- damage points in one frame
+  crashReach = 3.5,       -- m from your car's body to the other car's centre
+  crimeDrivenWithin = 1.0, -- s; ...and only while you drive (throttle / reverse this recently; not shoved by the cops)
+  copRamSpeed = 4.0,      -- m/s towards a cop car: cop_ram
+  trafficHitSpeed = 8.0,  -- m/s towards a traffic car: traffic_hit
+  pedHitMinSpeed = 3.0,   -- m/s; your car this fast, a ped within pedHitReach that the game marks hit (AI state 3):
+  pedHitReach = 10.0,     -- m       ped_hit (needs the modtown hook: aiPedestrian.State)
+  -- the wanted level on the HUD: a second message line, "WANTED ***--"
+  starsHud = true,
+  starsHudRefresh = 0.5,  -- s; it's put back this often (the game clears it with every timed message)
+  -- per star (1..5): how hard it gets
+  alertRange = { 250, 450, 800, 1000, 1200 }, -- m; cops this close join the chase, per star
+  starCops = { 3, 3, 4, 5, 6 }, -- cops chasing you at once, per star; past MaximumCopsLimit (3) the extra
+                                -- ones are "backup" (copBackup), registered on a chasing cop's car and steered to you
+  copBackup = true,
+  copRamFrom = 4,         -- stars; from here cops chasing your car don't brake, box in or block: they ram (the game's chase)
+  copRamCap = 20.0,       -- m/s; ...but no faster than this within copRamCapWithin m of you (nil: uncapped)
+  copRamCapWithin = 80.0,
+  bustTimeScale = { 1.0, 1.0, 0.85, 0.75, 0.6 }, -- times bustTime, per star
+  escapeScale = { 1.0, 1.25, 1.5, 2.0, 2.5 }, -- times escapeDistance, escapeTime and sightLoseTime, per star
+  chaseStarsMax = 3,      -- a long chase (starEvery) raises the wanted level up to this many stars
   dispatchRange = 1500,   -- m; nobody in alertRange chasing a player who sits still: send the nearest cop this close
   escapeDistance = 120,   -- m; no chasing cop this close...
   escapeTime = 10.0,      -- s ...for this long while you're on the move (sitting still doesn't count) and you've lost them
