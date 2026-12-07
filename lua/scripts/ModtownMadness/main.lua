@@ -681,6 +681,8 @@ local recruitIn = 0        -- s until we look for more cops
 local copsCooling = {}     -- cop index -> s left ignoring the player
 local copRange = {}        -- cop index -> its own ChaseRange, while we widen it
 local copProgress = {}     -- cop index -> { best = closest distance, t = s since it got closer }
+local chaseRange = 250     -- m; the current star's alert range
+local resendCop            -- (defined below)
 
 -- How many cops may chase one car: mm2hook.ini MaximumCopsLimit (0 means
 -- unlimited). ChaseVehicle refuses any more.
@@ -835,6 +837,26 @@ local function sendCop(c, range)
   return false
 end
 
+-- copsight: re-send a cop it found wedged (CancelPursuit + a fresh
+-- ChaseVehicle, as for a cop stalled near a still player below), or
+-- (drop) call it off for the cool-down so another one is recruited
+function resendCop(c, drop)
+  c.cop:CancelPursuit()
+  if drop then
+    pcall(function() c.cop:ClearChaseTarget(); c.cop:ClearSpeedCap() end)
+    c.cop:StopSiren()
+    c.cop.ChasePlayers = false
+    copsCooling[c.i] = cfg.copCooldown
+    if copRange[c.i] then c.cop.ChaseRange = copRange[c.i]; copRange[c.i] = nil end
+    wantedStats.dropped = (wantedStats.dropped or 0) + 1
+    log("cop #%d dropped by copsight (wedged)", c.i)
+    return
+  end
+  local ok = sendCop(c, chaseRange)
+  wantedStats.resent = wantedStats.resent + 1
+  log("cop #%d re-sent by copsight (%s)", c.i, tostring(ok))
+end
+
 local function updateWanted(dt)
   -- cops whose cool-down is over go back to normal duty
   for i, left in pairs(copsCooling) do
@@ -852,6 +874,7 @@ local function updateWanted(dt)
   local here = playerPosition()
   local still = playerStill()
   local range = cfg.alertRange[math.min(wanted, #cfg.alertRange)]
+  chaseRange = range
   recruitIn = recruitIn - dt
   local nearest, chasing, idle, chasers = math.huge, 0, {}, {}
   forEachCop(function(i, cop)
@@ -904,9 +927,12 @@ local function updateWanted(dt)
   -- Chasing cops get stuck (backing up and re-routing in a loop, seen
   -- ~180 m off for 10 s+). While the player sits still, re-send any that
   -- haven't got 10 m closer for a while: a fresh ChaseVehicle routes anew.
+  -- (On foot with copSight they're sent where they last saw you, not to
+  -- you, so getting closer to you isn't the measure: copsight re-routes.)
+  local ownStall = sight and cfg.sightReroute
   for _, c in ipairs(chasers) do
     local p = copProgress[c.i]
-    if not still or c.d <= cfg.bustDistance then
+    if ownStall or not still or c.d <= cfg.bustDistance then
       copProgress[c.i] = nil
     elseif not p or c.d < p.best - 10 then
       copProgress[c.i] = { best = c.d, t = 0 }
@@ -1453,7 +1479,7 @@ local function onStateBegin()
   reactions.attach()
   peddodge.init(cfg, log)
   peddodge.reset()
-  copsight.init(cfg, log, function(text) hudMessage(text, 2.0) end)
+  copsight.init(cfg, log, function(text) hudMessage(text, 2.0) end, resendCop)
   copsight.reset()
   copblock.init(cfg, log)
   copblock.reset()

@@ -93,10 +93,32 @@ return {
   sightTargetHeight = 1.4, -- m above your feet it ends
   sightSearchRadius = 25.0, -- m; a cop this close to the last known position is searching...
   sightSearchReach = 120.0, -- m ...or this close and not getting 5 m closer for
-  sightSearchStall = 5.0,   -- s this long (the roads don't go nearer)
+  sightSearchStall = 5.0,   -- s this long (the roads don't go nearer; only with sightReroute off:
+                            --    with it on, that cop is re-routed and searches once it gets there)
   sightSearchSpread = 60.0, -- m; searching cops drive to points this far around it
+  sightSearchOnRoads = true, -- ...snapped to the nearest traffic lane (within 40 m): they search the roads...
+  sightSearchTries = 6,     -- ...preferring (of this many random ones) a point the last known position can be seen from
   sightSearchHop = 8.0,   -- s before a searching cop picks another point
   sightLoseTime = 10.0,   -- s unseen after the search started: you've lost them
+  -- re-routing (copsight.lua): a cop that makes no progress towards where
+  -- it's sent (held up behind a building, on a ledge, in a pocket off the
+  -- road) is sent to a point on the road network instead
+  sightReroute = true,
+  sightRerouteTime = 5.0,   -- s without getting sightRerouteGain m closer to its target while staying within
+  sightRerouteMoved = 15.0, -- m of one spot: stuck (held up)...
+  sightRerouteLong = 20.0,  -- s ...or this long no closer, wherever it drives (round in circles)
+  sightRerouteGain = 5.0,   -- m
+  sightRerouteMin = 18.0,   -- m; closer than this to its target it isn't stuck (a cop stops ~12.5 m short of a point)
+  sightRerouteReach = 14.0, -- m; this close to its road point it's got there (it stays there, looking)
+  sightRerouteSnap = 80.0,  -- m; first try: the road point nearest the target, if one is this close
+  sightRerouteSpread = 50.0, -- m; next tries: a road point about this far around the target, away from where it got stuck
+  sightRerouteAvoid = 20.0, -- m; ...and this far from road points it already got stuck on the way to
+  sightRerouteKeep = 20.0,  -- m; the target may move this far (a seen player) before the cop drives straight at it again
+  sightRerouteTries = 3,    -- re-routes per target; then it gives up on it (last known position: counts as searched)
+  sightRerouteResends = 1,  -- a cop held up on the way to its road point is re-sent (a fresh chase) this many times,
+                            --    then dropped from the chase (cool-down) so another one comes
+  sightRouteNear = 60.0,    -- m; farther than this from its target a cop drives to the road point nearest it
+                            --    (the route's last leg runs straight at the target, off the road too)
   -- blocking (copblock.lua): in a slow car, one chasing cop drives round and
   -- stops in front of it, so you can't just drive straight off
   copsBlock = true,

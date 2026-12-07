@@ -10,13 +10,20 @@
 --                           lose sight of you, search and lose you. to=road:
 --                           run along the road in plain view instead (the
 --                           control: busted or still wanted). to=off: copsight
---                           off (the old rule)
+--                           off (the old rule). Suffix _norr: re-routing off
+--   foot_seen_lost [city=..] [to=stand]
+--                           the same place, but stand at the route's start
+--                           until a cop within 70 m has seen you, then run in
+--                           (must end LOST THEM, after being seen and losing
+--                           sight); to=stand: the control, stay there in view
+--                           (must not end lost)
 
 local F = {}
 
 local T, H
 local R = {}               -- route helpers defined further down (foot_hide)
 local quietRoutes = false
+local PASS_IN, PASS_HIDDEN = 15, 0.7 -- passages: m in that must be hidden, from this share of the road points
 
 local function api() return H.onfootApi() end
 local function sight() return api().copsight end
@@ -226,6 +233,16 @@ local function sightProbe()
                   i, c.n, c.n * STEP * STEP, c.cx, c.cz, c.deep.x, c.deep.y, c.deep.z, c.deep.rd)
           end
           if mode == "scan" or mode == "scan20" then T.log("RESULT scan done (ground probes %d m)", groundStep); T.quit() end
+          if mode == "passages" then
+            -- every kept point of the 12 biggest places (up to 600), inside out
+            probe.pass, probe.cands = {}, {}
+            for i = 1, math.min(12, #clusters) do
+              for _, q in ipairs(clusters[i].pts) do probe.pass[#probe.pass + 1] = { c = i, p = q } end
+            end
+            while #probe.pass > 600 do table.remove(probe.pass, math.random(#probe.pass)) end
+            quietRoutes = true
+            T.log("passages: %d points to try", #probe.pass)
+          end
           if mode == "barriers" then
             -- every kept point of the 12 biggest places, from the inside out
             probe.todo, probe.found = {}, 0
@@ -259,8 +276,44 @@ local function sightProbe()
           T.quit()
         end
       end },
+    { from = 102, to = 20000, each = function(T, frame)
+        if mode ~= "passages" or not probe or not probe.pass then return end
+        local t0 = os.clock()
+        while #probe.pass > 0 and os.clock() - t0 < 0.05 do
+          local it = table.remove(probe.pass)
+          local all = {}
+          R.findRouteOut(v(it.p.x, it.p.y, it.p.z), all)
+          for _, hs in ipairs(all) do
+            local sc = R.passageScore(hs)
+            if sc then sc.c = it.c; probe.cands[#probe.cands + 1] = sc end
+          end
+        end
+        if #probe.pass == 0 then
+          table.sort(probe.cands, function(a, b)
+            if a.hides ~= b.hides then return a.hides > b.hides end
+            return a.len > b.len
+          end)
+          local seenStart = {}
+          local n = 0
+          for _, c in ipairs(probe.cands) do
+            -- one per start spot (10 m cells)
+            local k = math.floor(c.s.x / 10) .. ":" .. math.floor(c.s.z / 10)
+            if not seenStart[k] and n < 15 then
+              seenStart[k] = true
+              n = n + 1
+              T.log("PASSAGE #%d (place #%d): from %s to %s, %d m, end %.0f m from a lane; seen from %d road points, %d of them can't see %d m in",
+                    n, c.c, T.vecStr(c.s), T.vecStr(c.e), c.len, c.deep, c.sees, c.hides, PASS_IN)
+            end
+          end
+          local w = probe.why or {}
+          T.log("RESULT passages: %d candidates (routes rejected: %s short, %s step, %s narrow, %s not seen from the road, %s seen 15 m in)", #probe.cands,
+                tostring(w.short), tostring(w.step), tostring(w.narrow), tostring(w.unseen), tostring(w.inview))
+          probe.pass = nil
+          T.quit()
+        end
+      end },
     { from = 102, to = 2600, each = function(T, frame)
-        if mode == "barriers" then return end
+        if mode == "barriers" or mode == "passages" then return end
         if not probe or not probe.done or not clusters then return end
         local k = frame - probe.done
         -- overhead shots of the four biggest, with a sight fan from each
@@ -315,6 +368,22 @@ local HIDE_ALT = {
     { x = -606.85, y = 24.29, z = 660.02 },   -- #12, 30 m from (-613, 631): the cop followed
   },
   london = {},
+}
+
+-- foot_seen_lost: passages from `sight_probe to=passages` (a road spot in
+-- view of the road around it, a straight walk in that's hidden from there
+-- 15 m in, ending deep off the road). s: the road end, e: the far end.
+local SEEN_LOST = {
+  -- sf place #11 from the east: 90 m, seen from 20 road points 35-75 m off,
+  -- 17 of which don't see 15 m in; the end 40 m from a lane. (Place #10's
+  -- 60 m walk along a building held the ped up at its corner.)
+  sf = { s = { x = -358.58, y = 23.46, z = 897.58 }, e = { x = -446.85, y = 18.07, z = 880.02 } },
+  -- london place #7 from the north: 95 m, seen from 12 road points, 6 of
+  -- which don't see 25 m in (none in London hides 15 m in from 70 %).
+  -- Tried first: place #2 (a 0.8 m step, a roof) and place #9 (709.93,
+  -- 424.66) -> (641.28, 411.01), where a cop parked by the entrance saw
+  -- you from 17 m at once and followed you in: busted 3 of 3)
+  london = { s = { x = 421.28, y = -0.15, z = 586.01 }, e = { x = 421.28, y = 0.00, z = 491.01 } },
 }
 
 -- ground near height y at x, z (probes of 4 m)
@@ -434,7 +503,7 @@ end
 -- The other way round: from the anchor (inside the park) out in 32
 -- directions until the line reaches the road (under 7 m from a lane).
 -- Returns the route from the road into the park, and the lane to stage at.
-local function findRouteOut(anchor)
+local function findRouteOut(anchor, all)
   local gy = groundNear(anchor.x, anchor.z, anchor.y)
   if not gy then T.log("route out: no ground at the anchor"); return nil end
   local p0 = v(anchor.x, gy, anchor.z)
@@ -460,6 +529,7 @@ local function findRouteOut(anchor)
       local route = {}
       for i = #pts, 1, -1 do route[#route + 1] = pts[i] end
       local c = { route = route }
+      if all then all[#all + 1] = c end
       if R.trace then T.log("  out k %d: barrier check of %d points", k, #route) end
       c.barrier, c.barrierWhy = routeBarrier(route)
       if better(c, best) then best = c end
@@ -472,6 +542,65 @@ local function findRouteOut(anchor)
 end
 
 R.findRouteOut = findRouteOut
+
+-- A passage into an off-road place, for foot_seen_lost: the route's road
+-- end S should be in view of the road around it (road points 35-75 m off
+-- with a clear line to S), and 15 m in it should be hidden from most of
+-- those (round a building corner); the far end deep off the road. (London:
+-- 25 m in, from half of them: no 15 m candidate there.)
+function R.passageScore(hs)
+  if city() == "london" then PASS_IN, PASS_HIDDEN = 25, 0.5 end
+  local route = hs.route
+  local n = #route
+  local len = (n - 1) * 5
+  local S, E = route[1], route[n]
+  local deep = sight().roadDistance(E)
+  probe.why = probe.why or { short = 0, unseen = 0, inview = 0 }
+  if len < 40 or deep < 25 then probe.why.short = probe.why.short + 1; return nil end
+  -- room for the ped: the walk is clear 1.2 m to both sides too (a line
+  -- clear in the middle along a wall held the ped up at the corner)
+  -- and no step a ped can't walk up (ground every 1 m within 0.4 m)
+  local y = route[1].y
+  for i = 2, n do
+    local a, b = route[i - 1], route[i]
+    for t = 1, 5 do
+      local g = groundAround(a.x + (b.x - a.x) * t / 5, a.z + (b.z - a.z) * t / 5, y)
+      if not g or math.abs(g - y) > 0.4 then probe.why.step = (probe.why.step or 0) + 1; return nil end
+      y = g
+    end
+  end
+  for i = 2, n do
+    local a, b = route[i - 1], route[i]
+    local dx, dz = b.x - a.x, b.z - a.z
+    local l = math.sqrt(dx * dx + dz * dz)
+    for _, sg in ipairs({ 1.2, -1.2 }) do
+      local ox, oz = -dz / l * sg, dx / l * sg
+      if not sight().lineClear(v(a.x + ox, a.y + 0.9, a.z + oz), v(b.x + ox, b.y + 0.9, b.z + oz)) then
+        probe.why.narrow = (probe.why.narrow or 0) + 1
+        return nil
+      end
+    end
+  end
+  local inner = route[math.min(n, PASS_IN // 5 + 1)]
+  local sees, hides = 0, 0
+  for k = 0, 23 do
+    local a = k * math.pi / 12
+    for _, r in ipairs({ 35, 55, 75 }) do
+      local q = v(S.x + math.sin(a) * r, S.y, S.z + math.cos(a) * r)
+      local P = sight().nearestRoad(q, 8)
+      if P and flat(P, S) > 25 then
+        local eye = v(P.x, P.y + 1.9, P.z)
+        if sight().lineClear(eye, v(S.x, S.y + 1.4, S.z)) then
+          sees = sees + 1
+          if not sight().lineClear(eye, v(inner.x, inner.y + 1.4, inner.z)) then hides = hides + 1 end
+        end
+      end
+    end
+  end
+  if sees < 3 then probe.why.unseen = probe.why.unseen + 1; return nil end
+  if hides < sees * PASS_HIDDEN then probe.why.inview = probe.why.inview + 1; return nil end
+  return { s = S, e = E, len = len, deep = deep, sees = sees, hides = hides }
+end
 
 local function findRoute(anchor)
   local best
@@ -506,17 +635,45 @@ local function findRoute(anchor)
   return best
 end
 
--- the car on the outer lane beside the route's start, along the road
-local function stageCar(T, hs)
+-- the car on the outer lane beside the route's start, along the road.
+-- far: instead, at least this many metres along the road from the route's
+-- start (away from it), so it isn't in the cops' way at the start (a cop
+-- held up behind your parked car can't see round it: foot_seen_lost)
+local function stageCar(T, hs, far)
   local p, f = hs.lane, hs.fwd
+  if far then
+    local path = AIMAP:Path(hs.path)
+    local n, lanes = path.NumVerts, path:GetLaneCount(hs.side)
+    local nxt = hs.route[math.min(3, #hs.route)]
+    local best
+    for _, step in ipairs({ 1, -1 }) do
+      local s = hs.section
+      local q = path:GetLaneVertex(s, lanes - 1, hs.side)
+      while s + step >= 0 and s + step < n and flat(q, hs.route[1]) < far do
+        s = s + step
+        q = path:GetLaneVertex(s, lanes - 1, hs.side)
+      end
+      local prev = path:GetLaneVertex(s - step >= 0 and s - step < n and s - step or s, lanes - 1, hs.side)
+      local c = { p = q, f = q - prev, d = flat(q, hs.route[1]), away = flat(q, nxt) }
+      if c.d >= far and (not best or c.away > best.away) then best = c end
+    end
+    if best then
+      p, f = best.p, best.f
+      if f.x * f.x + f.z * f.z < 0.01 then f = hs.fwd end
+      T.log("car staged far: %.0f m along the road from the route's start", best.d)
+    else
+      T.log("car staged near: the road doesn't run %d m from the route's start", far)
+      far = nil
+    end
+  end
   local l = math.sqrt(f.x * f.x + f.z * f.z)
   f = v(f.x / l, 0, f.z / l)
   -- 10 m along the road, away from where the route goes (not in its way)
   local nxt = hs.route[math.min(3, #hs.route)]
   local a, b = p + f * 10, p - f * 10
-  p = flat(a, nxt) > flat(b, nxt) and a or b
+  if not far then p = flat(a, nxt) > flat(b, nxt) and a or b end
   -- the ground near the route's start (not an overpass above it)
-  local y = (groundAround(p.x, p.z, hs.route[1].y) or hs.route[1].y) + 0.6
+  local y = (groundAround(p.x, p.z, far and p.y or hs.route[1].y) or (far and p.y) or hs.route[1].y) + 0.6
   local back = f * -1.0
   local side = v(back.z, 0, -back.x) -- up x back
   Player.Car:GetICS():SetMatrix(Matrix34(side.x, side.y, side.z, 0, 1, 0, back.x, back.y, back.z, p.x, y, p.z))
@@ -536,6 +693,33 @@ local function nearestCop(here)
   return best, bi
 end
 
+-- copsight's view of cop i: what it's after, re-route, last sight check
+local function copDetail(i, p)
+  local ci = sight().copInfo and sight().copInfo(i)
+  if not ci then return "" end
+  local s = string.format(" -> %s", tostring(ci.key))
+  if ci.detour then
+    s = s .. string.format(" via %s (%.0f, %.0f) %.0fm%s", ci.kind, ci.detour.x, ci.detour.z, flat(p, ci.detour), ci.reached and " reached" or "")
+  end
+  if ci.noProgress >= 1 then s = s .. string.format(" noprog %.0fs/slow %.0fs", ci.noProgress, ci.stuckFor) end
+  if ci.tries > 0 then s = s .. string.format(" tries %d%s", ci.tries, ci.gaveUp and " gave up" or "") end
+  if ci.d then
+    local hit = ""
+    if ci.hit and ci.eyeY then hit = string.format("(dy %.1f ny %.2f)", ci.hit.y - ci.eyeY, ci.hit.ny) end
+    s = s .. (ci.sees and " SEES" or (ci.hitAt and string.format(" blocked@%.0fm%s", ci.hitAt, hit) or " out of range"))
+  end
+  return s
+end
+
+-- re-route counters for RESULT lines
+local function rerouteStats()
+  local st = sight().stats()
+  local n = 0
+  for _ in pairs(st.stuckCops or {}) do n = n + 1 end
+  return string.format("stuck %d (%d cops), re-routed %d, reached road point %d, gave up %d; lost sight: blocked %d, out of range %d",
+                       st.stuck or 0, n, st.reroutes or 0, st.reached or 0, st.gaveUp or 0, st.lostBlocked or 0, st.lostRange or 0)
+end
+
 local function copsLine(T, label)
   local here = api().getPosition()
   local parts = {}
@@ -544,7 +728,8 @@ local function copsLine(T, label)
     if cop and cop.InPursuit then
       local p = cop.Car.Instance:GetMatrix():GetRow(3)
       local ok, tgt = pcall(function() return cop.HasChaseTarget end)
-      parts[#parts + 1] = string.format("#%d %.0fm (road %.0fm)%s", i, p:Dist(here), sight().roadDistance(p), (ok and tgt) and " tgt" or "")
+      parts[#parts + 1] = string.format("#%d %.0fm (road %.0fm) %.1fm/s st%s%s%s", i, p:Dist(here), sight().roadDistance(p),
+                                        T.carSpeed(cop.Car), tostring(cop.State), (ok and tgt) and " tgt" or "", copDetail(i, p))
     end
   end
   local st = sight().state()
@@ -553,14 +738,32 @@ local function copsLine(T, label)
         #parts > 0 and table.concat(parts, " | ") or "none chasing")
 end
 
-local function footHide()
+-- seenFirst (foot_seen_lost): stand at the route's start until a cop
+-- within 70 m has actually seen you, then run (to=stand: the control, stay
+-- standing there in view).
+local function footHide(seenFirst)
   local mode = os.getenv("MODTOWN_TEST_TO") or "hide"
+  local stand = false
+  if seenFirst then
+    stand = mode:match("^stand") ~= nil
+    mode = mode:gsub("^stand", ""):gsub("^lose", "")
+    if mode == "" then mode = "hide" end
+  end
+  -- `_norr`: re-routing off (before/after comparisons)
+  -- `_far`: the car staged 60 m+ along the road (not in the cops' way)
+  local far = mode:match("_far$") ~= nil
+  if far then mode = mode:gsub("_far$", ""); if mode == "" then mode = "hide" end end
+  local norr = mode:match("_norr$") ~= nil
+  if norr then mode = mode:gsub("_norr$", ""); if mode == "" then mode = "hide" end end
   local alt = tonumber(mode:match("^alt(%d+)$") or "")
   if alt then mode = "hide" end
   local hs, h = nil, {}
   return {
     { at = 30, run = function(T)
         if mode == "off" then H.modCfg.copSight = false; T.log("copsight OFF (control: the old rule)") end
+        if norr then H.modCfg.sightReroute = false end
+        T.log("mode %s%s, re-routing %s", mode, seenFirst and (stand and ", seen first, then stand (control)" or ", seen first, then run") or "",
+              H.modCfg.sightReroute and "on" or "OFF")
         local a = HIDE[city()]
         if alt then a = (HIDE_ALT[city()] or {})[alt]; T.log("alternative hiding place %d", alt) end
         if not a then T.log("RESULT FAIL no hiding place for city %s", city()); T.quit(); return end
@@ -568,7 +771,24 @@ local function footHide()
         focus = v(a.x, 0, a.z)
         -- from the city's inside point out to the road (the place was picked
         -- for it); the search from the pavements is a fallback
-        hs = findRouteOut(v(a.x, a.y, a.z)) or findRoute(focus)
+        local pass = seenFirst and SEEN_LOST[city()]
+        if pass then
+          -- a straight walk from s to e, points every 5 m on the ground
+          local route, prev = {}, pass.s
+          local L = flat(pass.s, pass.e)
+          local k = math.max(1, math.floor(L / 5 + 0.5))
+          for i = 0, k do
+            local f = i / k
+            local x, z = pass.s.x + (pass.e.x - pass.s.x) * f, pass.s.z + (pass.e.z - pass.s.z) * f
+            local y = groundAround(x, z, prev.y) or prev.y
+            route[#route + 1] = v(x, y, z)
+            prev = route[#route]
+          end
+          hs = nearestLane(route)
+          T.log("passage: from %s to %s, %.0f m", T.vecStr(route[1]), T.vecStr(route[#route]), L)
+        else
+          hs = findRouteOut(v(a.x, a.y, a.z)) or findRoute(focus)
+        end
         T.log("route search: %d tries, stopped by: no ground %d, step %d, wall %d; %d ran 110 m; deepest %.0f m from a lane",
               diag.tries, diag.noground, diag.step, diag.wall, diag.far, diag.maxRoad)
         if not hs then T.log("RESULT FAIL no route off the road near (%.0f, %.0f)", a.x, a.z); T.quit(); return end
@@ -576,7 +796,7 @@ local function footHide()
         T.log("route: path %d side %d section %d, from %s to %s, %.0f m, %d points, %.0f m from a lane at the end (%.1f s to find); car barrier: %s",
               hs.path, hs.side, hs.section, T.vecStr(r), T.vecStr(e), flat(r, e), #hs.route, sight().roadDistance(e), os.clock() - t0,
               hs.barrier and string.format("%s %d m in", hs.barrierWhy, hs.barrier) or "NONE (cars can follow)")
-        local carAt = stageCar(T, hs)
+        local carAt = stageCar(T, hs, (seenFirst or far) and 60 or nil)
         if mode == "road" then
           -- the control: the same start, then straight along the pavement
           -- (points every 5 m, parallel to the road), away from the staged
@@ -614,7 +834,7 @@ local function footHide()
         h.p0, h.ms0 = sight().stats().probes, sight().stats().probeTime
         T.log("SHOT wanted")
       end },
-    { from = 121, to = 9000, each = function(T, frame)
+    { from = 121, to = 20000, each = function(T, frame)
         if not h.t0 or h.done then return end
         local here = api().getPosition()
         local t = os.clock() - h.t0
@@ -629,6 +849,39 @@ local function footHide()
           end
           local st = sight().state()
           local seen = (mode == "off") or st.seen
+          if seenFirst then
+            -- only once a cop on our level (not one on an overpass) has
+            -- seen us for 0.5 s from within 70 m
+            local by = sight().stats().seenBy
+            local bd, dy = nil, nil
+            if st.seen and by and AIMAP:Police(by) then
+              local cp = AIMAP:Police(by).Car.Instance:GetMatrix():GetRow(3)
+              bd, dy = cp:Dist(here), cp.y - here.y
+            end
+            if bd and bd < 70 and math.abs(dy) < 4 then h.seenSince = h.seenSince or os.clock() else h.seenSince = nil end
+            if h.seenSince and os.clock() - h.seenSince >= 0.5 then
+              h.runAt, h.runFrom, h.sightingsAtRun = os.clock(), here, sight().stats().sightings
+              T.log("SEEN by cop #%d %.0f m off (%.1f m above us) for 0.5 s (%s), %.1f s after the wanted level; sightings %d: %s", by, bd, dy, sight().status(), t,
+                    h.sightingsAtRun, stand and "stand here (control)" or "run (UP + SPACE)")
+              copsLine(T, "spotted")
+              h.camAt = frame
+              api().setCameraOverride(true)
+              h.spotShot = frame + 12
+              if stand then
+                h.arrived = os.clock()
+              else
+                T.log("KEYS down SPACE")
+                T.log("KEYS down UP")
+              end
+            elseif t > 75 then
+              T.log("RESULT FAIL never seen from within 70 m in 75 s (sightings %d, nearest cop %s m)", sight().stats().sightings,
+                    d and string.format("%.0f", d) or "-")
+              T.log("RESULT re-route: %s", rerouteStats())
+              T.log("SHOT never_seen")
+              h.done, h.quitAt = true, frame + 60
+            end
+            return
+          end
           -- run once a cop is close: seen within 90 m, or anyway within 70 m
           -- (or within 160 m after 30 s: a cop held up off the road)
           if d and ((seen and d < 90) or d < 70 or (t > 30 and d < 160)) then
@@ -708,10 +961,24 @@ local function footHide()
             span = math.max(30, cd)
           end
           H.aimFreecam(mid + v(0.1, span * 0.9 + 15, span * 0.6 + 10), mid)
-          if frame == h.camAt + 15 then T.log("SHOT escaping") end
+          if frame == h.camAt + 15 and not seenFirst then T.log("SHOT escaping") end
         end
+        if h.spotShot and frame == h.spotShot then T.log("SHOT spotted") end
         if h.shotAt and frame == h.shotAt then T.log("SHOT hiding") end
-        if h.arrived and not h.searchShot and sight().state().searched then
+        -- seen first: the moment they lose sight of us
+        if seenFirst and not h.oos and not sight().state().seen then
+          h.oos = os.clock()
+          T.log("OUT OF SIGHT %.1f s after %s, %.0f m from where we were seen, %.0f m from a lane: %s", h.oos - h.runAt,
+                stand and "being seen (standing)" or "starting to run", flat(here, h.runFrom), sight().roadDistance(here),
+                tostring(sight().stats().lostWhy))
+          copsLine(T, "out of sight")
+          h.oosShot = frame + 6
+        elseif seenFirst and h.oos and not h.oosAgain and sight().state().seen then
+          h.oosAgain = true
+          T.log("seen again %.1f s after losing sight (%s)", os.clock() - h.oos, sight().status())
+        end
+        if h.oosShot and frame == h.oosShot then T.log("SHOT out_of_sight") end
+        if (h.arrived or h.oos) and not h.searchShot and sight().state().searched then
           h.searchShot = frame + 30
         end
         if h.searchShot and frame == h.searchShot then T.log("SHOT searching") end
@@ -722,25 +989,38 @@ local function footHide()
           local st = sight().stats()
           local lost = how == nil
           local ok
-          if mode == "road" then ok = not lost elseif mode == "off" then ok = true else ok = lost end
+          if mode == "road" or stand then ok = not lost elseif mode == "off" then ok = true else ok = lost end
+          if seenFirst and not stand and (st.sightings < 1 or (h.sightingsAtRun or 0) < 1 or not h.oos) then
+            ok = false
+            T.log("RESULT FAIL lost them without having been seen first and then losing sight (sightings %d, out of sight %s)",
+                  st.sightings, tostring(h.oos ~= nil))
+          end
           T.log("RESULT %s%s %.1f s after the wanted level, %.1f s after starting to run%s; sightings %d, lost sight %d, searches %d, longest unseen %.1f s; %d sight probes, %.0f ms (worst line %.2f ms)",
                 ok and "" or "FAIL ", lost and "LOST THEM" or string.upper(tostring(how)), t, os.clock() - h.runAt,
                 h.arrived and string.format(", %.1f s after reaching the hiding place", os.clock() - h.arrived) or " (before reaching it)",
                 st.sightings, st.lostSight, st.searches, st.maxUnseen, st.probes - h.p0, st.probeTime - h.ms0, st.maxProbeTime)
+          T.log("RESULT re-route: %s", rerouteStats())
+          if seenFirst then
+            T.log("RESULT seen first: sightings %d (at the run %d), lost sight %d (blocked %d, out of range %d), first loss: %s",
+                  st.sightings, h.sightingsAtRun or 0, st.lostSight, st.lostBlocked or 0, st.lostRange or 0, tostring(st.lostWhy))
+          end
           T.log("SHOT %s", lost and "lost_them" or "busted")
           h.quitAt = frame + 90
-        elseif t > 100 then
+        elseif t > (seenFirst and (h.runAt - h.t0) + 90 or 100) then
           h.done = true
-          local ok = mode ~= "hide"
-          T.log("RESULT %sSTILL WANTED after %.0f s (%s)", ok and "" or "FAIL ", t, sight().status())
+          local ok = mode ~= "hide" or stand
+          local st = sight().stats()
+          T.log("RESULT %sSTILL WANTED after %.0f s (%s); sightings %d, lost sight %d, searches %d", ok and "" or "FAIL ", t, sight().status(),
+                st.sightings, st.lostSight, st.searches)
+          T.log("RESULT re-route: %s", rerouteStats())
           T.log("SHOT still_wanted")
           h.quitAt = frame + 90
         end
       end },
-    { from = 122, to = 9100, each = function(T, frame)
+    { from = 122, to = 20100, each = function(T, frame)
         if h.quitAt and frame >= h.quitAt then T.quit() end
       end },
-    { at = 9200, done = true },
+    { at = 20200, done = true },
   }
 end
 
@@ -748,6 +1028,7 @@ function F.register(scenarios, t, helpers)
   T, H = t, helpers
   scenarios.sight_probe = sightProbe()
   scenarios.foot_hide = footHide()
+  scenarios.foot_seen_lost = footHide(true)
 end
 
 return F
