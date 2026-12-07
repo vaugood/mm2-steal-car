@@ -929,6 +929,57 @@ What `carjack.lua` and the mod's carjack use, checked with `carjack_*`:
   object or seat; the "driver" is a fresh scripted ped. Door side is a
   config guess (`carjackDriverSide`), not read from the model.
 
+### Stealing police cars (cop-steal branch)
+
+What `main.lua` "stealing police cars" relies on, checked with
+`copsteal_*` (sf and London, modtown hook, Lua only: no hook change was
+needed):
+
+- **The police model is a player car.** `cop.Car.CarDamage.Name` is
+  `vpcop` in both sf and London (London's has its own paint), and the
+  stock data has full player tuning for it (`tune/vehicle/vpcop.vehcarsim`,
+  cameras, dash, in `mm2core.ar`), so `Player:ReInit("vpcop")` (with the
+  audio fix) gives a drivable police car with the light bar. Real UP /
+  LEFT / release drive, turn and coast it like any car (`cs_drive`,
+  `cs_turn`). `datAssetManager.Exists("tune/vehicle", name, "vehcarsim")`
+  sees files in the archives.
+- **The cop's own car can't be handed over** (one player car), so the
+  player car is rebuilt in its place and the cop's car is moved out of the
+  world: `ICS:SetMatrix` to a spot far outside the city (20000, 0, 20000)
+  plus `Level:MoveToRoom(inst, 0)`. With no player within 250 m the
+  officer's `Update` never declares it to physics, so it stays exactly
+  there (0.0 m drift in every run); its AI is Idle (`PoliceState` 0) after
+  `CancelPursuit`.
+- **Taking a cop off duty from Lua is enough**; nothing in the game fights
+  it: `CancelPursuit()` (unregisters it from the police force, stops its
+  siren, `PoliceState` Idle, vehicle state Stop), `ChasePlayers = false`
+  and `ChaseOpponents = false` (else `DetectPerpetrator` may start a chase
+  on its own), and skip it in every mod loop over the police. Watched every
+  frame for 9-15 s while wanted with cops chasing: never `InPursuit`, no
+  chasers registered on its car, no chase target, no speed cap. Backup
+  cops registered on its car are called off (they follow that car).
+- **`aiPoliceOfficer:Reset()` puts a hidden cop back** at its spawn
+  (`CarSim.ResetPosition`), on duty, with its room right (`copsteal_stopped`
+  after a busted respawn).
+- **The game's own police don't chase a player in a police car** for
+  traffic offences: `IsPerpBreakingTheLaw` is false for a perp whose
+  `CarDamage.Name` is a police model (`IsPerpACop`), unless it already has
+  chasers. The mod's wanted level sends cops with `ChaseVehicle` itself, so
+  stars work the same in a stolen police car.
+- **Cops that never had physics can stand inside the city.** A cop is
+  only simulated while a player is within 250 m; before that it stands
+  where its spawn data put it. London cop #19 (261, -0.1, -123) stands on
+  a lawn by a building with its centre 0.1 m *below* the lawn (wheels out
+  of sight, `cs_before`). A car put there was moved on the very next frame
+  to (211, 0.6, -118), 50 m off, with no velocity, and fell through the
+  map (lifting it 0.6 m above the lawn and filing it under the cop's room
+  didn't help; no "out of the world" warning, so not the hook's
+  `OutOfMapFix`): the collision pushing it out of something. The mod puts
+  a stolen car thrown more than 6 m in its first second at the kerb of the
+  nearest road instead (`copStealEject*`).
+- A speed check from Lua: `cop.Car:GetICS().Velocity` (m/s);
+  `cop.Car.CarSim.Size` is the body box (full sizes) for "within reach".
+
 ## Open questions to test in game
 
 1. ~~Can `mmPlayer:ReInit` swap cars mid-game?~~ Yes, with the audio fix,

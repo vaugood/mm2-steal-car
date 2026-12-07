@@ -2425,7 +2425,7 @@ M.api = {
   raiseWanted = function(reason) raiseWanted(reason or "test") end,
   -- a crime at pos (default: where you are): counts only when a cop sees it
   -- (or it's serious); kinds in config.lua `crimes` ("car_steal", "carjack",
-  -- "ped_hit", "traffic_hit", "cop_ram"; others count crimeDefaultHeat).
+  -- "ped_hit", "traffic_hit", "cop_ram", "cop_car_steal"; others count crimeDefaultHeat).
   -- Returns true when it counted.
   crime = function(kind, pos) return crime(kind, pos) end,
   getHeat = function() return heat end,

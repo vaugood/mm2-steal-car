@@ -12,7 +12,11 @@
 -- (docs/lua-api-notes.md, "Ped ground snap"). Feet go on the ground with a
 -- short PHYS:Collide here (groundSnapAbove / groundSnapBelow).
 --
--- Tunables: carjackDriver* in config.lua.
+-- The officer of a police car you steal (main.lua, "stealing police cars")
+-- gets out the same way; with copStealOfficer = "stay" it doesn't run: it
+-- backs off a few metres and stands, turned to face you (eject's opts).
+--
+-- Tunables: carjackDriver* (and copStealOfficer*) in config.lua.
 
 local C = {}
 

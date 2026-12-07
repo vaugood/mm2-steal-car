@@ -132,6 +132,30 @@ Working:
   player car then shifts 2.4-4.3 m (up and forward) as the takeover drops
   it in, so that run's "where it stood" check (3 m) fails about half the
   time: the old takeover's placement, not the carjack, but not fixed.
+- Which car E takes (cop-steal branch): of the cars within reach, the
+  nearest body counts, but your own car and the cars you left count as
+  `enterOwnBonus` (1 m) nearer, a car behind you up to
+  `enterFacingPenalty` (0.6 m) farther and a rolling one
+  `enterMovingPenalty` (0.5 m) farther. `onfoot_parked` lost ~1 run in 3
+  to traffic queued by the old car (0.64 m off vs the old car's 1.15 m);
+  see "Stealing police cars" below for the runs since.
+- Stealing police cars (cop-steal branch; `copSteal*` in `config.lua`,
+  main.lua "stealing police cars"; Lua only): E at a stopped or crawling
+  police car (`copStealMaxSpeed` 2.5 m/s, not a wrecked one) takes it like
+  a carjack: you brace at the door for `copStealPause` (0.6 s), the officer
+  gets out at the driver's door (a stock ped), backs off 4 m and stands,
+  turned to face you (`copStealOfficer = "stay"`; `"flee"` runs off like a
+  driver), and you drive the police model (`vpcop`, from the stock player
+  data) where it stood. The cop is off duty for good: pursuit cancelled
+  (out of the police force), siren off, `ChasePlayers`/`ChaseOpponents`
+  off, skipped by every cop loop in the mod (recruiting, steering, sight,
+  blocking, backup, witnesses, busts, solid/hit checks), and its own car
+  is kept far outside the city. After a busted/wasted respawn the stolen
+  cops are back on duty at their spawns. Stealing one is the crime
+  `cop_car_steal` (heat 40, counts unseen: 2 stars from nothing). Busts
+  and escapes in a police car work as in any car (the game's own police
+  ignore a police car's traffic offences, `IsPerpACop`, but the wanted
+  level sends cops itself). Results below ("Stealing police cars").
 - The car you leave stays parked where you left it (same model and paint,
   pushable, solid to other cars) and you can get back into it with E. Up to
   `maxParkedCars` (3) stay; past that the oldest goes. Damage isn't carried
@@ -390,6 +414,29 @@ Open:
   this branch the player came out as `pedmodel_man` each time and was
   still down when E was pressed (on master `pedmodel_woman`, up again).
   No crime was seen and no cop was involved; not root-caused.
+
+### Stealing police cars
+
+Results (2026-12-07, cop-steal branch, test bed with the modtown hook):
+
+RESULTS_PLACEHOLDER
+
+Open:
+- The stolen cop is gone until you're busted or wasted: steal many and
+  the city runs short of cops (sf has 19, London 20). Nothing brings one
+  back while you play on.
+- No siren for the player (the light bar shows, doesn't flash; no key
+  for it), no police radio, and other cops don't treat you differently in
+  a police car. Ideas: a siren key (the player car has police audio when
+  its name is a police model), cops slower to notice a stolen police car.
+- The officer only stands and watches; it doesn't chase you on foot,
+  call it in or react to being run at. It's put away 80 m from you or
+  after 120 s.
+- A cop that stands inside the city's collision (London #19) gives you
+  the car at the nearest kerb, 20 m off, not where it stood.
+- Stealing a chasing cop's car works when it has stopped near you on
+  foot, but the bust timer still runs (on foot, 10 m, 2 s): you have to
+  get there fast.
 
 After the first release, keep iterating on any area above, or add new ones
 (combat-free interactions, more actions, mission ideas, multiplayer
