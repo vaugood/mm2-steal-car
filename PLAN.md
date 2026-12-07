@@ -425,15 +425,18 @@ Open:
 - The stolen cop is gone until you're busted or wasted: steal many and
   the city runs short of cops (sf has 19, London 20). Nothing brings one
   back while you play on.
-- No siren for the player (the light bar shows, doesn't flash; no key
-  for it), no police radio, and other cops don't treat you differently in
-  a police car. Ideas: a siren key (the player car has police audio when
-  its name is a police model), cops slower to notice a stolen police car.
+- No siren for the player: the mod starts none and there's no key for it
+  (whether the stock player car can sound one wasn't checked), no police
+  radio, and other cops don't treat you differently in a police car.
+  Ideas: a siren key, cops slower to notice a stolen police car.
 - The officer only stands and watches; it doesn't chase you on foot,
   call it in or react to being run at. It's put away 80 m from you or
   after 120 s.
-- A cop that stands inside the city's collision (London #19) gives you
-  the car at the nearest kerb, 20 m off, not where it stood.
+- Some parked cops' cars get thrown off their spot on the frame after
+  the takeover (London #19, sunk into a lawn; once sf #1): the mod then
+  puts the car at the nearest kerb, 20-35 m off, not where it stood. Not
+  root-caused (not the hook's out-of-map fix; lifting it 0.6 m and filing
+  it under the cop's room didn't help).
 - Stealing a chasing cop's car works when it has stopped near you on
   foot, but the bust timer still runs (on foot, 10 m, 2 s): you have to
   get there fast.

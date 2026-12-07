@@ -925,12 +925,15 @@ scenarios.onfoot_parked = {
         local d = e.car:GetICS():GetPosition() - api.getPosition()
         api.setHeading(math.atan(d.x, d.z))
         local dist = math.sqrt(d.x * d.x + d.z * d.z)
+        -- arrived when near its centre, or against its body (walking at a bumper stops ~3.5 m from the centre)
+        local s = e.car.CarSim.Size
+        local body = bodyDistance(api.getPosition(), e.car:GetICS():GetMatrix(), s.z / 2, s.z / 2, s.x / 2)
         if f == pk.out + 30 then footState(T, "walking back"); T.log("SHOT walk_back") end
-        if dist < 3.2 then
+        if dist < 3.2 or body < 1.2 then
           pk.walking = false
           pk.arrived = f
           T.log("KEYS release")
-          footState(T, string.format("reached the old car (%.1f m from its centre)", dist))
+          footState(T, string.format("reached the old car (%.1f m from its centre, body %.2f m)", dist, body))
         elseif f == 1300 then
           T.log("RESULT FAIL never reached the old car (%.1f m)", dist)
         end

@@ -976,7 +976,9 @@ needed):
   didn't help; no "out of the world" warning, so not the hook's
   `OutOfMapFix`): the collision pushing it out of something. The mod puts
   a stolen car thrown more than 6 m in its first second at the kerb of the
-  nearest road instead (`copStealEject*`).
+  nearest road instead (`copStealEject*`). It happened once in sf too
+  (cop #1: thrown ~35 m), so it may not be only cops sunk
+  into the ground; the cause is still unknown.
 - A speed check from Lua: `cop.Car:GetICS().Velocity` (m/s);
   `cop.Car.CarSim.Size` is the body box (full sizes) for "within reach".
 
