@@ -661,6 +661,63 @@ see a difference). Checked with `hook_probe` and `traffic_yield`.
     lost-e-key `e_hammer _cam` run) came right after the autotest's
     `aimFreecam`; the cops only mattered because they moved the car
     (and so the shot spots) into the bad area.
+### Line of sight and the road network (foot-escape branch)
+
+What `copsight.lua` uses, checked with `sight_probe` and `foot_hide`:
+
+- **`PHYS:Collide(a, b)` works as a sight line.** It hits buildings and
+  the ground, not cars (or pedestrians). From the open road in sf
+  (`sight_probe`, `FAN` lines) 16 lines of 60 m at head height stopped at
+  the building fronts 17-46 m away, and only the ones along the street
+  ran clear; 6000 random 20-90 m lines from pavements across sf: 68 %
+  blocked, 0.036 ms per line on average (20 984 probes in 215 ms).
+- **The `room` argument is only a hint.** `dgPhysManager::Collide`
+  (0x468E40) looks the start and end rooms up itself
+  (`FindRoomId(pos, hint)`, level vtable +0x1C) when the segment has no
+  `SegmentInfo`, so Lua's room 0 is fine for any segment.
+- **Keep probes short.** `sdlPage16::CollideSegment` (0x45AE90) gathers
+  polygons into a 256-poly stack buffer through `sdlPage16::Collect`
+  (0x455830, which itself has two 0xC00-byte stack buffers), and reports
+  "Primitive too large, raise maxPolys" when one primitive doesn't fit.
+  That case is the one that corrupted memory in the renderer crash above
+  (a 1505 m vertical probe). The mod probes sight lines in pieces of at
+  most `sightProbeStep` (10 m). No such error and no crash in: 6000 city-
+  wide lines (`sight_probe to=lines`), 400 90-m lines at the spot that
+  crashed the free camera (-509, -613), ~22 000 vertical 20 m ground
+  probes over the whole city (`to=scan20`).
+- **Teleporting the on-foot ped ~1.8 km crashed the game, 3 of 3**
+  (`sight_probe`, `to=nocam`/`to=nofan`, sf, ped placed at (-427, 28.5,
+  1120) from the open road at (-499, -664)): the same `vglBegin+0x45`
+  Guru Meditation. Not the sight probes (`to=noplace`, the same probes
+  there without moving the ped: no crash) and not the free camera
+  (`to=nocam` crashed too). Suspect: `pedScriptedPed::SetPosition`'s
+  ground snap builds its `lvlSegment` by hand (`IsVertical = true`,
+  `InvLength` left 0, `Set()` never called) and passes the ped's *old*
+  room (`m_CurrentRoom` is only refreshed in `Update`). Not pinned; the
+  scenarios avoid long ped teleports (they move the car, then get out).
+  The respawn (170-700 m ped teleports) may be exposed to it too: the
+  open "renderer crash mostly around a bust respawn" in `PLAN.md`.
+  Possible Lua-side guard (untested): `SnapToGround = false`, set the
+  position, `Update()`, then `SnapToGround = true`.
+- **Distance to the road network**: the outermost lane line of every
+  `AIMAP` path side (`GetLaneVertex(s, lanes - 1, side)`, the centre line
+  for a side without lanes) in a 40 m grid: 4132 segments in sf, built in
+  40 ms the first time it's needed. `sight_probe` scans the city every
+  20 m for open ground 25 m+ from any lane at road height: sf 2187
+  points, London 1871; the biggest places are the waterfront aprons and
+  plazas in sf (grey, paved) and parks (London's south-west park, sf's
+  park at (-1287, 1000)).
+- **Cops drive off the road after you.** A chasing cop given a target off
+  the road network (`SetChaseTarget`) leaves the road and drives across
+  grass and paving to it (London park, `foot_hide`: the cop was 10-12 m
+  from any lane, 15 m behind the running ped). Parks and plazas don't
+  stop them by themselves; only walls, steps and gaps narrower than a car
+  do.
+- **Some places can't be reached by the cops' routes**: sf's park at
+  (-1287, 1000) is entered from a road by the map's west edge (-1446,
+  1033); cops sent there (`SetChaseTarget`) drove away, 349 -> 626 m, and
+  none came within 230 m in 60 s.
+
 - Not done: making the on-foot ped an `aiMap` player (the ped and car AI
   read many fields of the player's `vehCar`/`vehCarSim`), and steering
   peds (their heading is recomputed from their sidewalk target each frame;

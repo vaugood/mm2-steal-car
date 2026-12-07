@@ -29,6 +29,7 @@ M.info = {
 local cfg = require("scripts/ModtownMadness/config")
 local reactions = require("scripts/ModtownMadness/reactions")
 local peddodge = require("scripts/ModtownMadness/peddodge")
+local copsight = require("scripts/ModtownMadness/copsight")
 
 -------------------------------------------------------------------------------
 -- state
@@ -707,17 +708,27 @@ local function steerCops(chasers, here)
   local stop = onFoot and cfg.copStopDistanceFoot or cfg.copStopDistance
   for _, c in ipairs(chasers) do
     if onFoot and cfg.copsChaseOnFoot then
-      c.cop:SetChaseTarget(here)
+      -- c.target: where they last saw you / search (copsight), else you
+      c.cop:SetChaseTarget(c.target or here)
       copSteerStats.targeted = copSteerStats.targeted + 1
     end
     if cfg.copsBrake and slow then
-      local cap = copApproachSpeed(c.d, stop)
+      local cap = copApproachSpeed(c.td or c.d, stop)
       if cap < cfg.copBrakeFrom then
         c.cop:SetSpeedCap(cap)
         copSteerStats.capped = copSteerStats.capped + 1
       end
     end
   end
+end
+
+-- On foot with copSight: cops only know where you are while one sees you
+-- (copsight.lua). Needs SetChaseTarget (modtown hook) to send them to the
+-- last known position; without it the old rule applies.
+local function sightMode()
+  if not (onFoot and cfg.copSight and cfg.copsChaseOnFoot) then return false end
+  if copHook == nil and AIMAP.NumPolice > 0 then hasCopHook(AIMAP:Police(0)) end
+  return copHook == true
 end
 
 -- Call every cop off and have them ignore the player for a while.
@@ -730,6 +741,7 @@ local function clearWanted(message)
     if copRange[i] then cop.ChaseRange = copRange[i]; copRange[i] = nil end
   end)
   wanted, calmFor, bustedFor, copProgress = 0, 0, 0, {}
+  copsight.stop()
   log("wanted cleared: %s", message)
   hudMessage(message, 3.0)
 end
@@ -822,6 +834,14 @@ local function updateWanted(dt)
     end
   end
   if recruitIn <= 0 then recruitIn = 1.0 end
+  -- on foot: cops go where they last saw you (copsight.lua)
+  local sight = sightMode()
+  if sight then
+    if not copsight.isActive() then copsight.start(here) end
+    copsight.update(dt, here, chasers, still, noneLeft)
+  elseif copsight.isActive() then
+    copsight.stop()
+  end
   steerCops(chasers, here)
 
   -- Chasing cops get stuck (backing up and re-routing in a loop, seen
@@ -848,7 +868,10 @@ local function updateWanted(dt)
   -- lose them: no chasing cop near while you keep moving. Sitting still
   -- doesn't count (it holds the count): cops that are slow to arrive, or
   -- stuck, used to let a parked player "lose" them without moving.
-  if nearest > cfg.escapeDistance then
+  if sight then
+    -- on foot: unseen long enough after they searched where you were
+    if copsight.lost() then clearWanted("You lost the cops") return end
+  elseif nearest > cfg.escapeDistance then
     if not still or noneLeft then calmFor = calmFor + dt end
     if calmFor >= cfg.escapeTime then clearWanted("You lost the cops") return end
   else
@@ -857,7 +880,7 @@ local function updateWanted(dt)
 
   -- busted: a cop right on us while we sit still (or are on foot)
   local stopped = onFoot or still
-  if nearest < cfg.bustDistance and stopped then
+  if nearest < (onFoot and cfg.bustDistanceFoot or cfg.bustDistance) and stopped then
     bustedFor = bustedFor + dt
     if bustedFor >= cfg.bustTime then
       clearWanted("BUSTED!")
@@ -1371,6 +1394,8 @@ local function onStateBegin()
   reactions.attach()
   peddodge.init(cfg, log)
   peddodge.reset()
+  copsight.init(cfg, log, function(text) hudMessage(text, 2.0) end)
+  copsight.reset()
 end
 
 -- Take the cars left behind out of the level's rooms before it is torn down,
@@ -1418,6 +1443,7 @@ M.api = {
   canJump = function() return canJump() end,
   reactions = reactions, -- tests: heldCars(), stats(), isHeld(i)
   peddodge = peddodge,   -- tests: stats(), activeList(), isActive(i), supported()
+  copsight = copsight,   -- tests: state(), stats(), status(), roadDistance(p), lineClear(a, b)
   isRunning = function() return moving == "run" end,
   getPedVariant = function() return ped and pedProp(ped, "Variant"), ped and pedProp(ped, "VariantCount") end,
   -- cars left behind: list of { car = vehCar, basename = ..., variant = ... }
