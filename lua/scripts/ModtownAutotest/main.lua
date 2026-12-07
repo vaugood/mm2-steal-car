@@ -1913,6 +1913,10 @@ scenarios.foot_escape = {
 require("scripts/ModtownAutotest/footescape").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, aimFreecam = aimFreecam, modCfg = modCfg,
 })
+-- moving the on-foot ped far (teleport.lua): foot_teleport
+require("scripts/ModtownAutotest/teleport").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, aimFreecam = aimFreecam, modCfg = modCfg,
+})
 
 -------------------------------------------------------------------------------
 -- chaos: a long random play session with real keys, to find crashes, hangs

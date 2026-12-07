@@ -113,6 +113,12 @@ Limits found in the C++ source:
 
 - On the stock hook it **always snaps to the ground** (a downward raycast
   from 5 m above to 10 m below); see `SnapToGround` above.
+- **That ground snap can crash the game** (it's built wrong: an
+  unbounded probe, see "Ped ground snap" under "Line of sight" below).
+  The mod keeps `SnapToGround` off and snaps the feet itself. Never set
+  `SnapToGround = true` (it probes at once) and never `SetPosition` /
+  `SetMatrix` a ped that still snaps where the city might be one of the
+  bad spots.
 - **No wall collision.** It walks through buildings. We need our own check,
   e.g. raycasting ahead with `PHYS:Collide(start, end)` (returns a
   `LuaRaycastResult` with `Point`, `Normal`, `NormalizedDistance`).
@@ -420,7 +426,8 @@ Limits found in the C++ source:
   even on SF's steepest road, see "Holding a car still" below.) Respawn
   spots still skip pavements steeper than `respawnMaxSlope` (now 0.12) so
   the upright drop stays gentle. `ped:SetPosition` across the map works
-  (the ped follows the level rooms itself).
+  (the ped follows the level rooms itself), but not with the hook's ground
+  snap on in a few places: see "Ped ground snap".
 - **`Level.Name` is the level actually loaded** (`sf` in a run where
   `MMSTATE.CityName` said `london`); use it, not CityName, to pick
   per-city data.
@@ -730,20 +737,66 @@ What `copsight.lua` uses, checked with `sight_probe` and `foot_hide`:
   wide lines (`sight_probe to=lines`), 400 90-m lines at the spot that
   crashed the free camera (-509, -613), ~22 000 vertical 20 m ground
   probes over the whole city (`to=scan20`).
-- **Teleporting the on-foot ped ~1.8 km crashed the game, 3 of 3**
-  (`sight_probe`, `to=nocam`/`to=nofan`, sf, ped placed at (-427, 28.5,
-  1120) from the open road at (-499, -664)): the same `vglBegin+0x45`
-  Guru Meditation. Not the sight probes (`to=noplace`, the same probes
-  there without moving the ped: no crash) and not the free camera
-  (`to=nocam` crashed too). Suspect: `pedScriptedPed::SetPosition`'s
-  ground snap builds its `lvlSegment` by hand (`IsVertical = true`,
-  `InvLength` left 0, `Set()` never called) and passes the ped's *old*
-  room (`m_CurrentRoom` is only refreshed in `Update`). Not pinned; the
-  scenarios avoid long ped teleports (they move the car, then get out).
-  The respawn (170-700 m ped teleports) may be exposed to it too: the
-  open "renderer crash mostly around a bust respawn" in `PLAN.md`.
-  Possible Lua-side guard (untested): `SnapToGround = false`, set the
-  position, `Update()`, then `SnapToGround = true`.
+- **Ped ground snap** (`teleport-crash` branch; corrects the
+  "teleporting the ped ~1.8 km crashes" note that was here). It isn't the
+  distance: it's *where* the ped is snapped to the ground.
+  `pedScriptedPed::SetPosition` (hook, `pedscripted.cpp`) builds its
+  ground probe by hand: `lvlSegment segment; segment.IsVertical = true;
+  StartPos = pos + 5 up; EndPos = pos - 10 down`, never calling
+  `lvlSegment::Set` (0x469F90), so `InvLength` stays 0 (and the flag word
+  at +0 is stack garbage). The game uses `InvLength` as the probe's size:
+  `lvlSDL::CollideProbe` (0x45BBB0, reached through `dgPhysManager::Collide`
+  0x468E40 and the level bound) gathers polygons inside a sphere around
+  the segment's midpoint with radius `0.51 / InvLength` (constants at
+  0x5B18F0, 0x5B0364), so the ped's 15 m probe becomes a sphere of
+  **infinite radius**: `sdlPage16::CollideSegment` /
+  `Collect` (0x45AE90 / 0x455830) collect every polygon of the start room,
+  the end room and up to 10 flagged neighbours, 256 at a time. Where one
+  city primitive has more polygons than that it overflows (the "Primitive
+  too large, raise maxPolys" case of the free-camera crash above) and the
+  renderer crashes a moment later: Guru Meditation at `vglBegin+0x45` or
+  `+0x6a` from `psdl_draw_buildings_thing`. `lvlSegment::Set` would give
+  `InvLength = 1 / 15` (radius 7.65 m). The hook's own
+  `lvlInstance::ComputeShadowMatrix` and Lua's `PHYS:Collide` call `Set`
+  and are fine. The ped's stale `m_CurrentRoom` is only a hint
+  (`FindRoomId` checks it, its neighbours, then probes the whole city).
+  - So the ped crashes the game whenever its snap runs in such a room,
+    however it got there. Found in sf: the paved apron around (-427, 28.5,
+    1120), north waterfront (the one `sight_probe` moved the ped to).
+    `foot_teleport` (sf, the hook's snap, i.e. before the fix or
+    `_hooksnap`): `placePed` there from the open road (`far`) crashed 4
+    of 4 (and `sight_probe` 3 of 3 last round); moving the *car* there
+    and getting out with E (`car`, no ped teleport) 2 of 2;
+    `ped:SetPosition` straight from the test (`raw`) 1 of 1; placing the
+    ped 40 m south of it, at the city's edge (z 1080), crashed too; 10 m
+    along the open road (`short`) never. A single 1600 m vertical
+    `PHYS:Collide` there (`probe`, no ped move) crashes the same way
+    (1 of 1); 15, 24 and 32 m probes there (`probe_short`, `probe24`,
+    `probe32`, the lengths the mod uses) don't. `raw_nosnap`
+    (`SnapToGround = false`, then `SetPosition`): no crash, the ped
+    stands on the apron (screenshot).
+  - Fix (Lua, `main.lua` "Ground snap", config `ownGroundSnap`): with the
+    modtown hook the mod turns `SnapToGround` off on every ped it uses
+    (turning it *off* only places the body; turning it *on* re-applies the
+    position, i.e. probes at once) and snaps the feet itself
+    (`setPedPos`: `PHYS:Collide` from 5 m above to 10 m below, keep the
+    height where there's no ground, as the hook did), after every walk
+    step and wherever it placed the ped (getting out, respawn, dives,
+    pushes out of cars, landing a jump). With it, at the apron: `far` 3
+    of 3, `car` and `raw` passed, the ped standing on the apron in the
+    shots; `sight_probe` (default and `nofan`, which crashed) passes. On the
+    stock hook (no `SnapToGround`) nothing can be done from Lua: the
+    hook's walk calls the bad snap itself.
+  - The real fix belongs in the hook (`segment.Set(start, end, 0,
+    nullptr)` in `pedScriptedPed::SetPosition`); not done this round
+    (the Lua fix needed no new DLL).
+  - Other bad rooms: unknown. They can't be searched for from Lua without
+    crashing (every probe big enough to show it crashes). The respawn
+    spots (sidewalks near the anchors) don't seem to be in one:
+    `respawn_many to=6_hooksnap` (the old snap, respawns alternating next
+    to the apron, at (-516, 1077), and at the city's anchors) passed.
+    So this explains the `sight_probe` crash; whether it was also the
+    "renderer crash mostly around a bust respawn" isn't shown.
 - **Distance to the road network**: the outermost lane line of every
   `AIMAP` path side (`GetLaneVertex(s, lanes - 1, side)`, the centre line
   for a side without lanes) in a 40 m grid: 4132 segments in sf, built in
