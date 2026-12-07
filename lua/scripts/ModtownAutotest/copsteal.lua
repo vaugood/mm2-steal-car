@@ -225,6 +225,7 @@ local function csStopped()
         elseif cs.phase == "tap_wait" and dt > 0.35 then
           local d = body(a.getPosition(), cs.cop.Car)
           cs.started0 = a.copStealStats().started
+          cs.eject0 = a.copStealStats().ejected or 0
           cs.carAtTap = copPos(cs.cop)
           T.log("SHOT cs_before")
           T.log("tap E at police car #%d '%s' (%.2f m/s), ped %.2f m from its body", cs.i, cs.base, T.carSpeed(cs.cop.Car), d)
@@ -281,8 +282,17 @@ local function csStopped()
           end
           if cs.inAt and not cs.inCheck and now - cs.inAt > 0.2 then
             local name = lower(Player.Car.CarDamage.Name)
-            local moved = T.carPos():Dist(cs.carAtTap)
-            cs.inCheck = { ok = not a.isOnFoot() and name == cs.base and moved < 3, name = name, moved = moved }
+            -- (a spot the physics throws the car out of: the mod puts it at the nearest kerb; then that's where it should be)
+            local st = a.copStealStats()
+            cs.ref = cs.carAtTap
+            if (st.ejected or 0) > (cs.eject0 or 0) and st.lastEject then
+              cs.ejected = st.lastEject
+              cs.ref = st.lastEject.kerb
+              T.log("the car was thrown from its spot to %s; the mod put it at the kerb %s, %.1f m from the spot",
+                    T.vecStr(st.lastEject.thrownTo), T.vecStr(st.lastEject.kerb), flat(st.lastEject.kerb, cs.carAtTap))
+            end
+            local moved = T.carPos():Dist(cs.ref)
+            cs.inCheck = { ok = not a.isOnFoot() and name == cs.base and moved < 3 and flat(cs.ref, cs.carAtTap) < 40, name = name, moved = moved }
             local crimes = a.crimes()
             local last = crimes[#crimes]
             T.log("in-car check: driving '%s' at %s (%.1f m from where the cop car stood); crime %s; wanted %d heat %.0f",
@@ -331,7 +341,7 @@ local function csStopped()
             cs.d0 = T.carPos()
             local m = Player.Car:GetICS():GetMatrix()
             cs.fwd0 = m:GetRow(2) * -1.0
-            cs.preDriveMoved = cs.d0:Dist(cs.carAtTap)
+            cs.preDriveMoved = cs.d0:Dist(cs.ref or cs.carAtTap)
             T.log("drive: KEYS down UP from %s (%.1f m from where the cop car stood: it stayed put while you sat in it?)",
                   T.vecStr(cs.d0), cs.preDriveMoved)
             T.log("KEYS down UP")
@@ -372,8 +382,9 @@ local function csStopped()
               -- verdicts on the steal itself
               local c = cs.inCheck or { ok = false, name = lower(Player.Car.CarDamage.Name), moved = -1 }
               local okIn = c.ok and (cs.preDriveMoved or 99) < 3
-              T.log("RESULT %spolice car steal: driving '%s' (want '%s'), %.1f m from where it stood just after, %.1f m 4 s later, in %.2f s after the steal started",
-                    okIn and "" or "FAIL ", c.name, cs.base, c.moved, cs.preDriveMoved or -1, cs.inAt and (cs.inAt - cs.jackAt) or -1)
+              T.log("RESULT %spolice car steal: driving '%s' (want '%s'), %.1f m from %s just after, %.1f m 4 s later, in %.2f s after the steal started",
+                    okIn and "" or "FAIL ", c.name, cs.base, c.moved, cs.ejected and "the kerb it was put at (thrown off its spot)" or "where it stood",
+                    cs.preDriveMoved or -1, cs.inAt and (cs.inAt - cs.jackAt) or -1)
               local crimeOk = cs.crime and cs.crime.kind == "cop_car_steal" and cs.crime.seen
               T.log("RESULT %swanted after stealing a police car: %d stars at most (crime %s)", (crimeOk and (cs.maxWanted or 0) >= 2) and "" or "FAIL ",
                     cs.maxWanted or 0, cs.crime and string.format("'%s' %s", cs.crime.kind, cs.crime.seen and "counted" or "not counted") or "none")

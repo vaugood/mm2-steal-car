@@ -1685,6 +1685,7 @@ local function driverSide()
 end
 
 local retireCop, unretireCop  -- (stealing police cars, below)
+local copPlaced = nil         -- a stolen police car just placed: { pos, fwd, t, room } (updateStolenPlacement)
 local copStealStats = { started = 0, done = 0, aborted = 0, refused = 0, rehidden = 0, restored = 0 }
 
 -- The car being jacked: its matrix, half width, and body box (front, back, side).
@@ -1937,6 +1938,8 @@ function takeOverPoliceCar(target)
   pcall(function() Level:MoveToRoom(Player.Car.Instance, room) end)
   copStealStats.lastRoom = { before = roomBefore, after = Player.Car.Instance.CurrentRoom, cop = copRoom,
                              where = where:GetRow(3), placed = Player.Car:GetICS():GetPosition() }
+  -- watched for a moment: a spot inside the city's collision throws the car out (updateStolenPlacement)
+  copPlaced = { pos = where:GetRow(3), fwd = where:GetRow(2) * -1.0, t = 0, room = room }
   hideCopCar(i, cop)
   copStolen[i].hidden = true
   copStolen[i].basename = target.basename
@@ -2119,6 +2122,41 @@ local function placeCar(pos, fwd)
   -- (ICS:Zero() would hang the game; the rebuilt car is at rest anyway)
 end
 
+-- A stolen police car that the physics throws out on its first frames (the
+-- cop stood where no car can: London cop #19 sits sunk into a lawn by a
+-- building, never simulated; the car put there came out 50 m away, off the
+-- map, on the very next frame, with no velocity, and fell) is put at the
+-- kerb of the nearest road instead (the respawn code's sidewalk spots).
+local function updateStolenPlacement(dt)
+  if not copPlaced then return end
+  copPlaced.t = copPlaced.t + dt
+  if onFoot or copPlaced.t > cfg.copStealEjectWatch then copPlaced = nil return end
+  local p = Player.Car:GetICS():GetPosition()
+  if flatDist(p, copPlaced.pos) <= cfg.copStealEjectDistance then return end
+  local spot = sidewalkSpot(copPlaced.pos)
+  local placed = copPlaced
+  copPlaced = nil
+  copStealStats.ejected = (copStealStats.ejected or 0) + 1
+  if not spot then
+    log("stolen police car thrown %.0f m off its spot; no kerb found to put it on", flatDist(p, placed.pos))
+    return
+  end
+  local kerb = v(spot.kerb.x, (groundAt(spot.kerb) or spot.kerb.y) + 0.6, spot.kerb.z)
+  -- facing along the road, the way nearer the cop car's own facing
+  local fwd = spot.fwd
+  if dot(fwd, placed.fwd) < 0 then fwd = fwd * -1.0 end
+  placeCar(kerb, fwd)
+  local ics = Player.Car:GetICS()
+  ics.Velocity = v(0, 0, 0)
+  ics.AngVelocity = v(0, 0, 0)
+  pcall(function()
+    local r = Level:FindRoomId(kerb, placed.room or 0)
+    if r and r > 0 then Level:MoveToRoom(Player.Car.Instance, r) end
+  end)
+  copStealStats.lastEject = { from = placed.pos, thrownTo = p, kerb = kerb }
+  log("stolen police car thrown %.0f m off its spot: put at the kerb %.0f m from it", flatDist(p, placed.pos), flatDist(kerb, placed.pos))
+end
+
 local function doRespawn(kind)
   local here = playerPosition()
   local spot = pickRespawnSpot(kind, here)
@@ -2245,6 +2283,7 @@ local function onUpdate()
     end
   end
 
+  updateStolenPlacement(dt)
   updateCrimeWatch(dt)
   updateWanted(dt)
   updateStarsHud(dt)
@@ -2324,7 +2363,7 @@ local function onStateBegin()
   carjack.init(cfg, log)
   carjack.reset()
   jack = nil
-  copStolen, lastEnterChoice = {}, nil
+  copStolen, lastEnterChoice, copPlaced = {}, nil, nil
 end
 
 -- Take the cars left behind out of the level's rooms before it is torn down,

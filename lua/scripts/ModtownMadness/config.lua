@@ -63,6 +63,9 @@ return {
   copStealOfficerLife = 120.0,  -- s it stays (or until you're carjackDriverForget m off)
   copStealLift = 0.6,     -- m; the stolen car's centre at least this far above the ground under it
                           -- (a never-simulated cop can stand sunk into the ground at its spawn)
+  copStealEjectDistance = 6.0, -- m; the stolen car thrown further than this from its spot...
+  copStealEjectWatch = 1.0,    -- s ...this soon after you got in (a spot inside the city's collision) is put
+                               --   at the kerb of the nearest road instead
   copStealHideAt = { 20000, 0, 20000 }, -- where the cop's own car is kept (far outside every city; + 40 m x per cop)
   copStealRestoreOnRespawn = true, -- after busted / wasted, stolen cops are back on duty at their spawn points
 
