@@ -912,10 +912,15 @@ scenarios.onfoot_parked = {
         pk.nextTap2 = f + 25
       end
     end },
-  { from = 280, to = 900, each = function(T, f)
+  { from = 280, to = 1300, each = function(T, f)
       local api = onfootApi()
       local e = parkedList()[1]
       if not e then return end
+      if pk.rewalkAt and f >= pk.rewalkAt and not api.isDown() then
+        pk.rewalkAt = nil
+        pk.walking = true
+        T.log("KEYS down UP"); T.log("KEYS down SPACE")
+      end
       if pk.walking then
         local d = e.car:GetICS():GetPosition() - api.getPosition()
         api.setHeading(math.atan(d.x, d.z))
@@ -926,12 +931,12 @@ scenarios.onfoot_parked = {
           pk.arrived = f
           T.log("KEYS release")
           footState(T, string.format("reached the old car (%.1f m from its centre)", dist))
-        elseif f == 900 then
+        elseif f == 1300 then
           T.log("RESULT FAIL never reached the old car (%.1f m)", dist)
         end
       end
     end },
-  { from = 320, to = 1000, each = function(T, f)
+  { from = 320, to = 1600, each = function(T, f)
       if pk.arrived and f == pk.arrived + 30 then
         -- what else is in reach (traffic queues behind your parked car at this junction)
         local pos, near = onfootApi().getPosition(), math.huge
@@ -944,10 +949,22 @@ scenarios.onfoot_parked = {
         end
         local e = parkedList()[1]
         local s = e and e.car.CarSim.Size
+        local ownBody = e and bodyDistance(pos, e.car:GetICS():GetMatrix(), s.z / 2, s.z / 2, s.x / 2) or -1
         T.log("E at the old car: its body %.2f m, nearest traffic body %s, health %d, down %s",
-              e and bodyDistance(pos, e.car:GetICS():GetMatrix(), s.z / 2, s.z / 2, s.x / 2) or -1,
+              ownBody,
               near < 1e6 and string.format("%.2f m", near) or "none within 15 m", math.floor(onfootApi().getHealth()),
               tostring(onfootApi().isDown()))
+        -- traffic queueing at this junction sometimes knocks the ped down on arrival and throws it out of
+        -- reach: that's not what this scenario tests, so walk back to the car and try again
+        local reach = require("scripts/ModtownMadness/config").enterReach
+        if (onfootApi().isDown() or ownBody > reach - 0.3) and (pk.rewalks or 0) < 3 then
+          pk.rewalks = (pk.rewalks or 0) + 1
+          T.log("not at the old car for the E (body %.2f m, down %s): walking to it again (%d)",
+                ownBody, tostring(onfootApi().isDown()), pk.rewalks)
+          pk.arrived = nil
+          pk.rewalkAt = f + 90
+          return
+        end
         pk.jack0 = onfootApi().jackStats().started
         T.log("SHOT at_old_car"); T.log("KEYS tap E")
       end
@@ -991,7 +1008,7 @@ scenarios.onfoot_parked = {
       if pk.arrived and f == pk.arrived + 220 then parkedState(T, "end"); T.log("SHOT stolen_car_parked") end
       if pk.arrived and f == pk.arrived + 280 then T.quit() end
     end },
-  { at = 1100, done = true },
+  { at = 1700, done = true },
 }
 
 -- parked_menu: leave a car parked, then end the game back to the menu (the

@@ -357,21 +357,39 @@ local function csStopped()
               T.log("KEYS down LEFT")
               local m = Player.Car:GetICS():GetMatrix()
               cs.fwd1 = m:GetRow(2) * -1.0
+              cs.turnFrom = dd
             end
-            if dd > 3.2 and not cs.turnCheck then
+            -- UP+LEFT for 1.2 s; traffic sometimes pins the car (a bus alongside): then steer
+            -- straight for 1 s and try once more
+            if cs.turnFrom and dd > cs.turnFrom + 1.2 and not cs.turnCheck then
               local m = Player.Car:GetICS():GetMatrix()
               local f2 = m:GetRow(2) * -1.0
               local h1, h2 = math.atan(cs.fwd1.x, cs.fwd1.z), math.atan(f2.x, f2.z)
               local turn = math.deg(h2 - h1)
               while turn > 180 do turn = turn - 360 end
               while turn < -180 do turn = turn + 360 end
-              cs.turnCheck = { turn = turn }
-              T.log("SHOT cs_turn")
-              T.log("after 1.2 s of UP+LEFT: turned %.1f degrees", turn)
-              T.log("KEYS release")
-              cs.relSpeed = T.carSpeed()
+              cs.turnTries = (cs.turnTries or 0) + 1
+              T.log(cs.turnTries == 1 and "SHOT cs_turn" or "SHOT cs_turn2")
+              T.log("after 1.2 s of UP+LEFT: turned %.1f degrees (try %d)", turn, cs.turnTries)
+              if math.abs(turn) <= 10 and cs.turnTries < 2 then
+                T.log("hardly turned (blocked by traffic?): KEYS up LEFT, try again in 1 s")
+                T.log("KEYS up LEFT")
+                cs.retryAt = dd + 1.0
+                cs.turnFrom = nil
+              else
+                cs.turnCheck = { turn = turn, tries = cs.turnTries }
+                T.log("KEYS release")
+                cs.relSpeed = T.carSpeed()
+                cs.relAt = dd
+              end
             end
-            if dd > 5.5 and not cs.coastCheck then
+            if cs.retryAt and dd > cs.retryAt then
+              cs.retryAt = nil
+              cs.fwd1 = Player.Car:GetICS():GetMatrix():GetRow(2) * -1.0
+              cs.turnFrom = dd
+              T.log("KEYS down LEFT")
+            end
+            if cs.relAt and dd > cs.relAt + 2.3 and not cs.coastCheck then
               cs.coastCheck = { speed = T.carSpeed() }
               T.log("SHOT cs_coast")
               T.log("2.3 s after letting go: %.1f m/s (was %.1f m/s)", cs.coastCheck.speed, cs.relSpeed or -1)
@@ -396,7 +414,7 @@ local function csStopped()
               T.log("cops chasing now: %d (%s)", #ch, table.concat(ch, ", "))
               stolenVerdict(T, cs.watch, cs.i, "out of the chase while you drive it")
             end
-            if cs.coastCheck and not cs.respawnAsked and now - cs.driveAt > 6.5 then
+            if cs.coastCheck and not cs.respawnAsked and now - cs.driveAt > cs.relAt + 3.3 then
               cs.respawnAsked = true
               if cs.to == "norespawn" then T.quit(); return end
               cs.stolen = false
@@ -428,6 +446,9 @@ end
 -- copsteal_chasing
 -------------------------------------------------------------------------------
 local cc = nil
+-- a chasing cop that sat still this close for 1 s counts as "stopped near you" (it often stops behind
+-- traffic 30-40 m short of an on-foot player; the ped is then put next to it)
+local cfgStopNear = 45
 local function csChasing()
   return {
     { at = 30, run = function(T)
@@ -458,10 +479,10 @@ local function csChasing()
           for _, i in ipairs(chasingList()) do
             local cop = AIMAP:Police(i)
             local d = copPos(cop):Dist(here)
-            if d < 16 and T.carSpeed(cop.Car) < 0.5 then
+            if d < cfgStopNear and T.carSpeed(cop.Car) < 0.5 then
               cc.still = cc.still or {}
               cc.still[i] = (cc.still[i] or 0) + 1
-              if cc.still[i] > 20 and (not pick or d < pick.d) then pick = { i = i, cop = cop, d = d } end
+              if cc.still[i] > 60 and (not pick or d < pick.d) then pick = { i = i, cop = cop, d = d } end
             elseif cc.still then
               cc.still[i] = nil
             end
