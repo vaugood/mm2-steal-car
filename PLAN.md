@@ -150,6 +150,17 @@ Working:
   `foot_bust` (100-110 m from the car): busted 6.6-14 s after the wanted
   level in 3/3 runs (sf + London); control: cops parked at the car, not
   busted in 60 s.
+- Losing the cops on foot (`copsight.lua`, `copSight`/`sight*` in
+  `config.lua`; needs the modtown hook): on foot, cops know where you are
+  only while one of them can see you (within 90 m, 35 m when you're 15 m+
+  off the road network, along a clear line of sight probed against the
+  city in pieces of 10 m; always within 12 m). Unseen, they drive to your
+  last known position and then to random points around it; 10 s unseen
+  after the search started and you've lost them (HUD "Out of sight",
+  "The cops are searching", "Spotted!", "You lost the cops"). Standing
+  still where they search still gets you busted; on foot the bust
+  distance is 10 m (15 m caught you mid-sprint through a gap). In a car
+  nothing changed. `foot_hide`: RESULT_LINE_HIDE
 - Busted / wasted: after a short beat (2.5 s / 2 s, the knock-down keeps
   playing) the game cuts to a respawn: WASTED near a "hospital", BUSTED
   near a "police station" (per-city anchors in `config.lua`, snapped to the
@@ -190,10 +201,14 @@ Not yet:
   the AI map, not real hospitals/police stations; London has no anchor
   table yet (London respawns use the nearest pavement 80 m+ away).
   Getting busted doesn't cost money or anything else yet.
-- Escaping on foot uses the same rule as in a car (no chasing cop within
-  120 m for 10 s while you move); cops now follow you on foot, so on
-  roads you rarely get that far from them. Ideas: lose them through places
-  cars can't go (parks, alleys, the subway), a line-of-sight rule.
+- Escaping on foot (`copsight.lua`): cops only chase where a cop last saw
+  you; they still drive off the road after that point (grass, lots, a
+  short flight of stairs), so most "off-road" places don't stop them and
+  few spots in sf really hold a cop up. Spotted only by cops (not traffic
+  or peds), no sound/noise, no search pattern beyond random points around
+  the last known position; the HUD shows a short message, no radar or
+  stars-flashing. A probe check for "a car can't follow" isn't reliable
+  (see `docs/lua-api-notes.md`).
 - Cops box you in by braking and stopping around you, but they don't yet
   block your way out deliberately (no positioning ahead of the car).
 - Pedestrians react only by diving or bracing (`peddodge.lua`): Lua can

@@ -743,8 +743,15 @@ What `copsight.lua` uses, checked with `sight_probe` and `foot_hide`:
   the road network (`SetChaseTarget`) leaves the road and drives across
   grass and paving to it (London park, `foot_hide`: the cop was 10-12 m
   from any lane, 15 m behind the running ped). Parks and plazas don't
-  stop them by themselves; only walls, steps and gaps narrower than a car
-  do.
+  stop them by themselves. In sf they also drove down a short flight of
+  stairs (place #12, (-607, 660)) and onto the waterfront lots. A probe-
+  based "a car can't follow" check (`sight_probe to=barriers`: a step up
+  over 0.5 m, or sight lines 1.2 m to each side blocked at 0.6 m) is not
+  reliable: 4 of its 5 sf "gaps narrower than a car" were a building wall
+  the ped stopped at too (`foot_hide to=alt1..3`: `RESULT FAIL stuck`),
+  while the cop drove round. What did hold a cop up in sf: the raised
+  lot at (-527, 900) reached by stairs from (-517, 949); the chasing cop
+  stopped ~40 m off the road, ~60 m short, and stayed there.
 - **Some places can't be reached by the cops' routes**: sf's park at
   (-1287, 1000) is entered from a road by the map's west edge (-1446,
   1033); cops sent there (`SetChaseTarget`) drove away, 349 -> 626 m, and

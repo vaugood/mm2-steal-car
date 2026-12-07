@@ -521,6 +521,7 @@ local function stageCar(T, hs)
   local side = v(back.z, 0, -back.x) -- up x back
   Player.Car:GetICS():SetMatrix(Matrix34(side.x, side.y, side.z, 0, 1, 0, back.x, back.y, back.z, p.x, y, p.z))
   T.log("car staged at %s, facing (%.2f, %.2f)", T.vecStr(v(p.x, y, p.z)), f.x, f.z)
+  return v(p.x, y, p.z)
 end
 
 local function nearestCop(here)
@@ -575,21 +576,28 @@ local function footHide()
         T.log("route: path %d side %d section %d, from %s to %s, %.0f m, %d points, %.0f m from a lane at the end (%.1f s to find); car barrier: %s",
               hs.path, hs.side, hs.section, T.vecStr(r), T.vecStr(e), flat(r, e), #hs.route, sight().roadDistance(e), os.clock() - t0,
               hs.barrier and string.format("%s %d m in", hs.barrierWhy, hs.barrier) or "NONE (cars can follow)")
+        local carAt = stageCar(T, hs)
         if mode == "road" then
-          -- the control: the same start, but along the pavement
+          -- the control: the same start, but along the pavement, the way
+          -- away from the staged car (else the ped runs into it)
           local path = AIMAP:Path(hs.path)
           local n = path.NumVerts
-          local step = hs.section < n / 2 and 1 or -1
-          local route = { r }
-          local s = hs.section + step
-          while s >= 0 and s < n and #route < 12 do
-            route[#route + 1] = path:GetSidewalkVertex(s, 0, hs.side)
-            s = s + step
+          local function along(step)
+            local route = { r }
+            local s = hs.section + step
+            while s >= 0 and s < n and #route < 12 do
+              local q = path:GetSidewalkVertex(s, 0, hs.side)
+              local y = groundAround(q.x, q.z, r.y)
+              route[#route + 1] = v(q.x, y or q.y, q.z)
+              s = s + step
+            end
+            return route
           end
-          hs.route = route
-          T.log("control: running along the pavement instead, %d points to %s", #route, T.vecStr(route[#route]))
+          local up, down = along(1), along(-1)
+          local function score(rt) return #rt >= 3 and flat(rt[2], carAt) + flat(rt[3], carAt) or -1 end
+          hs.route = score(up) >= score(down) and up or down
+          T.log("control: running along the pavement instead, %d points to %s", #hs.route, T.vecStr(hs.route[#hs.route]))
         end
-        stageCar(T, hs)
       end },
     { at = 70, run = function(T) T.log("KEYS tap E") end },
     { at = 120, run = function(T)
