@@ -271,6 +271,11 @@ local function csStopped()
           if cs.inAt and (cs.trace or 0) < 12 then
             cs.trace = (cs.trace or 0) + 1
             local box = a.copStealStats().lastBox
+            local lr = a.copStealStats().lastRoom
+            if cs.trace == 1 and lr then
+              T.log("rooms at the takeover: player car %s before filing, %s after; the cop car's %s",
+                    tostring(lr.before), tostring(lr.after), tostring(lr.cop))
+            end
             T.log("TRACE %d: car %s vel %s room %s%s", cs.trace, T.vecStr(T.carPos()), T.vecStr(Player.Car:GetICS().Velocity),
                   tostring(Player.Car.Instance.CurrentRoom), cs.trace == 1 and (" | box " .. (box and #box > 0 and table.concat(box, ", ") or "clear")) or "")
           end

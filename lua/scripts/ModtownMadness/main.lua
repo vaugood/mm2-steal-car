@@ -1921,7 +1921,21 @@ function takeOverPoliceCar(target)
   end
   copStealStats.lastBox = hits
   log("police car box: %s", #hits > 0 and table.concat(hits, ", ") or "clear")
+  local copRoom = car.Instance.CurrentRoom
   switchPlayerCar(target.basename, variant, where)
+  -- File the rebuilt car under the cop's room at once. Its instance keeps
+  -- the room ReInit left it in (by the origin) until something moves it,
+  -- and the hook's out-of-map fix (mmPlayerHandler::Update: player in room
+  -- 0 -> "Zoink", reset to the nearest intersection) fired on the first
+  -- frame in London: the car came out 50 m off, at a junction, and fell.
+  local room = copRoom
+  pcall(function()
+    local r = Level:FindRoomId(where:GetRow(3), copRoom)
+    if r and r > 0 then room = r end
+  end)
+  local roomBefore = Player.Car.Instance.CurrentRoom
+  pcall(function() Level:MoveToRoom(Player.Car.Instance, room) end)
+  copStealStats.lastRoom = { before = roomBefore, after = Player.Car.Instance.CurrentRoom, cop = copRoom }
   hideCopCar(i, cop)
   copStolen[i].hidden = true
   copStolen[i].basename = target.basename
