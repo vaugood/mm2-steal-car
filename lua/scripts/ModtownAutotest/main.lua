@@ -953,6 +953,13 @@ scenarios.onfoot_parked = {
       end
       if pk.arrived and f == pk.arrived + 80 then
         local js = onfootApi().jackStats()
+        local ch = onfootApi().lastEnterChoice and onfootApi().lastEnterChoice()
+        if ch and ch.cands then
+          for _, c in ipairs(ch.cands) do
+            T.log("E at the old car: candidate %s%s body %.2f m, score %.2f%s", c.kind, c.index and ("#" .. c.index) or "",
+                  c.dist, c.score, c == ch.target and " (chosen)" or "")
+          end
+        end
         if js.started > (pk.jack0 or 0) then
           T.log("the E carjacked a traffic car instead ('%s'%s)", tostring(js.last and js.last.basename),
                 js.lastAbort and (", aborted: " .. js.lastAbort) or "")
@@ -1974,6 +1981,10 @@ require("scripts/ModtownAutotest/teleport").register(scenarios, T, {
 })
 -- wanted stars (stars.lua): stars_climb, stars_unseen, stars_escape, stars_cops
 require("scripts/ModtownAutotest/stars").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, aimFreecam = aimFreecam, modCfg = modCfg,
+})
+-- stealing police cars (copsteal.lua): copsteal_stopped, copsteal_chasing, copsteal_moving
+require("scripts/ModtownAutotest/copsteal").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, aimFreecam = aimFreecam, modCfg = modCfg,
 })
 

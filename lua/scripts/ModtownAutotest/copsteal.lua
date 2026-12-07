@@ -1,0 +1,644 @@
+-- Modtown Madness 2 autotest: stealing police cars (cop-steal branch).
+--
+-- Registered from main.lua: require(...).register(scenarios, T, helpers).
+--
+--   copsteal_stopped [to=off|flee|norespawn]
+--       real keys: get out (E), pick a police car standing still (a cop on
+--       patrol duty, not chasing) with a clear way to one of its doors,
+--       stand 3.5 m out from that door, walk to it (UP), tap E. Verdicts:
+--       a police car steal starts; you end up driving the police model
+--       where the cop car stood; the cop's own car is out of the world (at
+--       its hide spot), the cop is out of pursuit and stays so (never
+--       InPursuit, never re-targeted, no chasers registered on its car) for
+--       the rest of the run although you're wanted; the crime
+--       cop_car_steal made you wanted with 2+ stars; the officer appears
+--       at the door, backs off and stands (copStealOfficer "stay"); then
+--       real UP / UP+LEFT / release: the police car moves forward, turns
+--       and slows down again (nobody else drives it). Busts are held off
+--       for the drive. Then a busted respawn (api.forceRespawn): the cop is
+--       back on duty at its spawn, not at the hide spot. to=off (copSteal
+--       false) is the control: must FAIL (E at the police car does
+--       nothing). to=flee: the officer runs off instead (the officer check
+--       is then "5 m+ from the door"). to=norespawn skips the respawn.
+--       Shots cs_before, cs_jack, cs_officer_out, cs_in_car, cs_overhead,
+--       cs_drive, cs_turn, cs_coast, cs_respawn.
+--   copsteal_chasing
+--       wanted on foot (1 star, busts held off): the first chasing cop that
+--       stops near you is stolen (ped put 1 m from its body, real E).
+--       FAILs unless you drive it, that cop is never back in pursuit (nor
+--       re-targeted: no chasers on its car) for 15 s, you're wanted with 2+
+--       stars, and other cops chase you (one in pursuit within 15 s).
+--   copsteal_moving [to=fast]
+--       real E beside a police car doing 6 m/s+ (sent along the road by the
+--       test, the ped re-placed 1 m beside it every frame): must be
+--       refused (still on foot, refused counted). to=fast (copStealMaxSpeed
+--       100) is the control: must FAIL.
+--   copsteal_london: copsteal_stopped (run it with city=london).
+
+local F = {}
+local T, H
+
+local function api() return H.onfootApi() end
+local function cfg() return H.modCfg end
+local function v(x, y, z) return Vector3(x, y, z) end
+local function flat(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.z - b.z) ^ 2) end
+local function to() return os.getenv("MODTOWN_TEST_TO") or "" end
+local function dot(a, b) return a.x * b.x + a.y * b.y + a.z * b.z end
+local function lower(s) return string.lower(tostring(s)) end
+
+local function copPos(cop) return cop.Car:GetICS():GetPosition() end
+
+-- horizontal distance from p to a vehCar's body box (full sizes in CarSim.Size)
+local function body(p, car)
+  local m = car:GetICS():GetMatrix()
+  local s = car.CarSim.Size
+  local d = p - m:GetRow(3)
+  local lx, lz = dot(d, m:GetRow(0)), dot(d, m:GetRow(2))
+  local ex, ez = math.max(0, math.abs(lx) - s.x / 2), math.max(0, math.abs(lz) - s.z / 2)
+  return math.sqrt(ex * ex + ez * ez)
+end
+
+local function ground(p)
+  local g = PHYS:Collide(p + v(0, 3, 0), p - v(0, 6, 0))
+  return g and g.Point.y
+end
+
+local function trafficNear(p, r)
+  local n = 0
+  for i = 0, AIMAP.NumAmbientVehicles - 1 do
+    local amb = AIMAP:Vehicle(i)
+    if amb and amb.Instance.Flags ~= 0 and amb:GetMatrix():GetRow(3):Dist(p) < r then n = n + 1 end
+  end
+  return n
+end
+
+local function driverSide()
+  local s = cfg().carjackDriverSide or {}
+  return s[lower(MMSTATE.CityName)] or s.default or -1
+end
+
+-- A way in to a cop car's door: { door, start (3.5 m out), out } or nil.
+-- Tries the driver's side first, then the other.
+local function approach(cop)
+  local car = cop.Car
+  local m = car:GetICS():GetMatrix()
+  local half = car.CarSim.Size.x / 2
+  local r = m:GetRow(0)
+  local right = v(r.x, 0, r.z)
+  local len = math.sqrt(right.x * right.x + right.z * right.z)
+  right = v(right.x / len, 0, right.z / len)
+  for _, side in ipairs({ driverSide(), -driverSide() }) do
+    local out = right * side
+    local door = m:GetRow(3) + out * (half + 0.5)
+    local start = door + out * 3.5
+    if not PHYS:Collide(start + v(0, 1.0, 0), door + v(0, 1.0, 0)) then
+      local gs, gd = ground(start), ground(door)
+      if gs and gd and math.abs(gs - gd) < 0.4 and trafficNear(door, 6) == 0 and trafficNear(start, 5) == 0 then
+        return { door = door, start = v(start.x, gs, start.z), out = out, side = side }
+      end
+    end
+  end
+  return nil
+end
+
+local function copLine(T, label, i)
+  local cop = AIMAP:Police(i)
+  if not cop then return end
+  local p = copPos(cop)
+  local hide = api().copHideSpot(i)
+  local chasers = 0
+  pcall(function() chasers = AIMAP.PoliceForce:GetNumChasers(cop.Car) end)
+  T.log("%s: cop #%d at %s (%.0f m from you, %.1f m from its hide spot), %.1f m/s, InPursuit %s, PoliceState %s, State %s, ChasePlayers %s, ChaseOpponents %s, chasers on its car %s, room %s",
+        label, i, T.vecStr(p), p:Dist(T.carPos()), p:Dist(hide), T.carSpeed(cop.Car), tostring(cop.InPursuit),
+        tostring(cop.PoliceState), tostring(cop.State), tostring(cop.ChasePlayers), tostring(cop.ChaseOpponents),
+        tostring(chasers), tostring(cop.Car.Instance.CurrentRoom))
+end
+
+-- the cops chasing (InPursuit), as a list of indices
+local function chasingList()
+  local out = {}
+  for i = 0, AIMAP.NumPolice - 1 do
+    local cop = AIMAP:Police(i)
+    if cop and cop.Car and cop.InPursuit then out[#out + 1] = i end
+  end
+  return out
+end
+
+-- Watches a stolen cop every frame: InPursuit, chasers on its car, how
+-- close its car came to the player, re-targeting.
+local function watchStolen(st, i)
+  local cop = AIMAP:Police(i)
+  if not cop then return end
+  st.frames = (st.frames or 0) + 1
+  if cop.InPursuit then st.pursuit = (st.pursuit or 0) + 1 end
+  local n = 0
+  pcall(function() n = AIMAP.PoliceForce:GetNumChasers(cop.Car) end)
+  if n > 0 then st.chasersOn = (st.chasersOn or 0) + 1 end
+  local okT, ht = pcall(function() return cop.HasChaseTarget end)
+  if okT and ht then st.targeted = (st.targeted or 0) + 1 end
+  local okC, cap = pcall(function() return cop.SpeedCap end)
+  if okC and cap and cap >= 0 then st.capped = (st.capped or 0) + 1 end
+  local d = copPos(cop):Dist(T.carPos())
+  st.minDist = math.min(st.minDist or math.huge, d)
+  local hd = copPos(cop):Dist(api().copHideSpot(i))
+  st.maxHide = math.max(st.maxHide or 0, hd)
+end
+
+local function stolenVerdict(T, st, i, label)
+  local ok = (st.pursuit or 0) == 0 and (st.chasersOn or 0) == 0 and (st.targeted or 0) == 0 and (st.capped or 0) == 0
+             and (st.maxHide or 99) < 5
+  T.log("RESULT %sstolen cop #%d %s: %d frames watched, in pursuit %d, chasers on its car %d, given a chase target %d, speed-capped %d, its car at most %.1f m from its hide spot, closest %.0f m to you",
+        ok and "" or "FAIL ", i, label, st.frames or 0, st.pursuit or 0, st.chasersOn or 0, st.targeted or 0, st.capped or 0,
+        st.maxHide or -1, st.minDist or -1)
+  return ok
+end
+
+-------------------------------------------------------------------------------
+-- copsteal_stopped
+-------------------------------------------------------------------------------
+local cs = nil
+
+local function csStopped()
+  return {
+    { at = 30, run = function(T)
+        H.placeOnOpenRoad(T)
+        cs = { phase = "exit", t = os.clock(), to = to() }
+        local c = cfg()
+        if cs.to == "off" then c.copSteal = false end
+        if cs.to == "flee" then c.copStealOfficer = "flee" end
+        T.log("copsteal_stopped (to=%s): copSteal %s, max speed %.1f m/s, pause %.1f s, officer %s, crime heat %s, police %d",
+              cs.to, tostring(c.copSteal), c.copStealMaxSpeed, c.copStealPause, tostring(c.copStealOfficer),
+              tostring(c.crimes.cop_car_steal and c.crimes.cop_car_steal.heat), AIMAP.NumPolice)
+      end },
+    { from = 60, to = 1e9, each = function(T, f)
+        if not cs then return end
+        local a, now = api(), os.clock()
+        local dt = now - cs.t
+        local function go(phase) cs.phase, cs.t = phase, now end
+        if cs.stolen then watchStolen(cs.watch, cs.i) end
+
+        if cs.phase == "exit" then
+          if a.isOnFoot() then T.log("got out (E)"); go("find")
+          elseif T.carSpeed() < 1 and f >= (cs.nextTap or 60) then T.log("KEYS tap E"); cs.nextTap = f + 30
+          elseif dt > 10 then T.log("RESULT FAIL never got out of your car"); T.quit() end
+        elseif cs.phase == "find" then
+          local best
+          for i = 0, AIMAP.NumPolice - 1 do
+            local cop = AIMAP:Police(i)
+            if cop and cop.Car and not cop.IsDamagedOut and not cop.InPursuit and T.carSpeed(cop.Car) < 0.3
+               and not (cs.bad and cs.bad[i]) then
+              local ap = approach(cop)
+              if ap then
+                local d = copPos(cop):Dist(a.getPosition())
+                if not best or d < best.d then best = { i = i, cop = cop, ap = ap, d = d } end
+              end
+            end
+          end
+          if not best then
+            T.log("RESULT FAIL no standing police car with a clear way to a door (%d police)", AIMAP.NumPolice); T.quit(); return
+          end
+          cs.i, cs.cop, cs.ap = best.i, best.cop, best.ap
+          cs.base = lower(best.cop.Car.CarDamage.Name)
+          cs.where = copPos(best.cop)
+          local m = best.cop.Car:GetICS():GetMatrix()
+          cs.fwd = m:GetRow(2) * -1.0
+          T.log("target: cop #%d '%s' %.0f m from the ped, %.2f m/s, door side %d (driver side %d), PoliceState %s, State %s",
+                best.i, cs.base, best.d, T.carSpeed(best.cop.Car), best.ap.side, driverSide(), tostring(best.cop.PoliceState),
+                tostring(best.cop.State))
+          copLine(T, "before", cs.i)
+          local h = math.atan(best.ap.door.x - best.ap.start.x, best.ap.door.z - best.ap.start.z)
+          a.placePed(best.ap.start, h)
+          go("walk_wait")
+        elseif cs.phase == "walk_wait" and dt > 0.8 then
+          T.log("ped 3.5 m out from the door, %.2f m from the cop car's body", body(a.getPosition(), cs.cop.Car))
+          T.log("KEYS down UP")
+          go("walk")
+        elseif cs.phase == "walk" then
+          local d = body(a.getPosition(), cs.cop.Car)
+          if d < 0.75 or dt > 3.5 then
+            T.log("KEYS release")
+            T.log("walked to the cop car: %.2f m from its body after %.1f s", d, dt)
+            go("tap_wait")
+          end
+        elseif cs.phase == "tap_wait" and dt > 0.35 then
+          local d = body(a.getPosition(), cs.cop.Car)
+          cs.started0 = a.copStealStats().started
+          cs.carAtTap = copPos(cs.cop)
+          T.log("SHOT cs_before")
+          T.log("tap E at police car #%d '%s' (%.2f m/s), ped %.2f m from its body", cs.i, cs.base, T.carSpeed(cs.cop.Car), d)
+          T.log("KEYS tap E")
+          cs.tapAt = now
+          go("watch")
+        elseif cs.phase == "watch" then
+          local st = a.copStealStats()
+          if not cs.jackAt and st.started > cs.started0 then
+            cs.jackAt = now
+            for _, d in ipairs(a.carjack.drivers()) do if d.officer then cs.officer = d end end
+            T.log("SHOT cs_jack")
+            T.log("police car steal started %.2f s after the tap; officer %s", now - cs.tapAt,
+                  cs.officer and string.format("'%s' %.2f m from the door", tostring(cs.officer.model), flat(cs.officer.pos, cs.ap.door)) or "none")
+            local ch = a.lastEnterChoice()
+            if ch and ch.cands then
+              for _, c in ipairs(ch.cands) do T.log("  E candidate %s%s %.2f m score %.2f", c.kind, c.index and ("#" .. c.index) or "", c.dist, c.score) end
+            end
+          end
+          if not cs.jackAt and now - cs.tapAt > 2.0 then
+            local s = a.inputStats()
+            local ch = a.lastEnterChoice()
+            T.log("RESULT FAIL police car steal: E at the stopped police car didn't start one (on foot %s, presses %d, handled %d, refused %d, last choice %s)",
+                  tostring(a.isOnFoot()), s.presses, s.handled, st.refused, ch and ch.target and ch.target.kind or "none")
+            T.quit()
+            return
+          end
+          if not cs.jackAt then return end
+          local since = now - cs.jackAt
+          if cs.officer then
+            local dd = flat(cs.officer.pos, cs.ap.door)
+            if since <= 1.0 then cs.minDoor1 = math.min(cs.minDoor1 or 1e9, dd) end
+            cs.maxAway = math.max(cs.maxAway or 0, dd)
+          end
+          if not cs.offShot and since > 0.4 then cs.offShot = true; T.log("SHOT cs_officer_out") end
+          if not a.isOnFoot() and not cs.inAt then
+            cs.inAt = now
+            T.log("in the car %.2f s after the steal started", since)
+            cs.stolen = true
+            cs.watch = {}
+            cs.bustTime0 = cfg().bustTime
+            cfg().bustTime = 999  -- (held off for the drive)
+          end
+          if cs.inAt and not cs.inCheck and now - cs.inAt > 0.2 then
+            local name = lower(Player.Car.CarDamage.Name)
+            local moved = T.carPos():Dist(cs.carAtTap)
+            cs.inCheck = { ok = not a.isOnFoot() and name == cs.base and moved < 3, name = name, moved = moved }
+            local crimes = a.crimes()
+            local last = crimes[#crimes]
+            T.log("in-car check: driving '%s' at %s (%.1f m from where the cop car stood); crime %s; wanted %d heat %.0f",
+                  name, T.vecStr(T.carPos()), moved, last and string.format("'%s' %s", last.kind, last.seen and "counted" or "unseen") or "none",
+                  a.getWanted(), a.getHeat())
+            copLine(T, "just after", cs.i)
+            cs.crime = last
+          end
+          cs.maxWanted = math.max(cs.maxWanted or 0, a.getWanted())
+          if cs.inAt and not cs.inShot and now - cs.inAt > 0.5 then cs.inShot = true; T.log("SHOT cs_in_car") end
+          -- from above: the police car and the officer
+          if since > 1.5 and since < 4.2 then
+            local c = T.carPos()
+            local dp = cs.officer and cs.officer.pos or cs.ap.door
+            local mid = v((c.x + dp.x) / 2, c.y, (c.z + dp.z) / 2)
+            H.aimFreecam(mid + cs.ap.out * 9 + v(0, 12, 0), mid)
+          end
+          if since > 3.5 and not cs.ovShot then cs.ovShot = true; T.log("SHOT cs_overhead") end
+          if since > 4.2 and not cs.camBack then cs.camBack = true; Player.CamView:SetCam(Player.NearCam) end
+          if since > 6.0 and not cs.officerJudged then
+            cs.officerJudged = true
+            if not cs.officer then
+              T.log("RESULT %sofficer: nobody got out", cfg().copStealOfficer and "FAIL " or "")
+            else
+              local o = cs.officer
+              local okDoor = (cs.minDoor1 or 99) <= 1.5
+              local dd = flat(o.pos, cs.ap.door)
+              local okStay
+              if cfg().copStealOfficer == "stay" then
+                okStay = o.phase == "watch" and dd >= 1.5 and dd <= cfg().copStealOfficerBackOff + 3
+              else
+                okStay = (cs.maxAway or 0) >= 5
+              end
+              T.log("RESULT %sofficer at the door: '%s' outfit %s, closest %.2f m from the door in the first 1 s",
+                    okDoor and "" or "FAIL ", tostring(o.model), tostring(o.variant), cs.minDoor1 or -1)
+              T.log("RESULT %sofficer %s: now %.1f m from the door, phase %s (furthest %.1f m)", okStay and "" or "FAIL ",
+                    cfg().copStealOfficer == "stay" and "stays by the car" or "flees", dd, tostring(o.phase), cs.maxAway or 0)
+            end
+          end
+          -- the drive: UP, UP+LEFT, release
+          if since > 4.5 and not cs.driveAt then
+            cs.driveAt = now
+            cs.d0 = T.carPos()
+            local m = Player.Car:GetICS():GetMatrix()
+            cs.fwd0 = m:GetRow(2) * -1.0
+            T.log("drive: KEYS down UP from %s", T.vecStr(cs.d0))
+            T.log("KEYS down UP")
+          end
+          if cs.driveAt then
+            local dd = now - cs.driveAt
+            if dd > 2.0 and not cs.upCheck then
+              local p = T.carPos()
+              local along = dot(p - cs.d0, cs.fwd0)
+              cs.upCheck = { along = along, speed = T.carSpeed() }
+              T.log("SHOT cs_drive")
+              T.log("after 2 s of UP: %.1f m along the car's facing, %.1f m/s", along, cs.upCheck.speed)
+              T.log("KEYS down LEFT")
+              local m = Player.Car:GetICS():GetMatrix()
+              cs.fwd1 = m:GetRow(2) * -1.0
+            end
+            if dd > 3.2 and not cs.turnCheck then
+              local m = Player.Car:GetICS():GetMatrix()
+              local f2 = m:GetRow(2) * -1.0
+              local h1, h2 = math.atan(cs.fwd1.x, cs.fwd1.z), math.atan(f2.x, f2.z)
+              local turn = math.deg(h2 - h1)
+              while turn > 180 do turn = turn - 360 end
+              while turn < -180 do turn = turn + 360 end
+              cs.turnCheck = { turn = turn }
+              T.log("SHOT cs_turn")
+              T.log("after 1.2 s of UP+LEFT: turned %.1f degrees", turn)
+              T.log("KEYS release")
+              cs.relSpeed = T.carSpeed()
+            end
+            if dd > 5.5 and not cs.coastCheck then
+              cs.coastCheck = { speed = T.carSpeed() }
+              T.log("SHOT cs_coast")
+              T.log("2.3 s after letting go: %.1f m/s (was %.1f m/s)", cs.coastCheck.speed, cs.relSpeed or -1)
+              local u, t2, c2 = cs.upCheck, cs.turnCheck, cs.coastCheck
+              local okDrive = u.along > 4 and u.speed > 3 and math.abs(t2.turn) > 10 and c2.speed < (cs.relSpeed or 0)
+              T.log("RESULT %sdriving the police car: %.1f m forward in 2 s of UP (%.1f m/s), turned %.1f degrees with LEFT, %.1f -> %.1f m/s after letting go",
+                    okDrive and "" or "FAIL ", u.along, u.speed, t2.turn, cs.relSpeed or -1, c2.speed)
+              -- verdicts on the steal itself
+              local c = cs.inCheck or { ok = false, name = lower(Player.Car.CarDamage.Name), moved = -1 }
+              T.log("RESULT %spolice car steal: driving '%s' (want '%s'), %.1f m from where it stood, in %.2f s after the steal started",
+                    c.ok and "" or "FAIL ", c.name, cs.base, c.moved, cs.inAt and (cs.inAt - cs.jackAt) or -1)
+              local crimeOk = cs.crime and cs.crime.kind == "cop_car_steal" and cs.crime.seen
+              T.log("RESULT %swanted after stealing a police car: %d stars at most (crime %s)", (crimeOk and (cs.maxWanted or 0) >= 2) and "" or "FAIL ",
+                    cs.maxWanted or 0, cs.crime and string.format("'%s' %s", cs.crime.kind, cs.crime.seen and "counted" or "not counted") or "none")
+              local stolen = a.stolenCops()[cs.i]
+              T.log("stolen record: hidden %s, base '%s', re-cancelled %s; stats: rehidden %d", tostring(stolen and stolen.hidden),
+                    tostring(stolen and stolen.basename), tostring(stolen and stolen.recancelled), a.copStealStats().rehidden)
+              copLine(T, "after the drive", cs.i)
+              local ch = chasingList()
+              T.log("cops chasing now: %d (%s)", #ch, table.concat(ch, ", "))
+              stolenVerdict(T, cs.watch, cs.i, "out of the chase while you drive it")
+            end
+            if cs.coastCheck and not cs.respawnAsked and now - cs.driveAt > 6.5 then
+              cs.respawnAsked = true
+              if cs.to == "norespawn" then T.quit(); return end
+              cs.stolen = false
+              T.log("busted respawn (api.forceRespawn)")
+              a.forceRespawn("busted")
+              cs.respawnAt = now
+            end
+            if cs.respawnAt and not cs.restoreJudged and now - cs.respawnAt > 4.5 then
+              cs.restoreJudged = true
+              local cop = AIMAP:Police(cs.i)
+              local hd = copPos(cop):Dist(a.copHideSpot(cs.i))
+              local any = next(a.stolenCops()) ~= nil
+              local ok = hd > 1000 and not any and cop.ChasePlayers
+              T.log("SHOT cs_respawn")
+              copLine(T, "after the respawn", cs.i)
+              T.log("RESULT %scop back on duty after the respawn: %.0f m from its hide spot, stolen list %s, ChasePlayers %s, restored %d (on foot %s)",
+                    ok and "" or "FAIL ", hd, any and "not empty" or "empty", tostring(cop.ChasePlayers),
+                    a.copStealStats().restored, tostring(a.isOnFoot()))
+            end
+            if cs.restoreJudged and now - cs.respawnAt > 5.5 then T.quit() end
+          end
+        end
+      end },
+    { at = 1e9, done = true },
+  }
+end
+
+-------------------------------------------------------------------------------
+-- copsteal_chasing
+-------------------------------------------------------------------------------
+local cc = nil
+local function csChasing()
+  return {
+    { at = 30, run = function(T)
+        H.placeOnOpenRoad(T)
+        cc = { phase = "exit", t = os.clock() }
+        cfg().bustTime = 999
+        cfg().starEvery = 1e9
+        T.log("copsteal_chasing: busts held off")
+      end },
+    { from = 60, to = 1e9, each = function(T, f)
+        if not cc then return end
+        local a, now = api(), os.clock()
+        local dt = now - cc.t
+        local function go(phase) cc.phase, cc.t = phase, now end
+        if cc.watch then watchStolen(cc.watch, cc.i) end
+        if cc.phase == "exit" then
+          if a.isOnFoot() then
+            T.log("got out (E)")
+            a.raiseWanted("test")
+            T.log("wanted %d", a.getWanted())
+            go("wait")
+          elseif T.carSpeed() < 1 and f >= (cc.nextTap or 60) then T.log("KEYS tap E"); cc.nextTap = f + 30
+          elseif dt > 10 then T.log("RESULT FAIL never got out of your car"); T.quit() end
+        elseif cc.phase == "wait" then
+          -- a chasing cop that has stopped near you
+          local here = a.getPosition()
+          local pick
+          for _, i in ipairs(chasingList()) do
+            local cop = AIMAP:Police(i)
+            local d = copPos(cop):Dist(here)
+            if d < 16 and T.carSpeed(cop.Car) < 0.5 then
+              cc.still = cc.still or {}
+              cc.still[i] = (cc.still[i] or 0) + 1
+              if cc.still[i] > 20 and (not pick or d < pick.d) then pick = { i = i, cop = cop, d = d } end
+            elseif cc.still then
+              cc.still[i] = nil
+            end
+          end
+          if math.floor(dt) ~= cc.lastSec then
+            cc.lastSec = math.floor(dt)
+            local parts = {}
+            for _, i in ipairs(chasingList()) do
+              local cop = AIMAP:Police(i)
+              parts[#parts + 1] = string.format("#%d %.0f m %.1f m/s", i, copPos(cop):Dist(here), T.carSpeed(cop.Car))
+            end
+            T.log("CHASE %ds: %s", cc.lastSec, table.concat(parts, "; "))
+          end
+          if pick then
+            cc.i, cc.cop = pick.i, pick.cop
+            cc.base = lower(pick.cop.Car.CarDamage.Name)
+            go("place")
+          elseif dt > 60 then
+            T.log("RESULT FAIL no chasing cop stopped near you in 60 s"); T.quit()
+          end
+        elseif cc.phase == "place" then
+          -- 1 m out from its body on the side nearer you (clear of walls)
+          local car = cc.cop.Car
+          local m = car:GetICS():GetMatrix()
+          local r = m:GetRow(0)
+          local half = car.CarSim.Size.x / 2
+          local here = a.getPosition()
+          local best
+          for _, side in ipairs({ 1, -1 }) do
+            local p = m:GetRow(3) + v(r.x, 0, r.z) * (side * (half + 1.0))
+            if not PHYS:Collide(m:GetRow(3) + v(0, 1, 0), p + v(0, 1, 0)) then
+              if not best or p:Dist(here) < best:Dist(here) then best = p end
+            end
+          end
+          best = best or (m:GetRow(3) + v(r.x, 0, r.z) * (half + 1.0))
+          local c = m:GetRow(3)
+          a.placePed(best, math.atan(c.x - best.x, c.z - best.z))
+          T.log("ped put %.2f m from chasing cop #%d's body ('%s')", body(a.getPosition(), car), cc.i, cc.base)
+          go("tap_wait")
+        elseif cc.phase == "tap_wait" and dt > 0.4 then
+          cc.started0 = a.copStealStats().started
+          T.log("SHOT cc_before")
+          T.log("KEYS tap E")
+          cc.tapAt = now
+          go("steal")
+        elseif cc.phase == "steal" then
+          if not a.isOnFoot() then
+            cc.inAt = now
+            local name = lower(Player.Car.CarDamage.Name)
+            T.log("in the car %.2f s after the tap: driving '%s' (want '%s')", now - cc.tapAt, name, cc.base)
+            cc.ok = name == cc.base
+            cc.watch = {}
+            cc.sawOther = false
+            copLine(T, "just after", cc.i)
+            go("after")
+          elseif dt > 2.5 then
+            local st = a.copStealStats()
+            T.log("RESULT FAIL E at a stopped chasing cop didn't get you its car (started %d -> %d, refused %d, aborted %d %s)",
+                  cc.started0, st.started, st.refused, st.aborted, tostring(st.lastAbort))
+            T.quit()
+          end
+        elseif cc.phase == "after" then
+          cc.maxWanted = math.max(cc.maxWanted or 0, a.getWanted())
+          for _, i in ipairs(chasingList()) do if i ~= cc.i then cc.sawOther = true end end
+          if dt > 1.0 and not cc.shot1 then cc.shot1 = true; T.log("SHOT cc_in_car") end
+          if math.floor(dt) ~= cc.lastSec2 then
+            cc.lastSec2 = math.floor(dt)
+            local ch = chasingList()
+            local parts = {}
+            for _, i in ipairs(ch) do parts[#parts + 1] = string.format("#%d %.0f m", i, copPos(AIMAP:Police(i)):Dist(T.carPos())) end
+            T.log("AFTER %ds: wanted %d, chasing %s", cc.lastSec2, a.getWanted(), table.concat(parts, "; "))
+          end
+          if dt > 15 then
+            T.log("RESULT %sstole the chasing cop's car: '%s'", cc.ok and "" or "FAIL ", lower(Player.Car.CarDamage.Name))
+            stolenVerdict(T, cc.watch, cc.i, "out of the chase")
+            T.log("RESULT %swanted %d stars at most after the steal; other cops chasing: %s", (cc.maxWanted or 0) >= 2 and "" or "FAIL ",
+                  cc.maxWanted or 0, tostring(cc.sawOther))
+            if not cc.sawOther then T.log("RESULT FAIL no other cop chased you after the steal") end
+            copLine(T, "end", cc.i)
+            T.log("SHOT cc_end")
+            go("end")
+          end
+        elseif cc.phase == "end" and dt > 1.0 then
+          T.quit()
+        end
+      end },
+    { at = 1e9, done = true },
+  }
+end
+
+-------------------------------------------------------------------------------
+-- copsteal_moving
+-------------------------------------------------------------------------------
+local cm = nil
+local function csMoving()
+  return {
+    { at = 30, run = function(T)
+        H.placeOnOpenRoad(T)
+        cm = { phase = "exit", t = os.clock(), to = to() }
+        if cm.to == "fast" then cfg().copStealMaxSpeed = 100 end
+        T.log("copsteal_moving (to=%s): copStealMaxSpeed %.1f m/s", cm.to, cfg().copStealMaxSpeed)
+      end },
+    { from = 60, to = 1e9, each = function(T, f)
+        if not cm then return end
+        local a, now = api(), os.clock()
+        local dt = now - cm.t
+        local function go(phase) cm.phase, cm.t = phase, now end
+        -- the test drives the cop: it chases another cop's car (a "perp" that
+        -- isn't you) with a chase target far along its facing
+        if cm.cop and cm.phase ~= "end" then
+          pcall(function()
+            cm.cop:SetChaseTarget(cm.goal)
+            cm.cop.ChaseRange = 5000
+          end)
+        end
+        local function spot()
+          local car = cm.cop.Car
+          local m = car:GetICS():GetMatrix()
+          local r = m:GetRow(0)
+          return m:GetRow(3) + v(r.x, 0, r.z) * (cm.side * (car.CarSim.Size.x / 2 + 1.0)), m
+        end
+        if cm.phase == "exit" then
+          if a.isOnFoot() then T.log("got out (E)"); go("send")
+          elseif T.carSpeed() < 1 and f >= (cm.nextTap or 60) then T.log("KEYS tap E"); cm.nextTap = f + 30
+          elseif dt > 10 then T.log("RESULT FAIL never got out of your car"); T.quit() end
+        elseif cm.phase == "send" then
+          local here = a.getPosition()
+          local list = {}
+          for i = 0, AIMAP.NumPolice - 1 do
+            local cop = AIMAP:Police(i)
+            if cop and cop.Car and not cop.IsDamagedOut and not cop.InPursuit then
+              list[#list + 1] = { i = i, cop = cop, d = copPos(cop):Dist(here) }
+            end
+          end
+          table.sort(list, function(x, y) return x.d < y.d end)
+          if #list < 2 then T.log("RESULT FAIL need two cops"); T.quit(); return end
+          local c, perp = list[1], list[#list]
+          cm.i, cm.cop = c.i, c.cop
+          local ok = c.cop:ChaseVehicle(perp.cop.Car)
+          local m = c.cop.Car:GetICS():GetMatrix()
+          local fwd = m:GetRow(2) * -1.0
+          cm.goal = m:GetRow(3) + fwd * 400
+          T.log("cop #%d (%.0f m off) sent off (ChaseVehicle(cop #%d's car) %s) towards a point 400 m ahead", c.i, c.d, perp.i, tostring(ok))
+          go("speed")
+        elseif cm.phase == "speed" then
+          local s = T.carSpeed(cm.cop.Car)
+          if s > 6 and dt > 1.0 then
+            -- a side of it with no wall
+            local car = cm.cop.Car
+            local m = car:GetICS():GetMatrix()
+            cm.side = nil
+            for _, side in ipairs({ -1, 1 }) do
+              cm.side = side
+              local p = spot()
+              if not PHYS:Collide(m:GetRow(3) + v(0, 1, 0), p + v(0, 1, 0)) then break end
+            end
+            T.log("cop #%d at %.1f m/s: ped beside it", cm.i, s)
+            go("follow")
+          elseif dt > 20 then
+            T.log("RESULT FAIL the cop never got up to 6 m/s (%.1f m/s, InPursuit %s)", s, tostring(cm.cop.InPursuit)); T.quit()
+          end
+        elseif cm.phase == "follow" or cm.phase == "after" then
+          if a.isOnFoot() then
+            local p, m = spot()
+            local fwd = m:GetRow(2) * -1.0
+            a.placePed(p, math.atan(fwd.x, fwd.z))
+          end
+          if cm.phase == "follow" and dt > 0.3 then
+            cm.speedAtTap = T.carSpeed(cm.cop.Car)
+            local st = a.copStealStats()
+            cm.presses0, cm.started0, cm.refused0 = a.inputStats().presses, st.started, st.refused
+            T.log("tap E beside cop #%d at %.1f m/s, ped %.2f m from its body", cm.i, cm.speedAtTap, body(a.getPosition(), cm.cop.Car))
+            T.log("KEYS tap E")
+            T.log("SHOT cm_tap")
+            go("after")
+          elseif cm.phase == "after" and dt > 1.5 then
+            local st = a.copStealStats()
+            local presses = a.inputStats().presses - cm.presses0
+            local name = lower(Player.Car.CarDamage.Name)
+            T.log("SHOT cm_after")
+            T.log("after the E: %d press(es), on foot %s, driving '%s', steals started %d, refused %d (last: %s %.1f m/s)",
+                  presses, tostring(a.isOnFoot()), name, st.started - cm.started0, st.refused - cm.refused0,
+                  tostring(st.lastRefused and st.lastRefused.why), st.lastRefused and st.lastRefused.speed or -1)
+            if presses < 1 then
+              T.log("RESULT FAIL the E wasn't seen: no verdict")
+            elseif st.started > cm.started0 or not a.isOnFoot() then
+              T.log("RESULT FAIL got a police car moving at %.1f m/s (on foot %s, driving '%s')", cm.speedAtTap, tostring(a.isOnFoot()), name)
+            else
+              T.log("RESULT ok E refused at a police car moving %.1f m/s", cm.speedAtTap)
+            end
+            pcall(function() cm.cop:CancelPursuit(); cm.cop:StopSiren() end)
+            go("end")
+          end
+        elseif cm.phase == "end" and dt > 1.0 then
+          T.quit()
+        end
+      end },
+    { at = 1e9, done = true },
+  }
+end
+
+function F.register(scenarios, t, helpers)
+  T, H = t, helpers
+  scenarios.copsteal_stopped = csStopped()
+  scenarios.copsteal_london = csStopped()
+  scenarios.copsteal_chasing = csChasing()
+  scenarios.copsteal_moving = csMoving()
+end
+
+return F
