@@ -290,7 +290,12 @@ Working:
   teleported there. The mod now keeps the hook's snap off and snaps the
   feet itself with a short `PHYS:Collide` (`ownGroundSnap`; needs the
   modtown hook). `foot_teleport` / `respawn_many`, see
-  `docs/lua-api-notes.md`, "Ped ground snap".
+  `docs/lua-api-notes.md`, "Ped ground snap". The hook itself is now
+  fixed too (`modtown.patch`: `SetPosition` calls `lvlSegment::Set`, DLL
+  MD5 213518b494ef54ee4290bf122044a1d7): with `ownGroundSnap` off
+  (`_hooksnap`) the apron spot crashed 3 of 3 on the old DLL and passes
+  on the new one. `ownGroundSnap` stays on for now (older hooks need it);
+  taking it out is open.
 - Open: a renderer crash (`vglBegin+0x45`, see `docs/lua-api-notes.md`)
   that the runner used to report as a freeze; seen with and without
   peddodge, mostly around a bust respawn. The ped ground snap above is

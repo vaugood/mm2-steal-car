@@ -113,10 +113,13 @@ Limits found in the C++ source:
 
 - On the stock hook it **always snaps to the ground** (a downward raycast
   from 5 m above to 10 m below); see `SnapToGround` above.
-- **That ground snap can crash the game** (it's built wrong: an
+- **That ground snap could crash the game** (it was built wrong: an
   unbounded probe, see "Ped ground snap" under "Line of sight" below).
-  The mod keeps `SnapToGround` off and snaps the feet itself. Never set
-  `SnapToGround = true` (it probes at once) and never `SetPosition` /
+  Fixed in the modtown hook from the `hook-snapfix` build on (DLL MD5
+  213518b494ef54ee4290bf122044a1d7); the stock hook and older modtown
+  builds still have it. The mod still keeps `SnapToGround` off and snaps
+  the feet itself (`ownGroundSnap`), as older builds need: on those never
+  set `SnapToGround = true` (it probes at once) and never `SetPosition` /
   `SetMatrix` a ped that still snaps where the city might be one of the
   bad spots.
 - **No wall collision.** It walks through buildings. We need our own check,
@@ -827,9 +830,20 @@ What `copsight.lua` uses, checked with `sight_probe` and `foot_hide`:
     take-off height, as before). On the
     stock hook (no `SnapToGround`) nothing can be done from Lua: the
     hook's walk calls the bad snap itself.
-  - The real fix belongs in the hook (`segment.Set(start, end, 0,
-    nullptr)` in `pedScriptedPed::SetPosition`); not done this round
-    (the Lua fix needed no new DLL).
+  - Fixed in the hook (`hook-snapfix` branch, `mm2hook/modtown.patch`,
+    DLL MD5 213518b494ef54ee4290bf122044a1d7): `SetPosition` now calls
+    `segment.Set(start, end, 0, nullptr)` (then `IsVertical = true` as
+    before). It was the only place in the hook building an `lvlSegment`
+    without `Set` (`ComputeShadowMatrix` and `PHYS:Collide` already call
+    it). Control on the old DLL (d834d9b6...): `foot_teleport` sf
+    `far_hooksnap`, `raw_hooksnap`, `car_hooksnap` crashed 3 of 3
+    (Guru Meditation at `vglBegin+0x6a` from `psdl_draw_buildings_thing`).
+    New DLL: the same three and `respawn_many to=6_hooksnap` pass
+    (`RESULT ok still running`, `6 of 6 respawns good`), the ped standing
+    on the apron in the shots, snapped by the hook alone. The Lua
+    workaround (`ownGroundSnap`) is still on: it is what keeps the
+    stock hook and older modtown builds safe; removing it is a later
+    step.
   - Other bad rooms: unknown. They can't be searched for from Lua without
     crashing (every probe big enough to show it crashes). The respawn
     spots (sidewalks near the anchors) don't seem to be in one:
