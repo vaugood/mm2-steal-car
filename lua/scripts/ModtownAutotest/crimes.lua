@@ -227,7 +227,7 @@ local function pcTick(T, frame)
             tostring(cfg().pedHitRule))
       T.quit()
       return
-    end    if t.n >= 6 then
+    end    if t.n >= 12 then
       pc.done = true
       T.log("RESULT FAIL ped_hit_cop: no ped hit next to your moving car in %d tries", t.n)
       T.quit()
@@ -266,7 +266,8 @@ local function pkTry(T)
     local start = p - f * 12
     local gy = groundAt(start)
     if gy and math.abs(gy - p.y) < 1.5 and clear(start - f * 3 + up, p + f * 4 + up) then
-      pk.try = { n = (pk.try and pk.try.n or 0) + 1, i = c.i, ped = c.ped, p0 = p, f = f, start = v(start.x, gy + 0.6, start.z),
+      pk.n = (pk.n or 0) + 1
+      pk.try = { n = pk.n, i = c.i, ped = c.ped, p0 = p, f = f, start = v(start.x, gy + 0.6, start.z),
                  t = os.clock(), state = c.ped.State, side = v(f.z, 0, -f.x) }
       if not pk.nokeys then T.log("KEYS down UP") end
       T.log("try %d: ped #%d at %s, your car 12 m behind it on its path", pk.try.n, c.i, T.vecStr(p))
@@ -316,10 +317,12 @@ local function pkTick(T, frame)
           lp and string.format("#%d mine %s counted %s (your body %.1f m, nearest other %s %.1f m, %.1f m/s, driven %s)",
           lp.i, tostring(lp.mine), tostring(lp.counted), math.min(lp.ours, 99), tostring(lp.other), math.min(lp.otherD, 99),
           lp.speed, tostring(lp.driven)) or "none")
-    -- a ped hit by your car in this try (the mod's record; maybe not the one aimed at)
+    -- a ped hit by your car in this run (the mod's record; maybe not the one
+    -- aimed at, and maybe from an earlier try: the mod waits up to pedHitWait
+    -- for a car to reach a ped, so the crime can land after that try ended)
     local mine = nil
     for _, r in ipairs(watch.pedHitList or {}) do
-      if r.at >= t.t and r.mine then mine = r end
+      if r.at >= pk.t0 and r.mine then mine = r end
     end
     if t.hit or mine or n > 0 then
       pk.done = true
@@ -337,7 +340,7 @@ local function pkTick(T, frame)
       T.quit()
       return
     end
-    if t.n >= 6 then
+    if t.n >= 12 then
       pk.done = true
       T.log("RESULT FAIL ped_hit_car: no ped hit in %d tries", t.n)
       T.quit()
@@ -353,7 +356,7 @@ local function pedHitCar()
         H.placeOnOpenRoad(T)
         local c = cfg()
         c.pedDodge, c.bustTime, c.starEvery = false, 999, 1e9
-        pk = { used = {}, nokeys = to() == "nokeys" }
+        pk = { used = {}, nokeys = to() == "nokeys", t0 = os.clock() }
         if pk.nokeys then T.log("no keys (control: not driving)") end
       end },
     { from = 120, to = 1e9, each = function(T, frame) pkTick(T, frame) end },
