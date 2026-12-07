@@ -1324,12 +1324,17 @@ local function updateJack(dt)
   local why = nil
   if amb.Instance.Flags == 0 then why = "car gone" end
   if not why then
+    -- (a car the cap doesn't hold, e.g. one queued behind your own car in
+    -- the AI's "avoid player" state, may creep: fine while it's in reach)
     local m = amb:GetMatrix()
-    if m:GetRow(3):Dist(jack.carPos) > 1.5 then why = "car drove off" end
+    local d = distanceToCar(pedPos, m, amb.FrontBumperDistance, amb.BackBumperDistance,
+                            math.max(amb.LSideDistance, amb.RSideDistance))
+    if d > cfg.enterReach + 1.0 then why = string.format("car drove off (%.1f m)", d) end
   end
   if why then
     jack = nil
     jackStats.aborted = jackStats.aborted + 1
+    jackStats.lastAbort = why
     ped:Stop()
     log("carjack aborted: %s", why)
     return

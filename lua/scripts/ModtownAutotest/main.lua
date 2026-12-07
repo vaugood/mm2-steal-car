@@ -845,7 +845,10 @@ scenarios.onfoot_parked = {
       -- old one, out of the traffic lanes (in a lane, passing traffic
       -- shunted it while we sat in it and tried to get out)
       local m = pk.oldMtx
-      local ahead = pk.oldSpot - m:GetRow(2) * 20.0
+      -- (4 m to its left: from the middle of the road both kerbs are about as
+      -- near, and which one won was noise; the right-hand one in sf came out
+      -- with a NaN height, and the car was staged at (0, 0, 0))
+      local ahead = pk.oldSpot - m:GetRow(2) * 20.0 - m:GetRow(0) * 4.0
       -- (in sf the old car stands in a junction: allow kerbs 10 m from one)
       local kerb = kerbSpotNear(ahead, 60, 10)
       local p, mtx
@@ -929,8 +932,31 @@ scenarios.onfoot_parked = {
       end
     end },
   { from = 320, to = 1000, each = function(T, f)
-      if pk.arrived and f == pk.arrived + 30 then T.log("SHOT at_old_car"); T.log("KEYS tap E") end
+      if pk.arrived and f == pk.arrived + 30 then
+        -- what else is in reach (traffic queues behind your parked car at this junction)
+        local pos, near = onfootApi().getPosition(), math.huge
+        for i = 0, AIMAP.NumAmbientVehicles - 1 do
+          local amb = AIMAP:Vehicle(i)
+          if amb and amb.Instance.Flags ~= 0 and amb:GetMatrix():GetRow(3):Dist(pos) < 15 then
+            near = math.min(near, (bodyDistance(pos, amb:GetMatrix(), amb.FrontBumperDistance, amb.BackBumperDistance,
+                                                math.max(amb.LSideDistance, amb.RSideDistance))))
+          end
+        end
+        local e = parkedList()[1]
+        local s = e and e.car.CarSim.Size
+        T.log("E at the old car: its body %.2f m, nearest traffic body %s, health %d, down %s",
+              e and bodyDistance(pos, e.car:GetICS():GetMatrix(), s.z / 2, s.z / 2, s.x / 2) or -1,
+              near < 1e6 and string.format("%.2f m", near) or "none within 15 m", math.floor(onfootApi().getHealth()),
+              tostring(onfootApi().isDown()))
+        pk.jack0 = onfootApi().jackStats().started
+        T.log("SHOT at_old_car"); T.log("KEYS tap E")
+      end
       if pk.arrived and f == pk.arrived + 80 then
+        local js = onfootApi().jackStats()
+        if js.started > (pk.jack0 or 0) then
+          T.log("the E carjacked a traffic car instead ('%s'%s)", tostring(js.last and js.last.basename),
+                js.lastAbort and (", aborted: " .. js.lastAbort) or "")
+        end
         parkedState(T, "after E at the old car")
         T.log("RESULT back in: on foot %s, driving '%s' (left '%s'), %d parked, now parked: '%s'",
               tostring(onfootApi().isOnFoot()), tostring(Player.Car.CarDamage.Name), pk.oldName,
@@ -4963,6 +4989,9 @@ local function cjLightScenario(kind)
             local moved = T.carPos():Dist(cj.carAtTap)
             cj.inCheck = { ok = not api.isOnFoot() and name == cj.want and moved < 3, name = name, moved = moved,
                            onFoot = api.isOnFoot() }
+            local js = api.jackStats()
+            T.log("in-car check: car at %s, %.1f m/s; it stood at %s at the tap, at %s when the carjack started",
+                  T.vecStr(T.carPos()), T.carSpeed(), T.vecStr(cj.carAtTap), T.vecStr(js.last and js.last.carPos))
           end
           cj.maxWanted = math.max(cj.maxWanted or 0, api.getWanted())
           if api.respawnPending() and not cj.respawn then
