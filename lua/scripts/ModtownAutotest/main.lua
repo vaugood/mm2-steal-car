@@ -923,8 +923,18 @@ scenarios.onfoot_parked = {
       end
       if pk.walking then
         local d = e.car:GetICS():GetPosition() - api.getPosition()
-        api.setHeading(math.atan(d.x, d.z))
         local dist = math.sqrt(d.x * d.x + d.z * d.z)
+        -- stuck (against queued traffic between you and the car): walk 90 degrees off for 0.6 s
+        if f % 60 == 0 then
+          if pk.lastDist and pk.lastDist - dist < 0.5 and not pk.sideUntil then
+            pk.sideUntil = f + 36
+            T.log("walk back stuck %.1f m from the old car (down %s): sidestepping", dist, tostring(api.isDown()))
+            if not pk.stuckShot then pk.stuckShot = true; T.log("SHOT walk_stuck") end
+          end
+          pk.lastDist = dist
+        end
+        if pk.sideUntil and f >= pk.sideUntil then pk.sideUntil = nil end
+        api.setHeading(math.atan(d.x, d.z) + (pk.sideUntil and math.pi / 2 or 0))
         -- arrived when near its centre, or against its body (walking at a bumper stops ~3.5 m from the centre)
         local s = e.car.CarSim.Size
         local body = bodyDistance(api.getPosition(), e.car:GetICS():GetMatrix(), s.z / 2, s.z / 2, s.x / 2)
