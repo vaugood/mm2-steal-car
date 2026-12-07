@@ -21,6 +21,33 @@ return {
   enterReach = 2.0,       -- m from the car's body; how close you must be to get in
   exitSideOffset = 2.2,   -- m; where you appear, to the car's left
 
+  -- carjacking traffic cars (main.lua "carjack", carjack.lua): only a
+  -- stopped or crawling car can be taken; its driver gets out at the door,
+  -- stands shocked, maybe falls, runs off and walks on. false = the old
+  -- instant takeover of any traffic car within reach (always wanted).
+  carjack = true,
+  carjackMaxSpeed = 2.5,  -- m/s; traffic faster than this can't be jacked (E does nothing at it)
+  carjackPause = 0.6,     -- s between E and being in the car (the car is held still meanwhile)
+  carjackPlayerAnim = "STAND_ANTIC", -- the player's pose meanwhile (a stock sequence; nil = stand)
+  carjackDriver = true,   -- the driver gets out (false: nobody does)
+  -- driver's door per city (level name): -1 left, 1 right (not checked against the models)
+  carjackDriverSide = { default = -1, london = 1 },
+  carjackDoorGap = 0.5,   -- m out from the car's side where the driver appears...
+  carjackDoorForward = 0.3, -- m ...and this far ahead of the car's centre
+  carjackDoorClear = 1.0, -- m; if you stand closer than this to the door, it gets out this far further forward
+  carjackDriverShock = 0.6, -- s it stands at the door (braced) before it moves
+  carjackDriverFallChance = 0.5, -- 0..1; it falls over (the stock dive) before running
+  carjackFallDistance = 2.0, -- m the fall carries it
+  carjackFleeFromPlayer = 0.7, -- how much "away from you" weighs against "away from the car's side"
+  carjackFleeRun = 12.0,  -- m it runs...
+  carjackFleeWalk = 30.0, -- m ...then walks, then stands
+  carjackDriverForget = 80.0, -- m from you: put away (scripted peds can't be removed; pooled)
+  carjackDriverLife = 60.0, -- s at most
+  carjackDriverPool = 3,  -- scripted peds kept for drivers (more jacks recycle the oldest driver)
+  -- crimes (STUB until the wanted-stars branch's api.crime lands): a crime
+  -- starts/raises the wanted level only if a cop is this close
+  crimeWitnessRange = 60.0, -- m
+
   -- cars you leave behind when you take another one
   maxParkedCars = 3,      -- the oldest left car disappears past this many
   parkedSimRange = 150,   -- m; left cars this close to you get physics (can be pushed)

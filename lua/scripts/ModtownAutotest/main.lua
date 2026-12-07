@@ -791,9 +791,11 @@ scenarios.onfoot_parked = {
             best and best.crowd or -1, pk.broken and " (to=near_own: ped placed at your own car instead)" or "")
       if not best then T.log("RESULT FAIL no traffic car to steal"); T.quit() end
     end },
-  -- keep the ped beside the (moving) traffic car, on its side away from your
-  -- car, until the real E lands; note how far each car's body is
+  -- keep the ped beside the traffic car, on its side away from your car,
+  -- until the real E lands; note how far each car's body is. The car is
+  -- held still (SetSpeedCap(0)): only a stopped or slow car can be carjacked.
   { from = 100, to = 160, each = function(T)
+      if pk.taken and not onfootApi().jackInProgress() then pcall(function() pk.taken:SetSpeedCap(0) end) end
       if pk.taken and onfootApi().isOnFoot() then
         local m = pk.taken:GetMatrix()
         local c, side = m:GetRow(3), m:GetRow(0)
@@ -821,7 +823,8 @@ scenarios.onfoot_parked = {
       end
     end },
   { at = 110, run = function(T) T.log("KEYS tap E") end },
-  { at = 170, run = function(T)
+  -- (the carjack takes carjackPause after the E)
+  { at = 195, run = function(T)
       parkedState(T, "after stealing")
       local list = parkedList()
       local e = list[1]
@@ -842,14 +845,28 @@ scenarios.onfoot_parked = {
       -- old one, out of the traffic lanes (in a lane, passing traffic
       -- shunted it while we sat in it and tried to get out)
       local m = pk.oldMtx
-      local ahead = pk.oldSpot - m:GetRow(2) * 20.0
+      -- (4 m to its left: from the middle of the road both kerbs are about as
+      -- near, and which one won was noise; the right-hand one in sf came out
+      -- with a NaN height, and the car was staged at (0, 0, 0))
+      local ahead = pk.oldSpot - m:GetRow(2) * 20.0 - m:GetRow(0) * 4.0
       -- (in sf the old car stands in a junction: allow kerbs 10 m from one)
       local kerb = kerbSpotNear(ahead, 60, 10)
       local p, mtx
       if kerb then
         local fwd = kerb.fwd
         local oldFwd = m:GetRow(2) * -1.0
-        if fwd.x * oldFwd.x + fwd.z * oldFwd.z < 0 then fwd = fwd * -1.0 end
+        local along = fwd.x * oldFwd.x + fwd.z * oldFwd.z
+        if math.abs(along) < 0.5 then
+          -- across the old car's road (sf: the kerb round the corner): face so
+          -- you get out (on the car's left) on the old car's side; the sign of
+          -- `along` was noise there, and getting out on the far side left the
+          -- stolen car between you and the old one (the walk back stuck on it)
+          local left = Vector3(fwd.z, 0, -fwd.x)  -- where exitCar puts you (-row 0)
+          local toOld = pk.oldSpot - kerb.pos
+          if left.x * toOld.x + left.z * toOld.z < 0 then fwd = fwd * -1.0 end
+        elseif along < 0 then
+          fwd = fwd * -1.0
+        end
         local back, ground = fwd * -1.0, PHYS:Collide(kerb.pos + Vector3(0, 4, 0), kerb.pos - Vector3(0, 20, 0))
         p = Vector3(kerb.pos.x, (ground and ground.Point.y or kerb.pos.y) + 0.6, kerb.pos.z)
         local side = Vector3(back.z, 0, -back.x)  -- up x back
@@ -864,14 +881,20 @@ scenarios.onfoot_parked = {
       Player.Car:GetICS():SetMatrix(mtx)
       Player.Car:GetICS().Velocity = Vector3(0, 0, 0)
       Player.Car:GetICS().AngVelocity = Vector3(0, 0, 0)
+      T.log("staged facing %s", T.vecStr(mtx:GetRow(2) * -1.0))
     end },
   -- side view of both cars
-  { from = 175, to = 262, each = function(T)
+  { from = 200, to = 262, each = function(T)
       local m = pk.oldMtx
       local mid = pk.oldSpot - m:GetRow(2) * 10.0
       aimFreecam(mid + m:GetRow(0) * 18.0 + Vector3(0, 7, 0), mid)
     end },
-  { at = 230, run = function(T) parkedState(T, "both cars"); T.log("SHOT both_cars") end },
+  { at = 245, run = function(T)
+      parkedState(T, "both cars")
+      T.log("free camera current %s; stolen car facing %s", tostring(Player.CamView:IsCurrentCamera(Player.FreeCam)),
+            T.vecStr(Player.Car:GetICS():GetMatrix():GetRow(2) * -1.0))
+      T.log("SHOT both_cars")
+    end },
   { at = 263, run = function(T) Player.CamView:SetCam(Player.NearCam) end },
   -- get out of the stolen car (it's in a traffic lane and can get shunted:
   -- tap again once it's slow), then walk back
@@ -909,8 +932,31 @@ scenarios.onfoot_parked = {
       end
     end },
   { from = 320, to = 1000, each = function(T, f)
-      if pk.arrived and f == pk.arrived + 30 then T.log("SHOT at_old_car"); T.log("KEYS tap E") end
+      if pk.arrived and f == pk.arrived + 30 then
+        -- what else is in reach (traffic queues behind your parked car at this junction)
+        local pos, near = onfootApi().getPosition(), math.huge
+        for i = 0, AIMAP.NumAmbientVehicles - 1 do
+          local amb = AIMAP:Vehicle(i)
+          if amb and amb.Instance.Flags ~= 0 and amb:GetMatrix():GetRow(3):Dist(pos) < 15 then
+            near = math.min(near, (bodyDistance(pos, amb:GetMatrix(), amb.FrontBumperDistance, amb.BackBumperDistance,
+                                                math.max(amb.LSideDistance, amb.RSideDistance))))
+          end
+        end
+        local e = parkedList()[1]
+        local s = e and e.car.CarSim.Size
+        T.log("E at the old car: its body %.2f m, nearest traffic body %s, health %d, down %s",
+              e and bodyDistance(pos, e.car:GetICS():GetMatrix(), s.z / 2, s.z / 2, s.x / 2) or -1,
+              near < 1e6 and string.format("%.2f m", near) or "none within 15 m", math.floor(onfootApi().getHealth()),
+              tostring(onfootApi().isDown()))
+        pk.jack0 = onfootApi().jackStats().started
+        T.log("SHOT at_old_car"); T.log("KEYS tap E")
+      end
       if pk.arrived and f == pk.arrived + 80 then
+        local js = onfootApi().jackStats()
+        if js.started > (pk.jack0 or 0) then
+          T.log("the E carjacked a traffic car instead ('%s'%s)", tostring(js.last and js.last.basename),
+                js.lastAbort and (", aborted: " .. js.lastAbort) or "")
+        end
         parkedState(T, "after E at the old car")
         T.log("RESULT back in: on foot %s, driving '%s' (left '%s'), %d parked, now parked: '%s'",
               tostring(onfootApi().isOnFoot()), tostring(Player.Car.CarDamage.Name), pk.oldName,
@@ -2566,7 +2612,7 @@ scenarios.walk_into_car = {
         wic.enterFrom = wicDist(api.getPosition())
         T.log("KEYS tap E")
         go("entered")
-      elseif wic.phase == "entered" and dt > 1.0 then
+      elseif wic.phase == "entered" and dt > 1.6 then  -- (a carjack takes carjackPause)
         local name = tostring(api.getCarName())
         local ok = not api.isOnFoot() and name == wic.expect
         T.log("RESULT %s E from %.2f m beside the car: on foot %s, driving '%s' (expected '%s')",
@@ -4295,7 +4341,9 @@ scenarios.parked_hill = {
       ph.taken = best and best.amb
       T.log("traffic car to steal: %s, %.1f m away", best and tostring(best.amb.Instance:GetName()) or "none", best and best.d or -1)
     end },
+  -- (held still: only a stopped or slow car can be carjacked)
   { from = 1070, to = 1130, each = function(T)
+      if ph.taken and not onfootApi().jackInProgress() then pcall(function() ph.taken:SetSpeedCap(0) end) end
       if ph.taken and onfootApi().isOnFoot() then
         local m = ph.taken:GetMatrix()
         onfootApi().placePed(m:GetRow(3) - m:GetRow(0) * 2.0)
@@ -4665,6 +4713,448 @@ scenarios.e_hammer = {
       end
     end },
   { at = 100001, done = true },
+}
+
+-------------------------------------------------------------------------------
+-- carjack_light / carjack_cop / carjack_nocop / carjack_moving: taking a
+-- traffic car on foot (the mod's "carjack", carjack.lua), real keys.
+-------------------------------------------------------------------------------
+local cj = nil
+local function cjCity() return string.lower(tostring(MMSTATE.CityName)) end
+local function cjSide()
+  local s = modCfg.carjackDriverSide or {}
+  return s[cjCity()] or s.default or -1
+end
+local function cjHalf(amb) return math.max(amb.LSideDistance, amb.RSideDistance) end
+local function cjBody(p, amb)
+  return bodyDistance(p, amb:GetMatrix(), amb.FrontBumperDistance, amb.BackBumperDistance, cjHalf(amb))
+end
+local function cjFlat(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.z - b.z) ^ 2) end
+local function cjNearestCop(p)
+  local best, bi = math.huge, nil
+  for i = 0, AIMAP.NumPolice - 1 do
+    local cop = AIMAP:Police(i)
+    if cop and cop.Car then
+      local d = cop.Car.Instance:GetMatrix():GetRow(3):Dist(p)
+      if d < best then best, bi = d, i end
+    end
+  end
+  return best, bi
+end
+local function cjTrafficNear(p, skip, r)
+  local n = 0
+  for i = 0, AIMAP.NumAmbientVehicles - 1 do
+    local amb = AIMAP:Vehicle(i)
+    if i ~= skip and amb and amb.Instance.Flags ~= 0 and amb:GetMatrix():GetRow(3):Dist(p) < r then n = n + 1 end
+  end
+  return n
+end
+local function cjGround(p)
+  local g = PHYS:Collide(p + Vector3(0, 3, 0), p - Vector3(0, 6, 0))
+  return g and g.Point.y
+end
+-- the driver's door of traffic car `amb` and a spot 3.5 m out from it to
+-- walk in from, or nil if that way isn't clear (wall, step, other traffic)
+local function cjApproach(amb, i)
+  local m = amb:GetMatrix()
+  local door, out = onfootApi().carjack.doorSpot(m, cjHalf(amb), cjSide())
+  local start = door + out * 3.5
+  if PHYS:Collide(start + Vector3(0, 1.0, 0), door + Vector3(0, 1.0, 0)) then return nil end
+  local gs, gd = cjGround(start), cjGround(door)
+  if not gs or not gd or math.abs(gs - gd) > 0.4 then return nil end
+  if cjTrafficNear(door, i, 6) > 0 or cjTrafficNear(start, i, 5) > 0 then return nil end
+  return { door = door, start = Vector3(start.x, gs, start.z), out = out }
+end
+
+-- carjack_light [to=fall|run|held|nodriver] (and _cop / _nocop, built on it):
+-- get out (E), find a traffic car its own AI has stopped (lights, a jam) for
+-- 1 s+ with a clear way to its driver's door (after 25 s, or with to=held:
+-- hold a lone one with SetSpeedCap(0) from the test), stand 3.5 m out from
+-- the door, walk to it (real UP), tap E. Verdicts: you end up driving THAT
+-- car (where it stood); a driver ped appears within 1.5 m of the door
+-- within 1 s of the carjack starting; it gets 5 m+ from the door within 8 s.
+-- to=nodriver (carjackDriver off) is the control for the driver check: must
+-- FAIL. Shots cj_before, cj_jack, cj_driver_out, cj_in_car, cj_after,
+-- cj_after2, cj_drive.
+local function cjLightScenario(kind)
+  return {
+    { at = 30, run = function(T)
+        placeOnOpenRoad(T)
+        local to = os.getenv("MODTOWN_TEST_TO") or ""
+        cj = { kind = kind, to = to, phase = "exit", t = os.clock(), stopped = {}, tries = 0, taps = 0 }
+        if to == "nodriver" then modCfg.carjackDriver = false end
+        if to == "fall" then onfootApi().setJackFall(true) elseif to == "run" then onfootApi().setJackFall(false) end
+        -- the cop test parks a cop by the car; the others keep cops away from the old car
+        T.log("carjack %s (to=%s): max speed %.1f m/s, pause %.1f s, driver %s, driver side %d, witness range %.0f m",
+              kind, to, modCfg.carjackMaxSpeed, modCfg.carjackPause, tostring(modCfg.carjackDriver), cjSide(),
+              modCfg.crimeWitnessRange)
+      end },
+    { from = 60, to = 1e9, each = function(T, f)
+        if not cj then return end
+        local api, now = onfootApi(), os.clock()
+        local dt = now - cj.t
+        local function go(phase) cj.phase, cj.t = phase, now end
+        -- the test's own holds: the car to jack (to=held or no stopped car
+        -- found) until the carjack starts, the cop (carjack_cop) until the crime
+        if cj.hold and not cj.jackAt then pcall(function() cj.hold.amb:SetSpeedCap(0) end) end
+        if cj.copHold and not cj.inAt then pcall(function() cj.copHold:SetSpeedCap(0) end) end
+
+        if cj.phase == "exit" then
+          if api.isOnFoot() then T.log("got out (E)"); go("find")
+          elseif T.carSpeed() < 1 and f >= (cj.nextTap or 60) then T.log("KEYS tap E"); cj.nextTap = f + 30
+          elseif dt > 10 then T.log("RESULT FAIL never got out of your car"); T.quit() end
+        elseif cj.phase == "find" then
+          -- every 0.25 s: who has its AI stopped, and for how long
+          if not cj.scanAt or now - cj.scanAt >= 0.25 then
+            local step = cj.scanAt and (now - cj.scanAt) or 0
+            cj.scanAt = now
+            local best
+            for i = 0, AIMAP.NumAmbientVehicles - 1 do
+              local amb = AIMAP:Vehicle(i)
+              if amb and amb.Instance.Flags ~= 0 and not amb.InAccident and amb.Speed < 0.3
+                 and not api.reactions.isHeld(i) then
+                cj.stopped[i] = (cj.stopped[i] or 0) + step
+              else
+                cj.stopped[i] = nil
+              end
+              local s = cj.stopped[i]
+              if s and s >= 1.0 and not (cj.bad and cj.bad[i]) and cj.to ~= "held" then
+                local c = amb:GetMatrix():GetRow(3)
+                local copD = cjNearestCop(c)
+                local okCop = (kind ~= "cop" or copD < 50) and (kind ~= "nocop" or copD > 150)
+                local ap = okCop and cjApproach(amb, i)
+                if ap then
+                  local d = c:Dist(api.getPosition())
+                  if not best or d < best.d then best = { amb = amb, i = i, d = d, ap = ap, stoppedFor = s, copD = copD } end
+                end
+              end
+            end
+            local timeout = (kind == "light") and 25 or 6
+            if best then
+              cj.target = best
+              T.log("target: traffic #%d '%s', stopped by its AI for %.1f s, %.0f m from the ped, nearest cop %.0f m",
+                    best.i, tostring(best.amb.Instance:GetName()), best.stoppedFor, best.d, best.copD)
+              go("place")
+            elseif dt > timeout or cj.to == "held" then
+              -- hold a lone car still from the test (a car "stopped at a light" on demand)
+              local pick
+              for i = 0, AIMAP.NumAmbientVehicles - 1 do
+                local amb = AIMAP:Vehicle(i)
+                if amb and amb.Instance.Flags ~= 0 and not amb.InAccident and not (cj.bad and cj.bad[i]) then
+                  local c = amb:GetMatrix():GetRow(3)
+                  local copD = cjNearestCop(c)
+                  -- (carjack_cop after 20 s: any car; a cop is brought to it, see "place")
+                  local okCop = (kind ~= "cop" or copD < 50 or dt > 20) and (kind ~= "nocop" or copD > 150)
+                  if okCop and cjTrafficNear(c, i, 12) == 0 and cjApproach(amb, i) then
+                    local d = c:Dist(api.getPosition())
+                    if not pick or d < pick.d then pick = { amb = amb, i = i, d = d, copD = copD } end
+                  end
+                end
+              end
+              if pick then
+                cj.hold = pick
+                T.log("no AI-stopped car found (%.0f s): holding traffic #%d '%s' (%.1f m/s, nearest cop %.0f m) with SetSpeedCap(0)",
+                      dt, pick.i, tostring(pick.amb.Instance:GetName()), pick.amb.Speed, pick.copD)
+                go("hold_wait")
+              elseif dt > 40 then
+                local closest = math.huge
+                for i = 0, AIMAP.NumAmbientVehicles - 1 do
+                  local amb = AIMAP:Vehicle(i)
+                  if amb and amb.Instance.Flags ~= 0 then closest = math.min(closest, (cjNearestCop(amb:GetMatrix():GetRow(3)))) end
+                end
+                T.log("RESULT FAIL no traffic car found for '%s' (closest traffic car to a cop: %.0f m, %d cops)", kind, closest,
+                      AIMAP.NumPolice); T.quit()
+              end
+            end
+          end
+        elseif cj.phase == "hold_wait" then
+          local amb = cj.hold.amb
+          if amb.Speed < 0.1 and dt > 0.5 then
+            local ap = cjApproach(amb, cj.hold.i)
+            if ap then
+              cj.target = { amb = amb, i = cj.hold.i, ap = ap, held = true, copD = cjNearestCop(amb:GetMatrix():GetRow(3)) }
+              T.log("held traffic #%d stopped after %.1f s", cj.hold.i, dt)
+              go("place")
+            else
+              T.log("held traffic #%d stopped where its door can't be reached; another", cj.hold.i)
+              cj.bad = cj.bad or {}; cj.bad[cj.hold.i] = true; cj.hold = nil; go("find")
+            end
+          elseif dt > 6 then
+            T.log("held traffic #%d never stopped (%.1f m/s, AI state %s); another", cj.hold.i, amb.Speed, tostring(amb.State))
+            cj.bad = cj.bad or {}; cj.bad[cj.hold.i] = true; cj.hold = nil; go("find")
+          end
+        elseif cj.phase == "place" then
+          local t = cj.target
+          -- recompute (the car may have crept)
+          t.ap = cjApproach(t.amb, t.i) or t.ap
+          local h = math.atan(t.ap.door.x - t.ap.start.x, t.ap.door.z - t.ap.start.z)
+          api.placePed(t.ap.start, h)
+          if kind == "cop" then
+            local m = t.amb:GetMatrix()
+            local d, ci = cjNearestCop(m:GetRow(3))
+            if ci and d >= 50 then
+              -- no cop near any traffic (London): move the nearest one 15 m
+              -- behind the car, in its lane, facing the same way
+              local cop = AIMAP:Police(ci)
+              local p = m:GetRow(3) + m:GetRow(2) * 15.0  -- (row 2 points backwards)
+              local g = cjGround(p) or p.y
+              local ics = cop.Car:GetICS()
+              ics:SetMatrix(Matrix34(m.m00, m.m01, m.m02, m.m10, m.m11, m.m12, m.m20, m.m21, m.m22, p.x, g + 0.6, p.z))
+              ics.Velocity = Vector3(0, 0, 0)
+              ics.AngVelocity = Vector3(0, 0, 0)
+              T.log("cop #%d moved by the test from %.0f m to 15 m behind the car", ci, d)
+              d = cop.Car.Instance:GetMatrix():GetRow(3):Dist(m:GetRow(3))
+            end
+            if ci then cj.copHold, cj.copIndex = AIMAP:Police(ci), ci end
+            T.log("cop #%s %.0f m from the car (held there by the test)", tostring(ci), d)
+          end
+          T.log("ped placed 3.5 m out from the driver's door of #%d, %.2f m from its body", t.i, cjBody(api.getPosition(), t.amb))
+          go("walk_wait")
+        elseif cj.phase == "walk_wait" and dt > 0.6 then
+          T.log("KEYS down UP")
+          go("walk")
+        elseif cj.phase == "walk" then
+          local t = cj.target
+          local d = cjBody(api.getPosition(), t.amb)
+          if d < 0.75 or dt > 3.5 then
+            T.log("KEYS release")
+            T.log("walked to the car: %.2f m from its body after %.1f s", d, dt)
+            go("tap_wait")
+          end
+        elseif cj.phase == "tap_wait" and dt > 0.35 then
+          local t = cj.target
+          local d = cjBody(api.getPosition(), t.amb)
+          local speed = api.reactions.speedOf(t.i, t.amb)
+          if d > modCfg.enterReach or speed > 0.5 or t.amb.Instance.Flags == 0 then
+            cj.tries = cj.tries + 1
+            T.log("target #%d moved off before the E (%.2f m from its body, %.1f m/s); try %d", t.i, d, speed, cj.tries)
+            cj.bad = cj.bad or {}; cj.bad[t.i] = true
+            if cj.tries >= 4 then T.log("RESULT FAIL every target drove off before the E"); T.quit(); return end
+            cj.target, cj.hold = nil, nil
+            go("find")
+            return
+          end
+          cj.want = tostring(t.amb.Instance:GetName()):gsub("_[Bb][Oo][Dd][Yy]$", ""):lower()
+          cj.carAtTap = t.amb:GetMatrix():GetRow(3)
+          cj.door = t.ap.door
+          cj.speedAtTap = speed
+          cj.started0 = api.jackStats().started
+          T.log("SHOT cj_before")
+          T.log("tap E at '%s' (#%d, %.2f m/s, %s), ped %.2f m from its body", cj.want, t.i, speed,
+                t.held and "held by the test" or "stopped by its AI", d)
+          T.log("KEYS tap E")
+          go("watch")
+          cj.tapAt = now
+        elseif cj.phase == "watch" then
+          local js = api.jackStats()
+          if not cj.jackAt and js.started > cj.started0 then
+            cj.jackAt = now
+            local list = api.carjack.drivers()
+            cj.driver = list[#list]
+            T.log("SHOT cj_jack")
+            T.log("carjack started %.2f s after the tap; driver %s", now - cj.tapAt,
+                  cj.driver and string.format("'%s' %.2f m from the door (%s)", tostring(cj.driver.model),
+                  cjFlat(cj.driver.pos, cj.door), cj.driver.fall and "falls" or "runs") or "none")
+            if cj.driver then cj.firstDoor = cjFlat(cj.driver.pos, cj.door) end
+          end
+          if not cj.jackAt and now - cj.tapAt > 2.0 then
+            local s = api.inputStats()
+            local parts = {}
+            for why, n in pairs(s.ignored) do parts[#parts + 1] = string.format("%s x%d", why, n) end
+            T.log("RESULT FAIL carjack: E at the stopped car didn't start a carjack (on foot %s, presses %d, handled %d, ignored: %s; refused as too fast %d)",
+                  tostring(api.isOnFoot()), s.presses, s.handled, table.concat(parts, ", "), js.refusedFast)
+            T.quit()
+            return
+          end
+          if not cj.jackAt then return end
+          local since = now - cj.jackAt
+          -- the driver, every frame
+          if cj.driver then
+            local dd = cjFlat(cj.driver.pos, cj.door)
+            cj.maxAway = math.max(cj.maxAway or 0, dd)
+            if dd > 5 and not cj.awayAt then
+              cj.awayAt = since
+              T.log("driver 5 m from the door %.1f s after the carjack (phase %s)", since, tostring(cj.driver.phase))
+            end
+            if since <= 1.0 then cj.minDoor1 = math.min(cj.minDoor1 or 1e9, dd) end
+          end
+          if not cj.driverShot and since > 0.4 then cj.driverShot = true; T.log("SHOT cj_driver_out") end
+          if not api.isOnFoot() and not cj.inAt then
+            cj.inAt = now
+            T.log("in the car %.2f s after the carjack started", since)
+          end
+          -- which car, just after (a cop near you busts you 2 s later: carjack_cop)
+          if cj.inAt and not cj.inCheck and now - cj.inAt > 0.2 then
+            local name = tostring(Player.Car.CarDamage.Name):lower()
+            local moved = T.carPos():Dist(cj.carAtTap)
+            cj.inCheck = { ok = not api.isOnFoot() and name == cj.want and moved < 3, name = name, moved = moved,
+                           onFoot = api.isOnFoot() }
+            local js = api.jackStats()
+            T.log("in-car check: car at %s, %.1f m/s; it stood at %s at the tap, at %s when the carjack started",
+                  T.vecStr(T.carPos()), T.carSpeed(), T.vecStr(cj.carAtTap), T.vecStr(js.last and js.last.carPos))
+          end
+          cj.maxWanted = math.max(cj.maxWanted or 0, api.getWanted())
+          if api.respawnPending() and not cj.respawn then
+            cj.respawn = api.respawnPending()
+            T.log("%s %.1f s after the carjack", cj.respawn, since)
+          end
+          if cj.inAt and not cj.inShot and now - cj.inAt > 0.4 then cj.inShot = true; T.log("SHOT cj_in_car") end
+          -- from above: the car and the driver
+          if since > 1.6 and since < 8 and not api.isOnFoot() then
+            local c = T.carPos()
+            local dp = cj.driver and cj.driver.pos or cj.door
+            local mid = Vector3((c.x + dp.x) / 2, c.y, (c.z + dp.z) / 2)
+            local out = cj.target.ap.out
+            aimFreecam(mid - out * 9 + Vector3(0, 13, 0), mid)
+          end
+          if not cj.afterShot and since > 3.0 then cj.afterShot = true; T.log("SHOT cj_after") end
+          if not cj.after2Shot and since > 6.0 then cj.after2Shot = true; T.log("SHOT cj_after2") end
+          if since > 8 and not cj.judged then
+            cj.judged = true
+            if not api.isOnFoot() then Player.CamView:SetCam(Player.NearCam) end
+            local c = cj.inCheck or { ok = false, name = tostring(Player.Car.CarDamage.Name):lower(), moved = -1, onFoot = api.isOnFoot() }
+            T.log("RESULT %scarjack: on foot %s, driving '%s' (want '%s'), %.1f m from where it stood, in %.2f s after the carjack started",
+                  c.ok and "" or "FAIL ", tostring(c.onFoot), c.name, cj.want, c.moved, cj.inAt and (cj.inAt - cj.jackAt) or -1)
+            if not cj.driver then
+              T.log("RESULT FAIL driver: nobody got out of the car")
+            else
+              local d = cj.driver
+              local okDoor = (cj.minDoor1 or 99) <= 1.5
+              T.log("RESULT %sdriver at the door: '%s' outfit %s, %.2f m from the door when it appeared, closest %.2f m in the first 1 s",
+                    okDoor and "" or "FAIL ", tostring(d.model), tostring(d.variant), cj.firstDoor or -1, cj.minDoor1 or -1)
+              T.log("RESULT %sdriver moved away: %s (furthest %.1f m from the door in 8 s; %s; phase now %s)",
+                    cj.awayAt and "" or "FAIL ", cj.awayAt and string.format("5 m+ after %.1f s", cj.awayAt) or "never 5 m",
+                    cj.maxAway or 0, d.fall and "fell first" or "ran at once", tostring(d.phase))
+            end
+            local w = cj.maxWanted or 0  -- (the highest since the carjack: a bust clears it)
+            if cj.respawn then T.log("(%s by now; wanted below is the highest seen since the carjack)", cj.respawn) end
+            local crimes = api.crimes()
+            local last = crimes[#crimes]
+            local crimeText = last and string.format("crime '%s' %s, nearest cop %.0f m", last.kind,
+                              last.seen and "seen" or "unseen", last.copDist) or "no crime logged"
+            if kind == "cop" then
+              T.log("RESULT %swanted after a carjack near a cop: wanted %d (%s)", w > 0 and "" or "FAIL ", w, crimeText)
+            elseif kind == "nocop" then
+              T.log("RESULT %snot wanted after a carjack with no cop near: wanted %d (%s)", w == 0 and "" or "FAIL ", w, crimeText)
+            else
+              T.log("RESULT wanted %d (%s)", w, crimeText)
+            end
+            T.log("KEYS down UP")
+            cj.driveFrom = T.carPos()
+          end
+          if cj.judged and since > 9.5 and not cj.drove then
+            cj.drove = true
+            T.log("SHOT cj_drive")
+            T.log("KEYS release")
+            T.log("RESULT drove the jacked car %.1f m in 1.5 s", T.carPos():Dist(cj.driveFrom))
+          end
+          if cj.drove and since > 10.5 then T.quit() end
+        end
+      end },
+    { at = 1e9, done = true },
+  }
+end
+scenarios.carjack_light = cjLightScenario("light")
+scenarios.carjack_cop = cjLightScenario("cop")
+scenarios.carjack_nocop = cjLightScenario("nocop")
+
+-- carjack_moving [to=off]: real keys: get out (E), stand beside a traffic
+-- car doing 8 m/s+ (re-placed every frame 1 m out from its side, inside
+-- enterReach, clear of its body so it doesn't hit you), tap E: you must
+-- NOT get it (or any car). FAILs if the E wasn't seen at all. to=off
+-- (carjack off: the old takeover of any car) is the control: must FAIL.
+local cjm = nil
+scenarios.carjack_moving = {
+  { at = 30, run = function(T)
+      placeOnOpenRoad(T)
+      cjm = { phase = "exit", t = os.clock(), to = os.getenv("MODTOWN_TEST_TO") or "" }
+      if cjm.to == "off" then modCfg.carjack = false end
+      T.log("carjack_moving: carjack %s, max speed %.1f m/s", tostring(modCfg.carjack), modCfg.carjackMaxSpeed)
+    end },
+  { from = 60, to = 1e9, each = function(T, f)
+      if not cjm then return end
+      local api, now = onfootApi(), os.clock()
+      local dt = now - cjm.t
+      local function go(phase) cjm.phase, cjm.t = phase, now end
+      local function spotFor(c)
+        local m = c.amb:GetMatrix()
+        local right = m:GetRow(0)
+        local r = Vector3(right.x, 0, right.z)
+        return m:GetRow(3) + r * (c.side * (cjHalf(c.amb) + 1.0)), m
+      end
+      if cjm.phase == "exit" then
+        if api.isOnFoot() then T.log("got out (E)"); go("find")
+        elseif T.carSpeed() < 1 and f >= (cjm.nextTap or 60) then T.log("KEYS tap E"); cjm.nextTap = f + 30
+        elseif dt > 10 then T.log("RESULT FAIL never got out of your car"); T.quit() end
+      elseif cjm.phase == "find" then
+        local best
+        for i = 0, AIMAP.NumAmbientVehicles - 1 do
+          local amb = AIMAP:Vehicle(i)
+          if amb and amb.Instance.Flags ~= 0 and not amb.InAccident and amb.Speed > 9 and cjTrafficNear(amb:GetMatrix():GetRow(3), i, 14) == 0 then
+            for _, side in ipairs({ -1, 1 }) do
+              local c = { amb = amb, i = i, side = side }
+              local spot, m = spotFor(c)
+              local o = m:GetRow(3) + Vector3(0, 1, 0)
+              if not PHYS:Collide(o, spot + Vector3(0, 1, 0)) then
+                local d = m:GetRow(3):Dist(api.getPosition())
+                if not best or d < best.d then c.d = d; best = c end
+              end
+            end
+          end
+        end
+        if best then
+          cjm.c = best
+          T.log("target: traffic #%d '%s' at %.1f m/s, ped beside its %s side", best.i, tostring(best.amb.Instance:GetName()),
+                best.amb.Speed, best.side < 0 and "left" or "right")
+          go("follow")
+        elseif dt > 20 then T.log("RESULT FAIL no fast traffic car found"); T.quit() end
+      elseif cjm.phase == "follow" or cjm.phase == "after" then
+        local c = cjm.c
+        if api.isOnFoot() then
+          local spot, m = spotFor(c)
+          local fwd = m:GetRow(2) * -1.0
+          api.placePed(spot, math.atan(fwd.x, fwd.z))
+        end
+        if cjm.phase == "follow" then
+          if dt > 0.25 then
+            if c.amb.Speed < 9 or c.amb.Instance.Flags == 0 then
+              T.log("target slowed (%.1f m/s) before the tap; another", c.amb.Speed)
+              go("find")
+              return
+            end
+            cjm.presses0, cjm.started0, cjm.refused0 = api.inputStats().presses, api.jackStats().started, api.jackStats().refusedFast
+            cjm.speedAtTap = c.amb.Speed
+            cjm.want = tostring(c.amb.Instance:GetName()):gsub("_[Bb][Oo][Dd][Yy]$", ""):lower()
+            cjm.health0 = api.getHealth()
+            T.log("tap E beside '%s' at %.1f m/s, ped %.2f m from its body", cjm.want, cjm.speedAtTap, cjBody(api.getPosition(), c.amb))
+            T.log("KEYS tap E")
+            T.log("SHOT cjm_tap")
+            go("after")
+          end
+        elseif dt > 0.9 then
+          local s, js = api.inputStats(), api.jackStats()
+          local presses = s.presses - cjm.presses0
+          local jacked = js.started > cjm.started0
+          local name = tostring(Player.Car.CarDamage.Name):lower()
+          T.log("SHOT cjm_after")
+          T.log("after the E: %d press(es) seen, on foot %s, driving '%s', carjacks started %d, refused as too fast %d (last %.1f m/s), health %d -> %d, car now %.1f m/s",
+                presses, tostring(api.isOnFoot()), name, js.started - cjm.started0, js.refusedFast - cjm.refused0,
+                js.lastRefused and js.lastRefused.speed or -1, math.floor(cjm.health0), math.floor(api.getHealth()), c.amb.Speed)
+          if presses < 1 then
+            T.log("RESULT FAIL the E wasn't seen: no verdict")
+          elseif jacked or not api.isOnFoot() then
+            T.log("RESULT FAIL got a car moving at %.1f m/s: on foot %s, driving '%s', carjack started %s", cjm.speedAtTap,
+                  tostring(api.isOnFoot()), name, tostring(jacked))
+          else
+            T.log("RESULT ok E refused at a car moving %.1f m/s (still on foot, refused %d)", cjm.speedAtTap, js.refusedFast - cjm.refused0)
+          end
+          go("end")
+        end
+      elseif cjm.phase == "end" and dt > 1.0 then
+        T.quit()
+      end
+    end },
+  { at = 1e9, done = true },
 }
 
 scenarios.fix_same       = swapScenario({ to = "same", fix = true })

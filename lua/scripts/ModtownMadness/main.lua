@@ -31,6 +31,7 @@ local reactions = require("scripts/ModtownMadness/reactions")
 local peddodge = require("scripts/ModtownMadness/peddodge")
 local copsight = require("scripts/ModtownMadness/copsight")
 local copblock = require("scripts/ModtownMadness/copblock")
+local carjack = require("scripts/ModtownMadness/carjack")
 
 -------------------------------------------------------------------------------
 -- state
@@ -56,6 +57,7 @@ local playerBasename = nil -- model the player car was last rebuilt as
 local respawn = nil        -- busted / wasted, waiting to respawn (see startRespawn)
 local homeCar = nil        -- the car basename the game started with
 local lastRespawn = nil    -- description of the last respawn (for tests)
+local jack = nil           -- a carjack in progress (see startJack)
 
 -- Optional virtual input for automated tests: when set, it replaces the
 -- player's controls. Fields: throttle, brake, steering (0..1 / -1..1),
@@ -756,6 +758,27 @@ local function raiseWanted(reason)
   hudMessage(string.format("%s  WANTED %s", reason, stars(wanted)), 3.0)
 end
 
+-- STUB (carjack branch) -------------------------------------------------------
+-- crime(kind, pos): the wanted-stars branch has the real api.crime (witness
+-- checks); until it's merged, this stand-in raises the wanted level only if
+-- a cop is within cfg.crimeWitnessRange of `pos`. Replace it on merge.
+local CRIME_TEXT = { carjack = "Carjacking!" }
+local crimeLog = {}  -- tests: { kind, seen, copDist }
+local function crime(kind, pos)
+  local nearest = math.huge
+  forEachCop(function(_, cop)
+    if not cop.IsDamagedOut then
+      nearest = math.min(nearest, cop.Car.Instance:GetMatrix():GetRow(3):Dist(pos))
+    end
+  end)
+  local seen = nearest < cfg.crimeWitnessRange
+  crimeLog[#crimeLog + 1] = { kind = kind, seen = seen, copDist = nearest }
+  log("crime '%s': nearest cop %.0f m, %s", kind, nearest, seen and "seen" or "nobody saw it")
+  if seen then raiseWanted(CRIME_TEXT[kind] or kind) end
+  return seen
+end
+-- end STUB --------------------------------------------------------------------
+
 -- How chasing cops drive near the player (needs the modtown hook:
 -- aiPoliceOfficer SetChaseTarget / SetSpeedCap, both set every frame and
 -- let go by themselves a few frames after we stop). The game's own
@@ -1070,9 +1093,13 @@ end
 
 -- Nearest car within reach of the pedestrian: { kind = "own" },
 -- { kind = "traffic", amb = aiVehicleAmbient, basename = ... },
--- { kind = "parked", parked = <car left behind> }, or nil.
-local function nearestEnterableCar()
+-- { kind = "parked", parked = <car left behind> }, or nil. With `jackable`
+-- (carjack rules), traffic faster than carjackMaxSpeed doesn't count; the
+-- nearest such car within reach comes back as the 4th value
+-- ({ speed, dist, basename }) so a refusal can say why.
+local function nearestEnterableCar(jackable)
   local best, bestDist = nil, cfg.enterReach
+  local tooFast = nil
   local size = Player.Car.CarSim.Size  -- full width, height, length
   local own = distanceToCar(pedPos, Player.Car.Instance:GetMatrix(), size.z / 2, size.z / 2, size.x / 2)
   if own <= bestDist then best, bestDist = { kind = "own" }, own end
@@ -1084,7 +1111,15 @@ local function nearestEnterableCar()
       local d = m:GetRow(3):Dist(pedPos) < 15 and distanceToCar(pedPos, m, amb.FrontBumperDistance,
                   amb.BackBumperDistance, math.max(amb.LSideDistance, amb.RSideDistance)) or math.huge
       if d < bestDist then
-        best, bestDist = { kind = "traffic", amb = amb, basename = trafficBasename(amb) }, d
+        -- (the shown speed: a car held back by reactions.lua is slower than its AI)
+        local speed = math.abs(reactions.speedOf(i, amb))
+        if jackable and speed > cfg.carjackMaxSpeed then
+          if tooFast == nil or d < tooFast.dist then
+            tooFast = { speed = speed, dist = d, basename = trafficBasename(amb) }
+          end
+        else
+          best, bestDist = { kind = "traffic", amb = amb, index = i, basename = trafficBasename(amb), speed = speed }, d
+        end
       end
     end
   end
@@ -1093,7 +1128,7 @@ local function nearestEnterableCar()
     local d = distanceToCar(pedPos, e.car:GetICS():GetMatrix(), s.z / 2, s.z / 2, s.x / 2)
     if d < bestDist then best, bestDist = { kind = "parked", parked = e }, d end
   end
-  return best, bestDist, own
+  return best, bestDist, own, tooFast
 end
 
 -- mmPlayer::ReInit frees the old car's audio without unregistering it from
@@ -1198,18 +1233,126 @@ end
 -- car itself is hidden and stops colliding (its AI keeps running unseen; it
 -- gets recycled like any other traffic car). The player's previous car
 -- stays parked where it was left.
-local function takeOverTrafficCar(target)
+local function takeOverTrafficCar(target, jacked)
   if not target.basename or not hasPlayerTuning(target.basename) then
     log("can't drive '%s' yet: run tools/make-traffic-tuning.ps1", tostring(target.basename))
     return false
   end
   local amb = target.amb
   local variant = amb.Instance.Variant
-  switchPlayerCar(target.basename, variant, copyMatrix(amb:GetMatrix()))
+  local where = copyMatrix(amb:GetMatrix())
+  switchPlayerCar(target.basename, variant, where)
   amb.Instance.Flags = 0
   log("took over traffic car '%s' (paint %s)", target.basename, tostring(variant))
-  raiseWanted("Car stolen!")
+  if jacked then
+    crime("carjack", where:GetRow(3))
+  else
+    raiseWanted("Car stolen!")  -- the old rule (carjack off): always wanted
+  end
   return true
+end
+
+-------------------------------------------------------------------------------
+-- carjacking
+-------------------------------------------------------------------------------
+-- E at a stopped or crawling traffic car (carjackMaxSpeed): you reach for
+-- the door (carjackPlayerAnim) while the car is held still with its AI's
+-- speed cap (modtown hook), the driver gets out at the door (carjack.lua),
+-- and after carjackPause you're in the car: the takeover above, and it's a
+-- crime (seen only if a cop is near: crime() above).
+local jackStats = { started = 0, done = 0, aborted = 0, refusedFast = 0 }
+local jackFall = nil  -- tests: true / false forces the driver's fall; nil = carjackDriverFallChance
+
+local function cityName()
+  local ok, name = pcall(function() return Level.Name end)
+  if ok and name and name ~= "" then return string.lower(name) end
+  return string.lower(tostring(MMSTATE.CityName))
+end
+
+local function holdCar(amb)
+  pcall(function() amb:SetSpeedCap(0) end)  -- lasts a few AI updates: every frame
+end
+
+local function driverSide()
+  local s = cfg.carjackDriverSide or {}
+  return s[cityName()] or s.default or -1
+end
+
+local function startJack(target)
+  local amb = target.amb
+  local m = amb:GetMatrix()
+  holdCar(amb)
+  local c = m:GetRow(3)
+  heading = headingFromVector(v(c.x - pedPos.x, 0, c.z - pedPos.z))
+  ped:Stop()
+  moving = nil
+  ped:SetMatrix(lookAtMatrix(pedPos, pedPos + forwardFromHeading(heading)))
+  setPedPos(pedPos)
+  if cfg.carjackPlayerAnim then ped:PlayAnimation(cfg.carjackPlayerAnim, false) end
+  local driver = nil
+  if cfg.carjackDriver then
+    driver = carjack.eject(m, math.max(amb.LSideDistance, amb.RSideDistance), driverSide(), pedPos, jackFall)
+  end
+  jack = { target = target, t = 0, carPos = c, driver = driver }
+  jackStats.started = jackStats.started + 1
+  jackStats.last = { basename = target.basename, speed = target.speed, index = target.index, carPos = c,
+                     driver = driver, clock = os.clock() }
+  log("carjack: '%s' (traffic #%d, %.1f m/s)", tostring(target.basename), target.index or -1, target.speed or -1)
+  return true
+end
+
+-- the end of getting in (any car): the ped goes, the car is yours
+local function finishEnter(kind, dist)
+  -- No way to remove a scripted ped from the world yet: move it far
+  -- outside the city so it isn't seen. (Progressive: replace with a proper
+  -- hide/despawn once mm2hook exposes one.)
+  ped:Stop()
+  ped:SetPosition(hiddenSpot)
+  ped:Update()
+  moving = nil
+
+  onFoot = false
+  parkCar(false)
+  restoreCamera()
+  log("got in (%s, %.1f m)", kind, dist or 0)
+end
+
+local function updateJack(dt)
+  jack.t = jack.t + dt
+  local target = jack.target
+  local amb = target.amb
+  local why = nil
+  if amb.Instance.Flags == 0 then why = "car gone" end
+  if not why then
+    -- (a car the cap doesn't hold, e.g. one queued behind your own car in
+    -- the AI's "avoid player" state, may creep: fine while it's in reach)
+    local m = amb:GetMatrix()
+    local d = distanceToCar(pedPos, m, amb.FrontBumperDistance, amb.BackBumperDistance,
+                            math.max(amb.LSideDistance, amb.RSideDistance))
+    if d > cfg.enterReach + 1.0 then why = string.format("car drove off (%.1f m)", d) end
+  end
+  if why then
+    jack = nil
+    jackStats.aborted = jackStats.aborted + 1
+    jackStats.lastAbort = why
+    ped:Stop()
+    log("carjack aborted: %s", why)
+    return
+  end
+  holdCar(amb)
+  ped:Update()
+  if jack.t >= cfg.carjackPause then
+    local t = jack.target
+    jack = nil
+    if takeOverTrafficCar(t, true) then
+      jackStats.done = jackStats.done + 1
+      jackStats.last.doneClock = os.clock()
+      finishEnter("carjack", 0)
+    else
+      jackStats.aborted = jackStats.aborted + 1
+      ped:Stop()
+    end
+  end
 end
 
 -- Back into a car you left: no crime, it's yours.
@@ -1222,27 +1365,27 @@ local function takeParkedCar(target)
   return true
 end
 
-local function enterCar()
-  if not onFoot then return false end
-  local target, dist, ownDist = nearestEnterableCar()
+-- E on foot. A traffic car is carjacked (carjack on): only a slow one, and
+-- you're in after carjackPause. `instant` (tests' api.enterCar): the old
+-- takeover, any traffic car at once, always wanted.
+local function enterCar(instant)
+  if not onFoot or jack then return false end
+  local jackRules = cfg.carjack and not instant
+  local target, dist, ownDist, tooFast = nearestEnterableCar(jackRules)
   if not target then
-    log("no car within reach (own car %.1f m away)", ownDist)
+    if tooFast then
+      jackStats.refusedFast = jackStats.refusedFast + 1
+      jackStats.lastRefused = tooFast
+      log("'%s' is moving too fast to carjack (%.1f m/s)", tostring(tooFast.basename), tooFast.speed)
+    else
+      log("no car within reach (own car %.1f m away)", ownDist)
+    end
     return false
   end
-  if target.kind == "traffic" and not takeOverTrafficCar(target) then return false end
+  if target.kind == "traffic" and jackRules then return startJack(target) end
+  if target.kind == "traffic" and not takeOverTrafficCar(target, false) then return false end
   if target.kind == "parked" then takeParkedCar(target) end
-  -- No way to remove a scripted ped from the world yet: move it far
-  -- outside the city so it isn't seen. (Progressive: replace with a proper
-  -- hide/despawn once mm2hook exposes one.)
-  ped:Stop()
-  ped:SetPosition(hiddenSpot)
-  ped:Update()
-  moving = nil
-
-  onFoot = false
-  parkCar(false)
-  restoreCamera()
-  log("got in (%s, %.1f m)", target.kind, dist)
+  finishEnter(target.kind, dist)
   return true
 end
 
@@ -1311,12 +1454,6 @@ end
 local function groundAt(p)
   local hit = PHYS:Collide(p + v(0, 4, 0), p - v(0, 20, 0))
   return hit and hit.Point.y or nil
-end
-
-local function cityName()
-  local ok, name = pcall(function() return Level.Name end)
-  if ok and name and name ~= "" then return string.lower(name) end
-  return string.lower(tostring(MMSTATE.CityName))
 end
 
 -- Where to respawn after `kind` ("wasted" / "busted") at `here`.
@@ -1433,9 +1570,23 @@ local function onUpdate()
     eStats.ignored[why] = (eStats.ignored[why] or 0) + 1
     log("E ignored: %s", why)
   end
+  -- drivers you threw out of their cars (carjack.lua)
+  carjack.update(dt, playerPosition())
   if respawn then
+    if jack then jack = nil; jackStats.aborted = jackStats.aborted + 1 end
     if ePressed then eIgnored("respawning") end
     updateRespawn(dt)
+    if onFoot and not cameraOverride then updateCamera() end
+    return
+  end
+
+  if jack then
+    -- reaching for the door: no control, can't be hit
+    if ePressed then eIgnored("busy (carjack)") end
+    updateJack(dt)
+    updateWanted(dt)
+    if #parked > 0 then updateParkedCars(playerPosition()) end
+    reactions.setPlayer(onFoot and pedPos or nil)
     if onFoot and not cameraOverride then updateCamera() end
     return
   end
@@ -1521,6 +1672,9 @@ local function onStateBegin()
   copsight.reset()
   copblock.init(cfg, log)
   copblock.reset()
+  carjack.init(cfg, log)
+  carjack.reset()
+  jack = nil
 end
 
 -- Take the cars left behind out of the level's rooms before it is torn down,
@@ -1532,6 +1686,7 @@ end
 
 local function onReset()
   respawn = nil
+  jack = nil
   if onFoot then
     onFoot = false
     parkCar(false)
@@ -1544,7 +1699,17 @@ end
 -------------------------------------------------------------------------------
 M.api = {
   exitCar = exitCar,
-  enterCar = enterCar,
+  -- tests: the old instant takeover (any traffic car within reach, no
+  -- carjack, always wanted); the real E key goes through the carjack
+  enterCar = function() return enterCar(true) end,
+  -- carjacking (tests): the module (drivers(), stats()), counters, the one in progress
+  carjack = carjack,
+  jackStats = function() return jackStats end,
+  jackInProgress = function() return jack ~= nil end,
+  setJackFall = function(f) jackFall = f end,
+  -- the crime stub (see crime): crime(kind, pos) -> seen; crimes() -> log
+  crime = function(kind, pos) return crime(kind, pos or playerPosition()) end,
+  crimes = function() return crimeLog end,
   isOnFoot = function() return onFoot end,
   isFirstPerson = function() return firstPerson end,
   getPosition = function() return pedPos end,
