@@ -899,6 +899,36 @@ What `copsight.lua` uses, checked with `sight_probe` and `foot_hide`:
   peds (their heading is recomputed from their sidewalk target each frame;
   `AvoidObstacle` also moves them between paths, too risky to call blind).
 
+### Carjacking (carjack branch)
+
+What `carjack.lua` and the mod's carjack use, checked with `carjack_*`:
+
+- **Stopped traffic is easy to find and to keep stopped.** `amb.Speed`
+  (m/s) is 0.00 for a car its AI stopped at a red light or in a queue
+  (sf: 1 s+ stopped cars turned up within ~2 s of looking, every run).
+  `reactions.speedOf(i, amb)` is the speed to judge by (a car held back by
+  the lag replay is slower than its AI). **`SetSpeedCap(0)` stops a car
+  at once**, not along a curve: the hook sets the AI's speed to the cap
+  and takes back that frame's excess rail distance (`ApplySpeedCap`), so
+  from 10+ m/s it stops dead in one frame (a visible jolt; the mod only
+  caps cars that are already slow, the tests use it as "stopped on
+  demand"). Set it every frame: it lasts 4 AI updates.
+- **A second `pedScriptedPed` mid-game is fine** (the driver): `Init`,
+  `SnapToGround = false` before it's ever placed, `Variant`, then
+  `SetMatrix`/`SetPosition` + our own short ground probe, `Update` every
+  frame. `PlayAnimation("STAND_ANTIC")` from STAND chains into ANTIC in
+  place; a later `TravelTo` switches to RUN/WALK (it restarts the
+  animation when the current sequence differs). With the hook's snap off,
+  `TravelTo` keeps the ped at its height, so re-snap after each `Update`
+  (as the player's walk does).
+- **`aiPoliceOfficer:SetSpeedCap(0)` holds a patrolling cop too**
+  (`carjack_cop`, sf: the cop stayed 12 m from the car for the ~4 s the
+  test held it). The bust rule then applies as usual: a cop 12 m from you
+  in a stopped car busts you ~2 s later.
+- **There's no API for traffic drivers**: the AI cars have no driver
+  object or seat; the "driver" is a fresh scripted ped. Door side is a
+  config guess (`carjackDriverSide`), not read from the model.
+
 ## Open questions to test in game
 
 1. ~~Can `mmPlayer:ReInit` swap cars mid-game?~~ Yes, with the audio fix,
