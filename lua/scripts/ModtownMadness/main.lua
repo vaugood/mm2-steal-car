@@ -936,11 +936,14 @@ end
 -- into traffic, and hitting a pedestrian. A crash is a jolt (the car's
 -- velocity changed by crashJolt m/s in one frame) or a damage step, with a
 -- car's centre within crashReach of our car's body; it's ours when we drove
--- at it (our speed towards it the frame before), so a cop ramming us isn't.
-local crimeWatch = { vel = nil, dmg = nil, pedIn = 0, pedHit = {} }
+-- at it (our speed towards it the frame before), so a cop ramming us isn't,
+-- and the jolt has to push us away from that car (a cop ramming us from
+-- behind into a car ahead jolts us towards the car ahead: not our crash).
+local crimeWatch = { vel = nil, dmg = nil, peds = nil, pedScanIn = 0, pedHit = {},
+                     pedHits = { ours = 0, others = 0, slow = 0, notDriven = 0 } }
 local pedStateOk = nil     -- aiPedestrian.State (modtown hook) readable?
 
-local function checkCrash(lastVel, jolt, ddmg)
+local function checkCrash(lastVel, dv, jolt, ddmg)
   local m = Player.Car.Instance:GetMatrix()
   local me = m:GetRow(3)
   local size = Player.Car.CarSim.Size  -- full width, height, length
@@ -956,7 +959,10 @@ local function checkCrash(lastVel, jolt, ddmg)
     local fl = math.sqrt(d.x * d.x + d.z * d.z)
     if fl < 0.01 then return end
     local dir = v(d.x / fl, 0, d.z / fl)
-    best = { kind = kind, i = idx, reach = reach, mine = dot(lastVel, dir), theirs = dot(otherVel, dir), p = p }
+    -- a jolt from this car pushes us away from it
+    local push = jolt >= cfg.crashJolt and dot(dv, dir) / jolt or nil
+    if push and push > -(cfg.crashPushAway or 0) then return end
+    best = { kind = kind, i = idx, reach = reach, mine = dot(lastVel, dir), theirs = dot(otherVel, dir), p = p, push = push }
   end
   for i = 0, AIMAP.NumAmbientVehicles - 1 do
     local amb = AIMAP:Vehicle(i)
@@ -972,9 +978,10 @@ local function checkCrash(lastVel, jolt, ddmg)
   end)
   if not best then return end
   crimeWatch.lastCrash = { kind = best.kind, i = best.i, mine = best.mine, closing = best.mine - best.theirs,
-                           jolt = jolt, damage = ddmg, at = os.clock() }
-  log("crash into %s #%d: %.1f m/s towards it (closing %.1f), jolt %.1f m/s, damage +%.0f",
-      best.kind, best.i, best.mine, best.mine - best.theirs, jolt, ddmg)
+                           jolt = jolt, damage = ddmg, push = best.push, at = os.clock() }
+  log("crash into %s #%d: %.1f m/s towards it (closing %.1f), jolt %.1f m/s (%s), damage +%.0f",
+      best.kind, best.i, best.mine, best.mine - best.theirs, jolt,
+      best.push and string.format("%.2f away from it", -best.push) or "-", ddmg)
   if best.kind == "cop" and best.mine >= cfg.copRamSpeed then
     crime("cop_ram", me)
   elseif best.kind == "traffic" and best.mine >= cfg.trafficHitSpeed then
@@ -982,7 +989,64 @@ local function checkCrash(lastVel, jolt, ddmg)
   end
 end
 
-local function checkPedHits(here)
+-- Pedestrians hit by your car. The game marks a ped hit (aiPedestrian.State
+-- 3, modtown hook) whatever car hit it, and cops chasing you run peds over
+-- all the time (ped_dodge_cops: a dozen in a minute, right next to you when
+-- they box you in). So a hit is yours only when, the frame it happened,
+-- your car's body is the nearest car body to the ped (where it stood the
+-- frame before, or where it is now) and within pedHitBodyReach of it, and
+-- your car was doing pedHitMinSpeed. Peds within pedHitScan of the car are
+-- watched every frame; the list is rebuilt every pedHitScanEvery s.
+-- (Until 2026-12-07 any ped the game marked hit within 10 m of your car's
+-- centre counted, polled every 0.1 s: a cop's hit next to you was yours.
+-- cfg.pedHitRule = "radius" brings that back, for tests.)
+local function pedHitCheck(i, prev, now, speed, driven)
+  local m = Player.Car.Instance:GetMatrix()
+  local size = Player.Car.CarSim.Size
+  local function bodyDist(pm, front, back, side)
+    local a = carContact(prev, pm, front, back, side) or math.huge
+    local b = carContact(now, pm, front, back, side) or math.huge
+    return math.min(a, b)
+  end
+  local ours = bodyDist(m, size.z / 2, size.z / 2, size.x / 2)
+  local other, otherD = nil, math.huge
+  forEachCarNear(prev, cfg.pedHitScan, function(key, cm, _, front, back, side)
+    local d = bodyDist(cm, front, back, side)
+    if d < otherD then other, otherD = key, d end
+  end)
+  local centre = math.min(prev:Dist(m:GetRow(3)), now:Dist(m:GetRow(3)))
+  local rec = { i = i, at = os.clock(), ours = ours, other = other, otherD = otherD, speed = speed,
+                centre = centre, driven = driven }
+  crimeWatch.lastPedHit = rec
+  crimeWatch.pedHitList = crimeWatch.pedHitList or {}
+  table.insert(crimeWatch.pedHitList, rec)
+  if #crimeWatch.pedHitList > 20 then table.remove(crimeWatch.pedHitList, 1) end
+  local hits = crimeWatch.pedHits
+  local mine
+  if cfg.pedHitRule == "radius" then
+    mine = centre <= cfg.pedHitReach  -- the old rule
+  else
+    mine = ours <= cfg.pedHitBodyReach and ours <= otherD
+  end
+  rec.mine = mine
+  if not mine then
+    hits.others = hits.others + 1
+    if centre <= cfg.pedHitReach then
+      log("ped #%d hit %.1f m from your car, not by it (your body %.1f m off, %s %.1f m)", i, centre,
+          math.min(ours, 99), tostring(other), math.min(otherD, 99))
+    end
+    return
+  end
+  if speed < cfg.pedHitMinSpeed then hits.slow = hits.slow + 1 return end
+  if not driven then hits.notDriven = hits.notDriven + 1 return end
+  hits.ours = hits.ours + 1
+  rec.counted = true
+  log("ped #%d hit by your car at %.1f m/s (body %.1f m off; nearest other car %s %.1f m)", i, speed, ours,
+      tostring(other), math.min(otherD, 99))
+  crime("ped_hit", now)
+end
+
+local function watchPeds(dt, here, speed, driven)
   if pedStateOk == nil then
     if AIMAP.NumPedestrians <= 0 then return end
     local ok, s = pcall(function() return AIMAP:Pedestrian(0).State end)
@@ -990,21 +1054,32 @@ local function checkPedHits(here)
     log("ped hits: %s", pedStateOk and "watched (aiPedestrian.State)" or "not watched (no aiPedestrian.State: stock hook)")
   end
   if not pedStateOk then return end
-  local now = os.clock()
+  local peds = crimeWatch.peds or {}
+  crimeWatch.peds = peds
+  -- the frame's states: a hit is State turning 3
+  for i, w in pairs(peds) do
+    local ped = AIMAP:Pedestrian(i)
+    if ped == nil then
+      peds[i] = nil
+    else
+      local s, p = ped.State, ped.Position
+      if s == 3 and w.state ~= 3 then pedHitCheck(i, w.pos, p, speed, driven) end
+      w.state, w.pos = s, p
+    end
+  end
+  crimeWatch.pedScanIn = crimeWatch.pedScanIn - dt
+  if crimeWatch.pedScanIn > 0 then return end
+  crimeWatch.pedScanIn = cfg.pedHitScanEvery
+  -- rebuild the list: new ones start from their state now (no hit on first sight)
+  local r = cfg.pedHitScan
   for i = 0, AIMAP.NumPedestrians - 1 do
     local ped = AIMAP:Pedestrian(i)
     if ped ~= nil then
-      local hit = ped.State == 3
-      if hit and not crimeWatch.pedHit[i] then
-        local p = ped.Position
-        if p:Dist(here) <= cfg.pedHitReach then
-          crimeWatch.pedHit[i] = now
-          crimeWatch.lastPedHit = { i = i, at = now, d = p:Dist(here) }
-          log("ped #%d hit by your car (%.1f m off)", i, p:Dist(here))
-          crime("ped_hit", p)
-        end
-      elseif not hit and crimeWatch.pedHit[i] and now - crimeWatch.pedHit[i] > 3 then
-        crimeWatch.pedHit[i] = nil
+      local p = ped.Position
+      if math.abs(p.x - here.x) < r and math.abs(p.z - here.z) < r and p:Dist(here) < r then
+        if not peds[i] then peds[i] = { state = ped.State, pos = p } end
+      else
+        peds[i] = nil
       end
     end
   end
@@ -1012,7 +1087,7 @@ end
 
 local function updateCrimeWatch(dt)
   if not starsOn() or onFoot or respawn then
-    crimeWatch.vel, crimeWatch.dmg = nil, nil
+    crimeWatch.vel, crimeWatch.dmg, crimeWatch.peds = nil, nil, nil
     return
   end
   local car = Player.Car
@@ -1023,24 +1098,19 @@ local function updateCrimeWatch(dt)
   local inp = readInput()
   local now = os.clock()
   if (inp.throttle or 0) >= 0.1 or (inp.brake or 0) >= 0.1 then crimeWatch.drove = now end
-  if not crimeWatch.drove or now - crimeWatch.drove > cfg.crimeDrivenWithin then
-    crimeWatch.vel, crimeWatch.dmg = vel, car.CarDamage.DamageAmount
-    return
-  end
+  local driven = crimeWatch.drove ~= nil and now - crimeWatch.drove <= cfg.crimeDrivenWithin
   local dmg = car.CarDamage.DamageAmount
   local last = crimeWatch.vel
-  if last then
+  if driven and last then
     local dv = vel - last
     local jolt = math.sqrt(dot(dv, dv))
     local ddmg = dmg - (crimeWatch.dmg or dmg)
-    if jolt >= cfg.crashJolt or ddmg >= cfg.crashDamage then checkCrash(last, jolt, ddmg) end
+    if jolt >= cfg.crashJolt or ddmg >= cfg.crashDamage then checkCrash(last, dv, jolt, ddmg) end
   end
   crimeWatch.vel, crimeWatch.dmg = vel, dmg
-  crimeWatch.pedIn = crimeWatch.pedIn - dt
-  if crimeWatch.pedIn <= 0 and math.sqrt(dot(vel, vel)) >= cfg.pedHitMinSpeed then
-    crimeWatch.pedIn = 0.1
-    checkPedHits(car.Instance:GetMatrix():GetRow(3))
-  end
+  -- (the speed before this frame: a hit slows the car)
+  local sv = last or vel
+  watchPeds(dt, car.Instance:GetMatrix():GetRow(3), math.sqrt(sv.x * sv.x + sv.z * sv.z), driven)
 end
 
 -- How chasing cops drive near the player (needs the modtown hook:
@@ -1118,6 +1188,16 @@ local function steerCops(chasers, here)
         c.cop:SetSpeedCap(cap)
         copSteerStats.capped = copSteerStats.capped + 1
       end
+    elseif not slow and starsOn() and cfg.copChaseOver then
+      -- you're driving away: no faster than you plus a margin per star.
+      -- Uncapped, the game's chase (with its rubber band) kept cops 5-14 m
+      -- behind a car doing 15-30 m/s whatever the stars (stars_run: never
+      -- 120 m off for 10 s, even at 1 star) and rammed it at up to 40 m/s
+      -- (farther than copChaseFar: copChaseFarOver, no catching up from far off)
+      local over = perStar(cfg.copChaseOver)
+      if cfg.copChaseFar and c.d > cfg.copChaseFar then over = math.min(over, cfg.copChaseFarOver or over) end
+      c.cop:SetSpeedCap(speed + over)
+      copSteerStats.chaseCapped = (copSteerStats.chaseCapped or 0) + 1
     end
   end
 end
@@ -1366,7 +1446,7 @@ local function updateWanted(dt)
   if sight then
     -- on foot: unseen long enough after they searched where you were
     if copsight.lost(cfg.sightLoseTime * escape) then clearWanted("You lost the cops") return end
-  elseif nearest > cfg.escapeDistance * escape then
+  elseif nearest > cfg.escapeDistance * starScale(cfg.escapeDistanceScale or cfg.escapeScale) then
     if not still or noneLeft then calmFor = calmFor + dt end
     if calmFor >= cfg.escapeTime * escape then clearWanted("You lost the cops") return end
   else
@@ -2012,7 +2092,8 @@ local function onStateBegin()
   action, health, wasted, respawn, homeCar = nil, cfg.maxHealth, false, nil, nil
   wanted, calmFor, bustedFor, chaseTime, recruitIn, copsCooling, copRange, copProgress = 0, 0, 0, 0, 0, {}, {}, {}
   heat, copBackupOf, crimeLast, starsShown, starsHudIn = 0, {}, {}, nil, 0
-  crimeWatch = { vel = nil, dmg = nil, pedIn = 0, pedHit = {} }
+  crimeWatch = { vel = nil, dmg = nil, peds = nil, pedScanIn = 0, pedHit = {},
+                 pedHits = { ours = 0, others = 0, slow = 0, notDriven = 0 } }
   pedStateOk = nil
   -- stand-ins of the previous level are gone with it (kept alive, unused)
   parked, parkedPool, playerBasename = {}, {}, nil
@@ -2092,7 +2173,7 @@ M.api = {
              cops = starsOn() and perStar(cfg.starCops) or maxChasers(), alertRange = perStar(cfg.alertRange),
              ram = starsOn() and not onFoot and wanted >= (cfg.copRamFrom or 99),
              escapeTime = cfg.escapeTime * starScale(cfg.escapeScale),
-             escapeDistance = cfg.escapeDistance * starScale(cfg.escapeScale),
+             escapeDistance = cfg.escapeDistance * starScale(cfg.escapeDistanceScale or cfg.escapeScale),
              sightLoseTime = cfg.sightLoseTime * starScale(cfg.escapeScale),
              bustTime = cfg.bustTime * starScale(cfg.bustTimeScale), calmFor = calmFor, backupOf = copBackupOf }
   end,

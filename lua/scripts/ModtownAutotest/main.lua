@@ -1976,6 +1976,14 @@ require("scripts/ModtownAutotest/teleport").register(scenarios, T, {
 require("scripts/ModtownAutotest/stars").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, aimFreecam = aimFreecam, modCfg = modCfg,
 })
+-- crime verdicts (crimes.lua): ped_hit_cop, ped_hit_car, traffic_hit
+require("scripts/ModtownAutotest/crimes").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, aimFreecam = aimFreecam, modCfg = modCfg,
+})
+-- a real chase at 4-5 stars, driven with real keys (chase.lua): stars_run
+require("scripts/ModtownAutotest/chase").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, aimFreecam = aimFreecam, modCfg = modCfg,
+})
 
 -------------------------------------------------------------------------------
 -- chaos: a long random play session with real keys, to find crashes, hangs
