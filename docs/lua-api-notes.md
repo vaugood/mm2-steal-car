@@ -138,6 +138,32 @@ Limits found in the C++ source:
   target), `Distance`, `Height` and `Incline`. Position = target +
   Distance x (cos Incline along the azimuth, sin Incline up) + Height.
   First person: orbit a point just ahead of the eyes at a short distance.
+- **`cam.Target` stores a pointer, so give it a matrix that stays alive.**
+  `camAppCS::Target` is a `Matrix34*` bound with `addVariableRef`
+  (`camera.h`); LuaIntf's setter stores the address of the Lua object
+  (`CppBindClassVariableSetter`: `obj->*mp = LuaType<Matrix34*>::get`), and
+  `Matrix34(...)` from Lua is a value living inside its userdata (the
+  factory returns it by value). Once Lua collects that matrix the camera
+  reads freed memory, which the allocator soon hands to something else.
+  The mod used to write `cam.Target = Matrix34(...)` every frame; it now
+  keeps one matrix for good and moves it in place (`m30..m32`), and puts the
+  camera's own target back when you get in (reading `cam.Target` gives the
+  pointer it held, which the setter accepts again; it was the car's
+  `CarSim` world matrix). `cam_gc` shows it (`docs/testing.md`): after
+  every frame's mod updates it runs two full `collectgarbage()` cycles and
+  allocates 1024 matrices 40 m above the ped. The old way: the camera sat
+  41 m from the ped in 281-480 of 481 frames (screenshots from above the
+  roofs; which frames depends on which freed slot the allocator hands
+  out); kept matrix: 4.9 m in every frame. **One collect a frame wasn't
+  enough** (64 or 4096 spoilers, camera never moved): a userdata with a
+  `__gc` metamethod (LuaIntf objects have one) is only finalized by the
+  cycle that finds it dead, and its memory is freed by the next cycle. So
+  in play the old target dangled only once two GC cycles had passed since
+  the mod last wrote it: rare while it wrote every frame, more likely
+  while paused (no `onUpdate`, other Lua still allocates) or over a long
+  frame. The hook's own CoreMod does it right
+  (`cam.Target = Player.Car.CarSim:GetWorldMatrixPtr()`, a game-owned
+  matrix).
 - The change-view control isn't exposed as a binding. Idea that respects the
   player's own binding: while on foot, watch for the game switching
   `Player.CamView.CurrentCamera` (which happens when the player presses
@@ -589,10 +615,16 @@ see a difference). Checked with `hook_probe` and `traffic_yield`.
 - Both last 4 officer updates unless set again (set them every frame;
   pausing doesn't count down); `Reset` drops them. Kept in a side table,
   not in the class (its size lays out the police array).
-- `vehCarSim.Speed` in Lua is **mph** (`GetSpeedMPH`), not m/s: several
-  older notes and config comments call it m/s (`bustSpeed`,
-  `maxExitSpeed`, the cops' "60-90 m/s" above were mph, 27-40 m/s). Use
-  `car:GetICS().Velocity` for m/s.
+- `vehCarSim.Speed` in Lua is **mph** (`GetSpeedMPH`, the `SpeedInMph`
+  field), not m/s: the cops' "60-90 m/s" above were mph, 27-40 m/s. Use
+  `car:GetICS().Velocity` for m/s. The mod and the autotest now read every
+  car speed from the velocity (`carSpeed` / `carForwardSpeed` in the mod,
+  `T.carSpeed` in the autotest); until then `maxExitSpeed`, `bustSpeed`
+  and the speed of a police car hitting the on-foot player compared mph
+  with m/s values: you could only get out below 1.3 m/s, and a cop hit
+  you 2.24x as hard as its speed said (it also counted as "fast" from
+  1.3 m/s). `exit_speed` checks the exit threshold with real keys.
+  (`aiVehicle.Speed`, traffic, is m/s.)
 - **Peds dodging (peddodge branch, `ped_dodge*` scenarios):**
   - Stock peds react to the player's car, but not with a dive: driven at
     from 30 m (`ped_dodge_car`, ~20 m/s when they noticed), 3 of 3 went to

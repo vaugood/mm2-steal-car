@@ -17,7 +17,7 @@ return {
   runSpeed = 6.5,         -- m/s forward carried into a jump while running
 
   -- getting out / in
-  maxExitSpeed = 3.0,     -- m/s; can't get out of a car moving faster
+  maxExitSpeed = 3.0,     -- m/s (about 7 mph, a slow roll); can't get out of a car moving faster
   enterReach = 2.0,       -- m from the car's body; how close you must be to get in
   exitSideOffset = 2.2,   -- m; where you appear, to the car's left
 
@@ -61,7 +61,7 @@ return {
   escapeTime = 10.0,      -- s ...for this long while you're on the move (sitting still doesn't count) and you've lost them
                           --   (in a car; on foot with copSight, below, they have to lose sight of you instead)
   bustDistance = 15.0,    -- m between car centres; a cop this close (cops on a stopped car settle ~12.5 m off)...
-  bustSpeed = 2.0,        -- m/s ...while you're slower than this, or not driving (no throttle/reverse: being shoved
+  bustSpeed = 2.0,        -- m/s (4.5 mph) ...while you're slower than this, or not driving (no throttle/reverse: being shoved
                           --       along by the cops doesn't count), or on foot...
   bustTime = 2.0,         -- s ...for this long: busted
   bustDistanceFoot = 10.0, -- m; on foot, a cop this close instead (they stop ~6 m from you; 15 m caught you
