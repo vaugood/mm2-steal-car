@@ -268,6 +268,12 @@ local function csStopped()
             cs.bustTime0 = cfg().bustTime
             cfg().bustTime = 999  -- (held off for the drive)
           end
+          if cs.inAt and (cs.trace or 0) < 12 then
+            cs.trace = (cs.trace or 0) + 1
+            local box = a.copStealStats().lastBox
+            T.log("TRACE %d: car %s vel %s room %s%s", cs.trace, T.vecStr(T.carPos()), T.vecStr(Player.Car:GetICS().Velocity),
+                  tostring(Player.Car.Instance.CurrentRoom), cs.trace == 1 and (" | box " .. (box and #box > 0 and table.concat(box, ", ") or "clear")) or "")
+          end
           if cs.inAt and not cs.inCheck and now - cs.inAt > 0.2 then
             local name = lower(Player.Car.CarDamage.Name)
             local moved = T.carPos():Dist(cs.carAtTap)
@@ -578,10 +584,13 @@ local function csMoving()
           if #list < 2 then T.log("RESULT FAIL need two cops"); T.quit(); return end
           local c, perp = list[1], list[#list]
           cm.i, cm.cop = c.i, c.cop
-          local ok = c.cop:ChaseVehicle(perp.cop.Car)
           local m = c.cop.Car:GetICS():GetMatrix()
           local fwd = m:GetRow(2) * -1.0
           cm.goal = m:GetRow(3) + fwd * 400
+          -- (range and target before its next update: beyond ChaseRange it gives up at once)
+          c.cop.ChaseRange = 5000
+          local ok = c.cop:ChaseVehicle(perp.cop.Car)
+          pcall(function() c.cop:SetChaseTarget(cm.goal) end)
           T.log("cop #%d (%.0f m off) sent off (ChaseVehicle(cop #%d's car) %s) towards a point 400 m ahead", c.i, c.d, perp.i, tostring(ok))
           go("speed")
         elseif cm.phase == "speed" then

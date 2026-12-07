@@ -1904,6 +1904,23 @@ function takeOverPoliceCar(target)
   copStealStats.lastLift = { above = above, lifted = hit ~= nil and above < cfg.copStealLift }
   log("police car centre %s above the ground%s", above and string.format("%.2f m", above) or "(no ground found)",
       copStealStats.lastLift.lifted and string.format(": lifted to %.2f m", cfg.copStealLift) or "")
+  -- anything in the car's box (a post the never-simulated cop car stands in)?
+  local size = car.CarSim.Size
+  local ground = hit and hit.Point.y or (p.y - cfg.copStealLift)
+  local ax, az = where:GetRow(0), where:GetRow(2)
+  local hx, hz = size.x / 2, size.z / 2
+  local hits = {}
+  for _, h in ipairs({ 0.4, 0.9 }) do
+    local function at(sx, sz) return v(p.x + ax.x * sx + az.x * sz, ground + h, p.z + ax.z * sx + az.z * sz) end
+    local corners = { at(-hx, -hz), at(hx, -hz), at(hx, hz), at(-hx, hz) }
+    for k = 1, 4 do
+      local a, b = corners[k], corners[k % 4 + 1]
+      if PHYS:Collide(a, b) then hits[#hits + 1] = string.format("edge %d at %.1f m", k, h) end
+    end
+    if PHYS:Collide(corners[1], corners[3]) then hits[#hits + 1] = string.format("diagonal at %.1f m", h) end
+  end
+  copStealStats.lastBox = hits
+  log("police car box: %s", #hits > 0 and table.concat(hits, ", ") or "clear")
   switchPlayerCar(target.basename, variant, where)
   hideCopCar(i, cop)
   copStolen[i].hidden = true
