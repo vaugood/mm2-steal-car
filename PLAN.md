@@ -161,6 +161,27 @@ Working:
   still where they search still gets you busted; on foot the bust
   distance is 10 m (15 m caught you mid-sprint through a gap). In a car
   nothing changed. `foot_hide`: RESULT_LINE_HIDE
+- Cops block your way out (`copblock.lua`, config `copsBlock`,
+  `copBlock*`; modtown hook, Lua only): while your car is slow, one
+  chasing cop (the one nearest the spot, not one already close behind you)
+  drives round your car, passing it on a line 4.5 m to the side at 6 m/s
+  or less, and stops ~9 m in front of it on its line, then holds there
+  with its brakes on (also while you drive into it, up to 15 m/s); the
+  others close in from behind as before. No blocker where a wall is within
+  13 m ahead; one that stops getting closer for 6 s is dropped for 20 s
+  (cops routed away from the spot were replaced this way in most runs).
+  `cops_block` (bust held off while they settle), sf, London and London
+  turned round: the blocker stopped 8.3-9.8 m ahead, 0.1-0.4 m to the
+  side, 2.1-5.0 s after the first cop arrived, no ramming (first cop within
+  10 m at 2.6-6.6 m/s, car not shoved); driving off (UP) ran into it after
+  3.0-7.4 m. Controls (`to=off`): sf and London turned round, no cop in
+  the cone and the car drove off 35 m without touching one; but where a
+  cop happens to arrive from ahead (London as placed, sf turned round) the
+  plain box-in stops it in front too. With the normal 2 s bust timer a
+  still player is usually busted before the blocker is in place; it
+  matters when you're crawling away. A strong car still shoves the
+  blocker along: in 3 s of full throttle vpbullet got 9.7-14 m in 5 of 9
+  runs and 21-23 m in 4 (35 m with nobody in front).
 - Busted / wasted: after a short beat (2.5 s / 2 s, the knock-down keeps
   playing) the game cuts to a respawn: WASTED near a "hospital", BUSTED
   near a "police station" (per-city anchors in `config.lua`, snapped to the
@@ -209,8 +230,11 @@ Not yet:
   the last known position; the HUD shows a short message, no radar or
   stars-flashing. A probe check for "a car can't follow" isn't reliable
   (see `docs/lua-api-notes.md`).
-- Cops box you in by braking and stopping around you, but they don't yet
-  block your way out deliberately (no positioning ahead of the car).
+- Blocking: one blocker only, it stops in line (not turned across the
+  lane: the hook's route ends facing from the cop to the point), and a
+  strong car can still shove it aside. It isn't used on foot. Ideas: a
+  second cop blocking a side street, turning the blocker across the lane
+  (needs an end-orientation binding), blocking ahead of a moving car.
 - Pedestrians react only by diving or bracing (`peddodge.lua`): Lua can
   start their animation sequences but can't steer them, so no real
   fleeing (running away from a crash or a chase) yet; that needs a C++

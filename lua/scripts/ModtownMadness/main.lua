@@ -30,6 +30,7 @@ local cfg = require("scripts/ModtownMadness/config")
 local reactions = require("scripts/ModtownMadness/reactions")
 local peddodge = require("scripts/ModtownMadness/peddodge")
 local copsight = require("scripts/ModtownMadness/copsight")
+local copblock = require("scripts/ModtownMadness/copblock")
 
 -------------------------------------------------------------------------------
 -- state
@@ -742,17 +743,31 @@ local function copApproachSpeed(d, stop)
   return math.sqrt(2 * cfg.copBrakeDecel * math.max(0, d - stop))
 end
 
+local steerDt = 1 / 60
 local function steerCops(chasers, here)
   if #chasers == 0 or not hasCopHook(chasers[1].cop) then return end
-  local slow = onFoot or math.abs(Player.Car.CarSim.Speed) * MPH < cfg.copBrakeBelow
+  local speed = carSpeed(Player.Car)
+  local slow = onFoot or speed < cfg.copBrakeBelow
   local stop = onFoot and cfg.copStopDistanceFoot or cfg.copStopDistance
+  -- in a slow car, one of them drives round and stops in front of it
+  -- (copblock.lua); it steers that one itself
+  local blocking = nil
+  -- (a blocker holding its spot keeps holding while you drive into it)
+  if cfg.copsBlock and cfg.copsBrake and not onFoot
+     and (slow or (copblock.holding() and speed < cfg.copBlockHoldBelow)) then
+    blocking = copblock.steer(chasers, Player.Car, steerDt)
+  else
+    copblock.release(onFoot and "on foot" or "not slow")
+  end
   for _, c in ipairs(chasers) do
-    if onFoot and cfg.copsChaseOnFoot then
+    if blocking and blocking[c.i] then
+      -- steered by copblock
+    elseif onFoot and cfg.copsChaseOnFoot then
       -- c.target: where they last saw you / search (copsight), else you
       c.cop:SetChaseTarget(c.target or here)
       copSteerStats.targeted = copSteerStats.targeted + 1
     end
-    if cfg.copsBrake and slow then
+    if cfg.copsBrake and slow and not (blocking and blocking[c.i]) then
       local cap = copApproachSpeed(c.td or c.d, stop)
       if cap < cfg.copBrakeFrom then
         c.cop:SetSpeedCap(cap)
@@ -782,6 +797,7 @@ local function clearWanted(message)
   end)
   wanted, calmFor, bustedFor, copProgress = 0, 0, 0, {}
   copsight.stop()
+  copblock.release("wanted cleared")
   log("wanted cleared: %s", message)
   hudMessage(message, 3.0)
 end
@@ -882,6 +898,7 @@ local function updateWanted(dt)
   elseif copsight.isActive() then
     copsight.stop()
   end
+  steerDt = dt
   steerCops(chasers, here)
 
   -- Chasing cops get stuck (backing up and re-routing in a loop, seen
@@ -1438,6 +1455,8 @@ local function onStateBegin()
   peddodge.reset()
   copsight.init(cfg, log, function(text) hudMessage(text, 2.0) end)
   copsight.reset()
+  copblock.init(cfg, log)
+  copblock.reset()
 end
 
 -- Take the cars left behind out of the level's rooms before it is torn down,
@@ -1486,6 +1505,7 @@ M.api = {
   reactions = reactions, -- tests: heldCars(), stats(), isHeld(i)
   peddodge = peddodge,   -- tests: stats(), activeList(), isActive(i), supported()
   copsight = copsight,   -- tests: state(), stats(), status(), roadDistance(p), lineClear(a, b)
+  copblock = copblock,   -- tests: stats() -> counters, current blocker
   isRunning = function() return moving == "run" end,
   getPedVariant = function() return ped and pedProp(ped, "Variant"), ped and pedProp(ped, "VariantCount") end,
   -- cars left behind: list of { car = vehCar, basename = ..., variant = ... }
