@@ -32,6 +32,12 @@ return {
   inputDeadzone = 0.15,   -- ignore throttle/brake/steering below this
   wallCheckDistance = 0.8, -- m; stop when a wall is closer than this
   wallCheckHeight = 1.0,  -- m above the feet to cast the wall ray
+  -- the mod puts the feet on the ground itself (needs the modtown hook);
+  -- false = the hook's own snap, which crashes the game in some places
+  -- (sf's apron at (-427, 1120)), see main.lua "Ground snap"
+  ownGroundSnap = true,
+  groundSnapAbove = 5.0,  -- m; the ground probe starts this far above the feet...
+  groundSnapBelow = 10.0, -- m; ...and ends this far below (the hook's numbers)
 
   -- cars are solid on foot (your own, the ones left behind, slow traffic
   -- and police; faster cars knock you down instead)
