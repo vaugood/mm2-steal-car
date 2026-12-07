@@ -629,10 +629,23 @@ index 63d29e6..340e483 100644
                  .addFunction("SetVariant", &SetVariant) // lvlInstance parity
                  .endClass();
 diff --git a/src/modules/ped/pedscripted.cpp b/src/modules/ped/pedscripted.cpp
-index 918d4b2..5d85dfb 100644
+index 918d4b2..1d33aa3 100644
 --- a/src/modules/ped/pedscripted.cpp
 +++ b/src/modules/ped/pedscripted.cpp
-@@ -173,6 +173,50 @@ void pedScriptedPed::SetMatrix(Matrix34 const& matrix)
+@@ -147,9 +147,10 @@ void pedScriptedPed::SetPosition(Vector3 const& position)
+         lvlSegment segment;
+         lvlIntersection intersection;
+ 
++        // Set fills InvLength (the probe's size: left at 0 it is unbounded
++        // and overflows the city collision in some rooms) and the flag word
++        segment.Set(m_Position + (Vector3::YAXIS * 5.0f), m_Position - (Vector3::YAXIS * 10.0f), 0, nullptr);
+         segment.IsVertical = true;
+-        segment.StartPos = m_Position + (Vector3::YAXIS * 5.0f);
+-        segment.EndPos = m_Position - (Vector3::YAXIS * 10.0f);
+         if (dgPhysManager::Instance->Collide(segment, &intersection, m_CurrentRoom, nullptr, 0x20))
+         {
+             m_FinalPosition = intersection.IntersectionPoint.Point;
+@@ -173,6 +174,50 @@ void pedScriptedPed::SetMatrix(Matrix34 const& matrix)
      m_Forward.Normalize();
  }
  
@@ -683,7 +696,7 @@ index 918d4b2..5d85dfb 100644
  void MM2::pedScriptedPed::UpdateWalkRun()
  {
      Vector3 dirToTarget = m_Target - m_Position;
-@@ -256,5 +300,10 @@ void pedScriptedPed::BindLua(LuaState L)
+@@ -256,5 +301,10 @@ void pedScriptedPed::BindLua(LuaState L)
          .addFunction("SetPosition", &SetPosition)
          .addFunction("GetMatrix", &GetMatrix)
          .addFunction("SetMatrix", &SetMatrix)
