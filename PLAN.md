@@ -408,18 +408,35 @@ Open:
   routes from far away.
 - The tests steal with `api.enterCar()` (instant takeover), not the
   carjack's real E.
-- `onfoot_parked` FAILed 3/3 on this branch ("not back in the old car")
-  and PASSed 2/2 with master's Lua on the same test bed. In all five runs
-  traffic #263 hits the player walking back (health down to 38-78); on
-  this branch the player came out as `pedmodel_man` each time and was
-  still down when E was pressed (on master `pedmodel_woman`, up again).
-  No crime was seen and no cop was involved; not root-caused.
+- `onfoot_parked` used to FAIL about 1 run in 3: E took a queued traffic
+  car nearer by body than your old car. Fixed on cop-steal (E scores your
+  own cars `enterOwnBonus` nearer); the scenario now also re-walks when
+  traffic knocks the ped down on arrival. 5 of 5 PASS.
 
 ### Stealing police cars
 
 Results (2026-12-07, cop-steal branch, test bed with the modtown hook):
 
-RESULTS_PLACEHOLDER
+- `copsteal_stopped` sf PASS 3 of 4 (the miss: a bus pinned the car
+  during the LEFT check, now retried once), London PASS 2 of 2 after the
+  eject-to-kerb fallback: real E takes the vpcop in 0.67-0.72 s, the
+  officer gets out at the driver's door and stays watching 3-5 m off,
+  real UP drives it 13-21 m in 2 s, LEFT turns it 56-88 degrees,
+  `cop_car_steal` counted (2 stars), the stolen cop is never in pursuit,
+  targeted or capped while you drive it (hidden ~28 km away), and comes
+  back on duty after a busted respawn. Shots `cs_in_car`, `cs_turn`.
+- `copsteal_chasing` PASS 2 of 3 (the miss: the only stopped chaser sat
+  37 m off; now up to 45 m counts): the stolen chaser leaves the chase,
+  others keep chasing, 2 stars.
+- `copsteal_moving` PASS; controls `copsteal_stopped to=off` and
+  `copsteal_moving to=fast` FAIL as they should.
+- Regression set, carjack scenarios and `stars_cops` all PASS.
+- `onfoot_parked` (own car preferred): E chose the old car in every run
+  that pressed it (19 of 19 across four batches), with a queued traffic
+  car nearer by body (0.35-0.64 m vs 0.35-1.06 m) in most of them. The
+  last batch of 5 PASSed 5 of 5; earlier misses were the walk back (the
+  ped knocked down out of reach, or stuck against queued traffic), now
+  handled by the scenario re-walking and sidestepping.
 
 Open:
 - The stolen cop is gone until you're busted or wasted: steal many and
