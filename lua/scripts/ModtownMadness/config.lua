@@ -141,8 +141,18 @@ return {
   crimeDrivenWithin = 1.0, -- s; ...and only while you drive (throttle / reverse this recently; not shoved by the cops)
   copRamSpeed = 4.0,      -- m/s towards a cop car: cop_ram
   trafficHitSpeed = 8.0,  -- m/s towards a traffic car: traffic_hit
-  pedHitMinSpeed = 3.0,   -- m/s; your car this fast, a ped within pedHitReach that the game marks hit (AI state 3):
-  pedHitReach = 10.0,     -- m       ped_hit (needs the modtown hook: aiPedestrian.State)
+  crashPushAway = 0.0,    -- a jolt must push your car away from the car it's blamed on by this much (cos; 0: any)
+  -- ped_hit (needs the modtown hook: aiPedestrian.State): the game marks a
+  -- ped hit (AI state 3) whoever hit it, cops included; it's yours when your
+  -- car's body is the nearest car body to the ped, within pedHitBodyReach,
+  -- and your car was doing pedHitMinSpeed
+  pedHitMinSpeed = 3.0,   -- m/s
+  pedHitBodyReach = 2.0,  -- m from your car's body to the ped (where it stood the frame before, or is now)
+  pedHitWait = 0.8,      -- s; the game can mark a ped hit before a car touches it: wait this long for a car to reach it
+  pedHitScan = 30.0,      -- m; peds this close to your car are watched every frame...
+  pedHitScanEvery = 0.25, -- s ...the list is rebuilt this often
+  pedHitRule = "body",    -- "radius": the old rule (tests): any ped hit within pedHitReach of your car's centre
+  pedHitReach = 10.0,     -- m; (the old rule; also: hits this close that weren't yours are logged)
   -- the wanted level on the HUD: a second message line, "WANTED ***--"
   starsHud = true,
   starsHudRefresh = 0.5,  -- s; it's put back this often (the game clears it with every timed message)
@@ -154,8 +164,18 @@ return {
   copRamFrom = 4,         -- stars; from here cops chasing your car don't brake, box in or block: they ram (the game's chase)
   copRamCap = 20.0,       -- m/s; ...but no faster than this within copRamCapWithin m of you (nil: uncapped)
   copRamCapWithin = 80.0,
+  -- cops chasing your car while you drive away (not slow) go no faster than
+  -- your speed plus this, per star (modtown hook; nil: the game's own chase,
+  -- which rubber-bands: cops stayed 5-14 m behind you at any speed and rammed
+  -- at up to 40 m/s, stars_run)
+  copChaseOver = { 3, 4, 5, 6, 8 },
+  copChaseFar = 60.0,     -- m; cops farther off than this...
+  copChaseFarOver = 0.0,  -- m/s ...go no faster than you plus this (they keep up but don't close a gap you made)
   bustTimeScale = { 1.0, 1.0, 0.85, 0.75, 0.6 }, -- times bustTime, per star
-  escapeScale = { 1.0, 1.25, 1.5, 2.0, 2.5 }, -- times escapeDistance, escapeTime and sightLoseTime, per star
+  escapeScale = { 1.0, 1.25, 1.5, 2.0, 2.5 }, -- times escapeTime and sightLoseTime, per star
+  -- times escapeDistance, per star (was escapeScale: 240 / 300 m at 4 / 5 stars, never reached in
+  -- stars_run; the far cops' cap below kept them ~90 m off at best)
+  escapeDistanceScale = { 1.0, 1.1, 1.25, 1.4, 1.6 },
   chaseStarsMax = 3,      -- a long chase (starEvery) raises the wanted level up to this many stars
   dispatchRange = 1500,   -- m; nobody in alertRange chasing a player who sits still: send the nearest cop this close
   escapeDistance = 120,   -- m; no chasing cop this close...
