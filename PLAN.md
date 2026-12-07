@@ -156,8 +156,8 @@ Working:
   `config.lua`; `wantedStars = false` gives back the old level below).
   Crimes go through `crime(kind, pos)` / `api.crime`: stealing a car
   (`car_steal`, heat 10), `carjack` (20: E at a stopped car; `api.enterCar()` in tests is `car_steal`), hitting a
-  pedestrian with your car (`ped_hit`, 20: a ped within 10 m the game
-  marks hit), crashing into traffic at 8 m/s+ (`traffic_hit`, 6), ramming
+  pedestrian with your car (`ped_hit`, 20: a ped the game marks hit with
+  your car's body the nearest to it), crashing into traffic at 8 m/s+ (`traffic_hit`, 6), ramming
   a cop car at 4 m/s+ (`cop_ram`, 30). They count only when a cop sees
   them (within 80 m with a clear sight line, or 15 m), except `cop_ram`
   (always); car crimes only while you drive (throttle/reverse within 1 s).
@@ -166,10 +166,13 @@ Working:
   the cops or a bust clears them; a long chase still adds a star every 40
   s, up to 3. Per star (1..5): cops chasing at once 3/3/4/5/6 (past the
   hook's 3 as "backup", see `docs/lua-api-notes.md`), alert range
-  250/450/800/1000/1200 m, escape time/distance and on-foot lose-time x1,
-  1.25, 1.5, 2, 2.5 (10 s/120 m at 1 star), bust time x1, 1, 0.85, 0.75,
+  250/450/800/1000/1200 m, escape time and on-foot lose-time x1,
+  1.25, 1.5, 2, 2.5 (10 s at 1 star), escape distance x1, 1.1, 1.25,
+  1.4, 1.6 (120 m at 1 star), bust time x1, 1, 0.85, 0.75,
   0.6; from 4 stars cops chasing your car don't box in or block: they ram
-  (capped at 20 m/s within 80 m). 1 star is the old behaviour. Results:
+  (capped at 20 m/s within 80 m of a slow car). While you drive away,
+  chasing cops go no faster than you +3/4/5/6/8 m/s (beyond 60 m: than
+  you). 1 star is the old behaviour apart from that cap. Results:
   see "Wanted stars" below.
 - Wanted level (before stars): stealing a car gives a star; cops in range are sent after
   you with the game's police AI; more stars over a long chase. Lose them
@@ -356,7 +359,7 @@ Results (2026-12-07, sf + London, test bed with the modtown hook):
   damage +2200-2750), 3 stars in 13-17 s. In London the test first moves
   the car 30 m behind the nearest cop (none near the start road); there
   the third star once came from a `ped_hit` (a ped within 3 m of a cop,
-  while backing off: not proven it was our car that hit it). Control
+  while backing off): a cop's hit blamed on you, fixed (below). Control
   `to=off` (old wanted level) stays at 1 star.
 - `stars_unseen`: stealing 300 m+ from every cop gives no star (sf,
   London); controls `to=seen` (sf, London) and `to=nowitness` get 1.
@@ -371,15 +374,51 @@ Results (2026-12-07, sf + London, test bed with the modtown hook):
   (seen at 12 m / unseen at 203 m); `carjack_light` sf was seen by a cop
   73 m off with a clear line (the old stub's 60 m would have missed it).
 
+Crime attribution and chases (crime-verdicts branch, 2026-12-07):
+
+- `ped_hit` was blamed on you for any ped the game marked hit (AI State
+  3) within 10 m of your car's centre while you drove. The game sets
+  State 3 for hits by any car: chasing cops run peds over all the time
+  (`ped_dodge_cops`), and in London a traffic truck pushed onto the
+  pavement did too. That was London `stars_climb`'s 3rd star. Now peds
+  within 30 m are watched every frame, and the hit is yours only when
+  your car's body is the car body nearest the ped that frame, within 2 m
+  (`pedHitBodyReach`). `traffic_hit` / `cop_ram` also need the jolt to
+  push your car away from the car blamed (`crashPushAway`).
+  `ped_hit_cop` (a cop moved through a ped 6 m from your moving car): no
+  crime (sf; in London the hit near you was the truck's); control
+  `to=old` gave a `ped_hit` crime and a star (sf, London). `ped_hit_car`:
+  your car hits a ped and a crime counts (sf, London); control
+  `to=nokeys` doesn't. `traffic_hit`: real UP into a held traffic car at
+  18-19 m/s counts (sf, London); controls `to=slow` and `to=pushed`
+  (shoved, no key) don't.
+- `stars_run`: a real-key autopilot chase (road centre lines, ~15 m/s
+  average, 28-32 m/s top). With the game's own chase (before), cops sat
+  5-14 m behind you (median) at every star level; even at 1 star the car
+  was never 120 m clear for 10 s. At 4-5 stars cops rammed at up to
+  40 m/s: 3 of 5 runs had the car on its roof (3.1 s) or launched (8-10
+  m/s up), jolts up to 27 m/s, the car thrown 10 m sideways. Now
+  `copChaseOver` caps chasing cops at your speed +3..+8 m/s (per star)
+  while you drive away, and at your speed beyond 60 m (`copChaseFar`):
+  0 of 10 capped runs flipped or launched (one 7.1 m/s hop when the
+  autopilot drove into a stopped cop), cop-made jolts 3-15 m/s, damage
+  per contact mostly under 9000. Escape distances at 4-5 stars are now
+  168 / 192 m (`escapeDistanceScale`; was 240 / 300). Escaping at 4-5
+  stars still didn't happen in 10 runs (busted after 26-80 s; once still
+  wanted after 150 s with the nearest cop ~86 m off at the median); the
+  autopilot hits walls and wedges a lot, so that says little about a
+  human driver.
+
 Open:
-- `ped_hit` and `traffic_hit` have no verdict scenario; `ped_hit` counts
-  any ped the game marks hit within 10 m while you drive, so a cop's hit
-  next to you can count as yours.
+- Escaping a 4-5 star chase in a car is unproven: needs a human
+  play-test. If it really is impossible, a car escape by breaking sight
+  (as on foot) is the next step. `stars_run`'s autopilot also runs peds
+  over (its own crimes raise the stars mid-run).
 - Stock speeding pursuits (the game's own cops chasing a fast car) aren't
   a crime; a long chase still adds stars (up to 3).
-- Ramming at 4-5 stars is capped at 20 m/s near a slow car, so cops now
-  barely push a stopped car; whether 4-5 stars feel aggressive on the
-  move is untested.
+- Ramming at 4-5 stars is capped at 20 m/s near a slow car, and on the
+  move by `copChaseOver` (above); whether that still feels aggressive
+  needs a person to play it.
 - Backup cops are steered to you from wherever they are and take odd
   routes from far away.
 - The tests steal with `api.enterCar()` (instant takeover), not the

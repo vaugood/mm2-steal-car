@@ -316,10 +316,21 @@ local function pkTick(T, frame)
           lp and string.format("#%d mine %s counted %s (your body %.1f m, nearest other %s %.1f m, %.1f m/s, driven %s)",
           lp.i, tostring(lp.mine), tostring(lp.counted), math.min(lp.ours, 99), tostring(lp.other), math.min(lp.otherD, 99),
           lp.speed, tostring(lp.driven)) or "none")
-    if t.hit or n > 0 then
+    -- a ped hit by your car in this try (the mod's record; maybe not the one aimed at)
+    local mine = nil
+    for _, r in ipairs(watch.pedHitList or {}) do
+      if r.at >= t.t and r.mine then mine = r end
+    end
+    if t.hit or mine or n > 0 then
       pk.done = true
       local hits = watch.pedHits
-      local ok = n > 0 and t.hit ~= nil
+      local ok = n > 0 and (t.hit ~= nil or mine ~= nil)
+      if mine and not t.hit then
+        T.log("ped #%d (not the one aimed at) hit by your car: body %.1f m off at %.1f m/s, counted %s", mine.i,
+              math.min(mine.ours, 99), mine.speed, tostring(mine.counted))
+        t.i = mine.i
+        t.hit = { speed = mine.speed }
+      end
       T.log("RESULT %sped_hit_car: ped #%d hit by your car at %.1f m/s: ped_hit crimes %d (seen %d), stars %d; mod: peds hit by you %d (counted), by other cars %d, yours but not driving %d, too slow %d",
             ok and "" or "FAIL ", t.i, t.hit and t.hit.speed or -1, n, seen, a.getWanted(), hits.ours, hits.others,
             hits.notDriven, hits.slow)

@@ -123,6 +123,7 @@ return {
   -- and your car was doing pedHitMinSpeed
   pedHitMinSpeed = 3.0,   -- m/s
   pedHitBodyReach = 2.0,  -- m from your car's body to the ped (where it stood the frame before, or is now)
+  pedHitWait = 0.8,      -- s; the game can mark a ped hit before a car touches it: wait this long for a car to reach it
   pedHitScan = 30.0,      -- m; peds this close to your car are watched every frame...
   pedHitScanEvery = 0.25, -- s ...the list is rebuilt this often
   pedHitRule = "body",    -- "radius": the old rule (tests): any ped hit within pedHitReach of your car's centre

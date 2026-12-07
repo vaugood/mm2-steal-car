@@ -1000,7 +1000,7 @@ end
 -- (Until 2026-12-07 any ped the game marked hit within 10 m of your car's
 -- centre counted, polled every 0.1 s: a cop's hit next to you was yours.
 -- cfg.pedHitRule = "radius" brings that back, for tests.)
-local function pedHitCheck(i, prev, now, speed, driven)
+local function pedHitCheck(i, prev, now, speed, driven, final)
   local m = Player.Car.Instance:GetMatrix()
   local size = Player.Car.CarSim.Size
   local function bodyDist(pm, front, back, side)
@@ -1015,6 +1015,10 @@ local function pedHitCheck(i, prev, now, speed, driven)
     if d < otherD then other, otherD = key, d end
   end)
   local centre = math.min(prev:Dist(m:GetRow(3)), now:Dist(m:GetRow(3)))
+  -- the game can mark a ped hit before any car touches it (sf: your car
+  -- 7.5 m off, at 15 m/s): no car within reach yet, wait for one (pedHitWait)
+  local reach = cfg.pedHitBodyReach
+  if cfg.pedHitRule ~= "radius" and not final and ours > reach and otherD > reach then return false end
   local rec = { i = i, at = os.clock(), ours = ours, other = other, otherD = otherD, speed = speed,
                 centre = centre, driven = driven }
   crimeWatch.lastPedHit = rec
@@ -1035,15 +1039,16 @@ local function pedHitCheck(i, prev, now, speed, driven)
       log("ped #%d hit %.1f m from your car, not by it (your body %.1f m off, %s %.1f m)", i, centre,
           math.min(ours, 99), tostring(other), math.min(otherD, 99))
     end
-    return
+    return true
   end
-  if speed < cfg.pedHitMinSpeed then hits.slow = hits.slow + 1 return end
-  if not driven then hits.notDriven = hits.notDriven + 1 return end
+  if speed < cfg.pedHitMinSpeed then hits.slow = hits.slow + 1 return true end
+  if not driven then hits.notDriven = hits.notDriven + 1 return true end
   hits.ours = hits.ours + 1
   rec.counted = true
   log("ped #%d hit by your car at %.1f m/s (body %.1f m off; nearest other car %s %.1f m)", i, speed, ours,
       tostring(other), math.min(otherD, 99))
   crime("ped_hit", now)
+  return true
 end
 
 local function watchPeds(dt, here, speed, driven)
@@ -1063,7 +1068,15 @@ local function watchPeds(dt, here, speed, driven)
       peds[i] = nil
     else
       local s, p = ped.State, ped.Position
-      if s == 3 and w.state ~= 3 then pedHitCheck(i, w.pos, p, speed, driven) end
+      if s == 3 and w.state ~= 3 then
+        if not pedHitCheck(i, w.pos, p, speed, driven, false) then
+          w.pending = { prev = w.pos, t = os.clock(), speed = speed, driven = driven }
+        end
+      elseif w.pending then
+        local pd = w.pending
+        local final = os.clock() - pd.t >= cfg.pedHitWait
+        if pedHitCheck(i, pd.prev, p, math.max(pd.speed, speed), pd.driven or driven, final) then w.pending = nil end
+      end
       w.state, w.pos = s, p
     end
   end
