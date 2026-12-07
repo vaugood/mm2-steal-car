@@ -468,7 +468,15 @@ local function thTick(T, frame)
     local vel = Player.Car:GetICS().Velocity
     if t.vel then
       local j = math.sqrt((vel.x - t.vel.x) ^ 2 + (vel.y - t.vel.y) ^ 2 + (vel.z - t.vel.z) ^ 2)
-      if (j >= 1.5 and flat(T.carPos(), p) < 7 or flat(T.carPos(), p) < 5.0) and not t.joltAt then
+      -- touching: our centre within its box grown by our half length / width
+      local am = amb:GetMatrix()
+      local d = T.carPos() - p
+      local r0, r2 = am:GetRow(0), am:GetRow(2)
+      local lx = math.abs(d.x * r0.x + d.z * r0.z)
+      local lz = d.x * r2.x + d.z * r2.z
+      local touching = lx < math.max(amb.LSideDistance, amb.RSideDistance) + 1.2
+                       and lz < amb.BackBumperDistance + 2.6 and lz > -amb.FrontBumperDistance - 2.6
+      if (j >= 1.5 and flat(T.carPos(), p) < 7 or touching) and not t.joltAt then
         t.joltAt = now
         T.log("contact with the held car %.2f s in: jolt %.1f m/s at %.1f m/s", now - t.pt, j, math.sqrt(t.vel.x ^ 2 + t.vel.z ^ 2))
         if not t.hitAt then T.log("SHOT th_hit") end

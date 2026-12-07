@@ -383,7 +383,10 @@ Crime attribution and chases (crime-verdicts branch, 2026-12-07):
   pavement did too. That was London `stars_climb`'s 3rd star. Now peds
   within 30 m are watched every frame, and the hit is yours only when
   your car's body is the car body nearest the ped that frame, within 2 m
-  (`pedHitBodyReach`). `traffic_hit` / `cop_ram` also need the jolt to
+  (`pedHitBodyReach`). The game can mark a ped hit before any car
+  touches it (once with your car 7.5 m off at 15 m/s, about to hit it):
+  then the first car to come within reach in the next 0.8 s
+  (`pedHitWait`) gets it. `traffic_hit` / `cop_ram` also need the jolt to
   push your car away from the car blamed (`crashPushAway`).
   `ped_hit_cop` (a cop moved through a ped 6 m from your moving car): no
   crime (sf; in London the hit near you was the truck's); control

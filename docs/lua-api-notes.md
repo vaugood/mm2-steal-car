@@ -630,7 +630,11 @@ see a difference). Checked with `hook_probe` and `traffic_yield`.
   car's centre (polled every 0.1 s) as the player's: a cop boxing you in
   next to a pavement made it yours (the 3rd star of a London
   `stars_climb`). It now blames the car whose body is nearest the ped the
-  frame it turns 3 (ours within `pedHitBodyReach`).
+  frame it turns 3 (ours within `pedHitBodyReach`). **It can turn 3
+  before the car touches it**: `ped_hit_car` once saw State 3 with the
+  player's car 7.5 m (body) off, closing at 15 m/s, and no other car
+  within 10 m; so when no car is within reach the mod waits up to
+  `pedHitWait` (0.8 s) for one.
 - **`pedAnimationInstance:LookupSequence(name)`** → index or -1, and
   **`:StartSequence(index)`** → bool (false for a bad index; the game's
   `VerifySequence` would `Quitf`), plus `.Frame`. StartSequence is the
