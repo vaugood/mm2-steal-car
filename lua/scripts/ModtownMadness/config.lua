@@ -97,6 +97,27 @@ return {
   sightSearchSpread = 60.0, -- m; searching cops drive to points this far around it
   sightSearchHop = 8.0,   -- s before a searching cop picks another point
   sightLoseTime = 10.0,   -- s unseen after the search started: you've lost them
+  -- blocking (copblock.lua): in a slow car, one chasing cop drives round and
+  -- stops in front of it, so you can't just drive straight off
+  copsBlock = true,
+  copBlockAhead = 9.0,    -- m from your car's centre to where the blocker stops, along your car's facing
+  copBlockLead = 1.0,     -- s; plus your forward speed times this while you still roll
+  copBlockClear = 4.0,    -- m of wall-free road needed past that spot, else nobody blocks
+  copBlockPassOffset = 4.5, -- m to the side of your car a blocker coming from behind passes at
+  copBlockPassUntil = -2.0, -- m ahead of your car's centre (negative: behind) where it stops passing and turns in
+  copBlockPassSpeed = 6.0,  -- m/s; its top speed this close to your car...
+  copBlockPassNear = 40.0,  -- m ...(also where it starts moving over to the passing line)
+  copBlockCarrot = 20.0,  -- m; the point a blocker is sent to is kept at least this far ahead of it (the
+                          -- AI slows to a stop within ~12.5 m of its target; the speed cap does the stopping)
+  copBlockStop = 1.0,     -- m short of the spot its braking curve ends
+  copBlockHoldRadius = 2.5, -- m; stopped this close to the spot, it holds there (brakes on)...
+  copBlockHoldMin = 1.5,  -- m ...while that spot is still this far ahead of your car's centre (touching: ~4.8)...
+  copBlockHoldSide = 6.0, -- m ...and no further than this to the side (you turned away: it blocks anew)
+  copBlockHoldBelow = 15.0, -- m/s; a blocker holding its spot keeps holding while your car is slower than this
+  copBlockPickMin = 30.0, -- m; a cop closer than this behind your car isn't picked to block (it'd have to pull out round you)
+  copBlockInLine = 9.0,   -- m; a blocker this close behind you, in line with your car, is dropped (it'd push you)
+  copBlockStuckTime = 6.0, -- s without getting 2 m closer to the spot: given up...
+  copBlockBanTime = 20.0, -- s ...for this long (the normal box-in takes over)
 
   -- busted / wasted: respawn on foot, own car parked at the kerb beside you
   respawnDelay = { busted = 2.5, wasted = 2.0 }, -- s between the message and the cut
