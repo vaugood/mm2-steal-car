@@ -1935,7 +1935,8 @@ function takeOverPoliceCar(target)
   end)
   local roomBefore = Player.Car.Instance.CurrentRoom
   pcall(function() Level:MoveToRoom(Player.Car.Instance, room) end)
-  copStealStats.lastRoom = { before = roomBefore, after = Player.Car.Instance.CurrentRoom, cop = copRoom }
+  copStealStats.lastRoom = { before = roomBefore, after = Player.Car.Instance.CurrentRoom, cop = copRoom,
+                             where = where:GetRow(3), placed = Player.Car:GetICS():GetPosition() }
   hideCopCar(i, cop)
   copStolen[i].hidden = true
   copStolen[i].basename = target.basename
