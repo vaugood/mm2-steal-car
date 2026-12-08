@@ -529,7 +529,7 @@ stars mid-run). Ending, time, nearest chasing cop (median):
 | stars | sf before | sf after | London before | London after |
 |---|---|---|---|---|
 | 1 | BUSTED 45 s, 17 m | LOST 27 s (sight), 99 m; LOST 53 s (sight), 87 m | LOST 15 s, 231 m | LOST 13 s, 243 m (x2) |
-| 3 | BUSTED 30 s, 11 m | LOST 104 s (sight), 42 m; LOST 104 s (sight), 43 m | BUSTED 38 s, 67 m | STILL WANTED 150 s, 34-36 m (x2) |
+| 3 | BUSTED 30 s, 11 m | LOST 104 s (sight), 42 m; LOST 104 s (sight), 43 m; after the master merge STILL WANTED 150 s, 11 m (wedged, backed out 7 times) | BUSTED 38 s, 67 m | STILL WANTED 150 s, 34-36 m (x2) |
 | 4 | BUSTED 118 s, 10 m | LOST 123 s (distance), 34 m | BUSTED 87 s, 7 m | STILL WANTED 150 s, 33 m |
 | 5 | BUSTED 29 s, 11 m | STILL WANTED 150 s, 5 m (wedged) | BUSTED 35 s, 7 m | STILL WANTED 150 s, 26 m |
 
