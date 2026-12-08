@@ -190,14 +190,18 @@ Working:
   the cops or a bust clears them; a long chase still adds a star every 40
   s, up to 3. Per star (1..5): cops chasing at once 3/3/4/5/6 (past the
   hook's 3 as "backup", see `docs/lua-api-notes.md`), alert range
-  250/450/800/1000/1200 m, escape time and on-foot lose-time x1,
-  1.25, 1.5, 2, 2.5 (10 s at 1 star), escape distance x1, 1.1, 1.25,
-  1.4, 1.6 (120 m at 1 star), bust time x1, 1, 0.85, 0.75,
-  0.6; from 4 stars cops chasing your car don't box in or block: they ram
+  250/400/550/700/850 m, escape time and lose-time x1,
+  1.25, 1.5, 2, 2.5 (10 s at 1 star), escape distance x1, 1.1, 1.2,
+  1.25, 1.3 (120 m at 1 star), bust time x1, 1, 0.9, 0.85,
+  0.8; from 4 stars cops chasing your car don't box in or block: they ram
   (capped at 20 m/s within 80 m of a slow car). While you drive away,
-  chasing cops go no faster than you +3/4/5/6/8 m/s (beyond 60 m: than
-  you). 1 star is the old behaviour apart from that cap. Results:
-  see "Wanted stars" below.
+  chasing cops go no faster than your speed plus a per-star margin by
+  distance (escape-tuning, below): within 25 m -3/-2/-1.5/-1/-1 m/s,
+  25-60 m -1.5/-1/-0.5/-0.25/0, beyond 60 m -4/-3/-2.5/-2/-1.5 (never
+  under 4 m/s). Lose them in a car by distance (no chasing cop within the
+  escape distance for the escape time; the count runs down at 1 s/s while
+  a cop is back inside it, and drops to 0 only within 40 m) or by sight
+  (`carSight`: below). Results: see "Wanted stars" below.
 - Wanted level (before stars): stealing a car gives a star; cops in range are sent after
   you with the game's police AI; more stars over a long chase. Lose them
   (no cop within 120 m for 10 s while you keep moving; sitting still
@@ -480,11 +484,88 @@ Crime attribution and chases (crime-verdicts branch, 2026-12-07):
   autopilot hits walls and wedges a lot, so that says little about a
   human driver.
 
+Escape tuning (escape-tuning branch, 2026-12-07). A play-tester never
+escaped a 4-5 star car chase (nearest cop never over ~35 m; escape
+distance 168/192 m) and found on-foot busts harsh (a cop pulling up 4 m
+beside a sprinting player busted them in ~1.7 s). Causes and changes:
+
+- `copChaseOver` +6/+8 m/s let cops close any gap under 60 m, and 0 beyond
+  60 m held them at exactly your speed. The cap follows your speed, so
+  while you keep driving the gap only moves by the margin: now per star
+  and by distance (`copChaseNear`/`copChaseNearOver`, `copChaseOver`,
+  `copChaseFarOver`, values above). Cops gain only while you're slow, not
+  driving, or after a crash (the braking / ram rules).
+- `calmFor` (the escape count) reset to 0 whenever any chaser was inside
+  the escape distance; now it runs down (`calmDecay` 1 s/s) and resets
+  only with a cop within `calmResetDistance` (40 m). Seen running down
+  4.1 -> 1.4 -> 0.1 s in a play session.
+- Car sight (`carSight`, copsight.lua shared with the on-foot escape):
+  a cop sees your car within 110/120/130/140/150 m (per star) along a
+  clear line to its roof. Unseen, the chasing cops drive to where they
+  last saw you and search around it; once one has looked there, 6 s x
+  `escapeScale` (6/7.5/9/12/15 s) more unseen with no chaser within 40 m
+  and you've lost them. Only after a cop has seen you (never seen: the
+  distance rule; `stars_escape` unchanged at 10 / 15 s). HUD "Out of
+  sight", "The cops are searching", "Spotted!" as on foot.
+- `alertRange` 1000/1200 m and `starCops` 5/6 brought fresh cops from all
+  round: alert range now 700/850 m at 4/5 stars (cops recruited while
+  you're out of sight go to where you were last seen, not to you).
+  `escapeDistanceScale` 1.25/1.3 at 4/5 stars (150/156 m).
+- Bust timer: 1.2-1.5 s at 4-5 stars ended the chase at any wall or pin;
+  now `bustTimeScale` 1/1/0.9/0.85/0.8, and in a slow car while you press
+  throttle or reverse it runs at `bustStruggleRate` 0.5. Coasting at 12
+  m/s+ (`bustCoastSpeed`) no longer counts as "still" (the timer ran at
+  19-20 m/s off the throttle with a cop alongside).
+- On foot while you walk or run only a cop within `bustDistanceFootMoving`
+  (7 m) counts, at `bustFootMovingRate` 0.35 (2 s -> ~5.7 s of a cop right
+  on you); standing still: 10 m, full rate, as before.
+- Still to do: `alertRange`'s fresh recruits can still come from ahead; at
+  4-5 stars `starCops` is unchanged (5/6).
+
+Measured with `stars_run` (real keys, autopilot; one run per cell; it
+drives badly: wedges, wall hits, runs peds over, so its own crimes raise the
+stars mid-run). Ending, time, nearest chasing cop (median):
+
+| stars | sf before | sf after | London before | London after |
+|---|---|---|---|---|
+| 1 | BUSTED 45 s, 17 m | LOST 27 s (sight), 99 m; LOST 53 s (sight), 87 m | LOST 15 s, 231 m | LOST 13 s, 243 m (x2) |
+| 3 | BUSTED 30 s, 11 m | LOST 104 s (sight), 42 m; LOST 104 s (sight), 43 m; after the master merge STILL WANTED 150 s, 11 m (wedged, backed out 7 times) | BUSTED 38 s, 67 m | STILL WANTED 150 s, 34-36 m (x2) |
+| 4 | BUSTED 118 s, 10 m | LOST 123 s (distance), 34 m | BUSTED 87 s, 7 m | STILL WANTED 150 s, 33 m |
+| 5 | BUSTED 29 s, 11 m | STILL WANTED 150 s, 5 m (wedged) | BUSTED 35 s, 7 m | STILL WANTED 150 s, 26 m |
+
+(Before: master 43b163b, 0 escapes above 1 star in 7 runs. After: the
+final tuning; where two runs are given, the first of the 1- and 3-star
+pairs ran an earlier tuning (same 1-star margins; 3 stars mid 0 instead
+of -0.5). Earlier tunings on this branch, logged in config.lua's
+comments, had cops settle ~24 m behind at 4-5 stars and 0 escapes.) In
+sf the car loses sight round corners and over crests (2-5 times a run)
+and escapes at 1, 3 and 4 stars; in London the autopilot drives long
+straight roads and was never out of sight (0 losses in 4 runs), so the
+cops held 26-36 m behind for 150 s, not catching up but not losing it.
+`stars_run` sanity FAILs in sf (3 of 7 runs after, 1 of 8 before in
+London): "max height above ground" 2.8-3.4 m with no flip and under 5
+m/s upwards, cresting sf's hills; not ramming.
+
+Real-key checks: `stars_run` sf 3 stars ends on "You lost the cops"
+(`logs\20261207-195259-stars_run\modtown_shot_run_end.png`); a play
+session (sf, 4 stars) showed "The cops are searching" with a cop 30 m away
+over a crest, then a bust while pinned against a wall by a cop (pressing
+UP, 3.4 s with the struggle rate); at 2 stars the escape count ran down
+instead of resetting. `foot_alongside` (new): a cop held 4 m beside a
+sprinting player for 3.5 s: not busted (timer 1.2 of 2.0 s), then busted
+0.8-0.9 s after stopping (sf, London); controls `to=stand` and `to=old`
+BUSTED after 2.0 / 2.1 s (FAIL as they should). Shots `fa_alongside`
+(cop beside the running ped), `fa_busted`.
+
 Open:
-- Escaping a 4-5 star chase in a car is unproven: needs a human
-  play-test. If it really is impossible, a car escape by breaking sight
-  (as on foot) is the next step. `stars_run`'s autopilot also runs peds
-  over (its own crimes raise the stars mid-run).
+- Escaping 4-5 stars is now possible by the numbers (sf 4 stars escaped
+  once; cops no longer close in while you drive) but still unproven by a
+  person. London's long straight roads keep you in sight: a skilled
+  driver has to turn off them. If it's still too hard, lower
+  `carSightRange` or make `copChaseOver` more negative at 4-5 stars.
+- `stars_run`'s autopilot wedges and drives into cops, so its 4-5 star
+  numbers say more about crashing than escaping; its "max height" sanity
+  check fails on sf's crests.
 - Stock speeding pursuits (the game's own cops chasing a fast car) aren't
   a crime; a long chase still adds stars (up to 3).
 - Ramming at 4-5 stars is capped at 20 m/s near a slow car, and on the

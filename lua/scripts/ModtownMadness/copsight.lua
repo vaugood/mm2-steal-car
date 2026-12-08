@@ -16,9 +16,12 @@
 -- buildings, on ledges, behind your parked car) is re-routed to a road
 -- point near its target (`sightReroute*`, see route() below).
 --
--- In a car nothing changes (the old rule in main.lua: the cops' own AI
--- follows the car). Needs the modtown hook (aiPoliceOfficer:SetChaseTarget);
--- main.lua only calls this when the hook has it and cfg.copSight is on.
+-- In a car (cfg.carSight, escape-tuning) the same, with a longer sight range
+-- per star and the line ending at the car's roof: while a cop sees you the
+-- cops' own chase follows the car; unseen, main.lua sends them to the LKP /
+-- search points instead. Needs the modtown hook
+-- (aiPoliceOfficer:SetChaseTarget); main.lua only calls this when the hook
+-- has it and cfg.copSight (on foot) / cfg.carSight (in a car) is on.
 --
 -- Interface (main.lua):
 --   S.start(pos)                   on foot and wanted: they know you're at pos
@@ -41,6 +44,7 @@ local unseenFor = 0        -- s since any cop saw you
 local searched = false     -- a cop reached the LKP (or got as close as it can) since the last sighting
 local searchedClose = false -- one really got there (within sightSearchRadius)
 local lostFor = 0          -- s unseen since it was searched
+local everSeen = false     -- a cop saw you since start()
 local cops = {}            -- cop index -> per-cop state
 local nextHudAt = 0
 local stats = nil
@@ -249,8 +253,11 @@ function S.start(pos)
   -- they know where you are (the crime, or where you left the car), but
   -- nobody has you in sight yet
   active, lkp, seenNow, unseenFor, searched, lostFor, cops, searchedClose = true, pos, false, 0, false, 0, {}, false
+  everSeen = false
   log("copsight: on (they know you're at %.0f, %.0f)", pos.x, pos.z)
 end
+-- a cop has seen you since start() (the car rule only counts a broken sight)
+function S.everSeen() return active and everSeen end
 
 function S.stop()
   if active then log("copsight: off") end
@@ -263,12 +270,13 @@ function S.lost(loseTime) return active and lostFor >= (loseTime or cfg.sightLos
 
 -- Can the cop at `cp` see the player at `here`? (rng = sight range now)
 -- Returns seen, distance, and where the line was blocked (m from the cop) or nil.
+local targetHeight = nil   -- (S.update opts: in a car, the line ends at the roof)
 local function sees(cp, here, rng)
   local d = cp:Dist(here)
   if d > rng then return false, d, nil end
   if d < cfg.sightAlways then return true, d, nil end
   local eye = v(cp.x, cp.y + cfg.sightEyeHeight, cp.z)
-  local head = v(here.x, here.y + cfg.sightTargetHeight, here.z)
+  local head = v(here.x, here.y + (targetHeight or cfg.sightTargetHeight), here.z)
   local clear, at = S.lineClear(eye, head)
   return clear, d, at, (not clear) and S.lastHit or nil, eye.y
 end
@@ -418,11 +426,15 @@ end
 -- chasers: list of { i, cop, d } (main.lua); sets c.target (where it
 -- should drive) and c.td (its distance to that). still: the player isn't
 -- moving; noneLeft: no cop could come (all wrecked or cooling down).
-function S.update(dt, here, chasers, still, noneLeft)
+-- opts (in a car, main.lua): { range = sight range, targetHeight = m above
+-- `here` the sight line ends }; nil: on foot (sightRange / sightRangeOffRoad).
+function S.update(dt, here, chasers, still, noneLeft, opts)
   if not active then return end
   local now = os.clock()
   local offRoad = S.roadDistance(here)
   local rng = offRoad > cfg.sightOffRoadDistance and cfg.sightRangeOffRoad or cfg.sightRange
+  if opts and opts.range then rng = opts.range end
+  targetHeight = opts and opts.targetHeight or nil
   stats.offRoad, stats.range = offRoad, rng
 
   local seenBy, seenD = nil, nil
@@ -453,6 +465,7 @@ function S.update(dt, here, chasers, still, noneLeft)
       if stats.lostSight > 0 then say("Spotted!") end
     end
     seenNow, lkp, unseenFor, searched, lostFor, searchedClose = true, here, 0, false, 0, false
+    everSeen = true
     stats.seenBy, stats.seenAt = seenBy, now
     for _, st in pairs(cops) do st.best, st.stall, st.search, st.atLkp = math.huge, 0, nil, nil end
   else
