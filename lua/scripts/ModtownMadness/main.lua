@@ -33,6 +33,7 @@ local copsight = require("scripts/ModtownMadness/copsight")
 local copblock = require("scripts/ModtownMadness/copblock")
 local carjack = require("scripts/ModtownMadness/carjack")
 local siren = require("scripts/ModtownMadness/siren")
+local world = require("scripts/ModtownMadness/world")
 
 -------------------------------------------------------------------------------
 -- state
@@ -122,11 +123,27 @@ end
 -------------------------------------------------------------------------------
 -- input
 -------------------------------------------------------------------------------
+-- The pedals as pressed. mmInput::GetThrottle / GetBrakes swap the two while
+-- the game's auto-reverse has the pedals swapped (mmInput+0x1D4, set by
+-- mmGame::UpdateSteeringBrakes when the car shifts into reverse). That
+-- update only runs while the car is driven, so a car parked in reverse (got
+-- out, or busted, while backing up) leaves them swapped: on foot UP walked
+-- backwards, through any number of respawns, until you drove forwards
+-- again (bust_reverse). GetThrottleVal is the unswapped throttle (GetThrottle
+-- = swapped ? GetBrakesVal : GetThrottleVal; the hook binds GetBrakesVal to a
+-- wrong address, 0x52DA0, so it can't be called): when it differs from
+-- GetThrottle the pedals are swapped and GetThrottle is the real brake.
+-- (When they're equal, both pedals read the same either way.)
 local function readInput()
   if virtualInput then return virtualInput end
+  local throttle, brake = Input:GetThrottle(), Input:GetBrakes()
+  if onFoot and cfg.footRawPedals ~= false then  -- (see above)
+    local ok, raw = pcall(function() return Input:GetThrottleVal() end)
+    if ok and type(raw) == "number" and raw ~= throttle then throttle, brake = raw, throttle end
+  end
   return {
-    throttle = Input:GetThrottle(),
-    brake = Input:GetBrakes(),
+    throttle = throttle,
+    brake = brake,
     steering = Input:GetSteering(),
     run = Input:GetHandBrake() > 0.5,
   }
@@ -1566,8 +1583,14 @@ local function nearestEnterableCar(jackable)
   local fwd = forwardFromHeading(heading)
   local cands = {}
   local tooFast = nil
+  -- reach is measured flat: a car on the street above (or below) you
+  -- isn't in reach (from a Tube platform 13 m under London's street, E took
+  -- a cop car up there)
+  local function level(m)
+    return math.abs(m:GetRow(3).y - pedPos.y) <= (cfg.enterMaxHeight or math.huge)
+  end
   local function consider(c, d, m)
-    if d > reach then return end
+    if d > reach or not level(m) then return end
     local score = d
     if c.kind == "own" or c.kind == "parked" then score = score - (cfg.enterOwnBonus or 0) end
     local to = m:GetRow(3) - pedPos
@@ -1594,7 +1617,7 @@ local function nearestEnterableCar(jackable)
       local m = amb:GetMatrix()
       local d = m:GetRow(3):Dist(pedPos) < 15 and distanceToCar(pedPos, m, amb.FrontBumperDistance,
                   amb.BackBumperDistance, math.max(amb.LSideDistance, amb.RSideDistance)) or math.huge
-      if d <= reach then
+      if d <= reach and level(m) then
         -- (the shown speed: a car held back by reactions.lua is slower than its AI)
         local speed = math.abs(reactions.speedOf(i, amb))
         if jackable and speed > cfg.carjackMaxSpeed then
@@ -1616,7 +1639,7 @@ local function nearestEnterableCar(jackable)
       local car = cop and cop.Car
       if car ~= nil and not copStolen[i] then
         local m = car.Instance:GetMatrix()
-        if m:GetRow(3):Dist(pedPos) < 15 then
+        if m:GetRow(3):Dist(pedPos) < 15 and level(m) then
           local s = car.CarSim.Size
           local d = distanceToCar(pedPos, m, s.z / 2, s.z / 2, s.x / 2)
           local speed = carSpeed(car)
@@ -2169,22 +2192,23 @@ local function lerp(a, b, k) return a + (b - a) * k end
 
 -- The middle of the sidewalk segment nearest `anchor` (and at least `minDist`
 -- from `avoid`, if given): { walk, kerb, fwd }. kerb is between the outer
--- traffic lane and the sidewalk line, where a parked car goes.
+-- traffic lane and the sidewalk line, where a parked car goes. Only spots on
+-- the city's top surface (pavement and kerb: onTopSurface): the nearest
+-- respawnProbeTries candidates are checked, nearest first.
 local function sidewalkSpot(anchor, avoid, minDist)
-  local best, bestD = nil, math.huge
+  local cands = {}
   for i = 0, AIMAP.NumPaths - 1 do
     local path = AIMAP:Path(i)
     local n = path and path.NumVerts or 0
-    if n >= 2 and (flatDist(path:GetCenterVertex(0), anchor) < bestD + 400
-                   or flatDist(path:GetCenterVertex(n - 1), anchor) < bestD + 400) then
+    if n >= 2 then
       for side = 0, 1 do
         local lanes = path:GetLaneCount(side)
         if lanes > 0 and path:GetSidewalkCount(side) > 0 then
           for s = 0, n - 2 do
-            local walk = lerp(path:GetSidewalkVertex(s, 0, side), path:GetSidewalkVertex(s + 1, 0, side), 0.5)
+            local a, b = path:GetSidewalkVertex(s, 0, side), path:GetSidewalkVertex(s + 1, 0, side)
+            local walk = lerp(a, b, 0.5)
             local d = flatDist(walk, anchor)
-            if d < bestD and not (avoid and flatDist(walk, avoid) < minDist) then
-              local a, b = path:GetSidewalkVertex(s, 0, side), path:GetSidewalkVertex(s + 1, 0, side)
+            if not (avoid and flatDist(walk, avoid) < minDist) then
               local lane = lerp(path:GetLaneVertex(s, lanes - 1, side), path:GetLaneVertex(s + 1, lanes - 1, side), 0.5)
               -- not at a junction (they're at the path's ends)
               -- not too steep: the car is placed upright and drops onto the kerb
@@ -2196,8 +2220,8 @@ local function sidewalkSpot(anchor, avoid, minDist)
                  and math.abs(b.y - a.y) / flatDist(a, b) < cfg.respawnMaxSlope
                  and flatDist(walk, path:GetCenterVertex(0)) > cfg.respawnJunctionClear
                  and flatDist(walk, path:GetCenterVertex(n - 1)) > cfg.respawnJunctionClear then
-                best, bestD = { walk = walk, kerb = lerp(lane, walk, cfg.respawnCarKerb),
-                                fwd = normalize(v(b.x - a.x, 0, b.z - a.z)), gap = flatDist(lane, walk) }, d
+                cands[#cands + 1] = { d = d, walk = walk, kerb = lerp(lane, walk, cfg.respawnCarKerb),
+                                      fwd = normalize(v(b.x - a.x, 0, b.z - a.z)), gap = flatDist(lane, walk) }
               end
             end
           end
@@ -2205,33 +2229,43 @@ local function sidewalkSpot(anchor, avoid, minDist)
       end
     end
   end
-  return best
+  table.sort(cands, function(x, y) return x.d < y.d end)
+  local rejected = 0
+  for k = 1, math.min(#cands, cfg.respawnProbeTries or 60) do
+    local c = cands[k]
+    if world.onTopSurface(c.walk) and world.onTopSurface(c.kerb) then
+      c.rejected = rejected
+      if rejected > 0 then log("respawn spot: skipped %d pavement(s) not on the top surface", rejected) end
+      return c
+    end
+    rejected = rejected + 1
+  end
+  if rejected > 0 then log("respawn spot: none of %d pavement(s) is on the top surface", rejected) end
+  return nil
 end
 
--- Ground height under `p` (nil if none within reach).
-local function groundAt(p)
-  local hit = PHYS:Collide(p + v(0, 4, 0), p - v(0, 20, 0))
-  return hit and hit.Point.y or nil
-end
-
--- Where to respawn after `kind` ("wasted" / "busted") at `here`.
+-- Where to respawn after `kind` ("wasted" / "busted") at `here`. Busted:
+-- at least respawnBustAway from `here`, i.e. from the cops that arrested
+-- you (sf: busted next to a police anchor put you back among them).
 local function pickRespawnSpot(kind, here)
   local spots = cfg.respawnSpots[cityName()]
   local list = spots and spots[kind == "busted" and "police" or "hospital"]
-  local anchor, name = nil, nil
+  local away = kind == "busted" and (cfg.respawnBustAway or 0) or 0
+  local anchors = {}
   for _, s in ipairs(list or {}) do
-    local p = v(s[1], here.y, s[2])
-    if anchor == nil or flatDist(p, here) < flatDist(anchor, here) then anchor, name = p, s[3] end
+    anchors[#anchors + 1] = { p = v(s[1], here.y, s[2]), name = s[3] }
   end
-  local spot
-  if anchor then spot = sidewalkSpot(anchor) end
-  if spot == nil then
-    -- no table for this city: the nearest pavement a safe way off
-    spot = sidewalkSpot(here, here, cfg.respawnFallbackDistance)
-    name = nil
+  table.sort(anchors, function(a, b) return flatDist(a.p, here) < flatDist(b.p, here) end)
+  for _, a in ipairs(anchors) do
+    -- (the spot is the pavement nearest the anchor, but not near `here`)
+    local spot = sidewalkSpot(a.p, away > 0 and here or nil, away)
+    if spot and flatDist(spot.walk, a.p) < cfg.respawnAnchorReach then
+      spot.name = a.name
+      return spot
+    end
   end
-  if spot then spot.name = name end
-  return spot
+  -- no table for this city: the nearest pavement a safe way off
+  return sidewalkSpot(here, here, math.max(cfg.respawnFallbackDistance, away))
 end
 
 local function placeCar(pos, fwd)
@@ -2262,7 +2296,7 @@ local function updateStolenPlacement(dt)
     log("stolen police car thrown %.0f m off its spot; no kerb found to put it on", flatDist(p, placed.pos))
     return
   end
-  local kerb = v(spot.kerb.x, (groundAt(spot.kerb) or spot.kerb.y) + 0.6, spot.kerb.z)
+  local kerb = v(spot.kerb.x, (world.groundAt(spot.kerb) or spot.kerb.y) + 0.6, spot.kerb.z)
   -- facing along the road, the way nearer the cop car's own facing
   local fwd = spot.fwd
   if dot(fwd, placed.fwd) < 0 then fwd = fwd * -1.0 end
@@ -2288,11 +2322,25 @@ local function doRespawn(kind)
   local kerb = spot.kerb
   -- stand a little way along the pavement from the car, not against its door
   local walk = spot.walk + spot.fwd * cfg.respawnPedAhead
-  walk = v(walk.x, groundAt(walk) or walk.y, walk.z)
-  kerb = v(kerb.x, (groundAt(kerb) or kerb.y) + 0.6, kerb.z)
+  walk = v(walk.x, world.groundAt(walk) or walk.y, walk.z)
+  kerb = v(kerb.x, (world.groundAt(kerb) or kerb.y) + 0.6, kerb.z)
 
   if wanted > 0 then clearWanted(kind == "busted" and "BUSTED!" or "WASTED") end
   if cfg.copStealRestoreOnRespawn then restoreStolenCops() end
+  -- cops within respawnCopClear of the spot go back to their posts
+  -- (aiPoliceOfficer:Reset: its spawn, on duty, room right): the ones that
+  -- just arrested you mustn't be standing there (bust_away)
+  local clearR, sent, left = cfg.respawnCopClear or 0, 0, 0
+  if clearR > 0 then
+    forEachCop(function(i, cop)
+      if cop.Car:GetICS():GetPosition():Dist(walk) < clearR then
+        if pcall(function() cop:Reset() end) then sent = sent + 1 end
+        if cop.Car:GetICS():GetPosition():Dist(walk) < clearR then left = left + 1 end
+      end
+    end)
+    if sent > 0 then log("respawn: %d cop(s) within %.0f m sent back to their posts (%d posted that close)", sent, clearR, left) end
+  end
+  wantedStats.respawnCops = { reset = sent, left = left }
 
   -- the car you were in is gone; your own car is parked at the kerb
   siren.off("respawn")
@@ -2437,6 +2485,12 @@ local function onUpdate()
         checkCarHits()
       end
     end
+    -- deep water: drowned (world.lua)
+    if world.updateWater(dt, pedPos, air ~= nil or respawn ~= nil) then
+      health, wasted, action = 0, true, nil
+      respawn = { kind = "wasted", t = 0 }
+      hudMessage("WASTED", 3.0)
+    end
     if not cameraOverride then updateCamera() end
   end
   -- pedestrians dive out of the way of a sprinting player, and of cops
@@ -2493,6 +2547,8 @@ local function onStateBegin()
   siren.reset()
   jack = nil
   copStolen, lastEnterChoice, copPlaced = {}, nil, nil
+  world.init(cfg, log)
+  world.reset()
 end
 
 -- Take the cars left behind out of the level's rooms before it is torn down,
@@ -2591,6 +2647,11 @@ M.api = {
   setHeading = function(h) heading = h end,
   -- tests: where a respawn of `kind` from `here` would go (no side effects)
   respawnSpotFor = function(kind, here) return pickRespawnSpot(kind, here) end,
+  -- tests: cops sent back at the last respawn { reset, left }; deep water { room, level, depth, inFor, drowned }
+  respawnStats = function() return wantedStats.respawnCops or { reset = 0, left = 0 } end,
+  waterStats = function() return world.waterStats() end,
+  -- tests: is this spot on the city's top surface (respawn spot rule)?
+  onTopSurface = function(p) return world.onTopSurface(p) end,
   -- tests: E presses seen { presses, handled, ignored = { [why] = n } }
   inputStats = function() return eStats end,
   -- tests: the matrix the on-foot camera orbits, and the camera's own

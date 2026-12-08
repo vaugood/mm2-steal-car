@@ -25,6 +25,10 @@ return {
   enterOwnBonus = 1.0,    -- m; your own car and the cars you left count as this much nearer
   enterFacingPenalty = 0.6, -- m added for a car straight behind you (less the more you face it)
   enterMovingPenalty = 0.5, -- m added for a car that's still rolling (over 0.3 m/s)
+  enterMaxHeight = 3.0,   -- m between your feet and a car's centre, up or down; reach is
+                          -- flat, so without this E took cars on the street above a Tube platform
+  footRawPedals = true,   -- on foot read the pedals unswapped (a car left in reverse swaps
+                          -- them: UP walked backwards); false = the old reading (tests)
 
   -- carjacking traffic cars (main.lua "carjack", carjack.lua): only a
   -- stopped or crawling car can be taken; its driver gets out at the door,
@@ -116,6 +120,12 @@ return {
   -- diving and getting hit by cars
   diveDistance = 4.4,     -- m sideways; the dive animations cover about this
   maxHealth = 100,
+  -- deep water (rooms the level flags HasWater): the game resets a car that
+  -- sinks below the water level; on foot you drown (WASTED, normal respawn)
+  drown = true,
+  drownDepth = 0.0,       -- m of water over your feet (sf bay: water level -1.9, sea bed -2.0;
+                          -- the game resets a car whose origin is under the level)
+  drownTime = 1.0,        -- s in deep water before you drown
   hitMinSpeed = 3.0,      -- m/s; slower cars just nudge past
   hitPedRadius = 0.4,     -- m; added to the car's own size
   hitDamagePerMps = 4.0,  -- health lost per m/s of the car's speed
@@ -288,6 +298,19 @@ return {
   respawnMaxKerbGap = 15.0, -- m; lane-to-sidewalk gaps above this are bad map data (seen: 100 m)
   respawnJunctionClear = 20.0, -- m; keep this far from the junctions at a road's ends
   respawnFallbackDistance = 80, -- m; cities without spots: nearest pavement this far off
+  -- a respawn spot must be out in the open on the city's top surface: London's
+  -- AI map has pavements on Tube platforms and in the void under the streets
+  -- (y -13). Checked with short downward probes from this high above the
+  -- pavement (never one long probe: see docs/lua-api-notes.md, "Ped ground snap")
+  respawnOpenAbove = 40.0, -- m of nothing solid above the pavement and the kerb
+  respawnProbeStep = 20.0, -- m per probe of that check
+  respawnGroundGap = 1.5, -- m; the ground under the spot must be this close to the sidewalk line
+  respawnProbeTries = 60, -- nearest candidate spots checked with probes (the rest are farther)
+  -- busted: away from the cops that arrested you
+  respawnBustAway = 150.0, -- m; a busted respawn is at least this far from where you were busted
+  respawnCopClear = 50.0, -- m; cops this close to the spot are sent back to their posts (Reset)
+  respawnAnchorReach = 60.0, -- m; an anchor with no pavement this close that is respawnBustAway
+                          -- from the bust is skipped for the next one
   -- per city (level name): anchors {x, z, label}; the nearest one of the
   -- right kind is used, snapped to the closest sidewalk. Picked from the
   -- AI map's intersections, not from real buildings.

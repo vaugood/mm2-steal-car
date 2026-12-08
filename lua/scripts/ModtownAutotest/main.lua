@@ -2021,6 +2021,10 @@ require("scripts/ModtownAutotest/copsteal").register(scenarios, T, {
 require("scripts/ModtownAutotest/crimes").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, aimFreecam = aimFreecam, modCfg = modCfg,
 })
+-- respawn fixes (respawnfix.lua): bust_reverse, respawn_level, enter_level, bust_away, drown
+require("scripts/ModtownAutotest/respawnfix").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, aimFreecam = aimFreecam, modCfg = modCfg,
+})
 -- a real chase at 4-5 stars, driven with real keys (chase.lua): stars_run
 require("scripts/ModtownAutotest/chase").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, aimFreecam = aimFreecam, modCfg = modCfg,
@@ -2292,6 +2296,23 @@ local function playState()
   local clist = {}
   for k = 1, math.min(3, #cops) do clist[k] = cops[k].s end
   add("police: %s", #clist > 0 and table.concat(clist, "; ") or "none within 300 m")
+  -- play tests: wanted rules and nearest chasing cop at any range
+  local wi = api.wantedInfo and api.wantedInfo() or {}
+  local nc, nAll, nChasing = 1e9, 1e9, 0
+  for i = 0, AIMAP.NumPolice - 1 do
+    local cop = AIMAP:Police(i)
+    if cop and cop.Car then
+      local d = cop.Car.Instance:GetMatrix():GetRow(3):Dist(here)
+      if d < nAll then nAll = d end
+      if cop.InPursuit then nChasing = nChasing + 1; if d < nc then nc = d end end
+    end
+  end
+  add("WANTEDINFO stars %s heat %.0f calm %.1f/%.1f escDist %.0f nearestChasing %.0f (%d chasing) nearestAny %.0f bustTime %.2f ram %s hud '%s'",
+      tostring(wi.stars), wi.heat or -1, wi.calmFor or -1, wi.escapeTime or -1, wi.escapeDistance or -1, nc, nChasing, nAll,
+      wi.bustTime or -1, tostring(wi.ram), tostring(wi.hud))
+  local car = Player.Car.Instance:GetMatrix()
+  add("carUp %.2f carY %.1f", car:GetRow(1).y, car:GetRow(3).y)
+  log("PLAYINFO %s | %s", lines[#lines-1], lines[#lines])
   return lines
 end
 
