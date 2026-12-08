@@ -185,6 +185,18 @@ Limits found in the C++ source:
   `GetCamPan()`. Reusing these for on-foot movement respects the player's
   existing bindings (throttle = forward, brake = back, steering = turn,
   handbrake could be sprint or jump).
+- **`GetThrottle`/`GetBrakes` swap while the auto-reverse has the pedals
+  swapped** (disassembly: `GetThrottle` 0x52D950 = `[this+0x1D4] ?
+  GetBrakesVal : GetThrottleVal`, `GetBrakes` the other way round). The
+  flag is set by `mmGame::UpdateSteeringBrakes` (0x414A00) when the car
+  shifts into reverse and only cleared there, which runs only while the
+  car is driven: a car parked (`SetDrivable(false, 3)`) or rebuilt
+  (`ReInit`) while reversing leaves it set, so on foot UP read as brake
+  (`bust_reverse`). `GetThrottleVal()` (0x52D970) is the raw throttle;
+  the hook binds `GetBrakesVal` to 0x52DA0 (a typo for 0x52DA00): don't
+  call it. The mod reads `GetThrottleVal` on foot and, when it differs
+  from `GetThrottle`, takes `GetThrottle` as the brake (`footPedals`).
+  The flag itself isn't writable from Lua.
 - New controls (enter/exit car) would use `ioKeyboard` with a configurable
   `DIK_*` key.
 - **`ioKeyboard` is a once-a-frame snapshot, and short presses can vanish
@@ -475,6 +487,25 @@ Limits found in the C++ source:
   the upright drop stays gentle. `ped:SetPosition` across the map works
   (the ped follows the level rooms itself), but not with the hook's ground
   snap on in a few places: see "Ped ground snap".
+- **Respawn spots must be checked against the city's surface.** London's
+  AI map has sidewalk lines on Tube platforms and in tunnels 13 m under
+  the streets (bust at (-278, 292): spot (-280.7, -13.2, 208.4)); the old
+  nearest-pavement pick put the ped and the car down there. The mod now
+  takes a candidate only with ground within 1.5 m of its AI-map height
+  (4 m up / 20 m down probe) and no hit in 40 m above it (two 20 m
+  probes), for the pavement and the kerb (`world.onTopSurface`,
+  `respawn_level`).
+- **Water** (`Level:FindRoomId(pos, hint)`, `Level:GetRoomInfo(room).Flags`,
+  bit 4 = HasWater, 2 = Subterranean; `Level:GetWaterLevel(room)`): the
+  sf bay at the pier (-680, -792) is room 397, water level -1.9, with a
+  flat collision floor at -2.0 that a ped stands on (the rooms between the
+  pier and it, 176 and 233, aren't flagged). The game resets a car whose
+  origin is below the level of a water room (`EscapeDeepWater`, hook
+  `mmSingleRoamHandler`); the mod drowns the on-foot player the same way
+  (`drown`).
+- **`aiPoliceOfficer:Reset()` near the respawn**: cops within 50 m of a
+  busted respawn spot are reset to their posts (`bust_away to=near`: one
+  cop 20 m off went back, nearest then 147 m).
 - **`Level.Name` is the level actually loaded** (`sf` in a run where
   `MMSTATE.CityName` said `london`); use it, not CityName, to pick
   per-city data.
