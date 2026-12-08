@@ -1027,6 +1027,32 @@ needed):
 - A speed check from Lua: `cop.Car:GetICS().Velocity` (m/s);
   `cop.Car.CarSim.Size` is the body box (full sizes) for "within reach".
 
+### Car chases and escapes (escape-tuning branch)
+
+- **A speed cap tied to your speed fixes the gap.** `SetSpeedCap(your
+  speed + margin)` every frame: the chasing AI drives at the cap whenever
+  the road lets it, and slows when you slow, so while you keep driving the
+  gap only changes by the margin (times seconds). With +6/+8 m/s within
+  60 m the nearest cop sat 4-10 m behind a car doing 25-28 m/s
+  (`stars_run` 5 stars, CHASE lines); with 0 beyond 60 m it never fell
+  back. Cops catch up only while the speed-relative cap is off: your car
+  slow or not driven (braking curve / ram cap) and the moments after a
+  crash.
+- **"Not pressing throttle or reverse" isn't sitting still at speed.**
+  The old bust rule counted a car coasting at 19-20 m/s with no key held as
+  still, so the bust timer ran with a cop alongside (`stars_run`, the
+  autopilot lets go of UP between corners). Now a car at `bustCoastSpeed`
+  (12 m/s)+ is never still.
+- **A car-chasing cop can be sent to a point too.** With `carSight` the
+  cops that can't see your car get `SetChaseTarget(last known position /
+  search point)` every frame (copsight.lua, as on foot) and drive there
+  (`unseenTargeted` in `copSteerStats`); once one sees you again the target
+  is no longer set and lapses after a few frames, and the game's own
+  chase follows the car again. In sf a car below a crest is "unseen" from a
+  cop 30 m away on the other side (the sight line ends in the road), as
+  noted above for peds; the HUD said "The cops are searching" there in a
+  play session.
+
 ## Open questions to test in game
 
 1. ~~Can `mmPlayer:ReInit` swap cars mid-game?~~ Yes, with the audio fix,

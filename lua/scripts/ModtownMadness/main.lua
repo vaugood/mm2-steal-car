@@ -725,7 +725,6 @@ end
 local wanted = 0
 local calmFor = 0          -- s with no chasing cop near
 local bustedFor = 0        -- s with a cop on top of us while stopped
-local bustRateNow = 1.0    -- the rate the bust timer runs at this frame (tests)
 local chaseTime = 0        -- s at the current star
 local recruitIn = 0        -- s until we look for more cops
 local copsCooling = {}     -- cop index -> s left ignoring the player
@@ -1531,7 +1530,7 @@ local function updateWanted(dt)
     local inp = readInput()
     if (inp.throttle or 0) >= 0.1 or (inp.brake or 0) >= 0.1 then bustRate = cfg.bustStruggleRate or 1.0 end
   end
-  bustRateNow = bustRate
+  wantedStats.bustRate = bustRate
   if nearest < bustD and stopped then
     bustedFor = bustedFor + dt * bustRate
     if bustedFor >= cfg.bustTime * starScale(cfg.bustTimeScale) then
@@ -2625,7 +2624,7 @@ M.api = {
              escapeDistance = cfg.escapeDistance * starScale(cfg.escapeDistanceScale or cfg.escapeScale),
              sightLoseTime = cfg.sightLoseTime * starScale(cfg.escapeScale),
              bustTime = cfg.bustTime * starScale(cfg.bustTimeScale), calmFor = calmFor, backupOf = copBackupOf,
-             bustedFor = bustedFor, bustRate = bustRateNow, lostBy = wantedStats.lostBy,
+             bustedFor = bustedFor, bustRate = wantedStats.bustRate or 1.0, lostBy = wantedStats.lostBy,
              carSightLoseTime = (cfg.carSightLoseTime or 0) * starScale(cfg.escapeScale),
              sight = copsight.isActive() and copsight.status() or "off" }
   end,
