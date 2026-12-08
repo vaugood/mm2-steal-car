@@ -32,6 +32,7 @@ local peddodge = require("scripts/ModtownMadness/peddodge")
 local copsight = require("scripts/ModtownMadness/copsight")
 local copblock = require("scripts/ModtownMadness/copblock")
 local carjack = require("scripts/ModtownMadness/carjack")
+local siren = require("scripts/ModtownMadness/siren")
 
 -------------------------------------------------------------------------------
 -- state
@@ -144,26 +145,28 @@ end
 --   * otherwise make its own edge from GetKey, sampled every frame whatever
 --     state we're in (respawning, in the air, knocked down), so a held key
 --     never repeats and a press isn't lost to a frame the mod skipped.
-local KEYS = { "enterExitKey", "jumpKey", "diveKey" }
+local KEYS = { "enterExitKey", "jumpKey", "diveKey", "sirenKey" }
 local keyHeld, keyCount, keyPress = {}, {}, {}
 local pressCount = nil      -- ioKeyboard.GetKeyPressCount if the hook has it
 local function sampleKeys()
   for _, name in ipairs(KEYS) do
     local k = cfg[name]
-    local down = ioKeyboard.GetKey(k)
-    local pressed = down and not keyHeld[k]
-    if pressCount then
-      local ok, n = pcall(pressCount, k)
-      if ok and type(n) == "number" then
-        pressed = keyCount[k] ~= nil and n ~= keyCount[k]
-        keyCount[k] = n
+    if k ~= nil then  -- (a key set to nil in config.lua: off)
+      local down = ioKeyboard.GetKey(k)
+      local pressed = down and not keyHeld[k]
+      if pressCount then
+        local ok, n = pcall(pressCount, k)
+        if ok and type(n) == "number" then
+          pressed = keyCount[k] ~= nil and n ~= keyCount[k]
+          keyCount[k] = n
+        end
       end
+      keyPress[k] = pressed and keyHeld[k] ~= nil  -- nothing on the first frame
+      keyHeld[k] = down
     end
-    keyPress[k] = pressed and keyHeld[k] ~= nil  -- nothing on the first frame
-    keyHeld[k] = down
   end
 end
-local function keyPressed(name) return keyPress[cfg[name]] == true end
+local function keyPressed(name) return cfg[name] ~= nil and keyPress[cfg[name]] == true end
 
 -------------------------------------------------------------------------------
 -- car parking
@@ -1505,6 +1508,7 @@ local function exitCar()
   local carFwd = mtx:GetRow(2) * -1.0 -- cars face -Z
   local spot = mtx:GetRow(3) - mtx:GetRow(0) * cfg.exitSideOffset
 
+  if cfg.sirenOffOnExit then siren.off("got out", "offOnExit") end
   if ped == nil or cfg.newPedEachExit then pickPed() end
   ped:SetMatrix(mtx)
   placePed(spot, headingFromVector(carFwd))
@@ -1717,15 +1721,39 @@ local function updateParkedCars(here)
   end
 end
 
+-- Puts the player car, just rebuilt by Player:ReInit, at `mtx`. ReInit
+-- leaves the car near the origin, and the physics collides a car with the
+-- city along the way it moved since its last physics update: ICS:SetMatrix
+-- alone moves only the current matrix, so on the next frame the car "moved"
+-- from where ReInit left it to `mtx`, and every city wall it passed on the
+-- way pushed it out through the wall's face (walls are one-sided). On an
+-- open road that's nothing or a few metres; next to a building it threw a
+-- stolen police car 35-50 m off its spot, out the far side of the building
+-- (London cop #19, sf cop #1: copsteal_stopped to=probe). vehCar:Reset at
+-- the spot puts the physics there for good (what a stand-in does), then the
+-- exact matrix. (switchResetPhysics = false: the old way, for comparison.)
+local function placeRebuiltCar(mtx)
+  if cfg.switchResetPhysics then
+    local sim = Player.Car.CarSim
+    local r = sim.ResetPosition
+    local keep = Vector3(r.x, r.y, r.z)
+    sim.ResetPosition = mtx:GetRow(3)
+    Player.Car:Reset()
+    sim.ResetPosition = keep
+  end
+  Player.Car:GetICS():SetMatrix(mtx)
+end
+
 -- Rebuilds the player car as `basename` at `mtx` in paint `variant`, and
 -- leaves the car it was parked where it stood.
 local function switchPlayerCar(basename, variant, mtx)
   local oldName = currentBasename()
   local oldVariant = Player.Car.Instance.Variant
   local oldMtx = copyMatrix(Player.Car:GetICS():GetMatrix())
+  siren.off("car switched", "offOnSwitch")  -- (ReInit frees the old car's audio)
   unregisterCarAudio()
   Player:ReInit(basename)
-  Player.Car:GetICS():SetMatrix(mtx)  -- ReInit puts the car near the origin
+  placeRebuiltCar(mtx)
   pcall(function() Player.Car.Instance:SetVariant(variant) end)  -- keep its paint
   playerBasename = basename
   leaveParkedCar(oldName, oldVariant, oldMtx)
@@ -2267,6 +2295,7 @@ local function doRespawn(kind)
   if cfg.copStealRestoreOnRespawn then restoreStolenCops() end
 
   -- the car you were in is gone; your own car is parked at the kerb
+  siren.off("respawn")
   unregisterCarAudio()
   Player:ReInit(homeCar)
   playerBasename = homeCar  -- the parked-car code must know the model
@@ -2376,6 +2405,10 @@ local function onUpdate()
     end
   end
 
+  -- the siren of a police car you drive (siren.lua)
+  if not onFoot and keyPressed("sirenKey") then siren.toggle("siren key") end
+  siren.update(onFoot)
+
   updateStolenPlacement(dt)
   updateCrimeWatch(dt)
   updateWanted(dt)
@@ -2456,6 +2489,8 @@ local function onStateBegin()
   copblock.reset()
   carjack.init(cfg, log)
   carjack.reset()
+  siren.init(cfg, log)
+  siren.reset()
   jack = nil
   copStolen, lastEnterChoice, copPlaced = {}, nil, nil
 end
@@ -2494,6 +2529,8 @@ M.api = {
   -- rehidden, restored, last, lastRefused, lastAbort }; the stolen cops
   -- { [index] = { hidden, basename, recancelled, ... } }; where one's car is kept
   copStealStats = function() return copStealStats end,
+  -- the siren module (tests: state(), stats(), capped(), toggle(), set())
+  siren = siren,
   stolenCops = function() return copStolen end,
   copHideSpot = function(i) return copHideSpot(i) end,
   -- tests: what the last E on foot chose from ({ target, cands = { kind, index, dist, score }, refused })

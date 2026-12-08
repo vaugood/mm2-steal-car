@@ -101,6 +101,39 @@ local function approach(cop)
   return nil
 end
 
+-- the AI-map intersection nearest p: (dist, center, index); `valid`: only the
+-- ones the hook's resets use (with paths, none of them freeway or alley)
+local function nearestIntersection(p, valid)
+  local best, bc, bi = math.huge, nil, nil
+  for i = 0, AIMAP.NumIntersections - 1 do
+    local is = AIMAP:Intersection(i)
+    local ok = is and is.NumPaths > 0
+    if ok and valid then
+      for k = 0, is.NumPaths - 1 do
+        local path = is:GetPath(k)
+        local fl = path and path.Flags or 0
+        if fl & 6 ~= 0 then ok = false end
+      end
+    end
+    if ok then
+      local c = is.Center
+      local d = flat(c, p)
+      if d < best then best, bc, bi = d, c, i end
+    end
+  end
+  return best, bc, bi
+end
+
+-- one line on the player car: ICS, instance, reset position, room, velocity
+local function carDiag()
+  local car = Player.Car
+  local ics = car:GetICS():GetPosition()
+  local okI, ip = pcall(function() return car.Instance:GetPosition() end)
+  local okR, rp = pcall(function() return car.CarSim.ResetPosition end)
+  return string.format("ICS %s inst %s reset %s room %s vel %s", T.vecStr(ics), okI and T.vecStr(ip) or "?",
+                       okR and T.vecStr(rp) or "?", tostring(car.Instance.CurrentRoom), T.vecStr(car:GetICS().Velocity))
+end
+
 local function copLine(T, label, i)
   local cop = AIMAP:Police(i)
   if not cop then return end
@@ -153,19 +186,202 @@ local function stolenVerdict(T, st, i, label)
   return ok
 end
 
+local function copyMatrix(m)
+  return Matrix34(m.m00, m.m01, m.m02, m.m10, m.m11, m.m12, m.m20, m.m21, m.m22, m.m30, m.m31, m.m32)
+end
+
+-- every hit along a segment (each probe restarts just past the last hit)
+local function allHits(a, b, max)
+  local out, from = {}, a
+  local dir = b - a
+  local len = dir:Mag()
+  if len < 1e-3 then return out end
+  dir = dir * (1 / len)
+  for _ = 1, max or 6 do
+    local h = PHYS:Collide(from, b)
+    if not h then break end
+    local n = h.Normal
+    out[#out + 1] = string.format("%.2f m n(%.2f,%.2f,%.2f) pen %.2f", (h.Point - a):Mag(), n.x, n.y, n.z, h.Penetration or -1)
+    from = h.Point + dir * 0.05
+    if (from - a):Mag() >= len then break end
+  end
+  return out
+end
+
+-- copsteal_stopped to=probe: where is the stolen car thrown, and why? The
+-- mod's eject-to-kerb is off. After the takeover: probes around the spot,
+-- then the car is put back on the spot (and variants) and traced.
+local function probeSpot(cs, since)
+  local spot, m = cs.carAtTap, cs.copMtx
+  local p = cs.probe or { step = 0 }
+  cs.probe = p
+  local function place(label, mtx)
+    Player.Car:GetICS():SetMatrix(mtx)
+    Player.Car:GetICS().Velocity = v(0, 0, 0)
+    Player.Car:GetICS().AngVelocity = v(0, 0, 0)
+    p.label, p.frames, p.from = label, 0, mtx:GetRow(3)
+    T.log("PROBE place '%s' at %s: %s", label, T.vecStr(mtx:GetRow(3)), carDiag())
+  end
+  if p.label and p.frames < 4 then
+    p.frames = p.frames + 1
+    local c = T.carPos()
+    T.log("PROBE '%s' frame %d: moved %.2f m (%s) | %s", p.label, p.frames, flat(c, p.from), T.vecStr(c - p.from), carDiag())
+    return
+  end
+  local function shifted(dx, dy, dz)
+    local n = copyMatrix(m)
+    n.m30, n.m31, n.m32 = m.m30 + dx, m.m31 + dy, m.m32 + dz
+    return n
+  end
+  if p.step == 0 and since > 1.0 then
+    p.step = 1
+    T.log("PROBE after 1 s the car is at %s, %.1f m from the spot (%s)", T.vecStr(T.carPos()), flat(T.carPos(), spot), carDiag())
+    local g = ground(spot)
+    T.log("PROBE spot %s, ground under it %s; down from +4 m: %s", T.vecStr(spot), tostring(g),
+          table.concat(allHits(spot + v(0, 4, 0), spot - v(0, 4, 0)), "; "))
+    local thrown = cs.thrownTo or T.carPos()
+    local dir = v(thrown.x - spot.x, 0, thrown.z - spot.z)
+    for _, h in ipairs({ 0.3, 0.6, 1.0, 1.5 }) do
+      local y = (g or spot.y) + h
+      local a = v(spot.x, y, spot.z)
+      T.log("PROBE towards the throw (%.1f m) at +%.1f m: %s", dir:Mag(), h, table.concat(allHits(a, a + dir * 1.1), "; "))
+    end
+    for k = 0, 7 do
+      local ang = k * math.pi / 4
+      local a = v(spot.x, (g or spot.y) + 0.6, spot.z)
+      local b = a + v(math.sin(ang), 0, math.cos(ang)) * 30
+      T.log("PROBE dir %d deg at +0.6 m: %s", k * 45, table.concat(allHits(a, b), "; "))
+    end
+  elseif p.step == 1 then
+    p.step = 2; place("back on the spot", copyMatrix(m))
+  elseif p.step == 2 then
+    p.step = 3; place("spot +2 m up", shifted(0, 2, 0))
+  elseif p.step == 3 and since > 2.5 then
+    p.step = 4; place("spot +3 m x", shifted(3, 0.3, 0))
+  elseif p.step == 4 and since > 3.0 then
+    p.step = 5; place("spot -3 m x", shifted(-3, 0.3, 0))
+  elseif p.step == 5 and since > 3.5 then
+    p.step = 6; place("spot +3 m z", shifted(0, 0.3, 3))
+  elseif p.step == 6 and since > 4.0 then
+    p.step = 7; place("spot -3 m z", shifted(0, 0.3, -3))
+  elseif p.step == 7 and since > 4.5 then
+    p.step = 8; place("spot +10 m z", shifted(0, 0.3, 10))
+  elseif p.step == 8 and since > 5.0 then
+    p.step = 9; place("spot -10 m z", shifted(0, 0.3, -10))
+  elseif p.step == 9 and since > 5.5 then
+    p.step = 10; place("spot +10 m x", shifted(10, 0.3, 0))
+  elseif p.step == 10 and since > 6.0 then
+    p.step = 11; place("spot -10 m x", shifted(-10, 0.3, 0))
+  elseif p.step == 11 and since > 6.5 then
+    T.log("RESULT probe done")
+    T.quit()
+  end
+end
+
+-- copsteal_siren [to=nokey|horn] (copsteal_stopped with to=siren...): in the
+-- stolen police car, real G (sirenKey) turns the light bar and siren on,
+-- G again off; on again, then E (get out) switches it off. to=horn presses
+-- the game's own horn key (H) instead (stock MM2 toggles the siren of a
+-- police car with it: measured, no verdict). to=nokey (sirenKey nil) is the
+-- control: must FAIL. Shots cs_siren_before, cs_siren_on (from the side),
+-- cs_siren_on_chase, cs_siren_off, cs_siren_exit.
+local function sirenTest(cs, since)
+  local a = api()
+  local sr = a.siren
+  local st = cs.siren or { step = 0 }
+  cs.siren = st
+  local key = cs.to == "siren_horn" and "H" or "G"
+  local function state(label)
+    local s = sr.state()
+    T.log("SIREN %s: car '%s' light bar %s (%d lights), active %s, audio %s (police audio %s), sound told %s, toggles %d, refused %d, traffic slowed %d",
+          label, lower(Player.Car.CarDamage.Name), tostring(s.hasLights), s.lights, tostring(s.active), s.audio,
+          tostring(s.policeAudio), tostring(s.sound), s.toggles, s.refused, s.capped)
+    return s
+  end
+  local function sideCam()
+    local m = Player.Car:GetICS():GetMatrix()
+    local c, r = m:GetRow(3), m:GetRow(0)
+    H.aimFreecam(c + v(r.x, 0, r.z) * 7 + v(0, 2.5, 0), c + v(0, 1.0, 0))
+  end
+  if st.step == 0 and since > 1.0 then
+    st.step = 1
+    if cs.to == "siren_nokey" then cfg().sirenKey = nil end
+    st.before = state("before")
+    T.log("SHOT cs_siren_before")
+  elseif st.step == 1 and since > 1.6 then
+    st.step = 2
+    T.log("KEYS tap %s", key)
+    st.tapAt = since
+  elseif st.step == 2 and since > st.tapAt + 0.8 then
+    st.step = 3
+    st.on = state("after the first " .. key)
+    sideCam()
+  elseif st.step == 3 and since > st.tapAt + 1.3 then
+    st.step = 4
+    T.log("SHOT cs_siren_on")
+  elseif st.step == 4 and since > st.tapAt + 1.9 then
+    st.step = 5
+    Player.CamView:SetCam(Player.NearCam)
+  elseif st.step == 5 and since > st.tapAt + 2.5 then
+    st.step = 6
+    T.log("SHOT cs_siren_on_chase")
+    local ok = st.on.active and (cs.to == "siren_horn" or st.on.sound)
+    T.log("RESULT %ssiren on with %s: light bar active %s, siren sound started %s (audio %s)", (ok or cs.to == "siren_horn") and "" or "FAIL ",
+          key, tostring(st.on.active), tostring(st.on.sound), st.on.audio)
+    if cs.to == "siren_horn" then T.log("RESULT horn key in a police car %s the siren (stock MM2)", st.on.active and "toggles" or "doesn't toggle") end
+    T.log("KEYS tap %s", key)
+    st.tap2 = since
+  elseif st.step == 6 and since > st.tap2 + 0.8 then
+    st.step = 7
+    local s = state("after the second " .. key)
+    T.log("SHOT cs_siren_off")
+    if cs.to ~= "siren_horn" then
+      T.log("RESULT %ssiren off with %s again: active %s", (not s.active and st.on.active) and "" or "FAIL ", key, tostring(s.active))
+    end
+    if cs.to == "siren_horn" then T.quit(); return end
+    T.log("KEYS tap %s", key)
+    st.tap3 = since
+  elseif st.step == 7 and since > st.tap3 + 0.8 then
+    st.step = 8
+    st.on2 = state("on again")
+    T.log("KEYS tap E")
+    st.exitAt = since
+  elseif st.step == 8 and since > st.exitAt + 1.0 then
+    st.step = 9
+    local s = state("after getting out (the parked police car)")
+    T.log("SHOT cs_siren_exit")
+    local ok = a.isOnFoot() and st.on2.active and not s.active and sr.stats().offOnExit >= 1
+    T.log("RESULT %ssiren off when you get out: on foot %s, was on %s, now %s, switched off on exit %d", ok and "" or "FAIL ",
+          tostring(a.isOnFoot()), tostring(st.on2.active), tostring(s.active), sr.stats().offOnExit)
+  elseif st.step == 9 and since > st.exitAt + 2.0 then
+    T.quit()
+  end
+end
+
 -------------------------------------------------------------------------------
 -- copsteal_stopped
 -------------------------------------------------------------------------------
 local cs = nil
 
-local function csStopped()
+local function csStopped(mode)
   return {
+    node = true,  -- T.nodeTick: the car right after the mod's takeover, before physics
     { at = 30, run = function(T)
         H.placeOnOpenRoad(T)
-        cs = { phase = "exit", t = os.clock(), to = to() }
+        cs = { phase = "exit", t = os.clock(), to = mode and (to() ~= "" and mode .. "_" .. to() or mode) or to() }
+        T.nodeTick = function(T)
+          if not cs or not cs.tapAt or (cs.nodeLogged or 0) >= 2 then return end
+          local done = api().copStealStats().done
+          if done > (cs.done0 or 0) then
+            cs.nodeLogged = (cs.nodeLogged or 0) + 1
+            T.log("NODE %d (after the mod's update%s): %s", cs.nodeLogged, cs.nodeLogged == 1 and ", the takeover frame" or "", carDiag())
+          end
+        end
         local c = cfg()
         if cs.to == "off" then c.copSteal = false end
         if cs.to == "flee" then c.copStealOfficer = "flee" end
+        if cs.to:find("noreset") then c.switchResetPhysics = false end
+        cs.wantCop = tonumber(cs.to:match("cop(%d+)"))  -- to=cop<n>: steal that cop's car only
         T.log("copsteal_stopped (to=%s): copSteal %s, max speed %.1f m/s, pause %.1f s, officer %s, crime heat %s, police %d",
               cs.to, tostring(c.copSteal), c.copStealMaxSpeed, c.copStealPause, tostring(c.copStealOfficer),
               tostring(c.crimes.cop_car_steal and c.crimes.cop_car_steal.heat), AIMAP.NumPolice)
@@ -186,7 +402,7 @@ local function csStopped()
           for i = 0, AIMAP.NumPolice - 1 do
             local cop = AIMAP:Police(i)
             if cop and cop.Car and not cop.IsDamagedOut and not cop.InPursuit and T.carSpeed(cop.Car) < 0.3
-               and not (cs.bad and cs.bad[i]) then
+               and not (cs.bad and cs.bad[i]) and (cs.wantCop == nil or cs.wantCop == i) then
               local ap = approach(cop)
               if ap then
                 local d = copPos(cop):Dist(a.getPosition())
@@ -225,8 +441,11 @@ local function csStopped()
         elseif cs.phase == "tap_wait" and dt > 0.35 then
           local d = body(a.getPosition(), cs.cop.Car)
           cs.started0 = a.copStealStats().started
+          cs.done0 = a.copStealStats().done
           cs.eject0 = a.copStealStats().ejected or 0
           cs.carAtTap = copPos(cs.cop)
+          cs.copMtx = copyMatrix(cs.cop.Car:GetICS():GetMatrix())
+          if cs.to:find("probe") then cfg().copStealEjectDistance = 1e9 end  -- (see where it really goes)
           T.log("SHOT cs_before")
           T.log("tap E at police car #%d '%s' (%.2f m/s), ped %.2f m from its body", cs.i, cs.base, T.carSpeed(cs.cop.Car), d)
           T.log("KEYS tap E")
@@ -279,6 +498,14 @@ local function csStopped()
             end
             T.log("TRACE %d: car %s vel %s room %s%s", cs.trace, T.vecStr(T.carPos()), T.vecStr(Player.Car:GetICS().Velocity),
                   tostring(Player.Car.Instance.CurrentRoom), cs.trace == 1 and (" | box " .. (box and #box > 0 and table.concat(box, ", ") or "clear")) or "")
+            if cs.trace == 1 then cs.thrownTo = T.carPos() end
+            if cs.trace <= 3 then
+              T.log("TRACE %d: %s", cs.trace, carDiag())
+              local d, c, k = nearestIntersection(T.carPos(), true)
+              local d2, c2, k2 = nearestIntersection(cs.carAtTap, true)
+              T.log("TRACE %d: nearest valid intersection to the car #%s %s %.1f m; to the cop's spot #%s %s %.1f m",
+                    cs.trace, tostring(k), c and T.vecStr(c) or "-", d, tostring(k2), c2 and T.vecStr(c2) or "-", d2)
+            end
           end
           if cs.inAt and not cs.inCheck and now - cs.inAt > 0.2 then
             local name = lower(Player.Car.CarDamage.Name)
@@ -292,7 +519,9 @@ local function csStopped()
                     T.vecStr(st.lastEject.thrownTo), T.vecStr(st.lastEject.kerb), flat(st.lastEject.kerb, cs.carAtTap))
             end
             local moved = T.carPos():Dist(cs.ref)
-            cs.inCheck = { ok = not a.isOnFoot() and name == cs.base and moved < 3 and flat(cs.ref, cs.carAtTap) < 40, name = name, moved = moved }
+            -- (since copcar-polish the car must be where the cop car stood: thrown off and put at a kerb FAILs)
+            local fromSpot = T.carPos():Dist(cs.carAtTap)
+            cs.inCheck = { ok = not a.isOnFoot() and name == cs.base and fromSpot < 3 and not cs.ejected, name = name, moved = fromSpot }
             local crimes = a.crimes()
             local last = crimes[#crimes]
             T.log("in-car check: driving '%s' at %s (%.1f m from where the cop car stood); crime %s; wanted %d heat %.0f",
@@ -304,6 +533,8 @@ local function csStopped()
                   tostring(lift and lift.lifted))
             cs.crime = last
           end
+          if cs.to:find("probe") and cs.inAt then probeSpot(cs, now - cs.inAt); return end
+          if cs.to:match("^siren") and cs.inAt then sirenTest(cs, now - cs.inAt); return end
           cs.maxWanted = math.max(cs.maxWanted or 0, a.getWanted())
           if cs.inAt and not cs.inShot and now - cs.inAt > 0.5 then cs.inShot = true; T.log("SHOT cs_in_car") end
           -- from above: the police car and the officer
@@ -399,7 +630,7 @@ local function csStopped()
                     okDrive and "" or "FAIL ", u.along, u.speed, t2.turn, cs.relSpeed or -1, c2.speed)
               -- verdicts on the steal itself
               local c = cs.inCheck or { ok = false, name = lower(Player.Car.CarDamage.Name), moved = -1 }
-              local okIn = c.ok and (cs.preDriveMoved or 99) < 3
+              local okIn = c.ok and (cs.preDriveMoved or 99) < 3 and not cs.ejected
               T.log("RESULT %spolice car steal: driving '%s' (want '%s'), %.1f m from %s just after, %.1f m 4 s later, in %.2f s after the steal started",
                     okIn and "" or "FAIL ", c.name, cs.base, c.moved, cs.ejected and "the kerb it was put at (thrown off its spot)" or "where it stood",
                     cs.preDriveMoved or -1, cs.inAt and (cs.inAt - cs.jackAt) or -1)
@@ -691,6 +922,7 @@ function F.register(scenarios, t, helpers)
   T, H = t, helpers
   scenarios.copsteal_stopped = csStopped()
   scenarios.copsteal_london = csStopped()
+  scenarios.copsteal_siren = csStopped("siren")
   scenarios.copsteal_chasing = csChasing()
   scenarios.copsteal_moving = csMoving()
 end

@@ -66,8 +66,24 @@ return {
   copStealEjectDistance = 6.0, -- m; the stolen car thrown further than this from its spot...
   copStealEjectWatch = 1.0,    -- s ...this soon after you got in (a spot inside the city's collision) is put
                                --   at the kerb of the nearest road instead
-  copStealHideAt = { 20000, 0, 20000 }, -- where the cop's own car is kept (far outside every city; + 40 m x per cop)
+  -- a car you take (police, traffic, your own back) is put in place with
+  -- vehCar:Reset at its spot first, so the physics doesn't sweep it there
+  -- from where the rebuild left it (that threw cars through walls)
+  switchResetPhysics = true,
+  copStealHideAt ={ 20000, 0, 20000 }, -- where the cop's own car is kept (far outside every city; + 40 m x per cop)
   copStealRestoreOnRespawn = true, -- after busted / wasted, stolen cops are back on duty at their spawn points
+
+  -- the siren of a police car you drive (main.lua "siren"): sirenKey toggles
+  -- its light bar and siren together. (The game's own horn key also toggles
+  -- them in a police car, stock MM2; the hook's CoreMods use K / J for
+  -- lights / sound alone. G is free in MM2, the hook and this mod.)
+  sirenKey = DIK_G,
+  sirenOffOnExit = true,  -- getting out switches it off (else the parked car keeps flashing and wailing)
+  -- traffic ahead of you pulls over while the siren is on (modtown hook: SetSpeedCap)
+  sirenYield = false, -- off until checked in game (only logs so far)
+  sirenYieldRange = 45.0, -- m ahead of your car a traffic car is slowed
+  sirenYieldWidth = 4.5,  -- m to either side of your line
+  sirenYieldSpeed = 2.0,  -- m/s it's held to while you're close behind
 
   -- cars you leave behind when you take another one
   maxParkedCars = 3,      -- the oldest left car disappears past this many

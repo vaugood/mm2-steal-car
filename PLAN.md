@@ -485,22 +485,33 @@ Results (2026-12-07, cop-steal branch, test bed with the modtown hook):
   ped knocked down out of reach, or stuck against queued traffic), now
   handled by the scenario re-walking and sidestepping.
 
+Results (2026-12-07, copcar-polish branch):
+- Cars thrown off their spot after a takeover are fixed at the root (car
+  switches swept the physics from the old spot; see lua-api-notes,
+  `switchResetPhysics`): `copsteal_stopped` London (#19) 0.1 m from where
+  it stood, sf `to=cop1` 0.5 m; controls `to=noreset` thrown 50 m / 35 m
+  (FAIL as they should).
+- `copsteal_siren` sf PASS: G turns light bar and siren on, off, on;
+  getting out turns it off. Shots `cs_siren_on_chase` (bar lit),
+  `cs_siren_off`. Not yet run: `to=nokey`, `to=horn`, London.
+- Regression set cut short for a play session: smoke through
+  wanted_escape PASS; `wanted_many` London, `onfoot_parked`,
+  `carjack_light`, `copsteal_chasing`, `copsteal_moving` not rerun.
+
 Open:
 - The stolen cop is gone until you're busted or wasted: steal many and
   the city runs short of cops (sf has 19, London 20). Nothing brings one
   back while you play on.
-- No siren for the player: the mod starts none and there's no key for it
-  (whether the stock player car can sound one wasn't checked), no police
-  radio, and other cops don't treat you differently in a police car.
-  Ideas: a siren key, cops slower to notice a stolen police car.
+- Siren: G (`sirenKey`) toggles light bar and siren sound in a stolen
+  police car (stock MM2's horn key H does the same); it goes off when you
+  get out, switch cars or respawn. `sirenYield` (off by default, only
+  seen in logs) slows traffic ahead within 45 m to 2 m/s while the siren
+  is on; nothing pulls over. The siren
+  sound's on/off state can't be read from Lua (only what the mod asked
+  for). No police radio; other cops don't treat you differently.
 - The officer only stands and watches; it doesn't chase you on foot,
   call it in or react to being run at. It's put away 80 m from you or
   after 120 s.
-- Some parked cops' cars get thrown off their spot on the frame after
-  the takeover (London #19, sunk into a lawn; once sf #1): the mod then
-  puts the car at the nearest kerb, 20-35 m off, not where it stood. Not
-  root-caused (not the hook's out-of-map fix; lifting it 0.6 m and filing
-  it under the cop's room didn't help).
 - Stealing a chasing cop's car works when it has stopped near you on
   foot, but the bust timer still runs (on foot, 10 m, 2 s): you have to
   get there fast.
