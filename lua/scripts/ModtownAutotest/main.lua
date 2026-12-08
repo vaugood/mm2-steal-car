@@ -2025,6 +2025,10 @@ require("scripts/ModtownAutotest/crimes").register(scenarios, T, {
 require("scripts/ModtownAutotest/chase").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, aimFreecam = aimFreecam, modCfg = modCfg,
 })
+-- fair busts on foot (busts.lua): foot_alongside
+require("scripts/ModtownAutotest/busts").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, aimFreecam = aimFreecam, modCfg = modCfg,
+})
 
 -------------------------------------------------------------------------------
 -- chaos: a long random play session with real keys, to find crashes, hangs
@@ -2259,6 +2263,12 @@ local function playState()
   add("position: %s, facing (%.2f, %.2f) [x/z], city %s", vecStr(here), fwd.x, fwd.z, tostring(MMSTATE.CityName))
   add("health %d, wanted %d, %s%s", math.floor(api.getHealth()), api.getWanted(),
       api.isDown() and "knocked down/diving, " or "", api.isInAir() and "in the air, " or "")
+  if api.getWanted() > 0 then
+    local wi = api.wantedInfo()
+    add("chase: escape count %.1f/%.1f s beyond %.0f m | sight %s (lose time %.1f s) | bust timer %.2f/%.2f s x%.2f | lost by %s",
+        wi.calmFor or 0, wi.escapeTime or 0, wi.escapeDistance or 0, tostring(wi.sight), wi.carSightLoseTime or 0,
+        wi.bustedFor or 0, wi.bustTime or 0, wi.bustRate or 1, tostring(wi.lostBy))
+  end
   add("car: '%s' at %s, speed %.1f m/s, %.1f m away", tostring(Player.Car.CarDamage.Name), vecStr(T.carPos()),
       T.carSpeed(), T.carPos():Dist(here))
   local function bearing(p)

@@ -725,6 +725,7 @@ end
 local wanted = 0
 local calmFor = 0          -- s with no chasing cop near
 local bustedFor = 0        -- s with a cop on top of us while stopped
+local bustRateNow = 1.0    -- the rate the bust timer runs at this frame (tests)
 local chaseTime = 0        -- s at the current star
 local recruitIn = 0        -- s until we look for more cops
 local copsCooling = {}     -- cop index -> s left ignoring the player
@@ -832,6 +833,7 @@ local function setStars(n, reason, label)
   local before = wanted
   if n <= wanted then return end
   if before == 0 and copsCoolingEnd then copsCoolingEnd() end
+  if before == 0 then wantedStats.lostBy = nil end
   wanted = n
   if cfg.starHeat[n] and heat < cfg.starHeat[n] then heat = cfg.starHeat[n] end
   chaseTime, calmFor, recruitIn = 0, 0, 0
@@ -1187,6 +1189,10 @@ local function steerCops(chasers, here)
   else
     copblock.release(onFoot and "on foot" or (ram and "ramming" or "not slow"))
   end
+  -- in a car with carSight: while no cop sees you they drive to where they
+  -- last saw you / search around it (copsight sets c.target); seen, the
+  -- game's own chase follows the car
+  local carUnseen = not onFoot and copsight.isActive() and not copsight.state().seen
   for _, c in ipairs(chasers) do
     if blocking and blocking[c.i] then
       -- steered by copblock
@@ -1194,6 +1200,10 @@ local function steerCops(chasers, here)
       -- c.target: where they last saw you / search (copsight), else you
       c.cop:SetChaseTarget(c.target or here)
       copSteerStats.targeted = copSteerStats.targeted + 1
+    elseif carUnseen and c.target then
+      c.cop:SetChaseTarget(c.target)
+      copSteerStats.targeted = copSteerStats.targeted + 1
+      copSteerStats.unseenTargeted = (copSteerStats.unseenTargeted or 0) + 1
     elseif c.backup then
       -- backup cops follow a chasing cop's car as far as the game knows
       -- (sendCop): they're sent to you
@@ -1205,7 +1215,8 @@ local function steerCops(chasers, here)
       c.cop:SetSpeedCap(cfg.copRamCap)
       copSteerStats.capped = copSteerStats.capped + 1
     elseif cfg.copsBrake and slow and not (blocking and blocking[c.i]) and not (ram and not c.backup) then
-      local cap = copApproachSpeed(c.td or c.d, stop)
+      -- (c.td: the distance to its copsight target, when it drives to one)
+      local cap = copApproachSpeed(((onFoot or carUnseen) and c.td) or c.d, stop)
       if cap < cfg.copBrakeFrom then
         c.cop:SetSpeedCap(cap)
         copSteerStats.capped = copSteerStats.capped + 1
@@ -1216,9 +1227,14 @@ local function steerCops(chasers, here)
       -- behind a car doing 15-30 m/s whatever the stars (stars_run: never
       -- 120 m off for 10 s, even at 1 star) and rammed it at up to 40 m/s
       -- (farther than copChaseFar: copChaseFarOver, no catching up from far off)
+      -- (copChaseFarOver per star, negative: far cops drop back slowly)
       local over = perStar(cfg.copChaseOver)
-      if cfg.copChaseFar and c.d > cfg.copChaseFar then over = math.min(over, cfg.copChaseFarOver or over) end
-      c.cop:SetSpeedCap(speed + over)
+      if cfg.copChaseNear and cfg.copChaseNearOver and c.d < cfg.copChaseNear then over = perStar(cfg.copChaseNearOver) end
+      local cap = math.max(cfg.copChaseMinCap or 0, speed + over)
+      if cfg.copChaseFar and c.d > cfg.copChaseFar and cfg.copChaseFarOver then
+        cap = math.min(cap, math.max(cfg.copChaseMinCap or 0, speed + perStar(cfg.copChaseFarOver)))
+      end
+      c.cop:SetSpeedCap(cap)
       copSteerStats.chaseCapped = (copSteerStats.chaseCapped or 0) + 1
     end
   end
@@ -1227,8 +1243,11 @@ end
 -- On foot with copSight: cops only know where you are while one sees you
 -- (copsight.lua). Needs SetChaseTarget (modtown hook) to send them to the
 -- last known position; without it the old rule applies.
+-- In a car with carSight the same (escape-tuning): unseen, they go where
+-- they last saw the car.
 local function sightMode()
-  if not (onFoot and cfg.copSight and cfg.copsChaseOnFoot) then return false end
+  local want = (onFoot and cfg.copSight and cfg.copsChaseOnFoot) or (not onFoot and cfg.carSight)
+  if not want then return false end
   if copHook == nil and AIMAP.NumPolice > 0 then hasCopHook(AIMAP:Police(0)) end
   return copHook == true
 end
@@ -1264,7 +1283,12 @@ end
 -- they're on it, so the car's speed alone says nothing about the player.
 local function playerStill()
   if onFoot then return moving == nil end
-  if carSpeed(Player.Car) < cfg.bustSpeed then return true end
+  local speed = carSpeed(Player.Car)
+  if speed < cfg.bustSpeed then return true end
+  -- (coasting fast isn't sitting still: off the throttle at 20 m/s ran the
+  -- bust timer with a cop alongside, stars_run. Cops braking / ram-capping
+  -- on a car nobody drives keep a shove under this.)
+  if cfg.bustCoastSpeed and speed >= cfg.bustCoastSpeed then return false end
   local inp = readInput()
   return (inp.throttle or 0) < 0.1 and (inp.brake or 0) < 0.1
 end
@@ -1429,7 +1453,9 @@ local function updateWanted(dt)
   local sight = sightMode()
   if sight then
     if not copsight.isActive() then copsight.start(here) end
-    copsight.update(dt, here, chasers, still, noneLeft)
+    local opts = nil
+    if not onFoot then opts = { range = perStar(cfg.carSightRange), targetHeight = cfg.carSightTargetHeight } end
+    copsight.update(dt, here, chasers, still, noneLeft, opts)
   elseif copsight.isActive() then
     copsight.stop()
   end
@@ -1441,7 +1467,7 @@ local function updateWanted(dt)
   -- haven't got 10 m closer for a while: a fresh ChaseVehicle routes anew.
   -- (On foot with copSight they're sent where they last saw you, not to
   -- you, so getting closer to you isn't the measure: copsight re-routes.)
-  local ownStall = sight and cfg.sightReroute
+  local ownStall = sight and onFoot and cfg.sightReroute
   for _, c in ipairs(chasers) do
     local p = copProgress[c.i]
     if ownStall or not still or c.d <= cfg.bustDistance then
@@ -1465,20 +1491,49 @@ local function updateWanted(dt)
   -- stuck, used to let a parked player "lose" them without moving.
   -- (more stars: longer / farther, escapeScale)
   local escape = starScale(cfg.escapeScale)
-  if sight then
+  if sight and onFoot then
     -- on foot: unseen long enough after they searched where you were
-    if copsight.lost(cfg.sightLoseTime * escape) then clearWanted("You lost the cops") return end
-  elseif nearest > cfg.escapeDistance * starScale(cfg.escapeDistanceScale or cfg.escapeScale) then
-    if not still or noneLeft then calmFor = calmFor + dt end
-    if calmFor >= cfg.escapeTime * escape then clearWanted("You lost the cops") return end
+    if copsight.lost(cfg.sightLoseTime * escape) then wantedStats.lostBy = "sight (on foot)"; clearWanted("You lost the cops") return end
   else
-    calmFor = 0
+    -- in a car: out of sight (carSight) long enough after they searched,
+    -- with nobody close...
+    -- (only once a cop has had you in sight: never seen, the distance rule)
+    if sight and copsight.everSeen() and copsight.lost(cfg.carSightLoseTime * escape)
+       and nearest > (cfg.carSightMinDistance or 0) then
+      wantedStats.lostBy = "sight (car)"
+      clearWanted("You lost the cops")
+      return
+    end
+    -- ...or far from every chasing cop long enough
+    if nearest > cfg.escapeDistance * starScale(cfg.escapeDistanceScale or cfg.escapeScale) then
+      if not still or noneLeft then calmFor = calmFor + dt end
+      if calmFor >= cfg.escapeTime * escape then wantedStats.lostBy = "distance"; clearWanted("You lost the cops") return end
+    elseif cfg.calmDecay and nearest >= (cfg.calmResetDistance or 0) then
+      -- a cop back inside the distance: the count runs down, not to 0
+      calmFor = math.max(0, calmFor - dt * cfg.calmDecay)
+    else
+      calmFor = 0
+    end
   end
 
-  -- busted: a cop right on us while we sit still (or are on foot)
+  -- busted: a cop right on us while we sit still (or are on foot). On foot
+  -- while you move only a cop right on you counts, slowly
+  -- (bustDistanceFootMoving / bustFootMovingRate); in a slow car while
+  -- you press throttle or reverse (pinned, at a wall) at bustStruggleRate.
   local stopped = onFoot or still
-  if nearest < (onFoot and cfg.bustDistanceFoot or cfg.bustDistance) and stopped then
-    bustedFor = bustedFor + dt
+  local bustD, bustRate = cfg.bustDistance, 1.0
+  if onFoot then
+    bustD = cfg.bustDistanceFoot
+    if not still then
+      bustD, bustRate = cfg.bustDistanceFootMoving or bustD, cfg.bustFootMovingRate or 1.0
+    end
+  elseif still and carSpeed(Player.Car) < cfg.bustSpeed then
+    local inp = readInput()
+    if (inp.throttle or 0) >= 0.1 or (inp.brake or 0) >= 0.1 then bustRate = cfg.bustStruggleRate or 1.0 end
+  end
+  bustRateNow = bustRate
+  if nearest < bustD and stopped then
+    bustedFor = bustedFor + dt * bustRate
     if bustedFor >= cfg.bustTime * starScale(cfg.bustTimeScale) then
       clearWanted("BUSTED!")
       respawn = { kind = "busted", t = 0 }
@@ -2569,7 +2624,10 @@ M.api = {
              escapeTime = cfg.escapeTime * starScale(cfg.escapeScale),
              escapeDistance = cfg.escapeDistance * starScale(cfg.escapeDistanceScale or cfg.escapeScale),
              sightLoseTime = cfg.sightLoseTime * starScale(cfg.escapeScale),
-             bustTime = cfg.bustTime * starScale(cfg.bustTimeScale), calmFor = calmFor, backupOf = copBackupOf }
+             bustTime = cfg.bustTime * starScale(cfg.bustTimeScale), calmFor = calmFor, backupOf = copBackupOf,
+             bustedFor = bustedFor, bustRate = bustRateNow, lostBy = wantedStats.lostBy,
+             carSightLoseTime = (cfg.carSightLoseTime or 0) * starScale(cfg.escapeScale),
+             sight = copsight.isActive() and copsight.status() or "off" }
   end,
   isDown = function() return action ~= nil end,
   respawnPending = function() return respawn and respawn.kind or nil end,

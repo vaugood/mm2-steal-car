@@ -173,7 +173,9 @@ return {
   starsHud = true,
   starsHudRefresh = 0.5,  -- s; it's put back this often (the game clears it with every timed message)
   -- per star (1..5): how hard it gets
-  alertRange = { 250, 450, 800, 1000, 1200 }, -- m; cops this close join the chase, per star
+  -- (was 250/450/800/1000/1200: at 4-5 stars fresh cops came from all round,
+  --  ahead of you too, and kept the nearest cop within ~35 m: escape-tuning)
+  alertRange = { 250, 400, 550, 700, 850 }, -- m; cops this close join the chase, per star
   starCops = { 3, 3, 4, 5, 6 }, -- cops chasing you at once, per star; past MaximumCopsLimit (3) the extra
                                 -- ones are "backup" (copBackup), registered on a chasing cop's car and steered to you
   copBackup = true,
@@ -184,14 +186,51 @@ return {
   -- your speed plus this, per star (modtown hook; nil: the game's own chase,
   -- which rubber-bands: cops stayed 5-14 m behind you at any speed and rammed
   -- at up to 40 m/s, stars_run)
-  copChaseOver = { 3, 4, 5, 6, 8 },
+  -- (was 3/4/5/6/8 at any distance under copChaseFar: +6/+8 closed any gap
+  -- in seconds and then sat 4-10 m behind you at 25+ m/s, stars_run). The
+  -- cap goes with your speed, so while you keep driving the gap only
+  -- changes by these margins; it's your mistakes (slowing, stopping,
+  -- crashing: then the braking / ram rules apply) that let them catch up.
+  -- Per star, by distance: within copChaseNear, up to copChaseFar, beyond.
+  copChaseNear = 25.0,    -- m
+  -- (first try at 4-5 stars, near -1/-0.5 and mid +0.5/+1: they settled
+  --  ~24 m behind you and stayed, no escapes; then mid 0/+0.5: London 3-5
+  --  stars held 31-48 m behind on its long straight roads, never out of sight)
+  copChaseNearOver = { -3.0, -2.0, -1.5, -1.0, -1.0 },
+  copChaseOver = { -1.5, -1.0, -0.5, -0.25, 0.0 },
   copChaseFar = 60.0,     -- m; cops farther off than this...
-  copChaseFarOver = 0.0,  -- m/s ...go no faster than you plus this (they keep up but don't close a gap you made)
-  bustTimeScale = { 1.0, 1.0, 0.85, 0.75, 0.6 }, -- times bustTime, per star
+  -- m/s ...go no faster than you plus this, per star: negative, so a cop far
+  -- behind slowly drops back while you keep your speed (was 0: held at
+  -- exactly your speed, the gap never grew)
+  copChaseFarOver = { -4.0, -3.0, -2.5, -2.0, -1.5 },
+  copChaseMinCap = 4.0,   -- m/s; the far cops' cap never goes below this
+  -- (was 1/1/0.85/0.75/0.6: 1.2 s at 5 stars ended a chase at any wall)
+  bustTimeScale = { 1.0, 1.0, 0.9, 0.85, 0.8 }, -- times bustTime, per star
+  -- in a car that's slow but you're pressing throttle or reverse (pinned,
+  -- against a wall, turning round) the bust timer runs at this rate
+  bustStruggleRate = 0.5,
   escapeScale = { 1.0, 1.25, 1.5, 2.0, 2.5 }, -- times escapeTime and sightLoseTime, per star
   -- times escapeDistance, per star (was escapeScale: 240 / 300 m at 4 / 5 stars, never reached in
   -- stars_run; the far cops' cap below kept them ~90 m off at best)
-  escapeDistanceScale = { 1.0, 1.1, 1.25, 1.4, 1.6 },
+  -- (then 1/1.1/1.25/1.4/1.6: 168 / 192 m at 4 / 5 stars, never reached by a
+  --  play-tester; now 150 / 156 m)
+  escapeDistanceScale = { 1.0, 1.1, 1.2, 1.25, 1.3 },
+  -- the escape count while a chasing cop is back inside the escape distance:
+  -- it runs down at this rate (s per s) instead of dropping to 0, and drops
+  -- to 0 only when a cop gets within calmResetDistance (it used to reset
+  -- the moment any cop was inside: London calm 1.9/4.0/5.7 of 20 s, reset at 162 m)
+  calmDecay = 1.0,
+  calmResetDistance = 40.0,
+  -- in a car, cops have to see you too (copsight.lua, as on foot; needs the
+  -- modtown hook): unseen, they drive to where they last saw you and search
+  -- around it; out of sight for carSightLoseTime (times escapeScale) after
+  -- the search started, with no chasing cop within carSightMinDistance, and
+  -- you've lost them. The distance rule above still works as well.
+  carSight = true,
+  carSightRange = { 110, 120, 130, 140, 150 }, -- m, per star: a cop sees your car this far with a clear line
+  carSightTargetHeight = 0.6, -- m above the car's centre the sight line ends (about its roof)
+  carSightLoseTime = 6.0, -- s (6 / 7.5 / 9 / 12 / 15 s at 1-5 stars)
+  carSightMinDistance = 40.0, -- m
   chaseStarsMax = 3,      -- a long chase (starEvery) raises the wanted level up to this many stars
   dispatchRange = 1500,   -- m; nobody in alertRange chasing a player who sits still: send the nearest cop this close
   escapeDistance = 120,   -- m; no chasing cop this close...
@@ -201,8 +240,14 @@ return {
   bustSpeed = 2.0,        -- m/s (4.5 mph) ...while you're slower than this, or not driving (no throttle/reverse: being shoved
                           --       along by the cops doesn't count), or on foot...
   bustTime = 2.0,         -- s ...for this long: busted
-  bustDistanceFoot = 10.0, -- m; on foot, a cop this close instead (they stop ~6 m from you; 15 m caught you
+  bustCoastSpeed = 12.0,  -- m/s; a car this fast isn't "still" even with no throttle/reverse (coasting)
+  bustDistanceFoot = 10.0, -- m; on foot and standing, a cop this close instead (they stop ~6 m from you; 15 m caught you
                            --    while you ran through a gap a car can't follow)
+  -- on foot while you walk or run: only a cop this close counts, and the
+  -- timer runs at this rate (a cop pulling up 4 m beside a sprinting player
+  -- busted them in ~1.7 s; now ~5.7 s at 1 star of keeping right on you)
+  bustDistanceFootMoving = 7.0,
+  bustFootMovingRate = 0.35,
   copStallTime = 6.0,     -- s a chasing cop may go without getting 10 m closer to a still player before it's re-sent
   copCooldown = 20.0,     -- s cops ignore you after you're busted or escape
   starEvery = 40.0,       -- s of chase before the wanted level goes up a star

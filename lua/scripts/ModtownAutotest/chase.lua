@@ -20,7 +20,10 @@
 --       to stay sane. Whether escaping is possible is read off the RESULT.
 --       _noram: copRamFrom off (cops brake and box in as at 1-3 stars),
 --       for comparison; _nocap: copChaseOver off (the game's own chase,
---       rubber band and all, while you drive away). Shots run_start, run_<n> every 20 s, run_end.
+--       rubber band and all, while you drive away); _old: the chase tuning
+--       before escape-tuning (no car sight, calm count reset, old alert
+--       ranges / caps / bust and escape scales); _nosight: carSight off.
+--       Shots run_start, run_<n> every 20 s, run_end.
 --
 -- Driving with real keys has the runner's lag (keys go out up to ~0.3 s
 -- after the line is logged), so the autopilot looks ahead far and steers
@@ -341,6 +344,11 @@ local function srEnd(T, how)
   end
   local dmg = Player.Car.CarDamage.DamageAmount - sr.dmg0
   local maxD = Player.Car.CarDamage.MaxDamage
+  local info = api().wantedInfo()
+  local ss = api().copsight.stats()
+  T.log("RESULT stars_run escape: %s; lost by %s; sight: %d sightings, lost sight %d times (blocked %d, range %d), searches %d, longest unseen %.1f s; bust timer max %.2f s",
+        how, tostring(info.lostBy), ss.sightings or 0, ss.lostSight or 0, ss.lostBlocked or 0, ss.lostRange or 0, ss.searches or 0,
+        ss.maxUnseen or 0, sr.maxBusted or 0)
   T.log("RESULT stars_run %d stars%s: %s after %.1f s of driving; %.0f m driven, avg %.1f m/s, top %.1f m/s; beyond the escape distance (%.0f m) %.1f s in all, longest %.1f s (escape time %.1f s); nearest chasing cop: median %.0f m; most chasing %d",
         sr.stars, sr.noram and " (no ram)" or "", how, dur, sr.dist, dur > 0 and sr.dist / dur or 0, sr.top, sr.escD, sr.beyond,
         sr.beyondMax, sr.escT, (function()
@@ -480,11 +488,14 @@ local function srTick(T, frame)
             #sr.contacts, k.cop, k.at - sr.t0, k.jolt, k.speed, k.mine, k.copSpeed, k.theirs, k.off, math.deg(dy), k.dmg)
     end
   end
+  local winfo = a.wantedInfo()
+  sr.maxBusted = math.max(sr.maxBusted or 0, winfo.bustedFor or 0)
   if frame % 60 == 0 then
-    local info = a.wantedInfo()
+    local info = winfo
     sr.nearestSamples[#sr.nearestSamples + 1] = nearest
-    T.log("CHASE +%.0fs %d stars calm %.1f/%.1f s | %d chasing, nearest %.0f m | car %.1f m/s (target %.0f), steer err %.0f deg, keys %s%s%s%s | damage +%.0f | route %d pts",
-          now - sr.t0, info.stars, info.calmFor, info.escapeTime, n, nearest, speed, ap.vt or 0, math.deg(ap.ang or 0),
+    T.log("CHASE +%.0fs %d stars calm %.1f/%.1f s | sight %s | bust %.2f/%.2f x%.2f | %d chasing, nearest %.0f m | car %.1f m/s (target %.0f), steer err %.0f deg, keys %s%s%s%s | damage +%.0f | route %d pts",
+          now - sr.t0, info.stars, info.calmFor, info.escapeTime, tostring(info.sight), info.bustedFor or 0, info.bustTime,
+          info.bustRate or 1, n, nearest, speed, ap.vt or 0, math.deg(ap.ang or 0),
           ap.keys.UP and "U" or "", ap.keys.DOWN and "D" or "", ap.keys.LEFT and "L" or "", ap.keys.RIGHT and "R" or "",
           Player.Car.CarDamage.DamageAmount - sr.dmg0, #ap.route)
   end
@@ -504,6 +515,17 @@ local function starsRun()
                mostChasing = 0, vmax = 30 }
         if sr.noram then c.copRamFrom = 99; T.log("copRamFrom off (comparison: cops brake and box in)") end
         if mode:find("nocap") then c.copChaseOver = nil; T.log("copChaseOver off (comparison: the game's own chase while you drive)") end
+        if mode:find("old") then
+          -- the tuning before escape-tuning (2026-12-07), for comparison
+          c.carSight, c.calmDecay, c.bustStruggleRate = false, nil, 1.0
+          c.alertRange = { 250, 450, 800, 1000, 1200 }
+          c.copChaseOver, c.copChaseFarOver, c.copChaseMinCap, c.copChaseNear = { 3, 4, 5, 6, 8 }, 0.0, 0, nil
+          c.bustCoastSpeed = nil
+          c.bustTimeScale = { 1.0, 1.0, 0.85, 0.75, 0.6 }
+          c.escapeDistanceScale = { 1.0, 1.1, 1.25, 1.4, 1.6 }
+          T.log("old chase tuning (comparison: before escape-tuning)")
+        end
+        if mode:find("nosight") then c.carSight = false; T.log("carSight off (only the distance rule)") end
         math.randomseed(4242)
       end },
     { at = 60, run = function(T)
