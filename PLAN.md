@@ -485,14 +485,28 @@ Results (2026-12-07, cop-steal branch, test bed with the modtown hook):
   ped knocked down out of reach, or stuck against queued traffic), now
   handled by the scenario re-walking and sidestepping.
 
+Results (2026-12-07, copcar-polish branch):
+- Cars thrown off their spot after a takeover are fixed at the root (car
+  switches swept the physics from the old spot; see lua-api-notes,
+  `switchResetPhysics`): `copsteal_stopped` London (#19) 0.1 m from where
+  it stood, sf `to=cop1` 0.5 m; controls `to=noreset` thrown 50 m / 35 m
+  (FAIL as they should).
+- `copsteal_siren` sf PASS: G turns light bar and siren on, off, on;
+  getting out turns it off. Shots `cs_siren_on_chase` (bar lit),
+  `cs_siren_off`. Not yet run: `to=nokey`, `to=horn`, London.
+- Regression set cut short for a play session: smoke through
+  wanted_escape PASS; `wanted_many` London, `onfoot_parked`,
+  `carjack_light`, `copsteal_chasing`, `copsteal_moving` not rerun.
+
 Open:
 - The stolen cop is gone until you're busted or wasted: steal many and
   the city runs short of cops (sf has 19, London 20). Nothing brings one
   back while you play on.
 - Siren: G (`sirenKey`) toggles light bar and siren sound in a stolen
   police car (stock MM2's horn key H does the same); it goes off when you
-  get out, switch cars or respawn. With it on, traffic ahead within 45 m
-  is slowed to 2 m/s (`sirenYield*`): it doesn't pull over. The siren
+  get out, switch cars or respawn. `sirenYield` (off by default, only
+  seen in logs) slows traffic ahead within 45 m to 2 m/s while the siren
+  is on; nothing pulls over. The siren
   sound's on/off state can't be read from Lua (only what the mod asked
   for). No police radio; other cops don't treat you differently.
 - The officer only stands and watches; it doesn't chase you on foot,
