@@ -252,6 +252,13 @@ Limits found in the C++ source:
   Player.Car:GetICS():SetMatrix(savedMatrix) -- ReInit resets the car near the origin
   ```
 
+  **`SetMatrix` alone isn't enough to place the rebuilt car** (copcar-polish,
+  see "Stealing police cars" below): the physics collides the car with the
+  city along the way it moved since its last update, so the first frame
+  sweeps it from where ReInit left it to the new matrix and any wall on the
+  way pushes it out. Put `CarSim.ResetPosition` at the spot, `Player.Car:
+  Reset()`, then `SetMatrix` (main.lua `placeRebuiltCar`).
+
   With the fix: **13/13 runs passed** (both cities, sound on/off, same and
   different car, and the full manual sequence: ped + hidden car + swap 1 min
   in). Not yet checked by ear: whether the new car's engine sound plays.
@@ -1000,11 +1007,23 @@ needed):
   to (211, 0.6, -118), 50 m off, with no velocity, and fell through the
   map (lifting it 0.6 m above the lawn and filing it under the cop's room
   didn't help; no "out of the world" warning, so not the hook's
-  `OutOfMapFix`): the collision pushing it out of something. The mod puts
-  a stolen car thrown more than 6 m in its first second at the kerb of the
-  nearest road instead (`copStealEject*`). It happened once in sf too
-  (cop #1: thrown ~35 m), so it may not be only cops sunk
-  into the ground; the cause is still unknown.
+  `OutOfMapFix`): the collision pushing it out of something.
+  **Root cause (copcar-polish):** not the sunk cop but the car switch.
+  Physics collides a car with the city along the way it moved since its
+  last physics update (swept). `ReInit` leaves the new car near where the
+  old one was set up and `ICS:SetMatrix` only writes the matrix, so the
+  first physics frame sweeps from there to the cop's spot; a one-sided city
+  wall crossed on the way pushes the car out of its front face. Rays from
+  London #19's spot found a wall 47 m off with normal (-0.99, 0, 0.11);
+  the car landed just past it, pushed along that normal. Re-placing the car
+  a few metres away only moved it when that path crossed a wall.
+  Fix: before `SetMatrix`, set `CarSim.ResetPosition` to the target, call
+  `vehCar:Reset()` (puts the car and its physics there, no sweep), restore
+  `ResetPosition`, then `SetMatrix` for the heading (`placeRebuiltCar`,
+  `switchResetPhysics`). With it London #19 stays 0.1 m from where it
+  stood, sf #1 0.5 m; without it (`copsteal_stopped to=noreset`) they are
+  thrown 50 m / 35 m as before. The eject-to-kerb fallback
+  (`copStealEject*`) stays as a safety net.
 - A speed check from Lua: `cop.Car:GetICS().Velocity` (m/s);
   `cop.Car.CarSim.Size` is the body box (full sizes) for "within reach".
 
