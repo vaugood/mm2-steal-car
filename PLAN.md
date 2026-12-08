@@ -291,6 +291,44 @@ Working:
   respawn on foot with no car: MM2 always has a player car and Lua can't
   despawn it, so it has to be somewhere; parking a fresh copy of your own
   car next to you is the honest version of that.
+- Respawn fixes (play-test round 8, `respawnfix.lua` scenarios):
+  - Busted while reversing left on foot UP walking backwards, through any
+    number of respawns: the game's auto-reverse swaps throttle and brake
+    inside `mmInput` (flag at +0x1D4) and only un-swaps them while the car
+    is driven, so a car parked or rebuilt in reverse leaves them swapped.
+    On foot the mod now reads the raw throttle (`GetThrottleVal`) and
+    unswaps (`footRawPedals`). `bust_reverse`: PASS (walked 2.64 m
+    forwards, then the car drove 12.2 m forwards); control `to=raw_off`
+    FAIL (walked -2.78 m), as the play-tester saw.
+  - Respawn spots must be on the city's top surface: ground within 1.5 m of
+    the AI map's pavement height and nothing solid for 40 m above it
+    (chained 20 m probes), for the pavement and the car's kerb spot
+    (`world.lua`, `respawnOpenAbove` etc.). London's AI map has pavements
+    on Tube platforms (y -13). `respawn_level city=london` (bust at
+    (-278, 292)) and `to=-354,309`: ped and car on the street; control
+    `to=off`: ped and car on the Tube platform (y -13.2); sf passes.
+  - E only takes a car within `enterMaxHeight` (3 m) of your height:
+    `enter_level city=london` (ped on the platform under the car: no car),
+    control `to=same` (beside it on the street: gets in).
+  - Busted: the respawn is at least `respawnBustAway` (150 m) from the bust
+    (the next police anchor, or the nearest pavement that far), and cops
+    within `respawnCopClear` (50 m) of the spot are `Reset` to their posts.
+    `bust_away` sf: 996 m off, nearest cop 129 m, not re-busted within 5 s
+    of a new crime; London 152 m, cop 147 m; `to=near` (no distance rule):
+    the one cop near the spot sent back, nearest 147 m; control `to=off`:
+    back 21 m from the bust, a cop 23 m off (FAIL, the reported bug).
+  - Deep water drowns you (WASTED, the normal wasted respawn), as the game
+    resets a car under a water room's level (`EscapeDeepWater`). sf bay:
+    water level -1.9 over a sea bed at -2.0, so you drown as soon as you
+    step off onto the sea bed (`drownDepth` 0, `drownTime` 1 s). `drown`:
+    drowned 7.3 s after leaving the pier, back on a pavement by the
+    hospital (shot `dr_after`); `to=pier` stayed dry 16 s; control
+    `to=off` walked 23 m out over the water (shot `dr_water_end`).
+  - Open: London still has no anchor table (busted/wasted use the
+    nearest top-surface pavement 80/150 m off). The swapped-pedal flag
+    stays set in the game after such a bust (harmless now on foot, and
+    the car drove forwards in `bust_reverse`). Drowning has no splash or
+    animation. Only sf's bay was checked for water; London's river not.
 - Traffic notices you on foot (`reactions.lua`): a car with you in its
   lane brakes, stops a few metres short, waits ("honks", silently, after a
   second), and drives on once you're out of the way; cars behind it queue
@@ -336,7 +374,8 @@ Not yet:
   steers around them; far from you (over 150 m) they get no physics.
 - Busted/wasted: no fade or cut-scene (a hard cut), anchors are picked from
   the AI map, not real hospitals/police stations; London has no anchor
-  table yet (London respawns use the nearest pavement 80 m+ away).
+  table yet (London respawns use the nearest top-surface pavement 80 m+
+  away, 150 m+ from a bust).
   Getting busted doesn't cost money or anything else yet.
 - Escaping on foot (`copsight.lua`): cops only chase where a cop last saw
   you; they still drive off the road after that point (grass, lots, a
