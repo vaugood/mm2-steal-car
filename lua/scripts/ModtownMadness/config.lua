@@ -132,10 +132,14 @@ return {
   inputDeadzone = 0.15,   -- ignore throttle/brake/steering below this
   wallCheckDistance = 0.8, -- m; stop when a wall is closer than this
   wallCheckHeight = 1.0,  -- m above the feet to cast the wall ray
-  -- the mod puts the feet on the ground itself (needs the modtown hook);
-  -- false = the hook's own snap, which crashes the game in some places
-  -- (sf's apron at (-427, 1120)), see main.lua "Ground snap"
-  ownGroundSnap = true,
+  -- true: the mod puts the feet on the ground itself (SnapToGround off);
+  -- false: the hook's own snap. The hook's snap crashed the game in some
+  -- places (sf's apron at (-427, 1120)) until the snapfix build (DLL MD5
+  -- 213518b4...; docs/lua-api-notes.md "Ped ground snap"); on that and
+  -- later builds both are the same on slopes, kerbs, stairs, jumps and
+  -- respawns (A/B 2026-12-08, foot_ground etc.), so it's off. Turn it on
+  -- for a modtown hook built before the snapfix.
+  ownGroundSnap = false,
   groundSnapAbove = 5.0,  -- m; the ground probe starts this far above the feet...
   groundSnapBelow = 10.0, -- m; ...and ends this far below (the hook's numbers)
 

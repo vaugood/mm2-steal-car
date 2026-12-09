@@ -127,11 +127,12 @@ Limits found in the C++ source:
   unbounded probe, see "Ped ground snap" under "Line of sight" below).
   Fixed in the modtown hook from the `hook-snapfix` build on (DLL MD5
   213518b494ef54ee4290bf122044a1d7); the stock hook and older modtown
-  builds still have it. The mod still keeps `SnapToGround` off and snaps
-  the feet itself (`ownGroundSnap`), as older builds need: on those never
-  set `SnapToGround = true` (it probes at once) and never `SetPosition` /
-  `SetMatrix` a ped that still snaps where the city might be one of the
-  bad spots.
+  builds still have it. Since 2026-12-08 the mod leaves the snap to the
+  hook (`ownGroundSnap = false`, A/B below); on an older modtown build
+  set `ownGroundSnap = true` (the mod keeps `SnapToGround` off and snaps
+  the feet itself): on those never set `SnapToGround = true` (it probes
+  at once) and never `SetPosition` / `SetMatrix` a ped that still snaps
+  where the city might be one of the bad spots.
 - **No wall collision.** It walks through buildings. We need our own check,
   e.g. raycasting ahead with `PHYS:Collide(start, end)` (returns a
   `LuaRaycastResult` with `Point`, `Normal`, `NormalizedDistance`).
@@ -246,6 +247,25 @@ Limits found in the C++ source:
   (old hook; the GetKey edge) to 20 of 20, with `GetKey` itself seeing
   only 3 of them. The mod logs `key presses: hook press counter` when it
   uses it.
+
+- **Keyboard steering is all or nothing, fast** (`stars_run to=4_trace`,
+  TRACE lines, 2026-12-08). `Player.Car.CarSim.Steering` (-1..1, + is
+  right; RIGHT held gave 0.31 one frame in) goes from 0 to full lock in
+  ~0.12 s while LEFT/RIGHT is held (about +0.15 a frame at 60 fps), drops
+  to 0 within a frame or two of the key going up, and the opposite key
+  snaps it through 0. With real keys from a test (30-100 ms late) a part
+  value can't be held by watching `Steering` and correcting: that
+  chattered LEFT/RIGHT every ~50 ms and threw the car into walls. What
+  works is pulses: hold the key for a share of a short period (the
+  autopilot: |wanted steering| of each 0.18 s, at least ~2 frames) and
+  release, never the opposite key as a correction.
+- **When a key really reached the game**: `ioKeyboard.GetKey(DIK_UP /
+  DIK_DOWN / DIK_LEFT / DIK_RIGHT)` (the `DIK_*` arrow constants exist)
+  turns true / false the frame the game sees it. `stars_run` measures the
+  lag from its `KEYS` line with it: median 33 ms with `run.ps1` polling
+  the log every 30 ms (49 ms in the first version, which still re-read
+  the whole log each poll), now and then 0.3-1.6 s while the runner was
+  busy (a screenshot).
 
 ## Confirmed in game (probe mod, Cruise)
 
@@ -900,10 +920,21 @@ What `copsight.lua` uses, checked with `sight_probe` and `foot_hide`:
     (Guru Meditation at `vglBegin+0x6a` from `psdl_draw_buildings_thing`).
     New DLL: the same three and `respawn_many to=6_hooksnap` pass
     (`RESULT ok still running`, `6 of 6 respawns good`), the ped standing
-    on the apron in the shots, snapped by the hook alone. The Lua
-    workaround (`ownGroundSnap`) is still on: it is what keeps the
-    stock hook and older modtown builds safe; removing it is a later
-    step.
+    on the apron in the shots, snapped by the hook alone.
+  - **`ownGroundSnap` A/B on the snapfix DLL (2026-12-08): no
+    difference, now off by default.** Same runs with the default (then
+    on) and `cfg=ownGroundSnap:false`, sf and London: `foot_ground`
+    (real keys: run up an sf 36% hill, path 106, walk down it, over the
+    kerb onto the sloped pavement, up it and back down the kerb; London:
+    a 33% tunnel ramp) feet 0.00 m off the ground under them in every
+    frame (1710-1726 frames sf, 871-874 London) either way, and the shots
+    show the feet on the road, the kerb and the pavement alike;
+    `onfoot_jump` landed -0.06 / -0.07 m from take-off height either way;
+    `onfoot`, `onfoot_traffic` pass either way; `respawn_busted` puts ped
+    and car at the same spots ((-643.8, -776.6) sf, (129.3, 546.6)
+    London, 0.00 m above the ground). So the workaround only matters on
+    modtown builds before the snapfix: `ownGroundSnap = false` now, the
+    code stays for those (`ownGroundSnap = true`).
   - Other bad rooms: unknown. They can't be searched for from Lua without
     crashing (every probe big enough to show it crashes). The respawn
     spots (sidewalks near the anchors) don't seem to be in one:
@@ -1136,6 +1167,33 @@ needed):
   cop 30 m away on the other side (the sight line ends in the road), as
   noted above for peds; the HUD said "The cops are searching" there in a
   play session.
+
+- **The AI map as a road graph** (`chase.lua`, the `stars_run`
+  autopilot). `AIMAP.NumIntersections` / `AIMAP:Intersection(i)` (`.ID`,
+  `.Center`) and, per path, `path:GetIntersection(0)` / `(1)`: every one
+  of sf's 428 paths has both (214 intersections). The centre line
+  (`GetCenterVertex`) runs from the stop line at one end to the other;
+  every path but one (sf 428 of 428, London 609 of 610: 328
+  intersections) lists its vertices from `GetIntersection(1)`'s end to
+  `GetIntersection(0)`'s (check by distance, don't assume). `path.Width`
+  is the whole road (6-30 m seen; London has long 6 m ones). Ends of
+  two paths at an intersection can be 2-80 m apart; a straight line
+  between them can cut through a corner building, so the autopilot goes
+  by the intersection's `Center` when they're over 12 m apart.
+- **`vehCarSim:OnGround()`** (number, 0 in the air) tells a car in the air
+  without a ground probe; `stars_run` uses it for the "rose more than its
+  take-off speed explains" launch check.
+- **The game resets a stuck car in the water by itself**: driven into
+  sf's bay off the waterfront apron at (-72, -330) (y -1.9), the player's
+  car stood still ~4 s and then jumped 278-292 m to a road at (-343, 25,
+  -290) in one frame, keeping its damage. `stars_run` counts that as the
+  game's reset (stopped 1 s+ before the jump), not a teleport.
+- **Cars crest sf's hills without "launching"**: at 30-36 m/s the car
+  leaves the road at crests, but it climbs no higher than the speed it
+  left with explains (vy^2 / 2g); the old `stars_run` check, 2.5 m above
+  the ground below, failed there because the ground falls away under the
+  car. Upward speed off the car's own heading (a ram) or extra climb in
+  the air is what a launch looks like.
 
 ### London chases and per-city tuning (london-escape branch)
 

@@ -111,21 +111,25 @@ if ($CaptureOnly) {
   $focusLostAt = $null
   $focusedAgainAt = $null
   # Autotest scenarios can ask for real key presses (see GameKeys.ps1), so
-  # poll their log often.
+  # poll their log often: every 30 ms, reading only what was added since the
+  # last poll (stars_run steers a car with these keys; the old 250 ms poll
+  # that re-read the whole log put up to ~0.3 s between a KEYS line and the
+  # key). The other checks below run every 250 ms.
   . (Join-Path $PSScriptRoot 'GameKeys.ps1')
-  $keyLinesSeen = 0
-  $pollMs = if ($Test) { 250 } else { 2000 }
+  $autoLogPath = Join-Path $game 'modtown_autotest.log'
+  $logRead = @{ Pos = 0L; Rest = '' }
+  $cruiseSeen = $false
+  $checkWatch = [Diagnostics.Stopwatch]::StartNew()
+  $pollMs = if ($Test) { 30 } else { 2000 }
   while (-not $p.WaitForExit($pollMs)) {
     if ($Test) {
-      $autoLogPath = Join-Path $game 'modtown_autotest.log'
-      if (Test-Path $autoLogPath) {
-        $lines = @(Get-Content $autoLogPath -ErrorAction SilentlyContinue)
-        for ($i = $keyLinesSeen; $i -lt $lines.Count; $i++) {
-          $r = Invoke-GameKeyLine $lines[$i] $p $game
-          if ($r) { Note $r }
-        }
-        $keyLinesSeen = $lines.Count
+      foreach ($line in @(Read-NewLogLines $autoLogPath $logRead)) {
+        if (-not $cruiseSeen -and $line -match 'Cruise started') { $cruiseSeen = $true }
+        $r = Invoke-GameKeyLine $line $p $game
+        if ($r) { Note $r }
       }
+      if ($checkWatch.ElapsedMilliseconds -lt 250) { continue }
+      $checkWatch.Restart()
     }
     try { $p.Refresh(); $responding = $p.Responding } catch { $responding = $true }
     if ($wasResponding -and -not $responding) {
@@ -139,7 +143,7 @@ if ($CaptureOnly) {
     if ($Test) {
       $autoLog = Join-Path $game 'modtown_autotest.log'
       $stalled = $false
-      if ((Test-Path $autoLog) -and (Select-String $autoLog -Pattern 'Cruise started' -Quiet)) {
+      if ($cruiseSeen -and (Test-Path $autoLog)) {
         $quiet = ((Get-Date) - (Get-Item $autoLog).LastWriteTime).TotalSeconds
         # MM2 stops updating while its window isn't in front, which looks
         # like a freeze (another window popping up did this). Bring it back,

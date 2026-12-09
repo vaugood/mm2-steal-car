@@ -6,7 +6,10 @@
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File tools\run-batch.ps1 -Runs 'swap_same', 'swap_same city=london', 'swap_other -noaudio'
 
-  Each run is "<scenario> [city=<name>] [car=<name>] [game options...]".
+  Each run is "<scenario> [city=<name>] [car=<name>] [to=<mode>]
+  [cfg=<key>:<value>[,...]] [game options...]". cfg= overrides the mod's
+  config.lua for that run (true/false/numbers/strings), e.g.
+  'onfoot cfg=ownGroundSnap:true'.
 #>
 param(
   [Parameter(Mandatory = $true)][string[]]$Runs,
@@ -19,13 +22,16 @@ foreach ($run in $Runs) {
   $parts = @($run -split '\s+' | Where-Object { $_ })
   $scenario = $parts[0]
   $city = 'sf'; $car = 'vpbullet'; $gameArgs = @()
-  Remove-Item Env:MODTOWN_TEST_TO -ErrorAction SilentlyContinue
+  Remove-Item Env:MODTOWN_TEST_TO, Env:MODTOWN_TEST_CFG -ErrorAction SilentlyContinue
+  $cfgOverrides = @()
   foreach ($p in $parts | Select-Object -Skip 1) {
     if ($p -like 'city=*') { $city = $p.Substring(5) }
     elseif ($p -like 'car=*') { $car = $p.Substring(4) }
     elseif ($p -like 'to=*') { $env:MODTOWN_TEST_TO = $p.Substring(3) }  # scenario-specific target car
+    elseif ($p -like 'cfg=*') { $cfgOverrides += $p.Substring(4) }  # mod config: cfg=<key>:<value>[,...]
     else { $gameArgs += $p }
   }
+  if ($cfgOverrides) { $env:MODTOWN_TEST_CFG = $cfgOverrides -join ',' }
   Write-Host "=== $run"
   $before = @(Get-ChildItem (Join-Path $root 'logs') -Directory -ErrorAction SilentlyContinue | ForEach-Object Name)
   # Pass game options by name: splatting an array would bind them to

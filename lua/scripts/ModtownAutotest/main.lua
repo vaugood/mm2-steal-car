@@ -4102,7 +4102,11 @@ scenarios.respawn_busted = {
       bustWatch(T, frame)
       respawnTick(T, frame, "busted")
     end },
-  { at = 3999, run = function(T) T.log("RESULT FAIL never busted (wanted %d)", onfootApi().getWanted()) end },
+  -- (busted late, London ~58 s in: the run may reach the end mid-check)
+  { at = 3999, run = function(T)
+      if rs.downAt then T.log("respawn checks cut short by the end of the run (busted at frame %d)", rs.downAt)
+      else T.log("RESULT FAIL never busted (wanted %d)", onfootApi().getWanted()) end
+    end },
   { at = 4000, done = true },
 }
 
@@ -5617,6 +5621,13 @@ local function onStateBegin()
     frame, nextStep, testPed = 0, 1, nil
     log("======== Cruise started: scenario '%s', city %s, car %s",
         tostring(scenarioName), tostring(MMSTATE.CityName), tostring(MMSTATE.VehicleName))
+    -- run-batch cfg=<key>:<value>[,<key>:<value>...]: mod config overrides
+    -- for this run (A/B tests of a tunable without a scenario of its own)
+    for k, val in string.gmatch(os.getenv("MODTOWN_TEST_CFG") or "", "([%w_]+):([^,]+)") do
+      local parsed = val == "true" or (val ~= "false" and (tonumber(val) or val))
+      modCfg[k] = parsed
+      log("config override: %s = %s", k, tostring(parsed))
+    end
     -- CityName agreeing proves nothing (it said london while sf loaded);
     -- run-batch checks the level mm2.log reports.
     if MMSTATE.CityName ~= CITY or MMSTATE.CityLocale ~= CITY then

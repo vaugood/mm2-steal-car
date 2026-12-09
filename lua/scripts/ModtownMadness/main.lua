@@ -315,11 +315,13 @@ local hiddenSpot = v(9000, -200, 9000)
 -- paved apron around (-427, 1120)) that overflows ("Primitive too large")
 -- and corrupts memory; the renderer crashes a moment later at vglBegin
 -- (docs/lua-api-notes.md, "Ped ground snap"). It doesn't matter how the ped
--- gets there: walking, getting out of a car, a respawn or a teleport. So
--- with the modtown hook (SnapToGround) the hook's snap stays off for good
--- and the mod snaps the feet itself with an ordinary short PHYS:Collide
--- (the same 5 m up / 10 m down the hook used). On the stock hook there's no
--- way to turn it off.
+-- gets there: walking, getting out of a car, a respawn or a teleport. The
+-- modtown hook's snapfix build (DLL MD5 213518b4...) fixes the probe, so by
+-- default (cfg.ownGroundSnap false) the hook snaps. With ownGroundSnap on
+-- (for modtown builds before the fix) the hook's snap stays off and the mod
+-- snaps the feet itself with an ordinary short PHYS:Collide (the same 5 m
+-- up / 10 m down the hook used). On the stock hook there's no way to turn
+-- it off.
 local function ownSnap()
   return cfg.ownGroundSnap and ped ~= nil and pedProp(ped, "SnapToGround") ~= nil
 end

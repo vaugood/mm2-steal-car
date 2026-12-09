@@ -1,33 +1,41 @@
--- Modtown Madness 2 autotest: a real chase at 4-5 stars (crime-verdicts
--- branch).
+-- Modtown Madness 2 autotest: a real chase at 1-5 stars, driven by an
+-- autopilot with real keys.
 --
 -- Registered from main.lua: require(...).register(scenarios, T, helpers).
 --
---   stars_run [to=<stars>[_noram][_tuned...]]
---       4 stars (to=5: 5) and the cops come; once the first one is within
---       120 m, drive away with real keys (UP / DOWN / LEFT / RIGHT) along
---       the AI map's roads: an autopilot below follows the road centre
---       lines, picks a way at every junction (straight on preferred, away
---       from the nearest cop), slows for turns, and backs out when stuck.
---       Up to 150 s. Logs a CHASE line every second (stars, the escape
---       count against the escape time, nearest chasing cop, speed, damage)
---       and every cop contact (CONTACT: jolt, who drove at whom, damage,
---       how far the car was thrown off its line in 1 s, spin). RESULT lines:
---       how it ended (lost them / busted / still wanted, and when), time
---       spent beyond the escape distance, contacts, damage, flips and
---       launches. FAILs only on a flip (roof below the horizon for 1 s+) or
---       a launch (2.5 m+ above the ground, or 8 m/s+ upwards): ramming has
---       to stay sane. Whether escaping is possible is read off the RESULT.
+--   stars_run [to=<stars>[_noram][_nocap][_old][_nosight][_seed<n>][_kick|_warp]]
+--       4 stars (to=1..5 for others) and the cops come; once the first one
+--       is within 120 m, drive away with real keys (UP / DOWN / LEFT /
+--       RIGHT): the autopilot below drives the AI map's road graph like a
+--       person escaping (see "the autopilot"). Up to 150 s. Logs a CHASE
+--       line every second (stars, the escape count against the escape time,
+--       nearest chasing cop, speed and target speed, steering, damage),
+--       every cop contact (CONTACT: jolt, who drove at whom, damage, how
+--       far the car was thrown off its line in 1 s, spin) and every other
+--       bump (BUMP: traffic or wall). RESULT lines: how it ended (lost them
+--       / busted / still wanted, and when), time beyond the escape
+--       distance, contacts, damage; the autopilot's own record (legs,
+--       stuck / backed out, new routes, time off the route, walls and
+--       traffic hit, key lag); sanity. FAILs only on a flip (roof below the
+--       horizon for 1 s+), a launch (8 m/s+ upwards off the car's own
+--       heading, or 2 m+ higher in the air than its take-off speed
+--       explains) or a teleport (a jump in position no speed explains):
+--       ramming has to stay sane; cresting sf's hills is none of these.
+--       Whether escaping is possible is read off the RESULT.
 --       _noram: copRamFrom off (cops brake and box in as at 1-3 stars),
 --       for comparison; _nocap: copChaseOver off (the game's own chase,
 --       rubber band and all, while you drive away); _old: the chase tuning
 --       before escape-tuning (no car sight, calm count reset, old alert
 --       ranges / caps / bust and escape scales); _nosight: carSight off.
+--       _seed<n>: the autopilot's random seed (default: the clock; logged).
+--       Controls for the sanity check, must FAIL: _kick (the car is given
+--       12 m/s upwards 10 s in), _warp (moved 40 m ahead 10 s in).
 --       Shots run_start, run_<n> every 20 s, run_end.
 --
--- Driving with real keys has the runner's lag (keys go out up to ~0.3 s
--- after the line is logged), so the autopilot looks ahead far and steers
--- on the heading it will have by then.
+-- Keys reach the game 30-100 ms after the KEYS line (run.ps1 polls the log
+-- every 30 ms); the autopilot checks with ioKeyboard.GetKey that a key
+-- change has landed before it makes the next steering change, and logs
+-- the lag it saw.
 
 local F = {}
 local T, H
@@ -45,56 +53,93 @@ end
 local function fdot(a, b) return a.x * b.x + a.z * b.z end
 
 -------------------------------------------------------------------------------
--- road centre lines (AI map paths, GetCenterVertex)
+-- the road graph: AI map intersections (nodes) and paths (edges)
 -------------------------------------------------------------------------------
-local lines
-local function buildLines()
-  lines = {}
+-- Every aiPath runs between two aiIntersections (GetIntersection(0/1));
+-- its centre line (GetCenterVertex) goes from one stop line to the other.
+-- Width is the whole road. Paths are driven both ways.
+local G
+local function buildGraph(T)
+  G = { nodes = {}, edges = {}, n = 0 }
+  for i = 0, AIMAP.NumIntersections - 1 do
+    local I = AIMAP:Intersection(i)
+    if I then
+      local c = I.Center
+      G.nodes[i] = { id = i, c = v(c.x, c.y, c.z), out = {} }
+      G.n = G.n + 1
+    end
+  end
+  local skipped, flipped = 0, 0
   for i = 0, AIMAP.NumPaths - 1 do
     local path = AIMAP:Path(i)
     local n = path and path.NumVerts or 0
-    if n >= 2 then
+    local ia = n >= 2 and path:GetIntersection(0) or nil
+    local ib = n >= 2 and path:GetIntersection(1) or nil
+    local A, B = ia and G.nodes[ia.ID], ib and G.nodes[ib.ID]
+    if A and B then
       local pts = {}
       for s = 0, n - 1 do
         local q = path:GetCenterVertex(s)
         pts[#pts + 1] = v(q.x, q.y, q.z)
       end
-      if #pts >= 2 then lines[#lines + 1] = { id = i, pts = pts } end
+      -- the points run from A to B
+      if flat(pts[1], A.c) > flat(pts[n], A.c) then A, B = B, A; flipped = flipped + 1 end
+      local len = 0
+      for k = 2, n do len = len + flat(pts[k], pts[k - 1]) end
+      -- its sharpest bend between two points ~10 m apart (radians): sf's
+      -- path 389 winds 1.6 km round the waterfront piers, 6 m wide, with
+      -- bends the car can't take and walls in them
+      local bend = 0
+      for k = 2, n - 1 do
+        local a, b = k - 1, k + 1
+        while a > 1 and flat(pts[a], pts[k]) < 5 do a = a - 1 end
+        while b < n and flat(pts[b], pts[k]) < 5 do b = b + 1 end
+        local u1, u2 = unit(pts[k] - pts[a]), unit(pts[b] - pts[k])
+        bend = math.max(bend, math.acos(math.max(-1, math.min(1, fdot(u1, u2)))))
+      end
+      local e = { id = i, a = A, b = B, pts = pts, len = len, hw = math.max(3, (path.Width or 8) / 2), bend = bend }
+      G.edges[#G.edges + 1] = e
+      A.out[#A.out + 1] = { e = e, dir = 1, to = B }
+      B.out[#B.out + 1] = { e = e, dir = -1, to = A }
+    else
+      skipped = skipped + 1
     end
   end
+  local winding = 0
+  for _, e in ipairs(G.edges) do if e.bend > 1.2 then winding = winding + 1 end end
+  T.log("autopilot: road graph %d intersections, %d paths (%d without two intersections, %d listed B to A, %d with a bend over 70 deg)",
+        G.n, #G.edges, skipped, flipped, winding)
 end
 
--- the line nearest p running along fwd: line, segment k, dir
-local function lineAt(p, fwd)
+-- a leg's points in driving order
+local function legPts(leg)
+  local pts, out = leg.e.pts, {}
+  if leg.dir == 1 then
+    for k = 1, #pts do out[k] = pts[k] end
+  else
+    for k = #pts, 1, -1 do out[#out + 1] = pts[k] end
+  end
+  return out
+end
+
+-- the edge nearest p (within 6 m of its height), its segment, and the way
+-- along it that fwd points; prefer = -1 asks for the other way
+local function localize(p, fwd)
   local best
-  for _, L in ipairs(lines) do
-    local pts = L.pts
+  for _, e in ipairs(G.edges) do
+    local pts = e.pts
     for k = 1, #pts - 1 do
       local a, b = pts[k], pts[k + 1]
       local u, len = unit(b - a)
-      if len > 0.5 and math.abs(p.y - a.y) < 5 then
-        local along = (p.x - a.x) * u.x + (p.z - a.z) * u.z
-        if along >= -2 and along <= len + 2 then
-          local off = math.abs((p.x - a.x) * u.z - (p.z - a.z) * u.x)
-          local c = fdot(u, fwd)
-          local score = off + (1 - math.abs(c)) * 15
-          if off < 15 and (not best or score < best.score) then
-            best = { line = L, k = k, dir = c >= 0 and 1 or -1, score = score, off = off }
-          end
+      if len > 0.3 and math.abs(p.y - a.y) < 6 then
+        local along = math.max(0, math.min(len, (p.x - a.x) * u.x + (p.z - a.z) * u.z))
+        local q = a + u * along
+        local off = flat(p, q)
+        local c = fdot(u, fwd)
+        local score = math.max(0, off - e.hw) * 2 + off * 0.3 + (1 - math.abs(c)) * 4
+        if not best or score < best.score then
+          best = { e = e, k = k, dir = c >= 0 and 1 or -1, off = off, score = score }
         end
-      end
-    end
-  end
-  if best then return best end
-  -- (in a junction no path runs under the car: the nearest vertex's line)
-  local bd
-  for _, L in ipairs(lines) do
-    local pts = L.pts
-    for k = 1, #pts - 1 do
-      local d = flat(pts[k], p)
-      if math.abs(p.y - pts[k].y) < 5 and (not bd or d < bd) then
-        local u = unit(pts[k + 1] - pts[k])
-        bd, best = d, { line = L, k = k, dir = fdot(u, fwd) >= 0 and 1 or -1, off = d }
       end
     end
   end
@@ -104,140 +149,358 @@ end
 -------------------------------------------------------------------------------
 -- the autopilot
 -------------------------------------------------------------------------------
+-- Drives like a person escaping, with real keys only:
+--   * route: legs along the road graph, chosen at each intersection two legs
+--     ahead (away from chasing cops, no U-turns or dead ends, turning off
+--     while a cop is close, roads not driven lately);
+--   * steering: pure pursuit on the route (look-ahead grows with speed),
+--     shifted sideways round traffic and cops in the way; the wanted
+--     steering is tracked against the car's own steering (vehCarSim.
+--     Steering), and a key change isn't followed by another until the game
+--     has seen it (ioKeyboard.GetKey), so the runner's key lag doesn't make
+--     it overshoot;
+--   * speed: full throttle up to vmax, braking early enough for the
+--     sharpest bend ahead (bends measured over 20 m of route);
+--   * recovery: stuck (throttle held, under 2 m/s for 0.9 s) or facing
+--     well off the route at low speed: back up 0.6-1.6 s steering so the
+--     nose swings towards the route, then on; stuck three times in the same
+--     spot: a new route the other way. Off the route (over the road's edge
+--     + 6 m for 1.5 s, e.g. thrown by a cop): a new route from the nearest
+--     road.
 local ap
+local BRAKE = 6.0        -- m/s^2 the speed plan counts on
+local ACT_LAG = 0.35     -- s: a key not seen by the game after this is taken as seen
+
+local DIK = {}
+local function dik(name)
+  if DIK[name] == nil then
+    local ok, val = pcall(function() return _G["DIK_" .. name] end)
+    DIK[name] = ok and val or false
+  end
+  return DIK[name]
+end
+local function keySeen(name)
+  local code = dik(name)
+  if not code then return nil end
+  local ok, down = pcall(ioKeyboard.GetKey, code)
+  if not ok then return nil end
+  return down and true or false
+end
+
 -- _turn: a driver who turns off the road at junctions (breaks the cops' line
 -- of sight) instead of keeping straight on, once the nearest cop is 45 m+
--- behind (closer: straight on, to open the gap)
+-- behind (closer: straight on, to open the gap). Without it the autopilot
+-- turns off only with a cop within 60 m and otherwise keeps straight on.
 local turnMode = false
+-- how the next legs are picked, from the chasing cops' distance: "turn"
+-- (off the road, out of sight) or "straight" (keep the speed)
+local function legMode(cops, here)
+  local near = math.huge
+  for _, cp in ipairs(cops) do near = math.min(near, flat(cp, here)) end
+  if turnMode then return near > 45 and "turn" or "straight" end
+  return near < 60 and "turn" or "straight"
+end
 local function apKey(name, down)
   if (ap.keys[name] or false) == down then return end
   ap.keys[name] = down
+  ap.sent[name] = { at = os.clock(), down = down }
   T.log("KEYS %s %s", down and "down" or "up", name)
 end
 
--- route: points ahead; extended junction by junction
-local function appendLine(L, dir, fromK)
-  local pts = L.pts
-  local n = #pts
-  if dir == 1 then
-    for k = fromK or 1, n do ap.route[#ap.route + 1] = pts[k] end
-  else
-    for k = fromK or n, 1, -1 do ap.route[#ap.route + 1] = pts[k] end
+-- true while a change of this key hasn't reached the game yet
+local function inFlight(name)
+  local s = ap.sent[name]
+  if not s or s.seen then return false end
+  local now = os.clock()
+  local seen = keySeen(name)
+  if seen == s.down then
+    s.seen = true
+    ap.lag[#ap.lag + 1] = now - s.at
+    return false
   end
-  ap.cur = { line = L, dir = dir }
-  ap.junctions = ap.junctions + 1
+  if now - s.at > ACT_LAG then s.seen = true; ap.lagLost = ap.lagLost + 1; return false end
+  return true
 end
 
-local function nearestChaser(p)
-  local best, bd = nil, math.huge
+-- the route polyline
+local function polyReset(here, hw)
+  ap.poly, ap.cum, ap.hws, ap.i, ap.s = { here }, { 0 }, { hw }, 1, 0
+end
+local function polyAdd(p, hw)
+  local n = #ap.poly
+  local d = flat(p, ap.poly[n])
+  if d < 0.5 then return end
+  ap.poly[n + 1] = p
+  ap.cum[n + 1] = ap.cum[n] + d
+  ap.hws[n + 1] = hw
+end
+-- half width of the road the car is on
+local function hwHere() return ap.hws[math.min(#ap.hws, ap.i + 1)] or 6 end
+
+local function polyEnd() return ap.cum[#ap.cum] end
+
+-- point and direction `s` m along the route
+local function polyAt(s)
+  local poly, cum = ap.poly, ap.cum
+  local n = #poly
+  if n < 2 then return poly[1], ap.startDir end
+  if s <= 0 then return poly[1], unit(poly[2] - poly[1]) end
+  if s >= cum[n] then return poly[n], unit(poly[n] - poly[n - 1]) end
+  local lo, hi = 1, n
+  while hi - lo > 1 do
+    local mid = math.floor((lo + hi) / 2)
+    if cum[mid] <= s then lo = mid else hi = mid end
+  end
+  local u = unit(poly[hi] - poly[lo])
+  return poly[lo] + u * (s - cum[lo]), u
+end
+
+-- the car's place on the route: arc length and signed sideways offset (+ right)
+local function polyProject(here)
+  local poly, cum = ap.poly, ap.cum
+  local best, bs, bl, bi
+  for k = math.max(1, ap.i - 2), math.min(#poly - 1, ap.i + 25) do
+    local a, b = poly[k], poly[k + 1]
+    local u, len = unit(b - a)
+    if len > 0.01 then
+      local along = math.max(0, math.min(len, (here.x - a.x) * u.x + (here.z - a.z) * u.z))
+      local q = a + u * along
+      local d = flat(here, q)
+      if not best or d < best then
+        best, bs, bi = d, cum[k] + along, k
+        bl = (here.x - a.x) * -u.z + (here.z - a.z) * u.x  -- + to the right of the route
+      end
+    end
+  end
+  if bi then ap.i, ap.s, ap.lat, ap.dist = bi, bs, bl, best end
+end
+
+local function chasers()
+  local list = {}
   for i = 0, AIMAP.NumPolice - 1 do
     local cop = AIMAP:Police(i)
     if cop and cop.Car and cop.InPursuit then
-      local d = cop.Car.Instance:GetMatrix():GetRow(3):Dist(p)
-      if d < bd then best, bd = cop, d end
+      list[#list + 1] = cop.Car.Instance:GetMatrix():GetRow(3)
     end
   end
-  return best, bd
+  return list
 end
 
-local function extendRoute()
-  local n = #ap.route
-  local E = ap.route[n]
-  local D = n >= 2 and unit(ap.route[n] - ap.route[n - 1]) or ap.startDir
-  local cop = nearestChaser(E)
-  local toCop = cop and unit(cop.Car.Instance:GetMatrix():GetRow(3) - E) or nil
-  local best
-  for _, L in ipairs(lines) do
-    if not ap.cur or L ~= ap.cur.line then
-      local pts = L.pts
-      for _, e in ipairs({ { p = pts[1], nx = pts[2], dir = 1 }, { p = pts[#pts], nx = pts[#pts - 1], dir = -1 } }) do
-        local gap = flat(e.p, E)
-        if gap < 22 and math.abs(e.p.y - E.y) < 4 then
-          local Din = unit(e.nx - e.p)
-          local c = fdot(Din, D)
-          if c > -0.2 then
-            local score = c * 1.0 + math.random() * 0.7 - gap * 0.02
-            -- (_turn: a turn scores over straight on; a full U-turn never)
-            -- (only with a gap to the nearest cop: turning slows you down, so a
-            -- cop close behind catches up and never loses sight; then straight
-            -- on to open the gap first)
-            if turnMode and (not cop or flat(cop.Car.Instance:GetMatrix():GetRow(3), Player.Car.Instance:GetMatrix():GetRow(3)) > 45) then
-              score = (1 - math.abs(c)) * 1.2 + math.random() * 0.5 - gap * 0.02
-            end
-            if toCop and flat(cop.Car.Instance:GetMatrix():GetRow(3), E) < 200 then score = score - fdot(Din, toCop) * 0.8 end
-            if not best or score > best.score then best = { L = L, dir = e.dir, score = score } end
-          end
+-- how good it is to take `opt` (an out entry) at the end of a leg heading inDir
+local function optScore(opt, inDir, prevEdge, cops, chased)
+  local pts = legPts(opt)
+  local n = #pts
+  -- the leg's first heading, ~10 m in (stop line to stop line)
+  local k = 2
+  while k < n and flat(pts[k], pts[1]) < 10 do k = k + 1 end
+  local d0 = unit(pts[k] - pts[1])
+  local c = math.max(-1, math.min(1, fdot(inDir, d0)))
+  local turn = math.acos(c)
+  local s = 0
+  if opt.e == prevEdge then s = s - 6 end                  -- straight back
+  if #opt.to.out <= 1 then s = s - 3 end                   -- dead end
+  if turn > 2.2 then s = s - 2.5 end                       -- hairpin
+  -- a cop close behind: turn off (out of sight); else straight on and
+  -- keep the speed (turning at every junction kept London's cops 30 m
+  -- behind a car doing 8-10 m/s)
+  if chased == "turn" then
+    if turnMode then s = s + 1.2 * math.sin(turn) else s = s + 0.6 * math.sin(turn) + 0.2 * c end
+  else s = s + 0.8 * c end
+  if opt.e.len < 15 then s = s - 0.3 end
+  -- main roads: a narrow road that winds sharply is where it crashes
+  if opt.e.bend > 1.2 then s = s - 3 elseif opt.e.bend > 0.8 then s = s - 1 end
+  if opt.e.hw < 4 then s = s - 0.5 end
+  s = s - 0.8 * (ap.visits[opt.e.id] or 0)
+  -- where it got stuck or hit a wall hard before: not that way again
+  for _, b in ipairs(ap.badSpots) do
+    for j = 1, n, math.max(1, math.floor(n / 8)) do
+      if flat(b, pts[j]) < 20 then s = s - 2; break end
+    end
+  end
+  -- cops: none on the leg, and its far end away from them
+  local endP = pts[n]
+  local nearestEnd = 400
+  for _, cp in ipairs(cops) do
+    nearestEnd = math.min(nearestEnd, flat(cp, endP))
+    for j = 1, n, math.max(1, math.floor(n / 6)) do
+      if flat(cp, pts[j]) < 18 then s = s - 2.5; break end
+    end
+  end
+  s = s + nearestEnd / 200
+  return s + math.random() * 0.4, turn
+end
+
+-- appends the best next leg at the route's end node
+local function extendRoute(cops, chased)
+  local last = ap.legs[#ap.legs]
+  local node = last.to
+  local poly = ap.poly
+  local n = #poly
+  local inDir = n >= 2 and unit(poly[n] - poly[n - 1]) or ap.startDir
+  local best, bestScore, bestTurn
+  for _, opt in ipairs(node.out) do
+    local s, turn = optScore(opt, inDir, last.e, cops, chased)
+    -- one more leg ahead, at half weight
+    local pts = legPts(opt)
+    local nd = unit(pts[#pts] - pts[math.max(1, #pts - 1)])
+    local s2
+    for _, opt2 in ipairs(opt.to.out) do
+      local x = optScore(opt2, nd, opt.e, cops, chased)
+      if not s2 or x > s2 then s2 = x end
+    end
+    s = s + 0.5 * (s2 or -3)
+    if not bestScore or s > bestScore then best, bestScore, bestTurn = opt, s, turn end
+  end
+  if not best then return false end
+  if best.e == last.e then ap.deadEnds = ap.deadEnds + 1 end
+  ap.legs[#ap.legs + 1] = { e = best.e, dir = best.dir, to = best.to }
+  ap.visits[best.e.id] = (ap.visits[best.e.id] or 0) + 1
+  ap.junctions = ap.junctions + 1
+  if bestTurn > 0.6 then ap.turns = ap.turns + 1 end
+  local lp = legPts(best)
+  -- across the intersection: by its centre when the legs' ends are far
+  -- apart (a straight line between them can cut through a building)
+  local gap = flat(ap.poly[#ap.poly], lp[1])
+  if gap > 12 and #ap.poly >= 2 then
+    local c = node.c
+    local e1, e2 = ap.poly[#ap.poly], lp[1]
+    local u, len = unit(e2 - e1)
+    local off = math.abs((c.x - e1.x) * u.z - (c.z - e1.z) * u.x)
+    if off > 3 then polyAdd(v(c.x, (e1.y + e2.y) / 2, c.z), best.e.hw); ap.viaCentre = ap.viaCentre + 1 end
+  end
+  for _, p in ipairs(lp) do polyAdd(p, best.e.hw) end
+  T.log("LEG path %d (%.0f m, half width %.1f, sharpest bend %.0f deg) from node %d %s to node %d %s, turn %.0f deg, ends %.0f m apart, score %.2f of %d ways",
+        best.e.id, best.e.len, best.e.hw, math.deg(best.e.bend), node.id, T.vecStr(node.c), best.to.id, T.vecStr(best.to.c), math.deg(bestTurn), gap,
+        bestScore, #node.out)
+  return true
+end
+
+-- a new route from where the car is; back = start the other way
+local function newRoute(T, why, back)
+  local m = Player.Car.Instance:GetMatrix()
+  local here = m:GetRow(3)
+  local fwd = unit(m:GetRow(2) * -1)
+  if back then fwd = fwd * -1 end
+  local at = localize(here, fwd)
+  if not at then T.log("autopilot: no road near %s (%s)", T.vecStr(here), why); return false end
+  ap.startDir = fwd
+  polyReset(here, at.e.hw)
+  local leg = { e = at.e, dir = at.dir, to = at.dir == 1 and at.e.b or at.e.a }
+  ap.legs = { leg }
+  ap.visits[at.e.id] = (ap.visits[at.e.id] or 0) + 1
+  local pts = at.e.pts
+  -- (from the first point ahead of the car: the car may stand off the
+  -- centre line, beside the segment's start)
+  local function ahead(p) return fdot(p - here, fwd) > 3 end
+  -- (none ahead: the car is past the leg's end, in its intersection; the
+  -- next leg is picked from there, along the way the car faces)
+  if at.dir == 1 then for k = at.k + 1, #pts do if ahead(pts[k]) then polyAdd(pts[k], at.e.hw) end end
+  else for k = at.k, 1, -1 do if ahead(pts[k]) then polyAdd(pts[k], at.e.hw) end end end
+  local cops = chasers()
+  for _ = 1, 4 do
+    if polyEnd() > 160 then break end
+    if not extendRoute(cops, legMode(cops, here)) then break end
+  end
+  ap.replans = ap.replans + 1
+  T.log("autopilot: route (%s) from %s: path %d %s, %.1f m off its centre, %d legs, %.0f m", why, T.vecStr(here), at.e.id,
+        at.dir == 1 and "A to B" or "B to A", at.off, #ap.legs, polyEnd())
+  return true
+end
+
+-- target speed for the route ahead: vmax, or less for the bends to come
+-- (a bend of phi over 20 m of route has a radius of about 20 / phi; the
+-- car holds ALAT m/s^2 sideways)
+local ALAT = 7.0
+local function vTurn(phi) return math.max(8, math.sqrt(ALAT * 20 / phi)) end
+local function speedPlan(speed, vmax)
+  local lim, at = vmax, nil
+  local horizon = speed * speed / (2 * BRAKE) + 30
+  local s0 = ap.s
+  for d = 4, horizon, 3 do
+    local _, d1 = polyAt(s0 + d - 10)
+    local _, d2 = polyAt(s0 + d + 10)
+    local phi = math.acos(math.max(-1, math.min(1, fdot(d1, d2))))
+    if phi > 0.12 then
+      -- (into a narrow road the turn is tighter: London's 7 m wide ones)
+      local k = 1
+      while k < #ap.cum and ap.cum[k] < s0 + d do k = k + 1 end
+      local vt = vTurn(phi) * math.max(0.7, math.min(1, ((ap.hws[k] or 6) + 3) / 9))
+      local allow = math.sqrt(vt * vt + 2 * BRAKE * math.max(0, d - 8))
+      if allow < lim then lim, at = allow, d end
+    end
+  end
+  return lim, at
+end
+
+-- sideways offset from the route to get round traffic and cops ahead;
+-- returns the offset and the distance to anything that can't be passed
+local function avoid(here, fwd, speed)
+  local look = 10 + speed * 1.4
+  local obs = {}
+  local myV = fdot(Player.Car:GetICS().Velocity, fwd)
+  local prev, seen = ap.obsPrev or {}, {}
+  -- (speeds from the positions a frame apart: ambient cars have no velocity here)
+  local function consider(key, p, dt)
+    seen[key] = p
+    local rel = p - here
+    local ahead = fdot(rel, fwd)
+    if ahead > 3.5 and ahead < look and math.abs(p.y - here.y) < 4 then
+      local closing = myV
+      if prev[key] and dt > 0 then closing = myV - fdot(p - prev[key], fwd) / dt end
+      if closing > 2 then
+        local q, u = polyAt(ap.s + ahead)
+        local lat = (p.x - q.x) * -u.z + (p.z - q.z) * u.x
+        obs[#obs + 1] = { ahead = ahead, lat = lat, closing = closing }
+      end
+    end
+  end
+  local dt = os.clock() - (ap.obsAt or os.clock())
+  ap.obsAt = os.clock()
+  for i = 0, AIMAP.NumAmbientVehicles - 1 do
+    local amb = AIMAP:Vehicle(i)
+    if amb then
+      local p = amb:GetMatrix():GetRow(3)
+      if flat(p, here) < look + 15 then consider("a" .. i, p, dt) end
+    end
+  end
+  for i = 0, AIMAP.NumPolice - 1 do
+    local cop = AIMAP:Police(i)
+    if cop and cop.Car then
+      local p = cop.Car.Instance:GetMatrix():GetRow(3)
+      if flat(p, here) < look + 15 then consider("c" .. i, p, dt) end
+    end
+  end
+  ap.obsPrev = seen
+  -- (around the centre line: keeping to a lane on the city's side of the
+  -- road hit more kerbs and walls, London 3 -> 10-13 a run)
+  local base = 0
+  if #obs == 0 then return base, nil end
+  local room = math.max(0, hwHere() - 1.6)
+  local best, bestCost, bestBlock
+  for _, d in ipairs({ 0, -1.8, 1.8, -3.6, 3.6, -5.4, 5.4, -7.2, 7.2 }) do
+    local off = base + d
+    if math.abs(off) <= room + 0.01 then
+      local cost, block = math.abs(d) * 0.08 + math.abs(off - (ap.off or 0)) * 0.05, nil
+      for _, o in ipairs(obs) do
+        if math.abs(o.lat - off) < 2.6 then
+          cost = cost + 30 / (o.ahead + 5)
+          if not block or o.ahead < block then block = o.ahead end
         end
       end
+      if not bestCost or cost < bestCost then best, bestCost, bestBlock = off, cost, block end
     end
   end
-  if best then
-    appendLine(best.L, best.dir)
-  elseif not ap.cur then
-    return false
-  else
-    -- dead end: back the way we came
-    appendLine(ap.cur.line, -ap.cur.dir)
-    ap.deadEnds = ap.deadEnds + 1
-  end
-  return true
+  return best or base, bestBlock
 end
 
-local function routeLength(from)
-  local len, prev = 0, from
-  for _, p in ipairs(ap.route) do len = len + flat(prev, p); prev = p end
-  return len
-end
-
--- the point `dist` m along the route from `from`, and the sharpest turn
--- within `look` m (radians)
-local function alongRoute(from, dist, look)
-  local prev, acc, target = from, 0, nil
-  local maxTurn, lastDir = 0, nil
-  for _, p in ipairs(ap.route) do
-    local d, seg = unit(p - prev)
-    if seg > 0.3 then
-      if lastDir and acc < look then
-        local c = math.max(-1, math.min(1, fdot(d, lastDir)))
-        maxTurn = math.max(maxTurn, math.acos(c))
-      end
-      lastDir = d
-      if not target and acc + seg >= dist then target = prev + d * (dist - acc) end
-      acc = acc + seg
-      if target and acc > look then break end
-    end
-    prev = p
-  end
-  return target or ap.route[#ap.route] or from, maxTurn
-end
-
-local function apStart(T)
-  buildLines()
-  local m = Player.Car.Instance:GetMatrix()
-  local fwd = unit(m:GetRow(2) * -1)
-  local here = m:GetRow(3)
-  local at = lineAt(here, fwd)
-  ap = { keys = {}, route = {}, junctions = 0, deadEnds = 0, stuckFor = 0, backing = nil, lastSteer = 0, lastYaw = nil,
-         recoveries = 0 }
-  -- first straight on, 20 m ahead (the car may stand at a junction), and
-  -- join the road that starts there; else the road under the car
-  ap.route, ap.startDir = { here + fwd * 20 }, fwd
-  if extendRoute() then
-    T.log("autopilot: %d road lines; straight on 20 m, then path %d", #lines, ap.cur.line.id)
-    return true
-  end
-  ap.route = {}
-  if not at then
-    local nv, nearest = 0, math.huge
-    for _, L in ipairs(lines) do for _, p in ipairs(L.pts) do nv = nv + 1; nearest = math.min(nearest, flat(p, here)) end end
-    T.log("autopilot: no road under the car at %s (%d lines, %d points, nearest point %.1f m; NumPaths %s)", T.vecStr(here),
-          #lines, nv, nearest, tostring(AIMAP.NumPaths))
-    return false
-  end
-  appendLine(at.line, at.dir, at.dir == 1 and at.k + 1 or at.k)
-  T.log("autopilot: %d road lines; starting on path %d (%.1f m off its centre), %s", #lines, at.line.id, at.off,
-        at.dir == 1 and "along it" or "against it")
-  return true
+local function apStart(T, trace)
+  if not G then buildGraph(T) end
+  ap = { keys = {}, sent = {}, lag = {}, lagLost = 0, legs = {}, visits = {}, junctions = 0, turns = 0, deadEnds = 0,
+         replans = 0, recoveries = 0, stuckFor = 0, offFor = 0, offTime = 0, mode = "drive", off = 0, steerSign = nil,
+         wallHits = 0, trafficHits = 0, stuckSpots = {}, badSpots = {}, uturns = 0, lastSteerAt = 0, viaCentre = 0,
+         }
+  ap.trace = trace and true or false
+  return newRoute(T, "start")
 end
 
 local function apStop()
@@ -245,72 +508,175 @@ local function apStop()
   for k, down in pairs(ap.keys) do if down then apKey(k, false) end end
 end
 
-local function apTick(T, dt, vmax)
+local function setSteer(dir) -- -1 left, 0 none, 1 right
+  apKey(dir < 0 and "RIGHT" or "LEFT", false)
+  if dir ~= 0 then apKey(dir < 0 and "LEFT" or "RIGHT", true) else apKey("RIGHT", false) end
+end
+local function setPedal(p) -- 1 throttle, -1 brake / reverse, 0 none
+  if p > 0 then apKey("DOWN", false); apKey("UP", true)
+  elseif p < 0 then apKey("UP", false); apKey("DOWN", true)
+  else apKey("UP", false); apKey("DOWN", false) end
+end
+
+local function apTick(T, dt, vmax, cops)
   local m = Player.Car.Instance:GetMatrix()
   local here = m:GetRow(3)
   local fwd = unit(m:GetRow(2) * -1)
   local right = unit(m:GetRow(0))
   local speed = T.carSpeed()
+  local vel = Player.Car:GetICS().Velocity
+  local fwdSpeed = fdot(vel, fwd)
   local now = os.clock()
-  -- drop route points behind us
-  while #ap.route > 1 do
-    local p = ap.route[1]
-    local d = p - here
-    if flat(p, here) < 6 or fdot(d, fwd) < 0 and flat(p, here) < 25 then table.remove(ap.route, 1) else break end
-  end
-  if routeLength(here) < 120 then extendRoute() end
-  -- yaw rate (rad/s, + to the right)
-  local yaw = math.atan(fwd.x, -fwd.z)
+  -- yaw rate (+ turning right)
   local yawRate = 0
-  if ap.lastYaw then
-    local dy = yaw - ap.lastYaw
-    if dy > math.pi then dy = dy - 2 * math.pi elseif dy < -math.pi then dy = dy + 2 * math.pi end
-    yawRate = dt > 0 and dy / dt or 0
+  if ap.lastFwd and dt > 0 then yawRate = fdot(fwd - ap.lastFwd, ap.lastRight) / dt end
+  ap.lastFwd, ap.lastRight = fwd, right
+  ap.yawF = (ap.yawF or 0) + (yawRate - (ap.yawF or 0)) * math.min(1, dt * 12)  -- (frame-to-frame it is noisy)
+  yawRate = ap.yawF
+  -- the car's own steering (+ right once the sign is learnt)
+  local okS, rawSteer = pcall(function() return Player.Car.CarSim.Steering end)
+  rawSteer = okS and rawSteer or nil
+  if rawSteer and not ap.steerSign and ap.keys.RIGHT and not ap.keys.LEFT and ap.sent.RIGHT and ap.sent.RIGHT.seen
+     and math.abs(rawSteer) > 0.25 then
+    ap.steerSign = rawSteer > 0 and 1 or -1
+    T.log("autopilot: RIGHT gives vehCarSim.Steering %.2f (sign %d)", rawSteer, ap.steerSign)
   end
-  ap.lastYaw = yaw
-  -- backing out of a wedge
-  if ap.backing then
-    if now - ap.backing.t > 1.3 then
-      apKey("DOWN", false); apKey(ap.backing.steer, false)
-      ap.backing = nil
-      ap.stuckFor = 0
-    else
-      apKey("UP", false); apKey("DOWN", true)
-      apKey(ap.backing.steer == "LEFT" and "RIGHT" or "LEFT", false); apKey(ap.backing.steer, true)
-      return
+  local steerNow = rawSteer and rawSteer * (ap.steerSign or 1) or nil
+  ap.steerNow = steerNow
+
+  inFlight("UP"); inFlight("DOWN")  -- (key lag stats)
+  polyProject(here)
+  local chased = legMode(cops, here)
+  -- keep ~160 m of route ahead; drop what's behind now and then
+  local guard = 0
+  while polyEnd() - ap.s < 160 and guard < 4 do
+    guard = guard + 1
+    if not extendRoute(cops, chased) then break end
+  end
+  if ap.i > 60 then
+    local keep = ap.i - 2
+    local poly, cum, hws = {}, {}, {}
+    for k = keep, #ap.poly do
+      poly[#poly + 1] = ap.poly[k]; cum[#cum + 1] = ap.cum[k] - ap.cum[keep]; hws[#hws + 1] = ap.hws[k]
     end
+    ap.s = ap.s - ap.cum[keep]
+    ap.poly, ap.cum, ap.hws, ap.i = poly, cum, hws, 3
+    while #ap.legs > 3 do table.remove(ap.legs, 1) end
   end
-  local look = 10 + speed * 0.9
-  local target, turn = alongRoute(here, look, 25 + speed * 2.2)
+
+  -- off the route: a new one from the nearest road
+  local hw = hwHere()
+  if (ap.dist or 0) > hw + 6 then ap.offFor = ap.offFor + dt; ap.offTime = ap.offTime + dt else ap.offFor = 0 end
+  if ap.offFor > 1.5 and ap.mode == "drive" then
+    ap.offFor = 0
+    newRoute(T, string.format("%.0f m off the route", ap.dist or 0))
+    polyProject(here)
+  end
+
+  -- where to: a point ahead on the route, shifted round whatever is in the way
+  local off, block = avoid(here, fwd, speed)
+  ap.off = (ap.off or 0) + (off - (ap.off or 0)) * math.min(1, dt * 4)
+  local L = math.max(7, math.min(22, 5 + speed * 0.45))
+  local tp, tu = polyAt(ap.s + L)
+  local target = tp + v(-tu.z, 0, tu.x) * ap.off
   local d = target - here
   local ang = math.atan(fdot(d, right), fdot(d, fwd))
-  -- where the heading will be when the key arrives
-  local pred = ang - yawRate * 0.3
-  -- speed for the turn ahead
-  local vt = math.max(9, vmax - (vmax - 9) * math.min(1, turn / (math.pi / 2)))
-  if math.abs(ang) > 0.6 then vt = math.min(vt, 9) end
-  if speed > vt + 4 and speed > 6 then
-    apKey("UP", false); apKey("DOWN", true)
-  elseif speed > vt then
-    apKey("UP", false); apKey("DOWN", false)
-  else
-    apKey("DOWN", false); apKey("UP", true)
+  ap.ang = ang
+
+  -- speed
+  local vt, bendAt = speedPlan(speed, vmax)
+  if block then vt = math.min(vt, math.max(5, math.sqrt(2 * BRAKE * math.max(0, block - 6)))) end
+  if math.abs(ang) > 0.9 then vt = math.min(vt, 7) end
+  -- in a bend: no more throttle than holds the speed
+  if math.abs(ang) > 0.3 and bendAt and bendAt < 12 then vt = math.min(vt, speed) end
+  ap.vt, ap.bendAt, ap.block = vt, bendAt, block
+
+  -- recovering: back up with the wheel turned so the nose comes round
+  if ap.mode == "reverse" then
+    local t = now - ap.modeAt
+    setPedal(-1)
+    setSteer(ap.revSteer)
+    local done = t > ap.revFor or (t > 0.6 and math.abs(fwdSpeed) < 0.6 and t > 0.9) or (t > 0.6 and math.abs(ang) < 0.3)
+    if done then
+      ap.mode, ap.modeAt = "drive", now
+      ap.stuckFor = 0
+      setPedal(0)
+    end
+    return
   end
-  if now - ap.lastSteer > 0.08 then
-    ap.lastSteer = now
-    local band = 0.04
-    if pred > band then apKey("LEFT", false); apKey("RIGHT", true)
-    elseif pred < -band then apKey("RIGHT", false); apKey("LEFT", true)
-    else apKey("LEFT", false); apKey("RIGHT", false) end
-  end
-  -- stuck: throttle held and not moving, or facing well off the road
-  if speed < 3 and ap.keys.UP then ap.stuckFor = ap.stuckFor + dt else ap.stuckFor = 0 end
-  if ap.stuckFor > 1.5 then
+
+  -- stuck: throttle held and not moving; or facing well off the route, slow
+  local tryingFwd = ap.keys.UP
+  if (tryingFwd and fwdSpeed < 2.0) or (speed < 4 and math.abs(ang) > 1.6) then ap.stuckFor = ap.stuckFor + dt
+  else ap.stuckFor = math.max(0, ap.stuckFor - dt * 2) end
+  if ap.stuckFor > 0.9 and now - (ap.modeAt or 0) > 0.8 then
     ap.recoveries = ap.recoveries + 1
-    ap.backing = { t = now, steer = ang > 0 and "LEFT" or "RIGHT" }
-    T.log("autopilot: stuck at %s, backing out (%d)", T.vecStr(here), ap.recoveries)
+    ap.stuckFor = 0
+    -- the same spot again and again: go the other way
+    local again = 0
+    for _, sp in ipairs(ap.stuckSpots) do if flat(sp, here) < 10 then again = again + 1 end end
+    ap.stuckSpots[#ap.stuckSpots + 1] = here
+    ap.badSpots[#ap.badSpots + 1] = here
+    if again >= 2 then
+      ap.uturns = ap.uturns + 1
+      ap.stuckSpots = {}
+      newRoute(T, "stuck here 3 times, the other way", true)
+      polyProject(here)
+      local tp2 = polyAt(ap.s + 8)
+      local d2 = tp2 - here
+      ang = math.atan(fdot(d2, right), fdot(d2, fwd))
+    end
+    ap.mode, ap.modeAt = "reverse", now
+    ap.revSteer = ang > 0 and -1 or 1
+    ap.revFor = math.abs(ang) > 1.2 and 1.6 or 1.0
+    T.log("autopilot: stuck at %s (%.1f m/s, facing %.0f deg off the route), backing out %.1f s (%d)", T.vecStr(here), speed,
+          math.deg(ang), ap.revFor, ap.recoveries)
+    return
   end
-  ap.ang, ap.vt = ang, vt
+
+  -- pedals
+  if speed > vt + 3 and fwdSpeed > 4 then setPedal(-1)
+  elseif speed > vt then setPedal(0)
+  else setPedal(1) end
+
+  -- steering: pure pursuit for the wheel angle, plus yaw-rate feedback;
+  -- the car's steering is brought to that with the keys
+  local rStar = 2 * math.max(speed, 3) * math.sin(ang) / L
+  local want = math.atan(2 * 2.7 * math.sin(ang) / L) / 0.45 + 0.25 * (rStar - yawRate)
+  if fwdSpeed < -1 then want = -want end
+  want = math.max(-1, math.min(1, want))
+  ap.want = want
+  if ap.trace then
+    T.log("TRACE %.1f m/s steer %s want %.2f ang %.1f yaw %.2f keys %s%s seen %s%s", speed, rawSteer and string.format("%.3f", rawSteer) or "-",
+          want, math.deg(ang), yawRate, ap.keys.LEFT and "L" or "", ap.keys.RIGHT and "R" or "", keySeen("LEFT") and "L" or "",
+          keySeen("RIGHT") and "R" or "")
+  end
+  inFlight("LEFT"); inFlight("RIGHT")  -- (key lag stats)
+  -- Keyboard steering takes the wheel from 0 to full lock in ~0.12 s
+  -- (vehCarSim.Steering, +0.15 a frame) and the opposite key snaps it back,
+  -- so with 50 ms of key lag it can't be held at a part value by watching
+  -- it (that chattered left-right). Pulses instead: the key held for
+  -- |want| of each 0.18 s (never under ~2 frames: a press and release in
+  -- one frame is lost), released, never the opposite key for a correction.
+  local mag, dir = math.abs(want), want > 0 and 1 or -1
+  if mag < 0.08 then
+    setSteer(0); ap.pwmDir = nil
+  elseif mag > 0.85 then
+    setSteer(dir); ap.pwmDir = nil
+  else
+    local period = math.max(0.18, 0.04 / mag)
+    if ap.pwmDir ~= dir then ap.pwmDir, ap.pwm0 = dir, now end
+    local phase = (now - ap.pwm0) % period
+    setSteer(phase < mag * period and dir or 0)
+  end
+end
+
+local function median(t)
+  if #t == 0 then return -1 end
+  local c = {}
+  for i, x in ipairs(t) do c[i] = x end
+  table.sort(c)
+  return c[math.max(1, math.floor((#c + 1) / 2))]
 end
 
 -------------------------------------------------------------------------------
@@ -371,10 +737,26 @@ local function srEnd(T, how)
   T.log("RESULT stars_run contacts: %d with cops (%d you drove at, %d they drove at), max jolt %.1f m/s, max thrown off the line %.1f m in 1 s, max spin %.0f deg, max damage per contact +%.0f; damage +%.0f in all (max %.0f%s); busts held off none",
         #c, by.mine, by.theirs, maxJolt, maxOff, math.deg(maxSpin), maxDmg, dmg, maxD or -1,
         Player.IsMaxDamaged and ", wrecked" or "")
-  local bad = sr.flipT >= 1.0 or sr.maxHeight > 2.5 or sr.maxVy > 8
-  T.log("RESULT %sstars_run sanity: tilted (roof under the horizon) %.1f s, min up %.2f, max height above ground %.1f m, max upward speed %.1f m/s; autopilot: %d junctions, %d dead ends, %d times backed out",
-        bad and "FAIL " or "", sr.flipT, sr.minUp, sr.maxHeight, sr.maxVy, ap and ap.junctions or 0, ap and ap.deadEnds or 0,
-        ap and ap.recoveries or 0)
+  -- a launch is upward speed the car's own heading doesn't explain (a ram
+  -- from below or the side), or a climb in the air beyond what the speed it
+  -- left the ground with gives (vy^2 / 2g + 2 m; 8 m/s as before for the speed); cresting sf's hills
+  -- does neither (the ground falls away under the car, the car doesn't
+  -- rise). A teleport is a jump in position no speed explains.
+  local why = {}
+  if sr.flipT >= 1.0 then why[#why + 1] = "flip" end
+  if sr.maxExcessVy > 8 then why[#why + 1] = string.format("launch (%.1f m/s upwards off the car's heading)", sr.maxExcessVy) end
+  if sr.maxRiseX > 2.0 then why[#why + 1] = string.format("launch (rose %.1f m more in the air than its take-off speed gives)", sr.maxRiseX) end
+  if sr.maxWarp > 0 then why[#why + 1] = string.format("teleport (%.0f m in one frame)", sr.maxWarp) end
+  T.log("RESULT %sstars_run sanity%s: tilted (roof under the horizon) %.1f s, min up %.2f; max upward speed %.1f m/s (%.1f off the car's heading); max rise in the air %.1f m (%.1f m beyond its take-off speed), airborne %d times, longest %.1f s; max height above the ground %.1f m (crests count); largest jump in one frame %.1f m; the game reset the car %d times",
+        #why > 0 and "FAIL " or "", #why > 0 and " (" .. table.concat(why, ", ") .. ")" or "", sr.flipT, sr.minUp, sr.maxVy,
+        sr.maxExcessVy, sr.maxRise, sr.maxRiseX, sr.airs, sr.maxAir, sr.maxHeight, sr.maxStep, sr.resets)
+  local lagMs = ap and median(ap.lag) * 1000 or -1
+  local lagMax = 0
+  if ap then for _, x in ipairs(ap.lag) do lagMax = math.max(lagMax, x) end end
+  T.log("RESULT stars_run autopilot: %d legs (%d turns off), %d dead ends, stuck %d times (backed out), %d U-turns after being stuck in one spot, %d new routes, %.1f s off the route, %d times across an intersection by its centre; walls/objects hit %d, traffic hit %d; stars %d at the start, %d at most; key lag median %.0f ms, max %.0f ms (%d samples, %d never seen); seed %d",
+        ap and ap.junctions or 0, ap and ap.turns or 0, ap and ap.deadEnds or 0, ap and ap.recoveries or 0, ap and ap.uturns or 0,
+        ap and math.max(0, ap.replans - 1) or 0, ap and ap.offTime or 0, ap and ap.viaCentre or 0, sr.wallHits, sr.trafficHits, sr.stars, sr.maxStars or sr.stars,
+        lagMs, lagMax * 1000, ap and #ap.lag or 0, ap and ap.lagLost or 0, sr.seed)
   T.log("SHOT run_end")
 end
 
@@ -398,7 +780,7 @@ local function srTick(T, frame)
       sr.escD, sr.escT = info.escapeDistance, info.escapeTime
       T.log("chase starts: %d chasing, nearest %.0f m; escape: %.0f m for %.1f s, bust %.2f s, ram %s",
             n, nearest, sr.escD, sr.escT, info.bustTime, tostring(info.ram))
-      if not apStart(T) then T.log("RESULT FAIL stars_run: the autopilot found no road"); srEnd(T, "no road"); return end
+      if not apStart(T, sr.mode:find("trace")) then T.log("RESULT FAIL stars_run: the autopilot found no road"); srEnd(T, "no road"); return end
       T.log("SHOT run_start")
     end
     return
@@ -407,11 +789,46 @@ local function srTick(T, frame)
   if pend then srEnd(T, string.upper(pend)); return end
   if a.getWanted() == 0 then srEnd(T, "LOST THEM"); return end
   if now - sr.t0 > 150 then srEnd(T, "STILL WANTED"); return end
-  apTick(T, dt, sr.vmax)
+  local copPos = {}
+  for _, c in ipairs(list) do copPos[#copPos + 1] = c.cop.Car.Instance:GetMatrix():GetRow(3) end
+  apTick(T, dt, sr.vmax, copPos)
+  -- controls for the sanity check (must FAIL): a kick upwards, a jump ahead
+  if not sr.controlDone and now - sr.t0 > 10 then
+    if sr.mode:find("kick") then
+      sr.controlDone = true
+      local ics = Player.Car:GetICS()
+      local vk = ics.Velocity
+      ics.Velocity = v(vk.x, vk.y + 12, vk.z)
+      T.log("control: kicked the car 12 m/s upwards")
+    elseif sr.mode:find("warp") then
+      sr.controlDone = true
+      local mm = Player.Car.Instance:GetMatrix()
+      local f = unit(mm:GetRow(2) * -1)
+      local ics = Player.Car:GetICS()
+      ics:SetPosition(ics:GetPosition() + f * 40 + v(0, 0.5, 0))
+      T.log("control: moved the car 40 m ahead")
+      here = T.carPos()
+    end
+  end
   -- distance, speed
-  sr.dist = sr.dist + flat(here, sr.lastPos)
-  sr.lastPos = here
   local speed = T.carSpeed()
+  local step = flat(here, sr.lastPos)
+  sr.maxStep = math.max(sr.maxStep, step)
+  if step > (sr.lastSpeed or speed) * dt * 2 + 8 then
+    -- the game puts a car that is stuck or in the water back on a road
+    -- by itself (it drove into sf's bay once): that isn't a teleport by
+    -- the mod; anything else is
+    local reset = (sr.lastSpeed or speed) < 3 and (sr.slowFor or 0) > 1.0
+    if reset then sr.resets = sr.resets + 1 else sr.maxWarp = math.max(sr.maxWarp, step) end
+    T.log("WARP at +%.1f s: %.1f m in one frame (%.3f s) at %.1f m/s from %s%s", now - sr.t0, step, dt, speed,
+          T.vecStr(sr.lastPos), reset and string.format(" (the game's reset: stopped %.1f s before)", sr.slowFor) or "")
+    sr.takeoffY, sr.airAt = nil, nil
+    if ap then newRoute(T, "after a jump in position") end
+  end
+  if speed < 3 then sr.slowFor = (sr.slowFor or 0) + dt else sr.slowFor = 0 end
+  sr.lastSpeed = speed
+  sr.dist = sr.dist + step
+  sr.lastPos = here
   sr.top = math.max(sr.top, speed)
   sr.mostChasing = math.max(sr.mostChasing, n)
   if nearest > sr.escD then
@@ -448,6 +865,38 @@ local function srTick(T, frame)
     T.log("LAUNCH at +%.1f s: %.1f m/s upwards; %s", now - sr.t0, vel.y, context())
   end
   sr.maxVy = math.max(sr.maxVy, vel.y)
+  -- upward speed off the car's own heading (driving up a slope is along it)
+  do
+    local f3 = m:GetRow(2) * -1
+    local fl = math.sqrt(f3.x * f3.x + f3.y * f3.y + f3.z * f3.z)
+    if fl > 1e-6 then
+      local along = (vel.x * f3.x + vel.y * f3.y + vel.z * f3.z) / fl
+      local excess = vel.y - along * f3.y / fl
+      if excess > sr.maxExcessVy then sr.maxExcessVy = excess end
+    end
+  end
+  -- in the air: how far it climbs above where it left the ground, against
+  -- what its take-off speed gives
+  local okG, onGround = pcall(function() return Player.Car.CarSim:OnGround() end)
+  local grounded
+  if okG and onGround ~= nil then grounded = onGround ~= 0 and onGround ~= false
+  else local g = groundBelow(here); grounded = g ~= nil and here.y - g < 1.2 end
+  if grounded then
+    if sr.airAt then sr.maxAir = math.max(sr.maxAir, now - sr.airAt) end
+    sr.airAt, sr.takeoffY, sr.takeoffVy = nil, here.y, math.max(0, vel.y)
+  else
+    if not sr.airAt then sr.airAt = now; sr.airs = sr.airs + 1; sr.takeoffY = sr.takeoffY or here.y end
+    local rise = here.y - (sr.takeoffY or here.y)
+    sr.maxRise = math.max(sr.maxRise, rise)
+    local x = rise - (sr.takeoffVy or 0) ^ 2 / (2 * 9.81)
+    if x > sr.maxRiseX then
+      sr.maxRiseX = x
+      if x > 2.0 and not sr.riseLogged then
+        sr.riseLogged = true
+        T.log("RISE at +%.1f s: %.1f m above take-off (take-off %.1f m/s up); %s", now - sr.t0, rise, sr.takeoffVy or 0, context())
+      end
+    end
+  end
   local stars = a.getWanted()
   if sr.lastStars and stars ~= sr.lastStars then
     local cs = a.crimeStats()
@@ -456,6 +905,7 @@ local function srTick(T, frame)
           last and string.format("%s %.1f s ago (seen %s)", last.kind, now - last.at, tostring(last.seen)) or "none")
   end
   sr.lastStars = stars
+  sr.maxStars = math.max(sr.maxStars or 0, stars)
   if frame % 10 == 0 then
     local g = groundBelow(here)
     if g then sr.maxHeight = math.max(sr.maxHeight, here.y - g - 0.6) end
@@ -464,9 +914,24 @@ local function srTick(T, frame)
   if sr.vel then
     local dv = v(vel.x - sr.vel.x, vel.y - sr.vel.y, vel.z - sr.vel.z)
     local jolt = math.sqrt(dv.x * dv.x + dv.y * dv.y + dv.z * dv.z)
+    local hjolt = math.sqrt(dv.x * dv.x + dv.z * dv.z)
     if jolt >= 3 then
       local best, bd = nil, math.huge
       for _, c in ipairs(list) do if c.d < bd then best, bd = c, c.d end end
+      if not (best and bd < 7) and hjolt >= 3 and now - (sr.lastBump or 0) > 0.7 then
+        -- not a cop: traffic or the world
+        sr.lastBump = now
+        local traffic = false
+        for i = 0, AIMAP.NumAmbientVehicles - 1 do
+          local amb = AIMAP:Vehicle(i)
+          if amb and amb:GetMatrix():GetRow(3):Dist(here) < 7 then traffic = true; break end
+        end
+        if traffic then sr.trafficHits = sr.trafficHits + 1 else sr.wallHits = sr.wallHits + 1 end
+        if not traffic and hjolt > 6 then ap.badSpots[#ap.badSpots + 1] = here end
+        T.log("BUMP at +%.1f s at %s: %s, jolt %.1f m/s at %.1f m/s (mode %s, target %.0f m/s, steer err %.0f deg, %.1f m off the route)",
+              now - sr.t0, T.vecStr(here), traffic and "traffic" or "wall/object", jolt, math.sqrt(sr.vel.x ^ 2 + sr.vel.z ^ 2), ap.mode,
+              ap.vt or 0, math.deg(ap.ang or 0), ap.lat or 0)
+      end
       if best and bd < 7 and (not sr.lastContact or now - sr.lastContact.at > 0.7) then
         local cp = best.cop.Car.Instance:GetMatrix():GetRow(3)
         local dir = unit(cp - here)
@@ -504,11 +969,13 @@ local function srTick(T, frame)
   if frame % 60 == 0 then
     local info = winfo
     sr.nearestSamples[#sr.nearestSamples + 1] = nearest
-    T.log("CHASE +%.0fs %d stars calm %.1f/%.1f s | sight %s | bust %.2f/%.2f x%.2f | %d chasing, nearest %.0f m | car %.1f m/s (target %.0f), steer err %.0f deg, keys %s%s%s%s | damage +%.0f | route %d pts",
+    T.log("CHASE +%.0fs %d stars calm %.1f/%.1f s | sight %s | bust %.2f/%.2f x%.2f | %d chasing, nearest %.0f m | car %.1f m/s (target %.0f%s%s), %s, steer err %.0f deg, steering %.2f (want %.2f), %.1f m off the route (shift %.1f), keys %s%s%s%s | damage +%.0f",
           now - sr.t0, info.stars, info.calmFor, info.escapeTime, tostring(info.sight), info.bustedFor or 0, info.bustTime,
-          info.bustRate or 1, n, nearest, speed, ap.vt or 0, math.deg(ap.ang or 0),
+          info.bustRate or 1, n, nearest, speed, ap.vt or 0, ap.bendAt and string.format(", bend at %.0f m", ap.bendAt) or "",
+          ap.block and string.format(", blocked at %.0f m", ap.block) or "", ap.mode, math.deg(ap.ang or 0), ap.steerNow or -9,
+          ap.want or 0, ap.lat or 0, ap.off or 0,
           ap.keys.UP and "U" or "", ap.keys.DOWN and "D" or "", ap.keys.LEFT and "L" or "", ap.keys.RIGHT and "R" or "",
-          Player.Car.CarDamage.DamageAmount - sr.dmg0, #ap.route)
+          Player.Car.CarDamage.DamageAmount - sr.dmg0)
   end
   local shotN = math.floor((now - sr.t0) / 20)
   if shotN > (sr.shots or 0) then sr.shots = shotN; T.log("SHOT run_%d", shotN) end
@@ -521,9 +988,10 @@ local function starsRun()
         local mode = to()
         local stars = tonumber(mode:match("^(%d)")) or 4
         local c = cfg()
-        sr = { stars = stars, noram = mode:find("noram") ~= nil, w0 = os.clock(), dist = 0, top = 0, beyond = 0, beyondRun = 0,
-               beyondMax = 0, minUp = 1, flipT = 0, maxHeight = 0, maxVy = 0, contacts = {}, pending = {}, nearestSamples = {},
-               mostChasing = 0, vmax = 30 }
+        sr = { stars = stars, mode = mode, noram = mode:find("noram") ~= nil, w0 = os.clock(), dist = 0, top = 0, beyond = 0,
+               beyondRun = 0, beyondMax = 0, minUp = 1, flipT = 0, maxHeight = 0, maxVy = 0, maxExcessVy = 0, maxRise = 0,
+               maxRiseX = 0, airs = 0, resets = 0, maxAir = 0, maxStep = 0, maxWarp = 0, wallHits = 0, trafficHits = 0, contacts = {},
+               pending = {}, nearestSamples = {}, mostChasing = 0, vmax = 36 }
         if sr.noram then c.copRamFrom = 99; T.log("copRamFrom off (comparison: cops brake and box in)") end
         if mode:find("nocap") then c.copChaseOver = nil; T.log("copChaseOver off (comparison: the game's own chase while you drive)") end
         if mode:find("old") then
@@ -545,7 +1013,10 @@ local function starsRun()
         if mode:find("nospot") then c.carSpotRange = nil; T.log("carSpotRange off (comparison)") end
         turnMode = mode:find("turn") ~= nil
         if turnMode then T.log("autopilot: turns off the road at junctions (_turn)") end
-        math.randomseed(4242)
+        -- the autopilot's choices are random: seed<n> repeats a run's
+        sr.seed = tonumber(mode:match("seed(%d+)") or "") or (os.time() % 100000)
+        math.randomseed(sr.seed)
+        T.log("autopilot seed %d", sr.seed)
       end },
     { at = 60, run = function(T)
         for _ = 1, sr.stars do api().raiseWanted("test") end
