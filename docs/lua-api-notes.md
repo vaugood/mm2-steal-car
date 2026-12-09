@@ -1437,6 +1437,55 @@ needed):
   `camTrackCS.Offset` is (0, height, distance behind the car's origin);
   `TrackTo` the point looked at; `MinDist` / `MaxDist` how far it trails.
 
+### Car jobs: showing a target on the HUD (car-jobs branch)
+
+Tested with `job_probe` (sf) and `car_job`:
+
+- **`mmHudMap:RegisterOpponents` freezes Cruise as soon as the map is
+  shown.** The hook's own `mmHudMapFeatureHandler::DrawOpponents` (it
+  replaces the game's) reads `AIMAP->Opponent(i)->GetCar()` for every
+  registered icon in single player, and Cruise has no opponents: one icon
+  registered (an `OppIconInfoContainer(1)`), `Map:SetMapMode(1)`, and the
+  game hung (log silent, killed). Without the registration the same
+  `SetMapMode(1)` / `(2)` works.
+- **Draw your own map icons from `onRenderHudmap`.** The hook calls the
+  Lua global `onRenderHudmap` (the modsystem forwards it to every mod's
+  `M.onRenderHudmap`) from its `DrawPlayer`, i.e. while the map draws,
+  after the player's icon; there `Player.HUD.Map:DrawIcon(colour, matrix)`
+  draws a map triangle (the hook redirects `DrawIcon` to its outlined
+  version: raised 15 m, scaled by `IconScale`, pointing along the
+  matrix's -Z) in colour `HudmapIconColors[colour]`: 3 is yellow (the
+  player is green). Called every drawn frame while the map is on, never
+  while it's off.
+- Map modes (`Map:GetCurrentMapMode()` / `SetMapMode`): 0 off (the test
+  bed's profile starts with it off), 1 a small map in the bottom right
+  corner, 2 the lower half of the screen. `Map.Size` reads (0, 0) and
+  `Position` (1, 1) whatever the mode.
+- `Player.HUD.Arrow:SetInterest(Vector3)` (the race HUD's 3D arrow) takes
+  the point without an error in Cruise, but nothing is drawn.
+- ImGui (`onRenderPersistentUi`, `onRenderUi`): a counter in the autotest
+  mod stayed at 0 for both in Cruise (as noted under HUD text above: only
+  with the F10 overlay open). No overlay text is possible without it.
+- **HUD line 1 wraps.** A `SetMessage` text over ~42 characters (800 x 600)
+  wraps onto a second row, over the HUD's second line ("Order: bring a
+  double-decker to the probe ($800)" did). Keep line-1 and line-2 texts
+  under ~40 characters.
+- The camera's facing for "ahead / left" texts:
+  `Player.CamView.CurrentCamera:GetMatrix()` works for the car cameras and
+  the on-foot orbit camera (row 2 points backwards).
+- Damage: `Player.Car.CarDamage.DamageAmount` / `.MaxDamage`;
+  `CarDamage:AddDamage(x)` adds damage the game's way (used by the test).
+- **Keeping a value for the game session:** a mod's `M.serialize()` is
+  called when its Lua is unloaded (every level end reloads all Lua) and
+  `M.deserialize(data)` when it's loaded again; with the default
+  `info.serializationMode` ("temporary") the hook keeps the JSON in memory
+  (`PersistentDataStore`) for the game's lifetime. The job total uses it
+  (from reading `modsystem.lua` / `modserializer.lua`; not checked across a
+  level change in game).
+- A free camera aimed at far sf kerbs (`job_spots`' first version, a spot
+  at (-1831, -2423)) crashed the game ("Guru Meditation"), like the known
+  free-camera renderer crash; `job_spots` now puts the car there instead.
+
 ## Open questions to test in game
 
 1. ~~Can `mmPlayer:ReInit` swap cars mid-game?~~ Yes, with the audio fix,

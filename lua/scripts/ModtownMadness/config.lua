@@ -584,6 +584,49 @@ return {
   pedDodgeCarWarnTime = 1.0, -- s ahead
   pedDodgeCarWidth = 2.0,    -- m from the car's line
 
+  -- car-theft orders (jobs.lua, car-jobs branch): a garage posts an order
+  -- for a car type that's in the city's traffic; steal one, drive it into
+  -- the garage's zone and stop: paid (less its damage), you get out there,
+  -- and the next order comes. Refused while you're wanted.
+  carJobs = true,
+  -- per city (level name): points {x, z, name}, each snapped to the
+  -- nearest kerb (where a parked car goes); one is picked per order
+  carJobGarages = {
+    sf     = { { -167.3, -624.2, "garage" } },  -- the waterfront boulevard (job_spots)
+    london = { { -13.3, 13.4, "garage" } },   -- the Mall, by the park (job_spots)
+  },
+  carJobRadius = 6.0,       -- m from the kerb spot (flat; within 4 m of its height)
+  carJobStopSpeed = 0.6,    -- m/s; slower than this counts as stopped...
+  carJobStopTime = 1.0,     -- s ...for this long in the zone
+  carJobFirstDelay = 3.0,   -- s after the level starts before the first order
+  carJobNextDelay = 4.0,    -- s after a delivery before the next order
+  carJobDamageCut = 1.0,    -- payout lost per unit of damage (DamageAmount / MaxDamage): 1 = a wreck pays 0
+  carJobRefuseRepeat = 4.0, -- s between "Lose the cops first" messages while you wait in the zone
+  carJobRefuseText = "Lose the cops first",
+  carJobMessageTime = 4.0,  -- s the order / delivery messages stay on the HUD
+  carJobClearDistance = 40.0, -- m; the delivered car is put away once you're this far off in another car
+  -- what the garage orders: traffic models (basename = what the order
+  -- calls it); only models driving in the city at the time are ordered
+  carJobModels = {
+    va_taxi_f = "taxi", va_bus_f = "city bus", va_limo_f = "limo", va_pickup_f = "pickup",
+    va_eurovan_f = "van", va_wedelivertruck_f = "delivery truck",
+    va_compact_s = "compact", va_sedans_s = "sedan", va_largesuv_s = "big SUV", va_smallsuv_s = "small SUV",
+    va_minivan_s = "minivan", va_diesels_s = "box truck", va_2siter_s = "two-seater",
+    va_cab_l = "black cab", va_ddbus_l = "double-decker", va_cooper_l = "mini", va_euro_l = "saloon",
+    va_eurocargo_l = "lorry", va_ug_l = "hatchback", va_ultrasport_l = "sports car", va_2sitersport_l = "roadster",
+  },
+  carJobPay = {
+    default = 1000,
+    va_limo_f = 2500, va_ultrasport_l = 2500, va_2sitersport_l = 2000, va_2siter_s = 1800,
+    va_largesuv_s = 1500, va_cab_l = 1200, va_taxi_f = 1200,
+    va_bus_f = 800, va_ddbus_l = 800, va_diesels_s = 700, va_eurocargo_l = 700, va_wedelivertruck_f = 700,
+  },
+  -- how the order is shown (besides the HUD messages)
+  carJobHudLine = true,     -- the HUD's second line, while not wanted: "Taxi to garage: 420 m, ahead left"
+  carJobLineRefresh = 0.5,  -- s between updates of that line
+  carJobMapIcon = true,     -- the garage as a triangle on the HUD map (when the map is shown)
+  carJobMapIconIndex = 3,   -- which of the map's icon colours (the hook's HudmapIconColors)
+
   -- third-person camera
   camDistance = 4.5,      -- m behind the pedestrian
   camHeight = 2.0,        -- m above the feet

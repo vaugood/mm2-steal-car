@@ -2045,6 +2045,10 @@ require("scripts/ModtownAutotest/kerb").register(scenarios, T, {
 require("scripts/ModtownAutotest/camview").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, aimFreecam = aimFreecam, modCfg = modCfg,
 })
+-- car-theft orders (carjobs.lua): job_probe, car_job
+require("scripts/ModtownAutotest/carjobs").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, aimFreecam = aimFreecam, modCfg = modCfg,
+})
 
 -------------------------------------------------------------------------------
 -- chaos: a long random play session with real keys, to find crashes, hangs

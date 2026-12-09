@@ -34,6 +34,7 @@ local copblock = require("scripts/ModtownMadness/copblock")
 local carjack = require("scripts/ModtownMadness/carjack")
 local siren = require("scripts/ModtownMadness/siren")
 local world = require("scripts/ModtownMadness/world")
+local jobs = require("scripts/ModtownMadness/jobs") -- car-theft orders (car-jobs)
 
 -------------------------------------------------------------------------------
 -- state
@@ -1838,6 +1839,7 @@ local function switchPlayerCar(basename, variant, mtx)
   placeRebuiltCar(mtx)
   pcall(function() Player.Car.Instance:SetVariant(variant) end)  -- keep its paint
   playerBasename = basename
+  eStats.switches = (eStats.switches or 0) + 1  -- (jobs.lua: a delivered car is spent until you change cars)
   leaveParkedCar(oldName, oldVariant, oldMtx)
 end
 
@@ -2412,6 +2414,7 @@ local function doRespawn(kind)
   unregisterCarAudio()
   Player:ReInit(homeCar)
   playerBasename = homeCar  -- the parked-car code must know the model
+  eStats.switches = (eStats.switches or 0) + 1
   placeCar(kerb, spot.fwd, true)
   parkCar(true)
 
@@ -2518,6 +2521,9 @@ local function onUpdate()
     end
   end
 
+  -- car-theft orders: delivering a car gets you out at the garage (jobs.lua)
+  jobs.update(dt)
+
   -- the siren of a police car you drive (siren.lua)
   if not onFoot and keyPressed("sirenKey") then siren.toggle("siren key") end
   siren.update(onFoot)
@@ -2614,6 +2620,12 @@ local function onStateBegin()
   copStolen, lastEnterChoice, copPlaced = {}, nil, nil
   world.init(cfg, log)
   world.reset()
+  jobs.init(cfg, log, {
+    hud = hudMessage, exitCar = exitCar, onFoot = function() return onFoot end, wanted = function() return wanted end,
+    carModel = currentBasename, carSpeed = function() return carSpeed(Player.Car) end, playerPos = playerPosition,
+    parked = function() return parked end, removeParked = removeParked, canDrive = hasPlayerTuning, kerbSpot = sidewalkSpot,
+    switches = function() return eStats.switches or 0 end,
+  })
   -- per-city config values (cfg.cityTuning; no new local here: main.lua is
   -- at Lua's 200-local limit)
   require("scripts/ModtownMadness/citytune").apply(cfg, cityName(), log)
@@ -2622,6 +2634,7 @@ end
 -- Take the cars left behind out of the level's rooms before it is torn down,
 -- so the level doesn't hold instances that Lua owns.
 local function onStateEnd()
+  jobs.stop()
   for _, e in ipairs(parked) do pcall(hideStandIn, e) end
   parked = {}
 end
@@ -2730,11 +2743,23 @@ M.api = {
   cameraTargets = function() return camTarget, savedTarget end,
   -- tests: the old way (a fresh Lua matrix every frame), to show the bug
   setUnsafeCameraTarget = function(on) unsafeCamTarget = on end,
+  -- car-theft orders (jobs.lua; tests: order(), state(), session(), postOrder(model), setGarage(pos))
+  jobs = jobs,
+  -- tests: call the cops off as losing them does
+  clearWanted = function(message) if wanted > 0 then clearWanted(message or "test") end end,
+  -- tests: cars you changed into (takeovers and respawns)
+  carSwitches = function() return eStats.switches or 0 end,
 }
 
 M.onUpdate = onUpdate
 M.onStateBegin = onStateBegin
 M.onStateEnd = onStateEnd
 M.onReset = onReset
+-- car-theft orders (jobs.lua): the garage on the HUD map while it draws,
+-- and the session's total across the Lua reload at each level end (the
+-- hook keeps it in memory for the game's lifetime)
+M.onRenderHudmap = function() jobs.renderMap() end
+M.serialize = function() return jobs.saveSession() end
+M.deserialize = function(data) jobs.loadSession(data) end
 
 return M
