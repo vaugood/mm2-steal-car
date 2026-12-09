@@ -328,8 +328,7 @@ Working:
     drowned 7.3 s after leaving the pier, back on a pavement by the
     hospital (shot `dr_after`); `to=pier` stayed dry 16 s; control
     `to=off` walked 23 m out over the water (shot `dr_water_end`).
-  - Open: London still has no anchor table (busted/wasted use the
-    nearest top-surface pavement 80/150 m off). The swapped-pedal flag
+  - London has an anchor table now (london-escape, below). The swapped-pedal flag
     stays set in the game after such a bust (harmless now on foot, and
     the car drove forwards in `bust_reverse`). Drowning has no splash or
     animation. Only sf's bay was checked for water; London's river not.
@@ -377,9 +376,8 @@ Not yet:
 - Parked cars you left: damage isn't kept; not checked whether traffic AI
   steers around them; far from you (over 150 m) they get no physics.
 - Busted/wasted: no fade or cut-scene (a hard cut), anchors are picked from
-  the AI map, not real hospitals/police stations; London has no anchor
-  table yet (London respawns use the nearest top-surface pavement 80 m+
-  away, 150 m+ from a bust).
+  the AI map, not real hospitals/police stations (London's since
+  london-escape too).
   Getting busted doesn't cost money or anything else yet.
 - Escaping on foot (`copsight.lua`): cops only chase where a cop last saw
   you; they still drive off the road after that point (grass, lots, a
@@ -579,6 +577,87 @@ Open:
   car nearer by body than your old car. Fixed on cop-steal (E scores your
   own cars `enterOwnBonus` nearer); the scenario now also re-walks when
   traffic knocks the ped down on arrival. 5 of 5 PASS.
+
+London car escapes and respawn anchors (london-escape branch,
+2026-12-08):
+
+- Why London never escaped above 1 star: partly the test. `stars_run`'s
+  autopilot commits crimes (`ped_hit`, `cop_ram`, `traffic_hit`) and the
+  long-chase star adds more, so London runs started at 2/3/4 stars ended
+  at 5/5/5 (STILL WANTED, STILL WANTED, BUSTED; 0 sight losses). Now
+  `_pin` holds the stars (`maxWanted`). Pinned on master's tuning a
+  straight-on 2-star London run escaped (68 s, by sight); 3 and 4 stars
+  didn't (nearest cop 37-45 m at the median, never out of sight).
+- The real London problem: turning off doesn't break sight for long. With
+  an autopilot that turns at junctions (`_turn`) the line broke 11 times in
+  a 2-star run and the cop that came round the corner 17-56 m behind saw
+  the car again every time within 0.2-2.3 s, looking straight down the
+  next road (sight range 120-130 m).
+- Changes, London only (`cityTuning.london` in config.lua, applied per
+  level by the new `citytune.lua`; sf's values are untouched):
+  - `carSpotRange` 55/60/65/70/75 m (new, copsight.lua): once the cops
+    have lost sight of your car, a cop has to come this close to spot it
+    again (keeping you in sight still works out to `carSightRange`).
+  - `copChaseNearOver` / `copChaseOver` / `copChaseFarOver` a bit more
+    negative (3 stars: -2 / -1.25 / -3 m/s, sf -1.5 / -0.5 / -2.5): a car
+    driven cleanly opens a gap to turn off in.
+  - `carSightLoseTime` 5 s (sf 6): 7.5 / 10 s unseen after the search at
+    3 / 4 stars (the 3-star turn runs' longest unseen spells were 9.1-9.4 s
+    against 9 s needed).
+
+  Measured with `stars_run` (`-TimeoutSec 260`, pinned stars, one run per
+  line; `_turn` changed once mid-way to turn only with the nearest cop 45 m+
+  behind, the "before" turn runs below use that version except where
+  marked "old turn"). Ending, time:
+
+  | city, driver | stars | before (master tuning) | after |
+  |---|---|---|---|
+  | London, turns (`_pin_turn`) | 2 | LOST 141 s; old turn: STILL WANTED (11 sight losses) | LOST 137 s, 136 s, 108 s; old turn: BUSTED (wedged) |
+  | London, turns | 3 | STILL WANTED; old turn: STILL WANTED | 0 of 8: STILL WANTED x5 (cops 7-34 m median), BUSTED x3 (wedged) |
+  | London, turns | 4 | STILL WANTED; old turn: STILL WANTED | LOST 34 s; STILL WANTED x3, BUSTED (1 of 5) |
+  | London, straight on (`_pin`) | 2 | LOST 68 s | STILL WANTED (1 run) |
+  | London, straight on | 3 | STILL WANTED | LOST 134 s (sight lost by range); STILL WANTED x2 |
+  | London, straight on | 4 | STILL WANTED | LOST 23 s; STILL WANTED x2 |
+  | sf, straight on (`_pin`, unchanged config) | 2 / 3 / 4 | LOST 27 s / LOST 125 s / STILL WANTED | STILL WANTED / LOST 84 s / STILL WANTED |
+  | sf, turns (unchanged config) | 2 / 3 / 4 | - | LOST 21 s / LOST 74 s / BUSTED |
+
+  ("after" mixes the three steps above: spot range alone, + chase margins,
+  + lose time; every London escape at 3-4 stars came with the spot range
+  on.) Before: 2 of 9 London runs escaped, none above 2 stars. After: 3
+  of 19 at 3-4 stars (4 stars twice, 3 stars once), 3 of 5 at 2 stars.
+  The first London escapes above 2 stars: 4 stars in 34 s with turns (`logs\20261208-211958-stars_run\modtown_shot_run_end.png`:
+  "You lost the cops" in a side street) and in 23 s straight on. sf's
+  config is unchanged, so sf isn't easier (its runs above: same code path,
+  `carSpotRange` nil).
+- Respawn anchors for London (`respawnSpots.london`): police (-369.8,
+  -318.7) Hyde Park Corner, (990.6, 34.3) east, (-1148.9, -444.0)
+  west, (133.2, 546.0) north; hospital (78.6, -56.4), (561.0, -555.0)
+  (raised street, y 5), (-781.7, 201.0). Picked with `respawn_anchors
+  to=probe` (6 x 6 grid of intersections, the pavement spot each would
+  give), all street level, open sky, not water; checked with real
+  busted / wasted respawns (`respawn_anchors city=london`: 7 of 7 good,
+  shots `anchor_<n>`, `anchor_<n>_top`). (651, 102) was dropped: it put
+  the car on the cobbled Thames embankment walk by the river railing.
+  `bust_away city=london`: 481 m from the bust, nearest cop 77 m;
+  `respawn_level city=london`: on the street; `respawn_spots
+  city=london`: 11 of 11.
+
+Open (london-escape):
+- London at 3 stars: no escape in 8 turn runs and 1 in 3 straight-on;
+  the autopilot crashes and wedges (cops 7-34 m at the median), so it
+  never gets the 45 m+ gap a turn needs. Whether a person can is unproven;
+  if not, lower London's `carSpotRange` at 3 stars or its
+  `copChaseOver`.
+- sf's police anchor 3 (-1312.0, 48.2) puts the car 18.9 m from the ped,
+  across the road's median (`respawn_anchors` sf FAILs on it; `respawn_spots`
+  sf, which measures from the computed spot, doesn't): pre-existing, not
+  changed here.
+- `stars_run` sanity FAIL once in London (max height above ground 12.6 m,
+  the car on its side against a wall after the autopilot hit it, no cop
+  within 17 s): a ground-probe reading, not a launch.
+- `_turn` is still a bad driver (wedges, hits walls, slows to 9 m/s for
+  every turn); numbers per cell are single runs and vary a lot (sf 2 stars
+  straight: LOST 27 s, then STILL WANTED with the same config).
 
 ### Stealing police cars
 

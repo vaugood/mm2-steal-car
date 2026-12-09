@@ -187,6 +187,19 @@ local function keySeen(name)
   return down and true or false
 end
 
+-- _turn: a driver who turns off the road at junctions (breaks the cops' line
+-- of sight) instead of keeping straight on, once the nearest cop is 45 m+
+-- behind (closer: straight on, to open the gap). Without it the autopilot
+-- turns off only with a cop within 60 m and otherwise keeps straight on.
+local turnMode = false
+-- how the next legs are picked, from the chasing cops' distance: "turn"
+-- (off the road, out of sight) or "straight" (keep the speed)
+local function legMode(cops, here)
+  local near = math.huge
+  for _, cp in ipairs(cops) do near = math.min(near, flat(cp, here)) end
+  if turnMode then return near > 45 and "turn" or "straight" end
+  return near < 60 and "turn" or "straight"
+end
 local function apKey(name, down)
   if (ap.keys[name] or false) == down then return end
   ap.keys[name] = down
@@ -290,7 +303,8 @@ local function optScore(opt, inDir, prevEdge, cops, chased)
   -- a cop close behind: turn off (out of sight); else straight on and
   -- keep the speed (turning at every junction kept London's cops 30 m
   -- behind a car doing 8-10 m/s)
-  if chased then s = s + 0.6 * math.sin(turn) + 0.2 * c
+  if chased == "turn" then
+    if turnMode then s = s + 1.2 * math.sin(turn) else s = s + 0.6 * math.sin(turn) + 0.2 * c end
   else s = s + 0.8 * c end
   if opt.e.len < 15 then s = s - 0.3 end
   -- main roads: a narrow road that winds sharply is where it crashes
@@ -385,9 +399,7 @@ local function newRoute(T, why, back)
   local cops = chasers()
   for _ = 1, 4 do
     if polyEnd() > 160 then break end
-    local chased = false
-    for _, cp in ipairs(cops) do if flat(cp, here) < 60 then chased = true end end
-    if not extendRoute(cops, chased) then break end
+    if not extendRoute(cops, legMode(cops, here)) then break end
   end
   ap.replans = ap.replans + 1
   T.log("autopilot: route (%s) from %s: path %d %s, %.1f m off its centre, %d legs, %.0f m", why, T.vecStr(here), at.e.id,
@@ -534,8 +546,7 @@ local function apTick(T, dt, vmax, cops)
 
   inFlight("UP"); inFlight("DOWN")  -- (key lag stats)
   polyProject(here)
-  local chased = false
-  for _, cp in ipairs(cops) do if flat(cp, here) < 60 then chased = true end end
+  local chased = legMode(cops, here)
   -- keep ~160 m of route ahead; drop what's behind now and then
   local guard = 0
   while polyEnd() - ap.s < 160 and guard < 4 do
@@ -994,6 +1005,14 @@ local function starsRun()
           T.log("old chase tuning (comparison: before escape-tuning)")
         end
         if mode:find("nosight") then c.carSight = false; T.log("carSight off (only the distance rule)") end
+        -- _pin: the stars stay at the starting level (maxWanted): the
+        -- autopilot's own crashes and the long-chase star otherwise raise
+        -- them mid-run, so a "2 star" run was mostly a 3-4 star one
+        if mode:find("pin") then c.maxWanted = stars; T.log("stars pinned at %d (maxWanted)", stars) end
+        -- _nospot: London's carSpotRange off (the tuning before london-escape)
+        if mode:find("nospot") then c.carSpotRange = nil; T.log("carSpotRange off (comparison)") end
+        turnMode = mode:find("turn") ~= nil
+        if turnMode then T.log("autopilot: turns off the road at junctions (_turn)") end
         -- the autopilot's choices are random: seed<n> repeats a run's
         sr.seed = tonumber(mode:match("seed(%d+)") or "") or (os.time() % 100000)
         math.randomseed(sr.seed)
@@ -1004,6 +1023,9 @@ local function starsRun()
         local info = api().wantedInfo()
         T.log("wanted %d stars: cops %d, alert %.0f m, ram %s, escape %.0f m / %.1f s, bust %.2f s", info.stars, info.cops,
               info.alertRange, tostring(info.ram), info.escapeDistance, info.escapeTime, info.bustTime)
+        local sp = cfg().carSpotRange
+        T.log("car sight %s m, spot again %s m (city '%s')", tostring(cfg().carSightRange[math.min(sr.stars, 5)]),
+              type(sp) == "table" and tostring(sp[math.min(sr.stars, #sp)]) or tostring(sp), string.lower(tostring(Level.Name)))
       end },
     { from = 61, to = 1e9, each = function(T, frame) srTick(T, frame) end },
     { at = 20000, done = true },

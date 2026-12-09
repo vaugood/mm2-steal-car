@@ -434,6 +434,12 @@ function S.update(dt, here, chasers, still, noneLeft, opts)
   local offRoad = S.roadDistance(here)
   local rng = offRoad > cfg.sightOffRoadDistance and cfg.sightRangeOffRoad or cfg.sightRange
   if opts and opts.range then rng = opts.range end
+  -- (in a car, opts.spotRange: once they've lost sight of you, a cop has to
+  -- get this close to spot you again; keeping you in sight works out to
+  -- `rng`. London's long straight roads: round a corner, the cop that comes
+  -- round it after you saw you again 50-90 m down the next road)
+  local spotRng = rng
+  if opts and opts.spotRange and everSeen and not seenNow then spotRng = math.min(rng, opts.spotRange) end
   targetHeight = opts and opts.targetHeight or nil
   stats.offRoad, stats.range = offRoad, rng
 
@@ -451,8 +457,8 @@ function S.update(dt, here, chasers, still, noneLeft, opts)
     st.checkIn = st.checkIn - dt
     if st.checkIn <= 0 then
       st.checkIn = cfg.sightInterval
-      st.sees, st.d, st.hitAt, st.hit, st.eyeY = sees(cp, here, rng)
-      st.rng = rng
+      st.sees, st.d, st.hitAt, st.hit, st.eyeY = sees(cp, here, spotRng)
+      st.rng = spotRng
       stats.checks = stats.checks + 1
     end
     if st.sees and (seenD == nil or st.d < seenD) then seenBy, seenD = c.i, st.d end

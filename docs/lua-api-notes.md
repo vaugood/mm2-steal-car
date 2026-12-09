@@ -1130,6 +1130,39 @@ needed):
   car. Upward speed off the car's own heading (a ram) or extra climb in
   the air is what a launch looks like.
 
+### London chases and per-city tuning (london-escape branch)
+
+- **"No escape above 1 star in London" was partly the test, not London.**
+  `stars_run` raised the stars mid-run with the autopilot's own crimes
+  (`ped_hit`, `cop_ram`, `traffic_hit`) and the long-chase star: a run
+  started at 2 stars was at 4-5 stars by the end (3 of 3 runs). With the
+  stars pinned (`_pin`, `maxWanted`) a straight-on 2-star London run lost
+  the cops by sight in 68 s on master's tuning.
+- **Round a corner, the cop that follows sees you again.** With the
+  autopilot turning at junctions (`_turn`) the line of sight broke 11 times
+  in a London 2-star run, but each time a cop saw the car again within
+  0.2-2.3 s: the one that came round the corner 17-56 m behind (sight range
+  120-130 m; `copsight: spotted by cop #9 at 56 m (unseen 1.5 s ...)` in
+  `mm2.log`) looks straight down the next road. In sf the autopilot's car
+  stayed unseen up to 13-20 s (hills, curves).
+- **`carSpotRange`** (copsight, in a car, per star): once sight is lost
+  (`everSeen` and not seen now) every cop has to come within this range to
+  spot you again; while seen, `carSightRange` still holds. London only
+  (60-70 m at 2-4 stars). A sighting in range at 76 m after a turn then
+  stayed lost (London 4 stars, LOST THEM in 34 s).
+- **Per-city config** (`citytune.lua`, `cityTuning[level]` in config.lua):
+  the values are swapped in at every game state begin (main.lua
+  `onStateBegin`, by `Level.Name`, falling back to `MMSTATE.CityName`) and
+  the previous city's values put back first. Tests that change a config
+  value after the level loaded keep it for that level.
+- **Respawn anchors in London**: the AI map's intersections can be on Tube
+  platforms (y -13: (-298, 271), (610, -900), (744, 319)); `sidewalkSpot`'s
+  top-surface check moves the spot to the street above, so an anchor there
+  still works, but the anchors in config.lua are the street-level pavement
+  spots themselves. One candidate, (651, 102), resolved to the cobbled
+  Thames embankment walk (an AI-map road with a lane there, beside the
+  river railing): replaced.
+
 ## Open questions to test in game
 
 1. ~~Can `mmPlayer:ReInit` swap cars mid-game?~~ Yes, with the audio fix,
