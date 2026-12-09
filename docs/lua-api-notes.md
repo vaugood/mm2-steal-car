@@ -990,8 +990,51 @@ What `carjack.lua` and the mod's carjack use, checked with `carjack_*`:
   test held it). The bust rule then applies as usual: a cop 12 m from you
   in a stopped car busts you ~2 s later.
 - **There's no API for traffic drivers**: the AI cars have no driver
-  object or seat; the "driver" is a fresh scripted ped. Door side is a
-  config guess (`carjackDriverSide`), not read from the model.
+  object or seat; the "driver" is a fresh scripted ped. Door side is
+  `carjackDriverSide`, not read from the model (checked against which
+  side traffic keeps to: see "Where a carjacked driver runs" below).
+
+### Where a carjacked driver runs (driver-flee branch)
+
+What `carjack.lua`'s kerb flee and `carjack_flee` rely on:
+
+- **The pavements are in the AI map.** `aiPath:GetSidewalkCount(side)` and
+  `:GetSidewalkVertex(section, 0, side)` give the line the city's own peds
+  walk on, one vertex per path section (the hook reads them from the lane
+  vertex array, after the lanes). The mod grids sidewalk 0 of every path
+  side in 20 m cells the first time a driver needs it: sf 3059 segments,
+  London 4116, 36-43 ms (once per level, at the first carjack). A
+  pavement ends at its path's ends (junctions); the next one is found from
+  the grid (an end vertex of another line within 22 m).
+- **`pedScriptedPed:TravelTo` steers a scripted ped anywhere**: aimed 2 m
+  ahead along the wanted direction every frame (as the old flee did), it
+  follows a polyline of waypoints at ~5.5 m/s running, ~1.6 m/s walking
+  (from the `FLEE` lines). Stock `aiPedestrian`s still can't be steered.
+- **`aiPath:IsPosOnRoad(pos, margin)`** returns two values: a code and a
+  signed offset. Seen: 1 on the roadway, 2 on the pavement, 3 off the
+  path (the offset matched our own lateral offset for codes 1 and 2). On
+  sf path 60 (a one-way street) it returned 3 with an offset of about
+  -105 m for points on its own pavement 4-7 m from the centre line, so
+  `carjack_flee` judges "on the road" from the path geometry itself
+  (`aiPath:GetSideDirection`, lane and sidewalk vertices) and logs the
+  game's code only for comparison.
+- **Which side traffic keeps to** (`carjack_flee`, every traffic car on a
+  road with lanes both ways, its right side against the way to the centre
+  line): sf 40 right / 0 left, London 0 right / 12 left. So the driver's
+  seat is on the left in sf (US) and on the right in London (UK), the
+  side facing the centre line on a two-way road: `carjackDriverSide`
+  (sf -1, London 1) was right. Single jacks don't show it, since many of
+  the stopped cars are on one-way streets (sf path 60, London 62/76/77),
+  where either side can face the kerb. The stock traffic models have no
+  visible driver or steering wheel to check in a screenshot.
+- **Traffic prediction for a crossing**: `amb.Speed` along the car's
+  facing (`-row 2`), cops' and the player's `GetICS().Velocity`, each car
+  a segment +-2.3 m along its heading; straight-line extrapolation, so a
+  car turning at a junction is predicted wrongly.
+- Nearby peds react through `peddodge.startle` (the same `StartSequence`
+  dives and braces); `peddodge.update` isn't called while you're at the
+  door (main's carjack pause returns early), so `carjack.update` runs the
+  startle queue itself.
 
 ### Stealing police cars (cop-steal branch)
 
