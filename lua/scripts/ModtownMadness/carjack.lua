@@ -16,15 +16,37 @@
 -- gets out the same way; with copStealOfficer = "stay" it doesn't run: it
 -- backs off a few metres and stands, turned to face you (eject's opts).
 --
--- Tunables: carjackDriver* (and copStealOfficer*) in config.lua.
+-- Where it runs (carjackFleeKerb, "kerb flee"): to the nearest pavement,
+-- read from the AI map's sidewalk lines (the line the city's own peds walk;
+-- aiPath:GetSidewalkVertex), going round the car's front or back when that
+-- pavement is on the car's far side and paying extra for one across the
+-- road's centre line (oncoming traffic). Before each leg that crosses road
+-- it looks at the traffic (cars, cops, your car: where each will be over the
+-- next few seconds against where it will be) and waits at the kerb or the
+-- door for a gap. Then it runs along the pavement away from you, on to the
+-- next pavement at a junction, walks once it has run carjackKerbRun, and is
+-- put away once it's carjackDriverHideDist from you and out of your sight.
+-- Lua can't hand a scripted ped to the stock pedestrian AI, so "back to
+-- normal life" is walking on along the pavement, then gone.
+-- With carjackFleeKerb off it runs straight away from the car and you,
+-- turning only at walls (the old way; no pavement data needed).
+--
+-- Nearby pedestrians react (carjackStartle): peddodge.startle, the stock
+-- dives and braces, away from the car.
+--
+-- Tunables: carjackDriver* (and copStealOfficer*), carjackKerb*,
+-- carjackCross*, carjackStartle* in config.lua.
 
 local C = {}
+local peddodge = require("scripts/ModtownMadness/peddodge")
 
 local cfg, log = nil, function() end
 local pool = {}       -- { p = pedScriptedPed, name = ..., busy = bool }
 local drivers = {}    -- active drivers, oldest first
 local keepAlive = {}  -- peds are never released (their level instance stays)
-local stats = { spawned = 0, falls = 0, hidden = 0, recycled = 0, blocked = 0 }
+local stats = { spawned = 0, falls = 0, hidden = 0, recycled = 0, blocked = 0,
+                kerb = 0, noKerb = 0, around = 0, crossCentre = 0, crossWaits = 0, crossWaitTime = 0,
+                crossGaveUp = 0, hops = 0, lineEnds = 0, outOfSight = 0, startled = 0, gridMs = -1, gridSegs = 0 }
 local hiddenSpot = Vector3(9000, -200, 9000)
 
 -- the stock dive (anim/pedmodel_*.csv, 30 fps): WALK_xDIVE 24 frames +
@@ -71,6 +93,241 @@ end
 local function wallAhead(pos, dir, dist)
   local o = pos + v(0, cfg.wallCheckHeight, 0)
   return PHYS:Collide(o, o + dir * dist) ~= nil
+end
+
+local function flat(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.z - b.z) ^ 2) end
+
+-------------------------------------------------------------------------------
+-- pavements: the AI map's sidewalk lines (kerb flee)
+-------------------------------------------------------------------------------
+-- lines[n] = { path = index, side = 0/1, pts = { Vector3 } } (sidewalk 0 of
+-- that path side: the line the city's own peds walk); grid: 20 m cells ->
+-- { line, k } (segment pts[k] .. pts[k + 1]). Built the first time a driver
+-- needs it (sf: see stats.gridMs).
+local CELL = 20
+local lines, grid = nil, nil
+
+local function cellKey(cx, cz) return cx * 100000 + cz end
+
+local function buildGrid()
+  local t0 = os.clock()
+  lines, grid = {}, {}
+  local segs = 0
+  for i = 0, AIMAP.NumPaths - 1 do
+    local path = AIMAP:Path(i)
+    local n = path and path.NumVerts or 0
+    if n >= 2 then
+      for side = 0, 1 do
+        if path:GetSidewalkCount(side) > 0 then
+          local pts = {}
+          for s = 0, n - 1 do pts[#pts + 1] = path:GetSidewalkVertex(s, 0, side) end
+          local line = { path = i, side = side, pts = pts }
+          lines[#lines + 1] = line
+          for k = 1, n - 1 do
+            local a, b = pts[k], pts[k + 1]
+            local len = flat(a, b)
+            if len > 0.05 and len < cfg.carjackKerbMaxSeg then
+              local cx0, cx1 = math.floor(math.min(a.x, b.x) / CELL), math.floor(math.max(a.x, b.x) / CELL)
+              local cz0, cz1 = math.floor(math.min(a.z, b.z) / CELL), math.floor(math.max(a.z, b.z) / CELL)
+              for cx = cx0, cx1 do
+                for cz = cz0, cz1 do
+                  local key = cellKey(cx, cz)
+                  local list = grid[key]
+                  if not list then list = {}; grid[key] = list end
+                  list[#list + 1] = { line = line, k = k }
+                end
+              end
+              segs = segs + 1
+            end
+          end
+        end
+      end
+    end
+  end
+  stats.gridMs = (os.clock() - t0) * 1000
+  stats.gridSegs = segs
+  log("carjack: %d sidewalk segments (%d lines) in %.0f ms", segs, #lines, stats.gridMs)
+end
+
+-- every sidewalk segment with a cell within r of p (may repeat)
+local function segsNear(p, r)
+  if not grid then buildGrid() end
+  local out, seen = {}, {}
+  for cx = math.floor((p.x - r) / CELL), math.floor((p.x + r) / CELL) do
+    for cz = math.floor((p.z - r) / CELL), math.floor((p.z + r) / CELL) do
+      local list = grid[cellKey(cx, cz)]
+      if list then
+        for _, e in ipairs(list) do
+          if not seen[e] then seen[e] = true; out[#out + 1] = e end
+        end
+      end
+    end
+  end
+  return out
+end
+
+-- nearest point of segment a..b to p (flat; y from the segment), and k 0..1
+local function nearestOn(a, b, p)
+  local dx, dz = b.x - a.x, b.z - a.z
+  local l2 = dx * dx + dz * dz
+  local k = 0
+  if l2 > 0 then k = math.max(0, math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / l2)) end
+  return a + (b - a) * k, k
+end
+
+local function legClear(a, b)
+  local h = v(0, cfg.wallCheckHeight, 0)
+  return PHYS:Collide(a + h, b + h) == nil
+end
+
+-- which side of path `line.path`'s centre line p is on at section k-1 (sign)
+local function centreSide(line, k, p)
+  local path = AIMAP:Path(line.path)
+  local s = math.max(0, math.min(k - 1, path.NumVerts - 1))
+  local c, sd = path:GetCenterVertex(s), path:GetSideDirection(s)
+  return (p.x - c.x) * sd.x + (p.z - c.z) * sd.z
+end
+
+-- The way to the pavement from `door` for the car at matrix `m` (`half`
+-- wide, `front` / `back` bumper distances, the door on `side`): { pts =
+-- waypoints (the last one on the sidewalk line), line, k, at, len, around,
+-- cross } or nil.
+local function kerbRoute(m, half, front, back, side, door)
+  local c = m:GetRow(3)
+  local right = flatUnit(m:GetRow(0))
+  local fwd = flatUnit(m:GetRow(2)) * -1.0
+  local cands = {}
+  for _, e in ipairs(segsNear(door, cfg.carjackKerbSearch)) do
+    local a, b = e.line.pts[e.k], e.line.pts[e.k + 1]
+    local q, kk = nearestOn(a, b, door)
+    local d = flat(q, door)
+    if d < cfg.carjackKerbSearch and math.abs(q.y - door.y) < cfg.carjackKerbHeight then
+      local r = { line = e.line, k = e.k, at = q, pts = {} }
+      local beyond = ((q.x - c.x) * right.x + (q.z - c.z) * right.z) * side
+      if beyond > half - 0.2 then
+        r.pts[1], r.len = q, d
+      else
+        -- on the car's far side: round its front (or its back, if that's shorter)
+        local out = right * (side * (half + 0.4))
+        local wf = c + fwd * (front + cfg.carjackKerbAround) + out
+        local wb = c - fwd * (back + cfg.carjackKerbAround) + out
+        local lf, lb = flat(door, wf) + flat(wf, q), flat(door, wb) + flat(wb, q)
+        local w = lf <= lb + 1.0 and wf or wb
+        r.pts[1], r.pts[2], r.len, r.around = w, q, math.min(lf, lb + 1.0), true
+      end
+      -- crossing the centre line: through the oncoming lanes
+      local sc, sq = centreSide(e.line, e.k, c), centreSide(e.line, e.k, q)
+      r.cross = (sc > 0) ~= (sq > 0) and math.abs(sc) > 0.5
+      r.cost = r.len + (r.cross and cfg.carjackKerbCross or 0)
+      cands[#cands + 1] = r
+    end
+  end
+  table.sort(cands, function(x, y) return x.cost < y.cost end)
+  for n = 1, math.min(#cands, 8) do
+    local r = cands[n]
+    local from, ok = door, true
+    for _, w in ipairs(r.pts) do
+      if not legClear(from, w) then ok = false break end
+      from = w
+    end
+    if ok then return r end
+  end
+  return nil
+end
+
+-- Would a car's body get within carjackCrossGap of a ped running a..b
+-- (starting now, at carjackFleeSpeed), or of one standing at a (`b` nil, for
+-- carjackCrossStand s)? Every traffic car, cop and your car, moving on
+-- straight at its speed; a body is its centre line +-carjackCarHalfLength.
+-- Returns the closest gap seen (nil: none near).
+local function trafficOnLeg(a, b)
+  local len = b and flat(a, b) or 0
+  if b and len < 0.5 then return nil end
+  local dir = b and flatUnit(b - a) or v(0, 0, 0)
+  local speed = b and cfg.carjackFleeSpeed or 0
+  local horizon = b and math.min(cfg.carjackCrossLook, len / speed + 1.0) or cfg.carjackCrossStand
+  local reach = horizon * 30 + len + 10
+  local half = cfg.carjackCarHalfLength
+  local worst = nil
+  local function check(pos, vx, vz)
+    local sp2 = vx * vx + vz * vz
+    if sp2 < 1.5 * 1.5 then return end
+    if flat(pos, a) > reach then return end
+    local sp = math.sqrt(sp2)
+    local hx, hz = vx / sp * half, vz / sp * half
+    local t = 0
+    while t <= horizon do
+      local k = math.min(len, t * speed)
+      local px, pz = a.x + dir.x * k, a.z + dir.z * k
+      local cx, cz = pos.x + vx * t, pos.z + vz * t
+      -- nearest point of the body's centre line to the ped
+      local ax, az = cx - hx, cz - hz
+      local u = ((px - ax) * hx + (pz - az) * hz) / (2 * half * half)
+      u = math.max(0, math.min(1, u))
+      local g = math.sqrt((px - ax - 2 * hx * u) ^ 2 + (pz - az - 2 * hz * u) ^ 2)
+      if g < cfg.carjackCrossGap and (worst == nil or g < worst) then worst = g end
+      t = t + 0.1
+    end
+  end
+  for i = 0, AIMAP.NumAmbientVehicles - 1 do
+    local amb = AIMAP:Vehicle(i)
+    if amb and amb.Instance.Flags ~= 0 then
+      local m = amb:GetMatrix()
+      local f = flatUnit(m:GetRow(2)) * -amb.Speed
+      check(m:GetRow(3), f.x, f.z)
+    end
+  end
+  for i = 0, AIMAP.NumPolice - 1 do
+    local cop = AIMAP:Police(i)
+    if cop and cop.Car then
+      local ics = cop.Car:GetICS()
+      local vel = ics.Velocity
+      check(ics:GetPosition(), vel.x, vel.z)
+    end
+  end
+  if Player and Player.Car then
+    local ics = Player.Car:GetICS()
+    local vel = ics.Velocity
+    check(ics:GetPosition(), vel.x, vel.z)
+  end
+  return worst
+end
+
+-- At a pavement's end (`p`, running along `dir`): the next pavement within
+-- carjackKerbHop, the one carrying on most nearly the same way and away
+-- from `from` (you). { line, idx, dir, start } or nil.
+local function nextPavement(line, idx, p, dir, from)
+  local best, bestScore = nil, -math.huge
+  local away = flatUnit(p - from)
+  local k = math.max(1, math.min(idx, #line.pts - 1))
+  local mySide = centreSide(line, k, p) > 0
+  for _, e in ipairs(segsNear(p, cfg.carjackKerbHop)) do
+    if e.line ~= line then
+      local n = #e.line.pts
+      local ends = {}
+      if e.k == 1 then ends[#ends + 1] = { idx = 1, step = 1 } end
+      if e.k == n - 1 then ends[#ends + 1] = { idx = n, step = -1 } end
+      for _, en in ipairs(ends) do
+        local s = e.line.pts[en.idx]
+        local nxt = e.line.pts[en.idx + en.step]
+        local d = flat(s, p)
+        if d < cfg.carjackKerbHop and math.abs(s.y - p.y) < cfg.carjackKerbHeight then
+          local nd = flatUnit(nxt - s)
+          -- (over to the other side of the road it came along: only if nothing else)
+          local across = (centreSide(line, k, s) > 0) ~= mySide
+          -- the hop itself mustn't double back (a short pavement at a corner)
+          local leg = flatUnit(s - p)
+          local back = d > 2 and (leg.x * dir.x + leg.z * dir.z) < -0.2
+          local score = (nd.x * dir.x + nd.z * dir.z) + 0.7 * (nd.x * away.x + nd.z * away.z) - 2 * d / cfg.carjackKerbHop
+                        - (across and 3 or 0)
+          if score > bestScore and not back and (nd.x * away.x + nd.z * away.z) > -0.3 and legClear(p, s) then
+            best, bestScore = { line = e.line, idx = en.idx + en.step, dir = en.step, start = s, across = across, d = d }, score
+          end
+        end
+      end
+    end
+  end
+  return best
 end
 
 -------------------------------------------------------------------------------
@@ -154,6 +411,21 @@ function C.eject(m, half, side, playerPos, fall, opts)
     local fromYou = flatUnit(door - playerPos)
     away = flatUnit(out + fromYou * cfg.carjackFleeFromPlayer)
   end
+  -- kerb flee: the way to the nearest pavement (and the fall goes that way)
+  local route = nil
+  if cfg.carjackFleeKerb and not opts.stay then
+    local ok, r = pcall(kerbRoute, m, half, opts.front or half * 2.2, opts.back or half * 2.2, side, door)
+    if not ok then log("carjack: kerb route error: %s", tostring(r)) end
+    route = ok and r or nil
+    if route then
+      away = flatUnit(route.pts[1] - door)
+      stats.kerb = stats.kerb + 1
+      if route.around then stats.around = stats.around + 1 end
+      if route.cross then stats.crossCentre = stats.crossCentre + 1 end
+    else
+      stats.noKerb = stats.noKerb + 1
+    end
+  end
   local p = entry.p
   local faceYou = playerPos and flatUnit(playerPos - door) or out * -1.0
   p:Stop()
@@ -164,11 +436,23 @@ function C.eject(m, half, side, playerPos, fall, opts)
   local d = { entry = entry, door = door, carPos = m:GetRow(3), away = away, fall = fall, phase = "shock", t = 0,
               life = 0, pos = p:GetMatrix():GetRow(3), ran = 0, walked = 0, model = entry.name,
               variant = prop(p, "Variant"), stay = opts.stay, backOff = opts.backOff or 4.0,
-              maxLife = opts.life or cfg.carjackDriverLife, officer = opts.officer }
+              maxLife = opts.life or cfg.carjackDriverLife, officer = opts.officer,
+              carFwd = flatUnit(m:GetRow(2)) * -1.0, youAt = playerPos or m:GetRow(3),
+              route = route, firstRoute = route, ri = 1, kerb = route ~= nil, crossWait = 0, hops = 0, onKerbAt = nil }
   table.insert(drivers, d)
   stats.spawned = stats.spawned + 1
-  log("carjack: %s '%s' (outfit %s) out at %.1f, %.1f, %.1f (%s)", opts.officer and "officer" or "driver", entry.name,
-      tostring(d.variant), door.x, door.y, door.z, opts.stay and "stays" or (fall and "falls" or "runs"))
+  log("carjack: %s '%s' (outfit %s) out at %.1f, %.1f, %.1f (%s)%s", opts.officer and "officer" or "driver", entry.name,
+      tostring(d.variant), door.x, door.y, door.z, opts.stay and "stays" or (fall and "falls" or "runs"),
+      route and string.format("; pavement %.1f m off%s%s", route.len, route.around and ", round the car" or "",
+                              route.cross and ", across the road" or "") or "")
+  -- people nearby react (peddodge.lua: stock dives and braces, away from the car)
+  if cfg.carjackStartle and not opts.officer then
+    local ok, n = pcall(function()
+      return peddodge.startle(m:GetRow(3), cfg.carjackStartleRadius, cfg.carjackStartleDive, cfg.carjackStartleMax,
+                              cfg.carjackStartleDelay)
+    end)
+    if ok then stats.startled = stats.startled + (n or 0) else log("carjack: startle error: %s", tostring(n)) end
+  end
   return d
 end
 
@@ -201,6 +485,169 @@ local function startMoving(d, phase)
   d.phase, d.t = phase, 0
 end
 
+-------------------------------------------------------------------------------
+-- kerb flee
+-------------------------------------------------------------------------------
+-- a sight line from you to it, probed in short pieces (long probes can crash)
+local function seen(from, to)
+  local a, b = from + v(0, 1.5, 0), to + v(0, 1.4, 0)
+  local n = math.max(1, math.ceil(a:Dist(b) / (cfg.sightProbeStep or 10)))
+  local prev = a
+  for i = 1, n do
+    local k = i / n
+    local q = a + (b - a) * k
+    if PHYS:Collide(prev, q) then return false end
+    prev = q
+  end
+  return true
+end
+
+-- One step towards `target`: true once there, nil if walled in.
+local function stepTo(d, target, run)
+  if flat(d.pos, target) < 0.9 then return true end
+  local dir = freeDir(d.pos, flatUnit(target - d.pos), cfg.wallCheckDistance)
+  if dir == nil then return nil end
+  local p = d.entry.p
+  d.away = dir
+  p:TravelTo(d.pos + dir * 2.0, run)
+  p:Update()
+  local m = p:GetMatrix():GetRow(3)
+  place(p, m)
+  local step = flat(m, d.pos)
+  if run then d.ran = d.ran + step else d.walked = d.walked + step end
+  return false
+end
+
+-- off the kerb flee for good: the old straight run / walk from here
+local function goStraight(d, why)
+  d.kerb = false
+  d.straightWhy = why
+  startMoving(d, d.ran < cfg.carjackFleeRun and "run" or "walk")
+end
+
+-- at the pavement: which way along it (away from you; a little bias to
+-- the way the car came from, for a pavement right beside the car)
+local function joinLine(d, line, k, at)
+  local t = flatUnit(line.pts[k + 1] - line.pts[k])
+  local fromYou = flatUnit(at - d.youAt)
+  local score = (t.x * fromYou.x + t.z * fromYou.z) - cfg.carjackKerbBackBias * (t.x * d.carFwd.x + t.z * d.carFwd.z)
+  d.line = line
+  d.dir = score >= 0 and 1 or -1
+  d.idx = d.dir > 0 and k + 1 or k
+end
+
+local function kerbPhase(d, dt)
+  local p = d.entry.p
+  -- (it always runs over the road: to the pavement, and across a junction)
+  local run = d.ran < cfg.carjackKerbRun or d.phase ~= "along"
+  if d.phase == "waitcross" then
+    -- at the kerb (or the door), waiting for a gap in the traffic
+    p:Update()
+    d.crossWait = d.crossWait + dt
+    stats.crossWaitTime = stats.crossWaitTime + dt
+    d.recheck = (d.recheck or 0) - dt
+    if d.recheck <= 0 then
+      d.recheck = 0.2
+      local target = d.route.pts[d.ri]
+      if trafficOnLeg(d.pos, target) == nil then
+        d.phase = "tokerb"
+      elseif trafficOnLeg(d.pos, nil) then
+        -- (a car coming at where it stands: going on is no worse)
+        stats.crossDodges = (stats.crossDodges or 0) + 1
+        d.phase = "tokerb"
+      elseif d.t > cfg.carjackCrossMaxWait then
+        stats.crossGaveUp = stats.crossGaveUp + 1
+        d.legForce = true  -- (no more stops on this leg: it would wait for ever in a stream)
+        d.phase = "tokerb"
+      end
+    end
+    return
+  end
+  if d.phase == "tokerb" then
+    local target = d.route.pts[d.ri]
+    -- a leg over the road: look at the traffic first
+    if not d.legChecked then
+      d.legChecked = true
+      local gap = trafficOnLeg(d.pos, target)
+      if gap then
+        stats.crossWaits = stats.crossWaits + 1
+        d.crossWaits = (d.crossWaits or 0) + 1
+        p:Stop()
+        d.phase, d.t, d.recheck = "waitcross", 0, 0.2
+        log("carjack: driver waits for traffic (a car %.1f m from its way)", gap)
+        return
+      end
+    end
+    -- on the way over: a car coming that would hit it if it ran on, but
+    -- not if it stopped: it stops (and waits) where it is
+    d.legRecheck = (d.legRecheck or 0) - dt
+    if d.legRecheck <= 0 and not d.legForce then
+      d.legRecheck = 0.2
+      local gap = trafficOnLeg(d.pos, target)
+      d.lastGap = gap or false
+      if gap and not trafficOnLeg(d.pos, nil) then
+        stats.crossWaits = stats.crossWaits + 1
+        stats.crossStops = (stats.crossStops or 0) + 1
+        d.crossWaits = (d.crossWaits or 0) + 1
+        p:Stop()
+        d.phase, d.t, d.recheck = "waitcross", 0, 0.2
+        return
+      end
+    end
+    local r = stepTo(d, target, run)
+    if r == nil then
+      stats.blocked = stats.blocked + 1
+      goStraight(d, "walled in on the way to the pavement")
+    elseif r then
+      d.ri, d.legChecked, d.legForce = d.ri + 1, false, nil
+      if d.ri > #d.route.pts then
+        if d.next then
+          d.line, d.idx, d.dir, d.next = d.next.line, d.next.idx, d.next.dir, nil
+        else
+          joinLine(d, d.route.line, d.route.k, d.route.at)
+          d.onKerbAt = d.onKerbAt or d.life
+        end
+        d.phase = "along"
+      end
+    end
+    return
+  end
+  -- along the pavement
+  local target = d.line.pts[d.idx]
+  local r = stepTo(d, target, run)
+  if r == nil then
+    stats.blocked = stats.blocked + 1
+    d.skips = (d.skips or 0) + 1
+    if d.skips > 3 then goStraight(d, "walled in on the pavement") return end
+    r = true -- (a post or a corner: on to the next point)
+  end
+  if r then
+    local ni = d.idx + d.dir
+    local nxt = d.line.pts[ni]
+    if nxt == nil or flat(nxt, target) >= cfg.carjackKerbMaxSeg or math.abs(nxt.y - target.y) > cfg.carjackKerbHeight then
+      -- the pavement ends (a junction): over to the next one
+      stats.lineEnds = stats.lineEnds + 1
+      local prev = d.line.pts[d.idx - d.dir]
+      local dir = prev and flatUnit(target - prev) or d.away
+      local np = nextPavement(d.line, d.idx, target, dir, d.youAt)
+      if np then
+        if np.across then stats.hopsAcross = (stats.hopsAcross or 0) + 1 end
+        log("carjack: driver on to the next pavement %.1f m off%s", np.d, np.across and " (across the road)" or "")
+        stats.hops = stats.hops + 1
+        d.hops = d.hops + 1
+        d.route = { pts = { np.start } }
+        d.ri, d.legChecked, d.next, d.legForce = 1, false, np, nil
+        d.phase = "tokerb"
+      else
+        d.away = dir
+        goStraight(d, "no pavement after the junction")
+      end
+    else
+      d.idx = ni
+    end
+  end
+end
+
 -- one frame for a driver; false once it's put away
 local function updateDriver(d, dt, playerPos)
   local p = d.entry.p
@@ -208,7 +655,19 @@ local function updateDriver(d, dt, playerPos)
   if d.phase == "shock" then
     if d.t >= cfg.carjackDriverShock then
       if d.stay then startMoving(d, "backoff")
-      elseif d.fall then startFall(d) else startMoving(d, "run") end
+      else
+        -- (kerb flee) no fall into the path of a car: it runs instead
+        if d.fall and d.kerb then
+          local to = d.pos + d.away * cfg.carjackFallDistance
+          -- (nor one that leaves it lying in the road, unless carjackKerbFallOnRoad)
+          local onRoad = d.route and (d.route.around or d.route.len > cfg.carjackFallDistance + 2.0)
+          if trafficOnLeg(d.pos, to) or trafficOnLeg(to, nil) or (onRoad and not cfg.carjackKerbFallOnRoad) then
+            d.fall = false
+            stats.fallsSkipped = (stats.fallsSkipped or 0) + 1
+          end
+        end
+        if d.fall then startFall(d) else startMoving(d, d.kerb and "tokerb" or "run") end
+      end
     end
     p:Update()
   elseif d.phase == "backoff" then
@@ -242,7 +701,9 @@ local function updateDriver(d, dt, playerPos)
     local eased = 1 - (1 - k) * (1 - k)
     place(p, d.from + d.away * (d.dist * eased))
     p:Update()
-    if d.t >= DIVE_TOTAL_TIME then p:Stop(); startMoving(d, "run") end
+    if d.t >= DIVE_TOTAL_TIME then p:Stop(); startMoving(d, d.kerb and "tokerb" or "run") end
+  elseif d.kerb and (d.phase == "tokerb" or d.phase == "waitcross" or d.phase == "along") then
+    kerbPhase(d, dt)
   elseif d.phase == "run" or d.phase == "walk" then
     local dir = freeDir(d.pos, d.away, cfg.wallCheckDistance)
     if dir == nil then
@@ -271,6 +732,18 @@ local function updateDriver(d, dt, playerPos)
   d.pos = p:GetMatrix():GetRow(3)
   -- far from you (or old): put away
   local far = playerPos and math.sqrt((d.pos.x - playerPos.x) ^ 2 + (d.pos.z - playerPos.z) ^ 2) > cfg.carjackDriverForget
+  -- (kerb flee) out of your sight some way off: put away too
+  if not far and cfg.carjackFleeKerb and not d.stay and playerPos and d.phase ~= "shock" and d.phase ~= "fall" then
+    d.sightIn = (d.sightIn or 0) - dt
+    if d.sightIn <= 0 then
+      d.sightIn = 0.5
+      if flat(d.pos, playerPos) > cfg.carjackDriverHideDist and not seen(playerPos, d.pos) then
+        far = true
+        d.hiddenWhy = "out of sight"
+        stats.outOfSight = stats.outOfSight + 1
+      end
+    end
+  end
   if far or d.life > (d.maxLife or cfg.carjackDriverLife) then
     hide(d)
     return false
@@ -288,9 +761,11 @@ end
 -- new level: the old peds went with it (kept alive, unused)
 function C.reset()
   pool, drivers = {}, {}
+  lines, grid = nil, nil
 end
 
 function C.update(dt, playerPos)
+  if cfg and cfg.carjackStartle then pcall(peddodge.updateStartles) end
   if #drivers == 0 then return end
   local keep = {}
   for _, d in ipairs(drivers) do
@@ -305,8 +780,15 @@ function C.update(dt, playerPos)
   drivers = keep
 end
 
--- tests: the active drivers { pos, door, carPos, phase, fall, life, model, variant }
+-- tests: the active drivers { pos, door, carPos, phase, fall, life, model, variant,
+-- kerb (still on the kerb flee), route { pts, len, around, cross }, onKerbAt (s),
+-- crossWait (s), hops, straightWhy, hiddenWhy }
 function C.drivers() return drivers end
+-- tests: the pavement route a driver would take from `door` (no side effects)
+function C.kerbRoute(m, half, front, back, side, door) return kerbRoute(m, half, front, back, side, door) end
+-- tests: traffic on a leg a..b (closest predicted gap, or nil)
+function C.trafficOnLeg(a, b) return trafficOnLeg(a, b) end
+
 function C.stats() return stats end
 
 return C

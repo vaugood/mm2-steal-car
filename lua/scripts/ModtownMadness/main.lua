@@ -1903,7 +1903,7 @@ end
 
 local function startJack(target)
   local police = target.kind == "police"
-  local m, half = jackCarBox(target)
+  local m, half, front, back = jackCarBox(target)
   if police then
     -- off duty at once: it mustn't chase, bust or witness you while you take it
     retireCop(target.index, target.cop)
@@ -1924,10 +1924,10 @@ local function startJack(target)
       local stay = cfg.copStealOfficer == "stay"
       driver = carjack.eject(m, half, driverSide(), pedPos, false,
                              { stay = stay, backOff = cfg.copStealOfficerBackOff, life = cfg.copStealOfficerLife,
-                               officer = true })
+                               officer = true, front = front, back = back })
     end
   elseif cfg.carjackDriver then
-    driver = carjack.eject(m, half, driverSide(), pedPos, jackFall)
+    driver = carjack.eject(m, half, driverSide(), pedPos, jackFall, { front = front, back = back })
   end
   jack = { target = target, t = 0, carPos = c, driver = driver,
            pause = police and (cfg.copStealPause or cfg.carjackPause) or cfg.carjackPause }
