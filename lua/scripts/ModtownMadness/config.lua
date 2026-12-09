@@ -440,10 +440,10 @@ return {
     -- lost sight of you they have to come within carSpotRange to spot you
     -- again (as in London)
     sf = {
-      carSpotRange = { 40, 45, 55, 65, 75 },
-      copChaseNearOver = { -6.0, -5.0, -3.5, -2.0, -1.5 },
-      copChaseOver = { -5.0, -4.0, -2.5, -1.0, -0.5 },
-      copChaseFarOver = { -7.0, -6.0, -4.0, -3.0, -2.0 },
+      carSpotRange = { 55, 55, 55, 65, 75 },
+      copChaseNearOver = { -5.0, -4.5, -3.5, -2.0, -1.5 },
+      copChaseOver = { -4.0, -3.5, -2.5, -1.0, -0.5 },
+      copChaseFarOver = { -6.0, -5.5, -4.0, -3.0, -2.0 },
       carSightLoseTime = 5.0,
     },
     -- London's long straight roads kept a fleeing car in the cops' sight:
@@ -456,9 +456,9 @@ return {
       carSpotRange = { 55, 60, 65, 70, 75 },
       -- and while you keep driving, cops in the middle band and far off drop
       -- back a little faster than in sf (gaps of 45 m+ to turn off in)
-      copChaseNearOver = { -3.0, -2.5, -2.0, -1.5, -1.5 },
-      copChaseOver = { -2.0, -1.5, -1.25, -1.0, -0.75 },
-      copChaseFarOver = { -4.0, -3.5, -3.0, -2.5, -2.0 },
+      copChaseNearOver = { -5.0, -4.5, -2.0, -1.5, -1.5 },
+      copChaseOver = { -4.0, -3.5, -1.25, -1.0, -0.75 },
+      copChaseFarOver = { -6.0, -5.5, -3.0, -2.5, -2.0 },
       -- out of sight after a search: lost after 5 s x escapeScale (sf 6 s;
       -- at 3 stars the autopilot's longest unseen spells were 9.1-9.4 s
       -- against 9 s needed after the search started)
