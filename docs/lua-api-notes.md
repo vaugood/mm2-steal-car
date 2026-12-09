@@ -753,6 +753,41 @@ see a difference). Checked with `hook_probe` and `traffic_yield`.
   car jumps back into its lane. Only state-0 traffic. `.SideOffset` is
   what's shown. `siren_yield` London: a car slid 3.38 m off its lane line
   for an offset of 3.50 (the rest is the car's own drift on its rail).
+- **Red lights after the cap** (cop-siren-yield, DLL 8481747f; the one before, b72b84eb, is `..\mm2hook-backup\dinput.modtown-pre-copsiren.dll`). How a
+  stopped car leaves a junction approach (`aiGoalRandomDrive::SolveVelocity`
+  0x56CDF0, disassembled): with `DistanceToIntersection` (0x56A2C0, the
+  rail's distance to the end of its road, where cars stop 0.25 m short)
+  under the approach distance (`aiRailSet` +0x5C, 25 m, set when the car
+  enters a road; +0x34 == 1 skips this) and not yet cleared to enter
+  (+0x10 == 0), it asks `OkayToEnterIntersection` (0x56D6F0). That reads
+  the road's end (rail +0x3C path, +0x40 side: 1 = the path's +0x118 end,
+  else +0x13C): path +0x160 set = always okay, +0x162 set = never; control
+  type at path +0x11E / +0x142 (0 stop sign, 1 traffic light, 3 none), for
+  a light its index at +0x11C / +0x140 into the end intersection's
+  `aiTrafficLightSet` (+0x20; lights at +0x18, count +0x24), okay when that
+  light's State (+0x3C) is 3. Light states (`aiTrafficLightSet::Update`
+  0x53C4B0): 1 red, 2 amber (the green one near the end of its
+  `CycleTime`), 3 green; one light of the set is green for `CycleTime` s
+  (6 s in sf), then the next. Not okay, no car ahead: it brakes with
+  -v²/2(d - 0.25); stopped (speed ≤ 2) more than 1 m short with its react
+  ticks past +0xF0 it is **kicked**: speed 2, approach cut to 5 m, target
+  `SpeedLimit`, normal accel. So a car stopped 5-25 m short of a red light
+  rolls up, speeding up, until 5 m short, then brakes hard to the line.
+  The kick also happens
+  under a speed cap (`red_hold`: approach 5 m while the siren held the car,
+  the cap kept it still). Since cop-siren-yield the hook holds a car that
+  a cap let go of (`RestartAfterCap`) while it is under 0.5 m/s, within
+  25 m of a light that isn't green and not cleared to enter: after
+  `SolveVelocity` its speed is put back to 0 (the rail step undone) and the
+  approach back to 25 m, every update, until the light is green (or 90 s),
+  then it gets the restart. **`aiVehicleSpline.SetRedLightHold(bool)`** /
+  `GetRedLightHold()` (static) switch it (mod: `trafficRedLightHold`,
+  applied by siren.lua); `.HeldForLight` says a car is held now;
+  **`:GetJunctionAhead()`** → control type (-1 no path, -2 never okay,
+  4 always okay, else the path's type), light state (-1 unless a light),
+  distance to the stop line, approach distance, cleared to enter.
+  `AIMAP:Path(id):GetIntersection(n).TrafficLightSet.CycleTime` is
+  writable (`red_hold` stretches it to keep a light red).
 - **`aiVehicleSpline.HornState`** (hook-yield): -1 no horn loaded, 0 no
   3D sound slot (silent: only cars near the listener get one), 1 idle, 2
   playing (`aiAmbientVehicleAudio` +0x100 → `vehHornAudio*` at +0x74; slot

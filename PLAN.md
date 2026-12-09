@@ -946,7 +946,10 @@ Open:
   within 50 m with the AI speed cap, eases it up to 3.5 m sideways
   towards its own kerb (`SetSideOffset`, room checked with a ray), stops
   it, and lets it ease back and drive on once you're past or the siren is
-  off (`siren_yield`). Cars in inner lanes only slow and stop. The siren
+  off (`siren_yield`). A car in the lane next to the kerb lane stops in
+  its lane, then moves over into the kerb lane once that's clear beside
+  and behind it (`sirenInnerShift`, cop-siren-yield); kerb-lane cars coming
+  up behind it brake. Lanes further in only slow and stop. The siren
   sound's on/off state can't be read from Lua (only what the mod asked
   for). No police radio; other cops don't treat you differently.
 - The officer only stands and watches; it doesn't chase you on foot,
@@ -1059,15 +1062,55 @@ Mod:
   (health 24).
 
 Open:
-- The restart kick makes a car released short of a red light roll up to
-  the line (the game's own kick: 2 m/s, then its 5 m approach) rather
-  than wait where it stopped; not seen to run a red, not tested for it.
-- Only kerb-lane cars pull over; inner-lane cars slow and stop in lane
-  (a car can't be shifted through another). No yielding for cops'
-  sirens (AI cops) or in the oncoming lanes.
+- ~~The restart kick makes a car released short of a red light roll up to
+  the line~~ held by the hook since cop-siren-yield (below).
+- ~~Only kerb-lane cars pull over; no yielding for cops' sirens~~ see
+  cop-siren-yield below. Still none in the oncoming lanes.
 - Why loading the horn wave from Lua froze the game isn't pinned down
   (lua-api-notes); the mod uses the car's own horn instead.
 
+### Traffic yields to chasing cops, red-light hold (cop-siren-yield branch, 2026-12-09)
+
+C++ (in `mm2hook/modtown.patch`; DLL md5 8481747fdf3c9ed3d8a7c2d10c195cf5,
+was b72b84eb2accc6e2831b6904d64663cc, backup
+`..\mm2hook-backup\dinput.modtown-pre-copsiren.dll`):
+- Red-light hold. A car the speed cap let go of short of a light that
+  isn't green used to get the game's own kick (2 m/s, approach cut to
+  5 m) and roll up to the line; now the hook holds it where it stopped
+  until green (90 s at most), then restarts it (`RestartAfterCap`; how
+  the AI decides, from the disassembly: lua-api-notes "Red lights after
+  the cap"). `aiVehicleSpline.SetRedLightHold`, `.HeldForLight`,
+  `:GetJunctionAhead()`. `red_hold` sf (bus 15 m short of a red light,
+  light kept red 20 s after the siren went off): hold on, moved 0.53 m on
+  red (fastest 0.0 m/s), drove on 0.3 s after green; `to=off` (old
+  behaviour) rolled 15.1 m on red at up to 12.3 m/s, to 0.35 m from the
+  line (didn't cross: the AI's own brake still stops it there).
+
+Mod:
+- Traffic pulls over for AI cops chasing you (`copSirenYield`, siren.lua):
+  the 6 nearest pursuing cops within 250 m (not the one whose car you
+  stole) each scan a strip ahead of them, 15-80 m long by their speed,
+  every 0.1 s; cars ahead going their way pull over and stop as for your
+  siren, and drive on once no siren is behind them. A cop's yield needs
+  the car to get at least 0.8 m out of its lane (else it would only stop
+  in the cop's way). `cop_yield` sf: sedan 15 m/s, yielded 0.07 s after
+  the cop came within range, 0.0 m/s and 1.78 m over when the cop passed
+  at 33 m/s, drove on 3.1 s later; `to=off`: never yielded (it stopped
+  only because the cop was in its lane, 0.14 m off its line). Cost:
+  104 scans, avg 2.3 ms, max 5.0 ms (before caching the matrices per scan
+  round; see the final numbers below).
+- Inner lane (`sirenInnerShift`): `siren_yield to=inner` sf: a car in
+  lane 0 of 2 stopped, moved 3.98 m over into the kerb lane once clear
+  (1 car behind it braked), drove back on 3.7 s after G off;
+  `to=inner_off`: stopped in its lane (0.04 m over).
+- Stopped short of a red light, a yielding car slides back into its lane
+  where it stands (no roll up) and the hook then holds it.
+
+Open:
+- Its rail stays in its own lane while a car is moved over into the kerb
+  lane, so the mod brakes kerb-lane cars behind it (cap), but traffic
+  that turns into the kerb lane ahead of it isn't checked.
+- Cops' yields only for traffic going the cop's way; none in oncoming lanes.
 After the first release, keep iterating on any area above, or add new ones
 (combat-free interactions, more actions, mission ideas, multiplayer
 considerations).

@@ -488,19 +488,20 @@ index 2233a85..693ae2d 100644
      AGE_API void aiVehicleInstance::Detach()                             { hook::Thunk<0x552F80>::Call<void>(this); }
      AGE_API void aiVehicleInstance::DrawShadow()                         { hook::Thunk<0x552CC0>::Call<void>(this); }
 diff --git a/src/modules/ai/aiVehicleSpline.cpp b/src/modules/ai/aiVehicleSpline.cpp
-index 521c20c..80fbf9c 100644
+index 521c20c..bc2c4bd 100644
 --- a/src/modules/ai/aiVehicleSpline.cpp
 +++ b/src/modules/ai/aiVehicleSpline.cpp
-@@ -1,6 +1,8 @@
+@@ -1,6 +1,9 @@
  #pragma once
  #include "aiVehicleSpline.h"
  #include <modules/rgl/vgl.h>
 +#include <unordered_map>
 +#include <unordered_set>
++#include <tuple>
  
  using namespace MM2;
  
-@@ -18,7 +20,7 @@ aiVehicleSpline::~aiVehicleSpline()
+@@ -18,7 +21,7 @@ aiVehicleSpline::~aiVehicleSpline()
  void aiVehicleSpline::UpdateObstacleMap()               { hook::Thunk<0x568410>::Call<void>(this); }
  
  void aiVehicleSpline::Position(Vector3 &a1)             { hook::Thunk<0x551C40>::Call<void>(this, &a1); }
@@ -509,7 +510,7 @@ index 521c20c..80fbf9c 100644
  int aiVehicleSpline::CurrentRoadIdx(aiPath **a1, const bool *a2, int *a3)
                                                          { return hook::Thunk<0x5681C0>::Call<int>(this, a1, a2, a3); }
  int aiVehicleSpline::CurrentRdVert()                    { return hook::Thunk<0x5683F0>::Call<int>(this); }
-@@ -32,7 +34,7 @@ float aiVehicleSpline::BackBumperDistance()             { return hook::Thunk<0x5
+@@ -32,7 +35,7 @@ float aiVehicleSpline::BackBumperDistance()             { return hook::Thunk<0x5
  float aiVehicleSpline::LSideDistance()                  { return hook::Thunk<0x551C20>::Call<float>(this); }
  float aiVehicleSpline::RSideDistance()                  { return hook::Thunk<0x551C30>::Call<float>(this); }
  int aiVehicleSpline::CurrentLane()                      { return hook::Thunk<0x551BE0>::Call<int>(this); }
@@ -518,7 +519,7 @@ index 521c20c..80fbf9c 100644
  
  void aiVehicleSpline::DrawId() const
  {
-@@ -124,10 +126,223 @@ BOOL aiVehicleSpline::IsAmbientBlockingPlayer(int playerId) const
+@@ -124,10 +127,356 @@ BOOL aiVehicleSpline::IsAmbientBlockingPlayer(int playerId) const
      return hook::Thunk<0x569DD0>::Call<BOOL>(this, playerId);
  }
  
@@ -584,19 +585,130 @@ index 521c20c..80fbf9c 100644
 +// the first update after the cap is let go, a car under 0.5 m/s gets its
 +// normal accel (+0x54) and target (SpeedLimit) back and its ticks past the
 +// wait, so SolveVelocity's own branches (car ahead, junction) take over.
++//
++// Red lights (cop-siren-yield): within its junction approach a stopped car
++// is kicked by SolveVelocity itself (speed 2, approach distance +0x5C cut
++// from 25 to 5 m, target SpeedLimit), so a car let go 5-25 m short of a red
++// light rolled up to the line, speeding up, and braked hard in the last 5 m.
++// Now a released car under 0.5 m/s whose road ends at a traffic light that
++// isn't green (what OkayToEnterIntersection 0x56D6F0 reads), within
++// LIGHT_HOLD_RANGE of it and not yet cleared to enter, is held where it
++// stopped (ApplySpeedCap: speed 0, the kick undone) until the light is
++// green, then restarted as above.
++namespace {
++    struct LightHold { float approach; float waited; };
++    std::unordered_map<const aiVehicleSpline*, LightHold> s_lightHolds;
++    bool s_lightHoldEnabled = true;
++    const float LIGHT_HOLD_RANGE = 25.0f;   // the AI's own junction approach (railSet+0x5C, 25 m)
++    const float LIGHT_HOLD_MAX = 90.0f;     // s; then let it go anyway
++}
++
++// What controls the end of the road ahead, as OkayToEnterIntersection reads
++// it: railSet+0x3C path, +0x40 road side (1: the path's +0x118 end, else
++// +0x13C). Returns the control type (path +0x11E / +0x142: 0 stop sign,
++// 1 traffic light, 3 none; -1 no path, -2 never okay (+0x162), 4 always
++// okay (+0x160)); lightState is the light's State (3 = green) or -1.
++static int JunctionControl(const byte* rail, int* lightState)
++{
++    *lightState = -1;
++    auto path = *reinterpret_cast<byte* const*>(rail + 0x3C);
++    if (path == nullptr) return -1;
++    if (*reinterpret_cast<short*>(path + 0x160) != 0) return 4;
++    if (*reinterpret_cast<short*>(path + 0x162) != 0) return -2;
++    bool endA = *reinterpret_cast<const short*>(rail + 0x40) == 1;
++    int type = *reinterpret_cast<short*>(path + (endA ? 0x11E : 0x142));
++    if (type == 1) {
++        int idx = *reinterpret_cast<short*>(path + (endA ? 0x11C : 0x140));
++        auto inter = *reinterpret_cast<byte**>(path + (endA ? 0x118 : 0x13C));
++        auto set = inter ? *reinterpret_cast<byte**>(inter + 0x20) : nullptr;        // aiTrafficLightSet
++        auto lights = set ? *reinterpret_cast<byte***>(set + 0x18) : nullptr;
++        int count = set ? *reinterpret_cast<short*>(set + 0x24) : 0;
++        if (lights && idx >= 0 && idx < count && lights[idx])
++            *lightState = *reinterpret_cast<short*>(lights[idx] + 0x3C);          // aiTrafficLightInstance State
++    }
++    return type;
++}
++
++static float DistanceToIntersection(aiVehicleSpline* vehicle)
++{
++    using Fn = float(__thiscall*)(void*);
++    return reinterpret_cast<Fn>(0x56A2C0)(vehicle); // aiVehicleSpline::DistanceToIntersection
++}
++
++// a stopped car that should wait for its light (see above)
++static bool ShouldWaitForLight(aiVehicleSpline* vehicle, const byte* rail)
++{
++    if (*reinterpret_cast<const short*>(rail + 0x10) != 0) return false; // already cleared to enter
++    if (*reinterpret_cast<const int*>(rail + 0x34) == 1) return false;   // (SolveVelocity skips the junction check)
++    int light;
++    if (JunctionControl(rail, &light) != 1 || light < 0 || light == 3) return false;
++    float d = DistanceToIntersection(vehicle);
++    return d > 0.0f && d <= LIGHT_HOLD_RANGE;
++}
++
++void aiVehicleSpline::SetRedLightHold(bool enabled)
++{
++    s_lightHoldEnabled = enabled;
++    // (held cars are restarted on their next update: RestartAfterCap lets go
++    // of a hold when the hold is off)
++}
++
++bool aiVehicleSpline::GetRedLightHold()
++{
++    return s_lightHoldEnabled;
++}
++
++bool aiVehicleSpline::IsHeldForLight() const
++{
++    return s_lightHolds.count(this) != 0;
++}
++
++std::tuple<int, int, float, float, bool> aiVehicleSpline::GetJunctionAhead()
++{
++    auto rail = reinterpret_cast<const byte*>(this) + 0x10; // the aiRailSet (aiGoalRandomDrive +0x08 points here)
++    int light;
++    int type = JunctionControl(rail, &light);
++    float d = (type == -1) ? -1.0f : DistanceToIntersection(this);
++    return std::tuple<int, int, float, float, bool>(type, light, d, *reinterpret_cast<const float*>(rail + 0x5C),
++        *reinterpret_cast<const short*>(rail + 0x10) != 0);
++}
++
 +void aiVehicleSpline::RestartAfterCap(aiVehicleSpline* vehicle, void* railSet, void* goal)
 +{
-+    if (s_capReleased.empty() || vehicle == nullptr)
++    if (vehicle == nullptr || (s_capReleased.empty() && s_lightHolds.empty()))
 +        return;
++    bool released = false;
 +    auto it = s_capReleased.find(vehicle);
-+    if (it == s_capReleased.end())
++    if (it != s_capReleased.end()) {
++        s_capReleased.erase(it);
++        released = true;
++    }
++    auto hold = s_lightHolds.find(vehicle);
++    if (!released && hold == s_lightHolds.end())
 +        return;
-+    s_capReleased.erase(it);
-+    if (railSet == nullptr || goal == nullptr || s_speedCaps.count(vehicle) || _curSpeed.get(vehicle) >= 0.5f)
++    if (railSet == nullptr || goal == nullptr || s_speedCaps.count(vehicle) || _curSpeed.get(vehicle) >= 0.5f) {
++        if (hold != s_lightHolds.end()) s_lightHolds.erase(hold); // capped again (it holds it) or moving
 +        return;
++    }
++    auto rail = reinterpret_cast<byte*>(railSet);
++    if (s_lightHoldEnabled && ShouldWaitForLight(vehicle, rail)) {
++        if (hold == s_lightHolds.end()) {
++            // (a kick under the cap may already have cut the approach to 5 m:
++            // give it the AI's own 25 m back)
++            float approach = *reinterpret_cast<float*>(rail + 0x5C);
++            s_lightHolds[vehicle] = { approach < LIGHT_HOLD_RANGE ? LIGHT_HOLD_RANGE : approach, 0.0f };
++            return;
++        }
++        hold->second.waited += *reinterpret_cast<float*>(0x5CE820);
++        if (hold->second.waited < LIGHT_HOLD_MAX)
++            return;
++    }
++    if (hold != s_lightHolds.end()) {
++        *reinterpret_cast<float*>(rail + 0x5C) = hold->second.approach;
++        s_lightHolds.erase(hold);
++    }
 +    auto veh = reinterpret_cast<byte*>(vehicle);
 +    *reinterpret_cast<short*>(veh + 0xF2) = *reinterpret_cast<short*>(veh + 0xF0) + 1;
-+    auto rail = reinterpret_cast<byte*>(railSet);
 +    using SpeedLimitFn = float(__thiscall*)(void*);
 +    float limit = reinterpret_cast<SpeedLimitFn>(0x56D6A0)(goal); // aiGoalRandomDrive::SpeedLimit
 +    *reinterpret_cast<float*>(rail + 0x4C) = limit + 0.0001f;
@@ -609,7 +721,25 @@ index 521c20c..80fbf9c 100644
 +// solved) as if the AI had chosen the lower speed. Cars behind see it.
 +void aiVehicleSpline::ApplySpeedCap(aiVehicleSpline* vehicle, void* railSet)
 +{
-+    if (s_speedCaps.empty() || vehicle == nullptr || railSet == nullptr)
++    if (vehicle == nullptr || railSet == nullptr)
++        return;
++    if (!s_lightHolds.empty()) {
++        // waiting for its light: stays where it stopped, and the kick's
++        // 5 m approach is undone so it brakes from its own 25 m again
++        auto hold = s_lightHolds.find(vehicle);
++        if (hold != s_lightHolds.end()) {
++            auto rail = reinterpret_cast<byte*>(railSet);
++            float speed = _curSpeed.get(vehicle);
++            if (speed > 0.0f) {
++                float excess = speed * *reinterpret_cast<float*>(0x5CE820); // datTimeManager::Seconds
++                *reinterpret_cast<float*>(rail + 0x1C) -= excess;
++                *reinterpret_cast<float*>(rail + 0x14) -= excess;
++                _curSpeed.set(vehicle, 0.0f);
++            }
++            *reinterpret_cast<float*>(rail + 0x5C) = hold->second.approach;
++        }
++    }
++    if (s_speedCaps.empty())
 +        return;
 +    auto it = s_speedCaps.find(vehicle);
 +    if (it == s_speedCaps.end())
@@ -739,15 +869,19 @@ index 521c20c..80fbf9c 100644
 +        .addFunction("SetSideOffset", &SetSideOffset)
 +        .addFunction("ClearSideOffset", &ClearSideOffset)
 +        .addPropertyReadOnly("HornState", &GetHornState)
++        .addPropertyReadOnly("HeldForLight", &IsHeldForLight)
++        .addFunction("GetJunctionAhead", &GetJunctionAhead)
++        .addStaticFunction("SetRedLightHold", &SetRedLightHold)
++        .addStaticFunction("GetRedLightHold", &GetRedLightHold)
          .endClass();
  }
      
 \ No newline at end of file
 diff --git a/src/modules/ai/aiVehicleSpline.h b/src/modules/ai/aiVehicleSpline.h
-index 3fa2287..cc00db9 100644
+index 3fa2287..8043d74 100644
 --- a/src/modules/ai/aiVehicleSpline.h
 +++ b/src/modules/ai/aiVehicleSpline.h
-@@ -74,6 +74,27 @@ namespace MM2
+@@ -74,6 +74,33 @@ namespace MM2
          BOOL DetectPlayerCollision(int playerId) const;
          BOOL IsAmbientBlockingPlayer(int playerId) const;
  
@@ -771,6 +905,12 @@ index 3fa2287..cc00db9 100644
 +        static void ApplySideOffset(aiVehicleSpline* vehicle);
 +        // once per aiGoalRandomDrive update, after SolveVelocity
 +        static void TickSideOffset(aiVehicleSpline* vehicle);
++        // modtown (cop-siren-yield): a car released by the cap short of a red
++        // light waits for green; what controls the junction ahead
++        static void SetRedLightHold(bool enabled);
++        static bool GetRedLightHold();
++        bool IsHeldForLight() const;
++        std::tuple<int, int, float, float, bool> GetJunctionAhead();
 +
          //lua
          static void BindLua(LuaState L);
