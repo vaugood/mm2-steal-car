@@ -439,6 +439,12 @@ return {
     -- back faster while you drive, more so at 1-2 stars, and once they've
     -- lost sight of you they have to come within carSpotRange to spot you
     -- again (as in London)
+    -- (low-star-balance) That made 1-2 stars too easy: the cops fell back
+    -- to ~45 m in 6 s and the car was lost over the first crest every run
+    -- (12-13 s, spot range 40/45 m). Now at 1-2 stars they drop back a
+    -- little slower and spot you again within 55 m (as at 3 stars): the
+    -- cop cresting the hill 41-46 m behind sees you again, and losing them
+    -- takes 22-47 s (stars_run _close, PLAN "Low-star balance")
     sf = {
       carSpotRange = { 55, 55, 55, 65, 75 },
       copChaseNearOver = { -5.0, -4.5, -3.5, -2.0, -1.5 },
@@ -453,7 +459,10 @@ return {
     -- every time (stars_run to=2_pin_turn). So round a corner they have to
     -- come within carSpotRange to spot you again (london-escape)
     london = {
-      carSpotRange = { 55, 60, 65, 70, 75 },
+      -- (low-star-balance: 1-2 stars were 55 / 60 m, chase margins -3 /
+      -- -2.5 near, -2 / -1.5 mid, -4 / -3.5 far: 2 stars took 56-109 s with
+      -- the cop re-spotting you 39-50 m behind. Now 1-2 stars as sf's)
+      carSpotRange = { 45, 50, 65, 70, 75 },
       -- and while you keep driving, cops in the middle band and far off drop
       -- back a little faster than in sf (gaps of 45 m+ to turn off in)
       copChaseNearOver = { -5.0, -4.5, -2.0, -1.5, -1.5 },

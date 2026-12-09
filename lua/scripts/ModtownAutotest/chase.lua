@@ -64,7 +64,13 @@ local function fdot(a, b) return a.x * b.x + a.z * b.z end
 -- its centre line (GetCenterVertex) goes from one stop line to the other.
 -- Width is the whole road. Paths are driven both ways.
 local G
-local MEDIAN_MIN = 3.2 -- m from the centre line to both inner lanes: a road with a median
+local MEDIAN_MIN = 3.2 -- m from the centre line to both inner lanes: a road with a median...
+-- ...and no more than this share of the road's half width: London's AI map
+-- puts the inner lanes 6-10 m off the centre of its wide roads (half width
+-- 12-16 m, share 0.43-0.63) with no median there, and driving those lanes
+-- hit the kerbside walls at 6-12 m off the centre (3-star wall hits 0-2 ->
+-- 3-8 a run); sf's real medians (paths 258/259/304) are 5 m on 17.5-22.5 m
+local MEDIAN_SHARE = 0.35
 local function buildGraph(T)
   G = { nodes = {}, edges = {}, n = 0 }
   for i = 0, AIMAP.NumIntersections - 1 do
@@ -119,7 +125,8 @@ local function buildGraph(T)
             d[#d + 1] = math.sqrt((lv.x - c.x) ^ 2 + (lv.z - c.z) ^ 2)
           end
         end
-        if #d == 2 and math.min(d[1], d[2]) > MEDIAN_MIN then med = math.min(d[1], d[2]) end
+        local inner = #d == 2 and math.min(d[1], d[2]) or 0
+        if inner > MEDIAN_MIN and inner <= MEDIAN_SHARE * (path.Width or 8) / 2 then med = inner end
       end)
       local e = { id = i, a = A, b = B, pts = pts, len = len, hw = math.max(3, (path.Width or 8) / 2), bend = bend,
                   fl = okF and fl or 0, med = med }
@@ -998,6 +1005,9 @@ local function closePlaceCar(T, startN)
   local f = unit(e.pts[k + 1] - e.pts[k]) * dir
   local right = v(-f.z, 0, f.x)
   local lat = math.max(-(e.hw - 2), math.min(e.hw - 2, fdot(here - q, right)))
+  -- (a road with a median: on the traffic's side of it, not on the
+  -- median's palm trees, where sf's start spot 1 first put car and cops)
+  if e.med > 0 then lat = laneSide() * math.min(e.med, e.hw - 2) end
   local pos = q + right * lat
   pos = v(pos.x, (groundAt(pos) or pos.y) + 0.6, pos.z)
   ics:SetMatrix(carMatrix(pos, f))
@@ -1025,7 +1035,11 @@ local function closeStart(T, list, now)
       gap = CLOSE_GAPS[idx] + try * 6
       p, u, hw = backAlong(c.e, c.k, c.dir, c.q, gap)
       local side = v(-u.z, 0, u.x)
-      local off = c.lat + (idx == 2 and (c.lat > 0 and -3.5 or 3.5) or 0)
+      -- (the second one a lane over: towards the centre, or away from the
+      -- median on a road with one)
+      local inward = c.lat > 0 and -3.5 or 3.5
+      if c.e.med > 0 then inward = -inward end
+      local off = c.lat + (idx == 2 and inward or 0)
       off = math.max(-(hw - 2), math.min(hw - 2, off))
       p = p + side * off
       if trafficNear(p, 5) == 0 then break end
