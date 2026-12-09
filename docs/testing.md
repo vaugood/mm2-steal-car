@@ -68,7 +68,7 @@ log. Scenarios with verdicts so far: `traffic_yield`, `onfoot_parked`, `car_job`
 (`RESULT BUG`), `ped_dodge`, `carjack_*`, `stars_climb`, `stars_unseen`,
 `stars_escape`, `stars_cops`, `copsteal_*`, `ped_hit_cop`, `ped_hit_car`,
 `traffic_hit`, `stars_run` (sanity only: flips, launches, teleports), `foot_alongside`,
-`foot_ground`, `car_size`, `siren_yield`, `cop_yield`, `red_hold`.
+`foot_ground`, `car_size`, `siren_yield`, `cop_yield`, `red_hold`, `race_mode`.
 
 Stealing a traffic car: the real E key goes through the carjack (only a
 stopped or slow car, a pause, the driver gets out; crime `carjack`).
@@ -95,6 +95,22 @@ creates its city list (see `docs/lua-api-notes.md`); the mod sets it and
 from the requested city, or when a passing run has no such line. (Before
 this check, every London run loaded San Francisco and still showed PASS.)
 
+### Choosing the game mode
+
+`mode=<blitz|checkpoint|circuit|crashcourse>` (default Cruise) sets
+`MODTOWN_TEST_MODE`, `race=<n>` (default 0) `MODTOWN_TEST_RACE`: the
+autotest (which loads in every single-player mode) sets `MMSTATE.GameMode`
+and `RaceId` with the city, and gives Blitz a 180 s time limit and Circuit
+2 laps (the menu normally sets those; skipped, Blitz showed "Time's up!"
+at the finish and Circuit "Lap 1/0" for ever). It logs `Race started`
+instead of `Cruise started` (run.ps1 watches for either), and the run's
+folder ends in `-<mode>`. Cruise scenarios assume Cruise; only
+`race_mode` is written for the other modes. `modes=<mode>:<bool>[,...]`
+overrides the mod's `modesEnabled` for the run (`MODTOWN_TEST_MODES`, read
+by modes.lua only when `MODTOWN_TEST` is set), and `fakemp:true` makes it
+count the game as multiplayer, e.g. `'race_mode modes=fakemp:true'`,
+`'race_mode mode=blitz modes=blitz:true'`.
+
 Scenarios that drive call `placeOnOpenRoad`, which moves the car to a fixed
 open road for the current city (`OPEN_ROAD` in the autotest: sf and
 london; in other cities it keeps the car where it spawned). To add a city,
@@ -116,6 +132,7 @@ logged as `config override:` when Cruise starts), e.g.
 | Scenario | Checks |
 |---|---|
 | `smoke` | the runner itself |
+| `race_mode [mode=...] [modes=...]` | the mod in each game mode (PLAN.md "Game modes"). Logs `MODE` lines (GameMode, RaceId, `NETMGR.InSession`, whether `Game` is single-player, whether the mod loaded and why, the race's waypoints and timers). Real keys: 4.5 s for the start, UP 3 s, DOWN to a stop, E, G, UP 1.5 s (E back in first if it got you out); then the current checkpoint driven through (car put 15 m short of it, UP held) and the rest by putting the car on each until the race stops counting (finished). FAILs if the mod is loaded where it shouldn't be (only Cruise by default; `modes=` changes it), if E doesn't get you out in Cruise or does elsewhere, if the car doesn't drive after E and G, or (races) no checkpoint counted or neither race timer moved. Shots `race_<mode>_start`, `_driving`, `_after_e`, `_after_g`, `_end` (the race's finish message), `_late` |
 | `open_road` | `placeOnOpenRoad` for the city: screenshots, then 2 s of real throttle |
 | `road_probe` | lists open-road candidates near traffic cars (for adding a city to `OPEN_ROAD`) |
 | `swap_*` | `Player:ReInit` without the audio fix (`swap_manual` mirrors the manual crash sequence) |

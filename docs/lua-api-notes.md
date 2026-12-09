@@ -24,7 +24,8 @@ These are notes from reading code, not yet tested in game unless marked.
   ```
 
 - `context` values: `game`, `menu`, `roam`/`cruise`, `race`/`checkpoint`,
-  `circuit`, `blitz`, `cnr`, `crash`/`crashcourse`.
+  `circuit`, `blitz`, `cnr`, `crash`/`crashcourse` (from `MMSTATE.GameMode`
+  in modsystem.lua `getContexts`; see "Game modes" below).
 - Hooks: `onModLoaded`, `onStartup`, `onShutdown`, `onStateBegin`,
   `onStateEnd`, `onReset`, `onUpdate`, `onUpdatePaused`, `onCull`,
   `onRenderUi`, `onRenderPersistentUi`, `drawMenuBar`, `onChatMessage`,
@@ -34,7 +35,10 @@ These are notes from reading code, not yet tested in game unless marked.
   This fits the plan's "every feature is an open loop" principle: one
   submodule per feature (on-foot movement, camera, vehicle entry, ...).
 - F10 in game toggles mm2hook's ImGui menu bar, useful for debug panels.
-- Lua is always disabled in multiplayer.
+- ~~Lua is always disabled in multiplayer.~~ Wrong (2026-12-09, race-modes):
+  modsystem.lua has `allowMp = true` in NuHook Gold 2026-08-29 and in the
+  hook source, and nothing in the C++ turns Lua off in a network session,
+  so a mod whose context matches loads in multiplayer too. See "Game modes".
 
 ## Useful globals
 
@@ -1523,6 +1527,51 @@ Tested with `job_probe` (sf) and `car_job`:
   finder's AI-map points carry the height; a 9 m probe at the kerb) the
   same scan and all eight placements ran. Same family as the 100 m+ probe
   crash under "Ped ground snap": keep probes short.
+
+## Game modes (race-modes branch)
+
+- **Lua is rebuilt for every level.** The hook calls `MM2Lua::Initialize`
+  at each `BeginPhase` (menu or game) and closes the state at `EndPhase`
+  (`dispatcher.cpp`), so `main.lua`, modsystem and every mod are loaded
+  afresh, and the mod's context is decided per level.
+- **Contexts** (modsystem.lua `getContexts`): `game` when
+  `MMSTATE.NextState == STATE_GAME` or `Game` exists, else `menu`; then
+  from `MMSTATE.GameMode`: 0 `roam`+`cruise`, 1 `race`+`checkpoint`, 2
+  `cnr`, 3 `circuit`, 4 `blitz`, 6 `crash`+`crashcourse`; 5 (`CROAM`) adds
+  nothing. A mod whose `info.context` shares no entry is not processed
+  ("not specified to run in this context"; its main.lua has still been
+  `require`d). Confirmed in game for 0, 1, 3, 4, 6 (`race_mode`): GameMode
+  0/4/1/3/6 logged, the mod unloaded in all but Cruise.
+- **Multiplayer isn't a context.** `getContexts` returns nothing only when
+  `NETMGR.InSession and not allowMp`, and `allowMp = true`. Signals left:
+  `NETMGR.InSession` (false in every single-player run so far), and the
+  `Game` global's class: `luaSetGlobals` sets it as `mmGameSingle` or
+  `mmGameMulti`; only `mmGameSingle` binds `GetOpponentFinishPosition`,
+  which was a function in all single-player modes tested. Neither is
+  checked in a real network game (untested). `Game` can be nil when
+  `onModLoaded` runs; it is set by `onStateBegin`.
+- **`onModLoaded` returning false**: NuHook's stock modsystem stores the
+  result in a shadowing local and loads the mod anyway (our patch fixes
+  that, but the release doesn't ship the loader). The hooks are cached
+  from the mod table right after `onModLoaded`, so a mod that sets its
+  hook functions to nil there is never called on either loader (modes.lua
+  does).
+- **Starting a race without the menu**: setting `MMSTATE.GameMode` and
+  `MMSTATE.RaceId` with the city before `Interface:BeDone()` starts race
+  `RaceId` of that mode (race 0 of each, sf and London). The menu also sets
+  `MMSTATE.TimeLimit` (Blitz; 0 meant "Time's up!" at the finish) and
+  `MMSTATE.NumLaps` (Circuit; 0 showed "Lap 1/0" and never ended); Crash
+  Course came with its own `TimeLimit` (22 s for sf race 0).
+- **Race state from Lua**: `Game.Waypoints` (`mmWaypoints`): `NumWaypoints`
+  (includes the start), `NumCleared` (starts at 1), `CurrentGoal`,
+  `CurrentLap` / `NumLaps`, `GetWaypoint(i)` (Vector3), `GetCurrentDistance()`.
+  Cruise has no waypoints object (`Game.Waypoints` nil). Putting the car
+  on the current goal with `ICS:SetMatrix` counts it within a few frames;
+  the finish counts as cleared only in Blitz (Checkpoint and Crash Course
+  end one short, e.g. 7 of 8). `Player.HUD.Timer.Time` is the race (or
+  lap, in Circuit) time, `Player.HUD.CountdownTimer.Time` the Blitz /
+  Crash Course time left; both 0 in Cruise. `Game.State` went 0/1 at the
+  start to 5 (finished race) or 6 (Crash Course done).
 
 ## Open questions to test in game
 

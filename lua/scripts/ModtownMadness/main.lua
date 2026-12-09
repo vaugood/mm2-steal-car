@@ -19,14 +19,16 @@
 --     traffic car's instance Flags hides it and turns off its collisions
 
 local M = {}
+local cfg = require("scripts/ModtownMadness/config")
 
+-- The modes it runs in come from config.lua modesEnabled (modes.lua: only
+-- Cruise by default; never multiplayer)
 M.info = {
   name = "Modtown Madness 2",
   author = "Modtown Madness 2",
-  context = {"cruise"},
+  context = require("scripts/ModtownMadness/modes").contexts(cfg),
 }
 
-local cfg = require("scripts/ModtownMadness/config")
 local reactions = require("scripts/ModtownMadness/reactions")
 local peddodge = require("scripts/ModtownMadness/peddodge")
 local copsight = require("scripts/ModtownMadness/copsight")
@@ -2761,5 +2763,9 @@ M.onReset = onReset
 M.onRenderHudmap = function() jobs.renderMap() end
 M.serialize = function() return jobs.saveSession() end
 M.deserialize = function(data) jobs.loadSession(data) end
+
+-- game modes (modes.lua): off in multiplayer and in the modes config.lua
+-- turns off; wraps the hooks above and adds onModLoaded and api.modeInfo
+require("scripts/ModtownMadness/modes").guard(M, cfg, log)
 
 return M
