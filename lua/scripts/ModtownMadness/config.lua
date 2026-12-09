@@ -393,6 +393,10 @@ return {
       copChaseNearOver = { -3.0, -2.5, -2.0, -1.5, -1.5 },
       copChaseOver = { -2.0, -1.5, -1.25, -1.0, -0.75 },
       copChaseFarOver = { -4.0, -3.5, -3.0, -2.5, -2.0 },
+      -- out of sight after a search: lost after 5 s x escapeScale (sf 6 s;
+      -- at 3 stars the autopilot's longest unseen spells were 9.1-9.4 s
+      -- against 9 s needed after the search started)
+      carSightLoseTime = 5.0,
     },
   },
   -- traffic reacting to you on foot (reactions.lua): cars brake for you in
