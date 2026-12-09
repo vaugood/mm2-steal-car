@@ -101,6 +101,27 @@ local function approach(cop)
   return nil
 end
 
+-- Room to drive off in a cop car: the drive check (UP 2 s, then UP+LEFT)
+-- needs a clear run ahead, else it checks the parking spot (sf cop #16 is
+-- parked facing a building: 15.6 m into the wall, then no turn). Rays at
+-- bumper height from the car's centre: straight ahead and 25 degrees to
+-- each side (LEFT turns it); nil when clear, else what's in the way.
+local CLEAR_AHEAD, CLEAR_SIDE = 30, 20 -- m
+local function runAhead(cop)
+  local m = cop.Car:GetICS():GetMatrix()
+  -- (along the car's own slope: sf's hills)
+  local f = m:GetRow(2) * -1.0
+  local o = m:GetRow(3) + v(0, 1.0, 0)
+  local c, s = math.cos(math.rad(25)), math.sin(math.rad(25))
+  for _, ray in ipairs({ { f, CLEAR_AHEAD, "ahead" }, { v(f.x * c - f.z * s, f.y, f.z * c + f.x * s), CLEAR_SIDE, "25 deg one side" },
+                         { v(f.x * c + f.z * s, f.y, f.z * c - f.x * s), CLEAR_SIDE, "25 deg the other side" } }) do
+    local hit = PHYS:Collide(o, o + ray[1] * ray[2])
+    if hit then return string.format("%s blocked at %.1f m", ray[3], hit.NormalizedDistance * ray[2]) end
+  end
+  if trafficNear(o + f * 12, 8) > 0 then return "traffic ahead" end
+  return nil
+end
+
 -- the AI-map intersection nearest p: (dist, center, index); `valid`: only the
 -- ones the hook's resets use (with paths, none of them freeway or alley)
 local function nearestIntersection(p, valid)
@@ -398,7 +419,9 @@ local function csStopped(mode)
           elseif T.carSpeed() < 1 and f >= (cs.nextTap or 60) then T.log("KEYS tap E"); cs.nextTap = f + 30
           elseif dt > 10 then T.log("RESULT FAIL never got out of your car"); T.quit() end
         elseif cs.phase == "find" then
-          local best
+          -- (the nearest with a clear run ahead; with none, the nearest at all)
+          local best, boxed
+          local blockedN = 0
           for i = 0, AIMAP.NumPolice - 1 do
             local cop = AIMAP:Police(i)
             if cop and cop.Car and not cop.IsDamagedOut and not cop.InPursuit and T.carSpeed(cop.Car) < 0.3
@@ -406,9 +429,18 @@ local function csStopped(mode)
               local ap = approach(cop)
               if ap then
                 local d = copPos(cop):Dist(a.getPosition())
-                if not best or d < best.d then best = { i = i, cop = cop, ap = ap, d = d } end
+                local why = runAhead(cop)
+                if why then
+                  blockedN = blockedN + 1
+                  T.log("  cop #%d %.0f m off: no clear run ahead (%s)", i, d, why)
+                  if not boxed or d < boxed.d then boxed = { i = i, cop = cop, ap = ap, d = d } end
+                elseif not best or d < best.d then best = { i = i, cop = cop, ap = ap, d = d } end
               end
             end
+          end
+          if not best and boxed then
+            T.log("no standing police car with a clear run ahead (%d boxed in): taking cop #%d anyway", blockedN, boxed.i)
+            best = boxed
           end
           if not best then
             T.log("RESULT FAIL no standing police car with a clear way to a door (%d police)", AIMAP.NumPolice); T.quit(); return

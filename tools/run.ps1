@@ -99,6 +99,9 @@ if ($CaptureOnly) {
   } else {
     Remove-Item Env:MODTOWN_TEST -ErrorAction SilentlyContinue
   }
+  # which hook build this run used (another session may install a new one between runs)
+  $hookDll = Join-Path $game 'dinput.dll'
+  if (Test-Path $hookDll) { Note "hook dinput.dll md5 $((Get-FileHash $hookDll -Algorithm MD5).Hash.ToLower())" }
   Note "launching: midtown2.exe $($allArgs -join ' ')"
   $p = Start-Process $exe -ArgumentList $allArgs -WorkingDirectory $game -PassThru
   Remove-Item Env:MODTOWN_TEST, Env:MODTOWN_TEST_CITY, Env:MODTOWN_TEST_CAR -ErrorAction SilentlyContinue
@@ -215,9 +218,22 @@ foreach ($f in 'mm2.log', 'mm2hook.log', 'mm2hook.ini') {
 # Our logs are appended to across runs; move them so each capture has just its run.
 foreach ($f in 'modtown_probe.log', 'modtown_autotest.log', 'modtown_play_out.txt') {
   $src = Join-Path $game $f
-  if (Test-Path $src) { Move-Item $src (Join-Path $dest $f) }
+  if (-not (Test-Path $src)) { continue }
+  # (a file still held open for a moment, by the exiting game or a reader in
+  # another session, made the move throw and the run end as ERROR with its
+  # logs left behind: retry, then copy it and leave the original)
+  $moved = $false
+  for ($try = 0; $try -lt 10 -and -not $moved; $try++) {
+    try { Move-Item $src (Join-Path $dest $f) -ErrorAction Stop; $moved = $true } catch { Start-Sleep -Milliseconds 500 }
+  }
+  if (-not $moved) {
+    Copy-Item $src (Join-Path $dest $f)
+    Note "could not move $f out of the test bed (in use); copied it"
+  }
 }
-Get-ChildItem (Join-Path $game 'modtown_shot_*.png') -ErrorAction SilentlyContinue | Move-Item -Destination $dest
+Get-ChildItem (Join-Path $game 'modtown_shot_*.png') -ErrorAction SilentlyContinue | ForEach-Object {
+  try { Move-Item $_.FullName -Destination $dest -ErrorAction Stop } catch { Copy-Item $_.FullName -Destination $dest -ErrorAction SilentlyContinue }
+}
 } finally { Exit-GameLock }
 
 # Windows crash (1000), hang (1002) and error-report (1001) events for the game.
