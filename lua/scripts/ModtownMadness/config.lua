@@ -53,6 +53,36 @@ return {
   carjackDriverForget = 80.0, -- m from you: put away (scripted peds can't be removed; pooled)
   carjackDriverLife = 60.0, -- s at most
   carjackDriverPool = 3,  -- scripted peds kept for drivers (more jacks recycle the oldest driver)
+  -- where the driver runs (carjack.lua "kerb flee"): true = to the nearest
+  -- pavement (the AI map's sidewalk line; round the car's front or back if
+  -- that pavement is on the far side), waiting for a gap in traffic before
+  -- it crosses lanes, then along the pavement away from you (on to the next
+  -- pavement past a junction), and put away once out of your sight; false =
+  -- the old straight run away from the car and you (turning only at walls)
+  carjackFleeKerb = true,
+  carjackKerbSearch = 25.0, -- m round the door to look for a pavement (none: the old straight run)
+  carjackKerbHeight = 2.5,  -- m; a pavement further above or below the door doesn't count (Tube platforms)
+  carjackKerbCross = 8.0,   -- m added to a route that crosses the road's centre line (oncoming traffic)
+  carjackKerbAround = 1.0,  -- m ahead of the bumper (or behind) it goes round the car to the far pavement
+  carjackKerbBackBias = 0.3, -- along the pavement: how much it prefers running the way the car came from
+  carjackKerbRun = 25.0,    -- m it runs (to the pavement and along it), then walks on along the pavement
+  carjackKerbHop = 22.0,    -- m; at a pavement's end, the next pavement within this (across the junction)
+  carjackKerbMaxSeg = 60.0, -- m; longer sidewalk segments are bad map data (ends a pavement)
+  carjackCrossGap = 1.9,    -- m; a car's body (centre line) predicted this close to it while it crosses
+                            -- (checked as it sets off, then every 0.2 s): it waits, at the kerb / door,
+                            -- or where it is if standing there is safe...
+  carjackCrossLook = 4.0,   -- s ahead (at most) that prediction looks...
+  carjackCrossStand = 2.0,  -- s ahead for "is it safe to stand here"
+  carjackCarHalfLength = 2.3, -- m; a car's body for that prediction: its centre +- this along its heading
+  carjackCrossMaxWait = 5.0, -- s ...and it waits at most this long, then goes anyway
+  carjackFleeSpeed = 5.0,   -- m/s its run, for that prediction
+  carjackDriverHideDist = 35.0, -- m from you and no line of sight from you: put away (kerb flee only)
+  -- nearby pedestrians react to a carjack (peddodge.lua's stock dives and braces)
+  carjackStartle = true,
+  carjackStartleRadius = 15.0, -- m from the car: walking ones dive away from it, standing ones brace...
+  carjackStartleDive = 8.0,    -- m: ...the ones further than this only brace and walk on
+  carjackStartleMax = 6,       -- at most this many
+  carjackStartleDelay = 0.5,   -- s; each one reacts after a random delay up to this
 
   -- stealing police cars (main.lua "stealing police cars"): E at a stopped
   -- or crawling police car takes it like a carjack; the cop is off duty

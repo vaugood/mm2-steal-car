@@ -4877,6 +4877,24 @@ local function cjLightScenario(kind)
         cj = { kind = kind, to = to, phase = "exit", t = os.clock(), stopped = {}, tries = 0, taps = 0 }
         if to == "nodriver" then modCfg.carjackDriver = false end
         if to == "fall" then onfootApi().setJackFall(true) elseif to == "run" then onfootApi().setJackFall(false) end
+        if kind == "flee" then
+          -- several jacks in a row; the crime adds no heat (no busts in between)
+          cj.reps = tonumber(to:match("(%d+)")) or 4
+          cj.rep, cj.results = 1, {}
+          if to:find("old") then modCfg.carjackFleeKerb = false end
+          if to:find("nostartle") then modCfg.carjackStartle = false end
+          -- cross: prefer the pavement across the road (to see it wait for traffic)
+          if to:find("cross") then modCfg.carjackKerbCross = -50 end
+          if to:find("fall") then onfootApi().setJackFall(true) elseif to:find("run") then onfootApi().setJackFall(false) end
+          modCfg.crimes.carjack = { heat = 0, witness = "cop", label = "Carjacking!" }
+          require("scripts/ModtownAutotest/carjackflee").reset()
+          T.log("carjack_flee: %d jacks, kerb flee %s, startle %s", cj.reps, tostring(modCfg.carjackFleeKerb),
+                tostring(modCfg.carjackStartle))
+          -- which side traffic keeps to, over every traffic car on a two-way road
+          local R = require("scripts/ModtownAutotest/carjackflee")
+          local r, l = R.handedness()
+          T.log("RESULT traffic keeps to the right %d, left %d (cars on two-way roads, %s)", r, l, tostring(MMSTATE.CityName))
+        end
         -- the cop test parks a cop by the car; the others keep cops away from the old car
         T.log("carjack %s (to=%s): max speed %.1f m/s, pause %.1f s, driver %s, driver side %d, witness range %.0f m",
               kind, to, modCfg.carjackMaxSpeed, modCfg.carjackPause, tostring(modCfg.carjackDriver), cjSide(),
@@ -4887,6 +4905,7 @@ local function cjLightScenario(kind)
         local api, now = onfootApi(), os.clock()
         local dt = now - cj.t
         local function go(phase) cj.phase, cj.t = phase, now end
+        local function shot(label) T.log("SHOT %s%s", label, cj.rep and ("_" .. cj.rep) or "") end
         -- the test's own holds: the car to jack (to=held or no stopped car
         -- found) until the carjack starts, the cop (carjack_cop) until the crime
         if cj.hold and not cj.jackAt then pcall(function() cj.hold.amb:SetSpeedCap(0) end) end
@@ -5032,7 +5051,17 @@ local function cjLightScenario(kind)
           cj.door = t.ap.door
           cj.speedAtTap = speed
           cj.started0 = api.jackStats().started
-          T.log("SHOT cj_before")
+          shot("cj_before")
+          if kind == "flee" then
+            local R = require("scripts/ModtownAutotest/carjackflee")
+            local towards, lc, ld, pi, twoWay = R.doorTowardsCentre(cj.carAtTap, t.ap.door)
+            cj.doorSide = { towards = towards, keeps = R.keepsTo(t.amb), twoWay = twoWay }
+            T.log("DOOR side %d: door %s the road's centre line (car %.1f m from it, door %.1f, path %s, %s); this car keeps to the %s",
+                  cjSide(), towards and "towards" or "away from", lc or -1, ld or -1, tostring(pi), twoWay and "two-way" or "one-way",
+                  cj.doorSide.keeps > 0 and "right" or (cj.doorSide.keeps < 0 and "left" or "?"))
+            local ds = api.peddodge.stats()
+            cj.startle0 = { startled = ds.startled or 0, dives = ds.startleDives or 0, braces = ds.startleBraces or 0 }
+          end
           T.log("tap E at '%s' (#%d, %.2f m/s, %s), ped %.2f m from its body", cj.want, t.i, speed,
                 t.held and "held by the test" or "stopped by its AI", d)
           T.log("KEYS tap E")
@@ -5044,7 +5073,7 @@ local function cjLightScenario(kind)
             cj.jackAt = now
             local list = api.carjack.drivers()
             cj.driver = list[#list]
-            T.log("SHOT cj_jack")
+            shot("cj_jack")
             T.log("carjack started %.2f s after the tap; driver %s", now - cj.tapAt,
                   cj.driver and string.format("'%s' %.2f m from the door (%s)", tostring(cj.driver.model),
                   cjFlat(cj.driver.pos, cj.door), cj.driver.fall and "falls" or "runs") or "none")
@@ -5071,7 +5100,7 @@ local function cjLightScenario(kind)
             end
             if since <= 1.0 then cj.minDoor1 = math.min(cj.minDoor1 or 1e9, dd) end
           end
-          if not cj.driverShot and since > 0.4 then cj.driverShot = true; T.log("SHOT cj_driver_out") end
+          if not cj.driverShot and since > 0.4 then cj.driverShot = true; shot("cj_driver_out") end
           if not api.isOnFoot() and not cj.inAt then
             cj.inAt = now
             T.log("in the car %.2f s after the carjack started", since)
@@ -5091,7 +5120,140 @@ local function cjLightScenario(kind)
             cj.respawn = api.respawnPending()
             T.log("%s %.1f s after the carjack", cj.respawn, since)
           end
-          if cj.inAt and not cj.inShot and now - cj.inAt > 0.4 then cj.inShot = true; T.log("SHOT cj_in_car") end
+          if cj.inAt and not cj.inShot and now - cj.inAt > 0.4 then cj.inShot = true; shot("cj_in_car") end
+          if kind == "flee" then
+            -- carjack_flee: where the driver runs, against the AI map's roads
+            local R = require("scripts/ModtownAutotest/carjackflee")
+            local d = cj.driver
+            local fl = cj.fl
+            if not fl then
+              fl = { road = 0, watched = 0, lastOn = nil, maxFromCar = 0, minCar = 99, lastT = since, lineIn = 0, near = 0 }
+              cj.fl = fl
+              for i = 0, AIMAP.NumPedestrians - 1 do
+                local pd = AIMAP:Pedestrian(i)
+                if pd and cjFlat(pd.Position, cj.carAtTap) < modCfg.carjackStartleRadius
+                   and math.abs(pd.Position.y - cj.carAtTap.y) < 3 then fl.near = fl.near + 1 end
+              end
+              local r = d and d.route
+              T.log("FLEE %d: driver %s; route %s; %d peds within %.0f m of the car", cj.rep, d and (d.fall and "falls" or "runs") or "none",
+                    r and string.format("%.1f m to the pavement%s%s (%s)", r.len, r.around and ", round the car" or "",
+                    r.cross and ", across the centre line" or "", T.vecStr(r.at)) or "none (straight run)",
+                    fl.near, modCfg.carjackStartleRadius)
+            end
+            local alive = false
+            if d then for _, x in ipairs(api.carjack.drivers()) do if x == d then alive = true end end end
+            local step = since - fl.lastT
+            fl.lastT = since
+            if d and alive and since >= modCfg.carjackDriverShock and since <= 12 then
+              local info = R.roadInfo(d.pos)
+              fl.watched = fl.watched + step
+              if info.onRoad then
+                fl.road = fl.road + step; fl.lastOn = since; fl.offFrom = nil
+              else
+                -- on the pavement (off the road for 1 s on end): reached it
+                fl.offFrom = fl.offFrom or since
+                if not fl.reachedAt and since - fl.offFrom >= 1.0 then fl.reachedAt = fl.offFrom end
+              end
+              fl.info = info
+              fl.maxFromCar = math.max(fl.maxFromCar, cjFlat(d.pos, cj.carAtTap))
+              for i = 0, AIMAP.NumAmbientVehicles - 1 do
+                local amb = AIMAP:Vehicle(i)
+                if amb and amb.Instance.Flags ~= 0 and amb.Speed > 2 then
+                  -- to its body: its centre line +-2.3 m along its heading
+                  local m = amb:GetMatrix()
+                  local c, fr = m:GetRow(3), m:GetRow(2)
+                  local fl2 = math.sqrt(fr.x * fr.x + fr.z * fr.z)
+                  local hx, hz = fr.x / fl2 * 2.3, fr.z / fl2 * 2.3
+                  local u = math.max(-1, math.min(1, ((d.pos.x - c.x) * hx + (d.pos.z - c.z) * hz) / (2.3 * 2.3)))
+                  local g = math.sqrt((d.pos.x - c.x - hx * u) ^ 2 + (d.pos.z - c.z - hz * u) ^ 2)
+                  if g < fl.minCar then
+                    fl.minCar = g
+                    fl.minCarAt = string.format("%.1f s, %s, %.1f m/s", since, tostring(d.phase), amb.Speed)
+                  end
+                end
+              end
+              fl.lineIn = fl.lineIn - step
+              if fl.lineIn <= 0 then
+                fl.lineIn = 1.0
+                T.log("FLEE %d t=%.1f phase %s pos %s: %s, %.1f m from the centre line (kerb at %.1f), game %s, %.1f m from the car",
+                      cj.rep, since, tostring(d.phase), T.vecStr(d.pos), info.onRoad and "ROAD" or "off road", math.abs(info.lat),
+                      info.kerb, info.game, cjFlat(d.pos, cj.carAtTap))
+              end
+            elseif d and not alive and not fl.goneAt then
+              fl.goneAt = since
+              T.log("FLEE %d: driver put away at %.1f s (%s)", cj.rep, since, tostring(d.hiddenWhy or "far / old"))
+            end
+            if since > 1.6 and since < 12 and not api.isOnFoot() then
+              local c = T.carPos()
+              local dp = (d and alive) and d.pos or c
+              local mid = Vector3((c.x + dp.x) / 2, math.max(c.y, dp.y), (c.z + dp.z) / 2)
+              local spread = cjFlat(c, dp)
+              local out = cj.target.ap.out
+              aimFreecam(mid - out * (3 + spread * 0.15) + Vector3(0, 18 + spread * 0.7, 0), mid)
+            end
+            if not cj.fa and since > 2.0 then cj.fa = true; shot("cjf_a") end
+            if not cj.fb and since > 5.0 then cj.fb = true; shot("cjf_b") end
+            if not cj.fc and since > 9.0 then cj.fc = true; shot("cjf_c") end
+            if since > 12 and not cj.judged then
+              cj.judged = true
+              if not api.isOnFoot() then Player.CamView:SetCam(Player.NearCam) end
+              local c = cj.inCheck or { ok = false, name = "?", moved = -1, onFoot = api.isOnFoot() }
+              if not c.ok then T.log("RESULT FAIL carjack %d: on foot %s, driving '%s' (want '%s')", cj.rep, tostring(c.onFoot), c.name, cj.want) end
+              local ds = api.peddodge.stats()
+              local s0 = cj.startle0 or { startled = 0, dives = 0, braces = 0 }
+              local res = { road = fl.road, watched = fl.watched, lastOn = fl.lastOn or modCfg.carjackDriverShock,
+                            info = fl.info, kerb = d and d.route ~= nil, startled = (ds.startled or 0) - s0.startled,
+                            dives = (ds.startleDives or 0) - s0.dives, braces = (ds.startleBraces or 0) - s0.braces,
+                            near = fl.near, minCar = fl.minCar, door = cj.doorSide,
+                            waits = d and d.crossWaits or 0, waited = d and d.crossWait or 0 }
+              res.hopsAcross = 0
+              res.reachedAt = fl.reachedAt
+              res.ok = d ~= nil and fl.reachedAt ~= nil and fl.reachedAt <= 5.0 and not (fl.info and fl.info.onRoad)
+              cj.results[#cj.results + 1] = res
+              T.log("RESULT flee %d: on the road %.1f s of %.1f s watched, off it from %s, last on it at %.1f s (junctions), at the end %s %.1f m from the centre line (kerb %.1f), furthest %.1f m from the car, route %s, waited for traffic %.1f s (%d), hops %d, %s; closest moving car body %.1f m (%s); %s",
+                    cj.rep, fl.road, fl.watched, fl.reachedAt and string.format("%.1f s", fl.reachedAt) or "never", res.lastOn, fl.info and (fl.info.onRoad and "ON the road" or "off the road") or "?",
+                    fl.info and math.abs(fl.info.lat) or -1, fl.info and fl.info.kerb or -1, fl.maxFromCar,
+                    d and d.firstRoute and string.format("%.1f m%s%s", d.firstRoute.len, d.firstRoute.around and " round the car" or "",
+                    d.firstRoute.cross and " across" or "") or "straight", d and d.crossWait or 0, d and d.crossWaits or 0,
+                    d and d.hops or 0, fl.goneAt and string.format("put away at %.1f s (%s)", fl.goneAt, tostring(d and d.hiddenWhy or "far"))
+                    or ("still there, phase " .. tostring(d and d.phase)), fl.minCar, fl.minCarAt or "-", res.ok and "pavement by 5 s" or "NOT on the pavement by 5 s")
+              T.log("RESULT startle %d: %d peds within %.0f m, %d reacted (%d dive, %d brace only)", cj.rep, fl.near,
+                    modCfg.carjackStartleRadius, res.startled, res.dives, res.braces)
+              if cj.rep < cj.reps then
+                cj = { kind = cj.kind, to = cj.to, reps = cj.reps, rep = cj.rep + 1, results = cj.results, bad = cj.bad,
+                       stopped = {}, tries = 0, taps = 0, phase = "exit", t = now, nextTap = f + 60 }
+                T.log("next carjack (%d of %d)", cj.rep, cj.reps)
+              else
+                local n, okN, road, watched, st, near, towards = #cj.results, 0, 0, 0, 0, 0, 0
+                local keepsR, keepsL, waits, waited, minCar = 0, 0, 0, 0, 99
+                for _, r in ipairs(cj.results) do
+                  if r.ok then okN = okN + 1 end
+                  road, watched, st, near = road + r.road, watched + r.watched, st + r.startled, near + r.near
+                  if r.door and r.door.towards then towards = towards + 1 end
+                  waits, waited, minCar = waits + r.waits, waited + r.waited, math.min(minCar, r.minCar)
+                  if r.door and r.door.keeps > 0 then keepsR = keepsR + 1 elseif r.door and r.door.keeps < 0 then keepsL = keepsL + 1 end
+                end
+                local need = math.ceil(n * 0.75)
+                local reachSum, reachN = 0, 0
+                for _, r in ipairs(cj.results) do if r.reachedAt then reachSum, reachN = reachSum + r.reachedAt, reachN + 1 end end
+                T.log("RESULT %sflee summary: %d of %d drivers on the pavement by 5 s (want %d; reached it in %.1f s on average, %d never), on the road %.1f s of %.1f s watched (%.0f%%), %.1f s per jack",
+                      okN >= need and "" or "FAIL ", okN, n, need, reachN > 0 and reachSum / reachN or -1, n - reachN, road, watched,
+                      watched > 0 and 100 * road / watched or 0, road / math.max(1, n))
+                T.log("RESULT startle summary: %d peds reacted of %d near the cars (%d jacks)", st, near, n)
+                local cs = api.carjack.stats()
+                T.log("RESULT kerb flee stats: pavement found %d, none %d, round the car %d, across the centre line %d, hops %d (%d across a road), pavement ends %d, walled in %d, put away out of sight %d; traffic waits %d (%d of them mid-road), gave up %d, went on as a car came at it %d, falls skipped for traffic %d; sidewalk grid %d segments in %.0f ms",
+                      cs.kerb, cs.noKerb, cs.around, cs.crossCentre, cs.hops, cs.hopsAcross or 0, cs.lineEnds, cs.blocked,
+                      cs.outOfSight, cs.crossWaits, cs.crossStops or 0, cs.crossGaveUp, cs.crossDodges or 0, cs.fallsSkipped or 0, cs.gridSegs, cs.gridMs)
+                T.log("RESULT traffic summary: waited for traffic %d times, %.1f s in all; closest moving car body to a driver %.1f m",
+                      waits, waited, minCar)
+                T.log("RESULT door side %d: towards the centre line in %d of %d jacks; cars kept to the right %d, left %d",
+                      cjSide(), towards, n, keepsR, keepsL)
+                cj.quitAt = now + 1.5
+              end
+            end
+            if cj.quitAt and now > cj.quitAt then T.quit() end
+            return
+          end
           -- from above: the car and the driver
           if since > 1.6 and since < 8 and not api.isOnFoot() then
             local c = T.carPos()
@@ -5100,8 +5262,8 @@ local function cjLightScenario(kind)
             local out = cj.target.ap.out
             aimFreecam(mid - out * 9 + Vector3(0, 13, 0), mid)
           end
-          if not cj.afterShot and since > 3.0 then cj.afterShot = true; T.log("SHOT cj_after") end
-          if not cj.after2Shot and since > 6.0 then cj.after2Shot = true; T.log("SHOT cj_after2") end
+          if not cj.afterShot and since > 3.0 then cj.afterShot = true; shot("cj_after") end
+          if not cj.after2Shot and since > 6.0 then cj.after2Shot = true; shot("cj_after2") end
           if since > 8 and not cj.judged then
             cj.judged = true
             if not api.isOnFoot() then Player.CamView:SetCam(Player.NearCam) end
@@ -5150,6 +5312,7 @@ end
 scenarios.carjack_light = cjLightScenario("light")
 scenarios.carjack_cop = cjLightScenario("cop")
 scenarios.carjack_nocop = cjLightScenario("nocop")
+scenarios.carjack_flee = cjLightScenario("flee")
 
 -- carjack_moving [to=off]: real keys: get out (E), stand beside a traffic
 -- car doing 8 m/s+ (re-placed every frame 1 m out from its side, inside

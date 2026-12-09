@@ -26,12 +26,14 @@ local lastPos, velX, velZ = nil, 0, 0
 local scanIn = 0
 local cooldown = {}        -- ped index -> os.clock() before which it won't react again
 local active = {}          -- ped index -> { phase = "brace"/"dive", side = "L"/"R", t0, pos }
+local startles = {}        -- pending reactions to a carjack: { i, at, from, cx, cz, mode }
 local stats = nil
 
 local function newStats()
   return { dives = 0, braces = 0, braceDives = 0, overridden = 0, busy = 0, takenOver = 0, walled = 0, stuck = 0, recycled = 0, finished = 0,
            scans = 0, scanned = 0, scanTime = 0, maxScanTime = 0, maxReactTime = 0, longestDive = 0, lastDive = nil,
-           byKind = {} } -- reactions per threat kind ("sprint", "car", "cop")
+           byKind = {}, -- reactions per threat kind ("sprint", "car", "cop")
+           startled = 0, startleDives = 0, startleBraces = 0, startleSkipped = 0, startleCalls = 0, lastStartle = nil }
 end
 stats = newStats()
 
@@ -47,7 +49,7 @@ end
 
 function P.reset()
   supported, lastPos, velX, velZ, scanIn = nil, nil, 0, 0, 0
-  cooldown, active = {}, {}
+  cooldown, active, startles = {}, {}, {}
   stats = newStats()
 end
 
@@ -96,8 +98,9 @@ local function wallAt(pos, dx, dz, dist)
 end
 
 -- Make ped i react to a threat moving along (dirX, dirZ); lat is the ped's
--- signed distance from that line (+ = on the line's left).
-local function react(i, ped, lat, dirX, dirZ, now)
+-- signed distance from that line (+ = on the line's left). braceFirst =
+-- "only": it only braces and walks on (startled by a carjack further off).
+local function react(i, ped, lat, dirX, dirZ, now, braceFirst)
   local anim = ped.Instance.AnimationInstance
   local state = anim.State
   if isOneOf(anim, state, DIVING) then return end -- already diving or braced (stock or ours)
@@ -123,7 +126,7 @@ local function react(i, ped, lat, dirX, dirZ, now)
     local k = isLeft and 1 or -1
     return wallAt(pos, lx * k, lz * k, reach)
   end
-  local braceOnly = false
+  local braceOnly = braceFirst == "only"
   if blocked(left) then
     if not blocked(not left) then left = not left else braceOnly = true end
     stats.walled = stats.walled + 1
@@ -309,6 +312,82 @@ function P.update(dt, pos, kind, others)
   scanIn = cfg.pedDodgeScanInterval
   scan(threats, now)
 end
+-------------------------------------------------------------------------------
+-- startled by a carjack
+-------------------------------------------------------------------------------
+-- Peds within `radius` of `center` (a carjacked car) react to it, each after
+-- a random delay up to `delay` s: walking ones within `diveRadius` dive away
+-- from it (standing ones brace first, then dive), the rest brace and walk
+-- on (STAND_ANTIC / WALK_ANTIC, then ANTIC_WALK). At most `max` of them,
+-- nearest first. Returns how many were queued.
+function P.startle(center, radius, diveRadius, max, delay)
+  if not cfg or not center then return 0 end
+  if supported == nil then checkSupport() end
+  if not supported then return 0 end
+  stats.startleCalls = stats.startleCalls + 1
+  local now = os.clock()
+  local cands = {}
+  for i = 0, AIMAP.NumPedestrians - 1 do
+    local ped = AIMAP:Pedestrian(i)
+    if ped then
+      local pp = ped.Position
+      local dx, dz = pp.x - center.x, pp.z - center.z
+      local d = math.sqrt(dx * dx + dz * dz)
+      if d < radius and math.abs(pp.y - center.y) < 3.0 then cands[#cands + 1] = { i = i, d = d, pos = pp } end
+    end
+  end
+  table.sort(cands, function(a, b) return a.d < b.d end)
+  local n = 0
+  for _, c in ipairs(cands) do
+    if n >= max then break end
+    if not active[c.i] and (cooldown[c.i] or 0) <= now then
+      n = n + 1
+      startles[#startles + 1] = { i = c.i, at = now + math.random() * delay, from = c.pos, cx = center.x, cz = center.z,
+                                  mode = c.d < diveRadius and "dive" or "brace", d = c.d }
+    end
+  end
+  stats.lastStartle = { queued = n, near = #cands, at = now }
+  return n
+end
+
+-- Every frame (also from carjack.lua: main's update skips peddodge while
+-- you're at the car's door): start the startles that are due.
+function P.updateStartles()
+  if #startles == 0 then return end
+  local now = os.clock()
+  local keep = {}
+  for _, s in ipairs(startles) do
+    if now < s.at then
+      keep[#keep + 1] = s
+    else
+      local ped = AIMAP:Pedestrian(s.i)
+      local ok = false
+      if ped and ped.State == 0 and not active[s.i] then
+        local pp = ped.Position
+        if pp:Dist(s.from) < cfg.pedDodgeRecycleJump then
+          -- the threat line runs across the ped, so its escape is straight away from the car
+          local rx, rz = pp.x - s.cx, pp.z - s.cz
+          local len = math.sqrt(rx * rx + rz * rz)
+          if len < 1e-3 then rx, rz, len = 1, 0, 1 end
+          rx, rz = rx / len, rz / len
+          react(s.i, ped, 1.0, -rz, rx, now, s.mode == "brace" and "only" or "first-if-standing")
+          if active[s.i] then
+            ok = true
+            stats.startled = stats.startled + 1
+            if s.mode == "dive" then stats.startleDives = stats.startleDives + 1
+            else stats.startleBraces = stats.startleBraces + 1 end
+            stats.byKind.carjack = (stats.byKind.carjack or 0) + 1
+            stats.lastDive.kind = "carjack"
+          end
+        end
+      end
+      if not ok then stats.startleSkipped = stats.startleSkipped + 1 end
+    end
+  end
+  startles = keep
+end
+function P.pendingStartles() return #startles end
+
 -- for tests
 -- make ped i react as if a threat came along (dirX, dirZ), lat m to its side
 function P.forceReact(i, lat, dirX, dirZ)
