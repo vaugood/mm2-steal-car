@@ -942,37 +942,69 @@ see a difference). Checked with `hook_probe` and `traffic_yield`.
     not moving, for the whole 8 s (2 of 2 in sf and London). The stock
     avoid logic must drive its frames itself. Don't use it.
   - So a startled ped can only run the way it already walks; one walking
-    towards the danger can't be turned round from Lua (heading is
-    read-only). `peddodge.startle` runs only the ones heading away
-    (`pedStartleRun`).
-- **Handing a scripted ped to the stock ped AI isn't possible from Lua**
-  (ped-life branch). `aiPedestrian` exposes Position / Heading / State
-  read-only; Lua 5.3 has no FFI. What the game does: `aiMap::AdjustPedestrians`
-  (0x539A20, bound as `AIMAP:AdjustPedestrians(prevRoom, nextRoom, player)`)
-  takes the paths of the rooms you left that aren't in the new ones, puts
-  their peds back into the free list (+0x88, linked by +0x98) and deals
-  free peds round-robin onto the newly entered paths with
-  `aiPedestrian::Reset(aiPath*, side)` (0x54B5C0: path +0xA0, side +0x4,
-  random distance along it +0x2C (`frand`), then position +0x60, heading
-  +0x1C, `aiPath::AddPedestrian`). Paths near you are already active and
-  the free list is normally empty, so calling it can't put a ped where a
-  driver stands, and it would strip peds off other paths. C++ that would
-  make "the jacked driver becomes a city ped" work:
-  1. `aiPedestrian:PlaceOn(path, side, distance)`: `aiPath::RemovePedestrian`
-     (0x549910) from its old path, `Reset(path, side)`, then overwrite the
-     distance (+0x2C) and redo the part of Reset that derives the section
-     (+0xC), target and position from it (or a `SetPosition` that solves the
-     nearest section itself). Pick the ped to move: one far from you and out
-     of sight.
-  2. Its look: `aiPedestrian::Init(name, ...)` (0x54B0D0) loads the model;
-     a binding reading the model name and outfit (`pedAnimationInstance`
-     variant, as `pedScriptedPed.Variant` reads +0x68 of the animation) so
-     the mod can dress the scripted driver as the ped it will become (or a
-     setter to dress the ambient ped as the driver).
-  3. Then the mod swaps at the kerb: the scripted driver is put away the
-     frame the ambient one appears at its spot, heading along the pavement.
-  Until then the driver stays a scripted ped walking the pavements
-  (`carjackDriverStay`, PLAN.md).
+    towards the danger couldn't be turned round from Lua (heading is
+    read-only). Since ped-handoff the hook's `TurnAround` (below) does it
+    (`pedStartleTurn`).
+- **Handing a scripted ped to the stock ped AI** (ped-life found it
+  impossible from Lua; the modtown hook adds it since ped-handoff, DLL
+  e651eb2c4b63c127d6aa50e7834be6a6, backup `..\mm2hook-backup\dinput.modtown-pedhandoff-v1.dll`; the one before, 8481747f, is `dinput.modtown-copsiren-v2.dll`). What the game does: `aiMap::AdjustPedestrians`
+  (0x539A20) takes the paths of the rooms you left, puts their peds on the
+  free list (aiMap +0x88, linked by +0x98, filed in room 0: not drawn) and
+  deals free peds onto newly entered paths with `aiPedestrian::Reset(aiPath*,
+  side)` (0x54B5C0). Reset, disassembled: path +0xA0/+0xA4, side +0x4/+0x6,
+  distance along the sidewalk +0x2C = `frand() * SidewalkSubSectionLength(0,
+  n-1, side)` (0x544290), lateral offset +0x24 = `sin(2pi frand) * (half
+  the sidewalk's width - 0.5)` (widths at path +0x4C/+0x50 + lane*8, right
+  side +0xB0/+0xB4; lane = the side's lane count, path +0x38 / +0x9C),
+  section +0xC = `aiPath::Index(dist, lane, side)` (0x547740), direction
+  +0x0 (= +0x2) = +-1 at random, heading +0x1C = `aiPath::GetHeading(dist,
+  lane, dir)` (0x5473A0), position +0x60 interpolated between
+  `SidewalkVertice(sec-1)` and `(sec)` (0x544300), `CalcCurve(sec-1, sec,
+  lat)` (0x5504A0; the curve is offset by -lat x the section's X row, path
+  +0x108) and `SolvePosition` (0x550BA0, x/z only), a ground probe for y,
+  `aiPath::AddPedestrian` (0x5498D0), matrix from the heading, WALK at a
+  random frame, `MoveToRoom` to the path's room, `SolveTargetPoint(dir*6 +
+  dist)` (0x550400), audio reset. It does not unlink the ped from the list
+  it was in (AdjustPedestrians calls `aiMap::RemovePedestrian` 0x539D70
+  first); `aiPath::RemovePedestrian` (0x549910) only prints "Can't ID
+  Pedestrian" (Displayf) for a ped not in its list.
+  - **`aiPedestrian:PlaceOnPath(path, side, pos, facing)`** -> bool: unlinks
+    the ped from its path's list or the free list (refuses one in neither,
+    a ragdoll, a path side with no sidewalk), calls the game's Reset, then
+    overwrites distance (nearest point of that sidewalk to `pos`), lateral
+    offset (towards `pos`, clamped as Reset's), direction (the one whose
+    heading is nearest `facing`), section, heading, position (y = `pos.y`;
+    `Update` re-probes the ground every frame), matrix and target point.
+  - Readers: `.PathId` (-1 none), `.Side`, `.Direction`, `.Distance`,
+    `.Section`, `.SubState` (+0x14 under State 0: 0 Wander, 1
+    PreCrossStreet, 2 WaitCrossStreet, 3 CrossStreet; the jump table at
+    0x54BF84), `.ListState` (1 in its path's list, 2 on the free list, 0
+    neither).
+  - **Model**: `aiPedestrian::Init(name)` loads `pedAnimationInstance::Init
+    (name)` (0x57ADB0), which looks the name up in the pedAnimation hash
+    table (0x6B4708) and loads it once: every ped of one model shares one
+    `pedAnimation`. `pedAnimationInstance.ModelId` and
+    `pedScriptedPed.ModelId` give that pointer as a number, so a scripted
+    driver and a city ped of the same model compare equal. The outfit is
+    `pedAnimationInstance.Variant` (writable since hook-bindings; a city
+    ped's is `frand * (count - 1)` at Init). Init also sets the voice
+    (woman/man, +0x1A) and the instance's GeomIndex (+0xA = the model's
+    hash index) from the model, so the mod picks a ped of the same model
+    rather than re-dressing one.
+  - What the mod does with it: carjack.lua `carjackHandoff`, PLAN.md
+    "Ambient hand-off".
+- **Turning a city ped round**: in Wander (0x54CDB0) the ped's distance is
+  re-read from its position every frame (`RoadDistance` 0x54EAE0, which
+  steps the section +0xC up or down by +0x0), its target is
+  `SolveTargetPoint(dir * 6 + dist)` and its heading turns towards it by at
+  most 0.15 rad per update (0x5D8158); `SolveRoadSegment` (0x54F1D0) picks
+  the next path past the end in its direction. Sections 0 and n are the
+  junction connectors (they read the previous path +0xA4, +0x2, +0x6).
+  **`aiPedestrian:TurnAround(instant)`** -> bool flips +0x0 / +0x2 and
+  re-solves the target (instant: also the heading and matrix at once);
+  only for State 0, sub-state 0 (wandering), on its path's list, a section
+  1..n-1 and no ragdoll; else false and nothing changes. Its own turn rate
+  then brings it round in about 20 updates.
 - **Renderer crash that looks like a freeze: switching to
   `Player.FreeCam`** (not the mod's gameplay; our test scripts caused it):
   `c0000005` at `vglBegin+0x45` (0x4A5545) from
