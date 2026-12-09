@@ -943,7 +943,7 @@ see a difference). Checked with `hook_probe` and `traffic_yield`.
     (`pedStartleTurn`).
 - **Handing a scripted ped to the stock ped AI** (ped-life found it
   impossible from Lua; the modtown hook adds it since ped-handoff, DLL
-  @NEWMD5@). What the game does: `aiMap::AdjustPedestrians`
+  e651eb2c4b63c127d6aa50e7834be6a6, backup `..\mm2hook-backup\dinput.modtown-pedhandoff-v1.dll`; the one before, 8481747f, is `dinput.modtown-copsiren-v2.dll`). What the game does: `aiMap::AdjustPedestrians`
   (0x539A20) takes the paths of the rooms you left, puts their peds on the
   free list (aiMap +0x88, linked by +0x98, filed in room 0: not drawn) and
   deals free peds onto newly entered paths with `aiPedestrian::Reset(aiPath*,
