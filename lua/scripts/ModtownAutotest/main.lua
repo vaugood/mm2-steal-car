@@ -2037,6 +2037,14 @@ require("scripts/ModtownAutotest/anchors").register(scenarios, T, {
 require("scripts/ModtownAutotest/busts").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, aimFreecam = aimFreecam, modCfg = modCfg,
 })
+-- driving into a kerb, traffic cars against a stock car (kerb.lua): kerb_hit
+require("scripts/ModtownAutotest/kerb").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, aimFreecam = aimFreecam, modCfg = modCfg,
+})
+-- how a stolen car's cameras frame it (camview.lua): cam_view
+require("scripts/ModtownAutotest/camview").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, aimFreecam = aimFreecam, modCfg = modCfg,
+})
 
 -------------------------------------------------------------------------------
 -- chaos: a long random play session with real keys, to find crashes, hangs

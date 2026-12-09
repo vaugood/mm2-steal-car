@@ -61,6 +61,16 @@ These are notes from reading code, not yet tested in game unless marked.
   Traffic speed: `amb.Speed` (`aiObstacle`); size:
   `FrontBumperDistance`, `BackBumperDistance`, `LSideDistance`,
   `RSideDistance`.
+- **`vehCarSim.Size` after `Player:ReInit` is the previous car's.** The
+  hook's `vehCarSim::Init` sets it from `carModel:GetBound(0)` before the
+  new model's bound is loaded, so it lags one car behind (traffic-feel,
+  `kerb_hit` `KERB car` lines: the start vpbullet reads (2.50, 2.00, 5.00),
+  the default; rebuilt as a taxi it reads (2.03, 1.17, 5.04), vpbullet's
+  bound; then as a compact (1.95, 1.55, 4.97), the taxi's). The mod's
+  body-box checks that use `Player.Car.CarSim.Size` (walking into your car,
+  crash and ped-hit attribution) therefore use the car you came from after
+  a steal. Not fixed yet; wheel positions (`CarSim:GetWheel(i):GetPosition()`,
+  `.Radius`) are right at once.
 
 ## On-foot player: `pedScriptedPed`
 
@@ -1159,6 +1169,43 @@ needed):
   spots themselves. One candidate, (651, 102), resolved to the cobbled
   Thames embankment walk (an AI-map road with a lane there, beside the
   river railing): replaced.
+
+### Driving traffic cars: kerbs and cameras (traffic-feel branch)
+
+- **Traffic cars hit kerbs like a wall because their collision bound sits
+  too low for the player car's suspension.** `bound/<car>_BOUND.bnd` is
+  the same file for the AI car and the player car rebuilt from it.
+  Measured from the archives (bound bottom above the wheels' contact
+  patch, wheels from `geometry/<car>_WHLn.mtx`): vpbullet 0.37 m (the
+  template whose suspension the generated tuning copies), taxi 0.04 m,
+  ultrasport 0.16, compact / cooper 0.23, minivan / euro 0.24; stock cars
+  with low bottoms (vpcop 0.19) have a raised front edge (0.39). On the
+  template's suspension the body sags ~0.1 m (wheel centres sit 0.10-0.12 m
+  higher in the body than the model's pivots), so the taxi drags its
+  bound on the road and its flat bottom edge meets a 0.15 m sf kerb face.
+  `kerb_hit` (sf, 0.15 m kerb, speeds 10/20/30 m/s at 15/30/45 degrees,
+  each against a control along the road): with the stock bounds the taxi
+  never got onto the pavement (0 of 9; kept 37 % of the control's speed at
+  10 m/s 45 degrees, 14 % 0.6 s later; on average 73 %), compact and cooper
+  missed 1 of 9 at 30 m/s; vpbullet 9 of 9. With every traffic bound's
+  lower vertices lifted to the template's clearance (0.37 m above the
+  wheels; `tools/make-traffic-tuning.ps1` writes `modsound\`): taxi,
+  compact, cooper, sedan 9 of 9 at 98-101 % of the control, the bus 8 of 9
+  (a glancing 10 m/s / 15 degree try ended 0.3 m past the line, as before).
+- `modsound\` overrides the bound for AI traffic too. Ambient cars that
+  get knocked about ride on their AI data's springs (`aiVehicleData`
+  `Spring`, `Limit`, `WheelRadius`), not on the bound's bottom; checked
+  with `traffic_hit` shots (below).
+- **Cameras.** The change-view key (C) cycles NearCam -> PovCam -> FarCam
+  in a car (DashCam isn't in the cycle; `cam_view`). Each loads
+  `tune/camera/<car>_near.camTrackCS`, `<car>.camPovCS`,
+  `<car>_far.camTrackCS` at `ReInit`; copied unchanged from vpbullet, the
+  bus's NearCam sat 5.4 m behind its centre, inside a body that reaches
+  7.35 m back (`cv_va_bus_f_0_NearCam`: only the wheels and the roof's edge
+  showed). The generator now places them from each car's bound (see the
+  script); the stock vpbus / vpddbus cameras were the yardstick.
+  `camTrackCS.Offset` is (0, height, distance behind the car's origin);
+  `TrackTo` the point looked at; `MinDist` / `MaxDist` how far it trails.
 
 ## Open questions to test in game
 
