@@ -988,6 +988,10 @@ short but real chase, most runs lost in ~20-45 s.
   onfoot_traffic, onfoot_hit, onfoot_jump, ped_variety, wanted_busted,
   wanted_escape, wanted_many london, copsteal_stopped, copsteal_london,
   stars_climb all PASS, no RESULT FAIL, no focus loss.
+- Again after merging master 3fdd217 (ped-life), DLL 8481747f, no focus
+  loss, all PASS with no RESULT FAIL: the regression set, copsteal_stopped,
+  copsteal_london, stars_run 1/2_pin_close sf (44.1 s, 33.1 s) and London
+  (40.1 s, 43.3 s), all lost by sight, 0 stuck.
 
 Open (low-star-balance):
 - sf 1 star on the default start (42-47 s) is at the top of the aim and
