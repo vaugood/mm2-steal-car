@@ -32,8 +32,8 @@
 --
 --   foot_ground [city=..] [to=<max slope>]
 --       is the on-foot ped's feet on the ground on slopes and kerbs? (run
---       with run-batch cfg=ownGroundSnap:false for the hook's own snap
---       against the mod's). The car is put on the steepest road lane under
+--       with run-batch cfg=ownGroundSnap:true for the mod's own snap
+--       against the hook's, the default). The car is put on the steepest road lane under
 --       the max slope (default 0.36: sf path 181, ~0.35), at the kerb,
 --       facing downhill; real E, then real keys: walk downhill 3 s (UP),
 --       turn to the kerb (LEFT/RIGHT held until facing it) and walk 3 s

@@ -9,7 +9,7 @@
   Each run is "<scenario> [city=<name>] [car=<name>] [to=<mode>]
   [cfg=<key>:<value>[,...]] [game options...]". cfg= overrides the mod's
   config.lua for that run (true/false/numbers/strings), e.g.
-  'onfoot cfg=ownGroundSnap:false'.
+  'onfoot cfg=ownGroundSnap:true'.
 #>
 param(
   [Parameter(Mandatory = $true)][string[]]$Runs,

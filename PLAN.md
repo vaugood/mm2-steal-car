@@ -419,8 +419,15 @@ Working:
   fixed too (`modtown.patch`: `SetPosition` calls `lvlSegment::Set`, DLL
   MD5 213518b494ef54ee4290bf122044a1d7): with `ownGroundSnap` off
   (`_hooksnap`) the apron spot crashed 3 of 3 on the old DLL and passes
-  on the new one. `ownGroundSnap` stays on for now (older hooks need it);
-  taking it out is open.
+  on the new one. `ownGroundSnap` is now off by default (autopilot-fix,
+  2026-12-08): on the fixed DLL the A/B (`foot_ground` sf hill + kerb and
+  London ramp, `onfoot`, `onfoot_jump`, `onfoot_traffic`,
+  `respawn_busted`, sf + London, default vs `cfg=ownGroundSnap:false`)
+  showed no difference: feet 0.00 m off the ground in every frame, jumps
+  landing -0.06/-0.07 m from take-off, respawns at the same spots; then
+  `foot_teleport` far/car/raw and `respawn_many` sf + London pass with it
+  off. The code stays for modtown builds before the snapfix
+  (`ownGroundSnap = true`).
 - Open: a renderer crash (`vglBegin+0x45`, see `docs/lua-api-notes.md`)
   that the runner used to report as a freeze; seen with and without
   peddodge, mostly around a bust respawn. The ped ground snap above is
