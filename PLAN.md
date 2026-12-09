@@ -176,7 +176,14 @@ Working:
   right. (Per jack it's mixed, 3 of 5 / 4 of 5 doors towards the centre
   line, because many stopped cars are on one-way streets. The stock
   models show no driver or wheel to check.)
-- driver-flee regression (2026-12-08): smoke, onfoot, onfoot_keys,
+- After the merge with master (london-escape), falls that would leave the
+  driver lying in the road now become runs (`carjackKerbFallOnRoad`
+  false): `carjack_flee` sf 0.9 s per jack on the road (8 %), London 1.5 s
+  (13 %), on the pavement in 1.1 s on average; control (`to=old`) sf 4.4 s
+  (38 %), London 5.1 s (45 %), a car's body 0.0 m from a London control
+  driver (4.5-5.8 m for the new one). No traffic wait was needed in the
+  default runs (the routes go round the car to the near kerb).
+- driver-flee regression (2026-12-08, merged with master 6ab335d): smoke, onfoot, onfoot_keys,
   onfoot_traffic, onfoot_hit, onfoot_jump, ped_variety, wanted_busted,
   wanted_escape, wanted_many london PASS; carjack_light / _cop / _nocop in
   sf and London PASS (drivers 5 m off in 1.4-1.7 s, 4.4 s after a fall);
@@ -468,7 +475,7 @@ Not yet:
   and is put away out of sight (35 m) or 80 m off / after 60 s. Traffic
   prediction is straight-line, so a car turning at a junction can still
   run through it (cars don't hit scripted peds anyway: they pass through).
-  It falls at the door half the time and lies in the road ~2.7 s. Hops
+  It falls only when its door is on the kerb side (else it runs). Hops
   only to pavement ends (not a pavement starting mid-block at a T); with
   no next pavement it falls back to the straight run. Peds startled by a
   carjack only dive or brace; they can't run off (stock AI). The driver's
