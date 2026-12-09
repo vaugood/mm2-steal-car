@@ -158,6 +158,41 @@ return {
   sirenYieldHold = 1.5,   -- s it stays over after you're no longer behind it
   sirenYieldPassed = 4.0, -- m: you're past it once your centre is this far ahead of its centre
   sirenResumeSpeed = 4.0, -- m/s while it slides back into its lane
+  -- a car in the lane next to the kerb lane stops in its lane, then moves
+  -- over into the kerb lane once it's slow and the kerb lane beside it is
+  -- clear (cop-siren-yield); kerb-lane traffic coming up behind it brakes
+  -- (its rail, what cars behind queue on, stays in its own lane). false =
+  -- inner-lane cars only stop
+  sirenInnerShift = true,
+  sirenInnerMax = 4.0,      -- m sideways at most (the hook's limit)
+  sirenInnerMaxSpeed = 3.0, -- m/s: it moves over only this slow (a cop's yield: at once, if clear)
+  sirenInnerSpeed = 1.5,    -- m/s while it moves over
+  sirenInnerAhead = 6.0,    -- m clear in front of its front bumper in the kerb lane
+  sirenInnerGap = 3.0,      -- m clear behind its back bumper
+  sirenInnerBehind = 25.0,  -- m behind it: nothing coming up the kerb lane at over 2 m/s
+  sirenInnerSideGap = 0.3,  -- m spare beside it
+  sirenInnerGuardRange = 40.0, -- m behind it kerb-lane traffic is braked
+  sirenInnerGuardGap = 3.0,    -- m that traffic stops behind it
+  -- traffic also pulls over for police cars chasing with their siren
+  -- (cop-siren-yield; same pull-over as above, needs the modtown hook's
+  -- SetSideOffset). Only cars that can get copSirenMinPull m or more out of
+  -- the way yield to a cop (an inner-lane car stopping in front of it would
+  -- block it). false = the control
+  copSirenYield = true,
+  copSirenNear = 250.0,   -- m from you: only cops this close count (traffic farther off isn't simulated closely anyway)
+  copSirenMaxCops = 6,    -- the nearest this many cops count (5 stars: 6 chasing)
+  copSirenScan = 0.2,     -- s between scans for traffic ahead of the cops (cops x traffic distance checks; ~3 ms each)
+  copSirenNoPullRecheck = 1.0, -- s before a car that couldn't pull over for a cop is checked again
+  copSirenMinSpeed = 3.0, -- m/s: a slower cop starts no new yields (one boxing you in, standing)
+  copSirenLead = 2.5,     -- s: a cop's strip reaches its speed x this ahead (at least sirenYieldRange)
+  copSirenRangeMax = 80.0, -- m: ... and at most this far
+  copSirenMinPull = 0.8,  -- m sideways a car must be able to pull over to yield to a cop
+  -- a traffic car the mod held (siren, on-foot yield, carjack) and let go
+  -- short of a red light waits there for green (modtown hook, cop-siren-yield:
+  -- aiVehicleSpline.SetRedLightHold); false = the game's own kick: it rolls
+  -- up to the stop line
+  trafficRedLightHold = true,
+  trafficRedLightRange = 25.0, -- m from the stop line (the hook's range: the AI's own junction approach)
 
   -- cars you leave behind when you take another one
   maxParkedCars = 3,      -- the oldest left car disappears past this many

@@ -1058,7 +1058,10 @@ Open:
   within 50 m with the AI speed cap, eases it up to 3.5 m sideways
   towards its own kerb (`SetSideOffset`, room checked with a ray), stops
   it, and lets it ease back and drive on once you're past or the siren is
-  off (`siren_yield`). Cars in inner lanes only slow and stop. The siren
+  off (`siren_yield`). A car in the lane next to the kerb lane stops in
+  its lane, then moves over into the kerb lane once that's clear beside
+  and behind it (`sirenInnerShift`, cop-siren-yield); kerb-lane cars coming
+  up behind it brake. Lanes further in only slow and stop. The siren
   sound's on/off state can't be read from Lua (only what the mod asked
   for). No police radio; other cops don't treat you differently.
 - The officer only stands and watches; it doesn't chase you on foot,
@@ -1171,12 +1174,10 @@ Mod:
   (health 24).
 
 Open:
-- The restart kick makes a car released short of a red light roll up to
-  the line (the game's own kick: 2 m/s, then its 5 m approach) rather
-  than wait where it stopped; not seen to run a red, not tested for it.
-- Only kerb-lane cars pull over; inner-lane cars slow and stop in lane
-  (a car can't be shifted through another). No yielding for cops'
-  sirens (AI cops) or in the oncoming lanes.
+- ~~The restart kick makes a car released short of a red light roll up to
+  the line~~ held by the hook since cop-siren-yield (below).
+- ~~Only kerb-lane cars pull over; no yielding for cops' sirens~~ see
+  cop-siren-yield below. Still none in the oncoming lanes.
 - Why loading the horn wave from Lua froze the game isn't pinned down
   (lua-api-notes); the mod uses the car's own horn instead.
 
@@ -1280,6 +1281,83 @@ Open:
   that happens only out of sight or 160 m off.
 - The "on the road" judgement in `carjack_flee` is unreliable on some
   London paths (kerb 294 m) and narrow sf streets.
+
+### Traffic yields to chasing cops, red-light hold (cop-siren-yield branch, 2026-12-09)
+
+C++ (in `mm2hook/modtown.patch`; DLL md5 8481747fdf3c9ed3d8a7c2d10c195cf5,
+was b72b84eb2accc6e2831b6904d64663cc, backups
+`..\mm2hook-backup\dinput.modtown-pre-copsiren.dll` (test bed) and
+`dinput.modtown-pre-copsiren-main.dll` (main folder); the new DLL is
+`dinput.modtown-copsiren-v2.dll`, installed in the test bed and the main
+folder after the regression below):
+- Red-light hold. A car the speed cap let go of short of a light that
+  isn't green used to get the game's own kick (2 m/s, approach cut to
+  5 m) and roll up to the line; now the hook holds it where it stopped
+  until green (90 s at most), then restarts it (`RestartAfterCap`; how
+  the AI decides, from the disassembly: lua-api-notes "Red lights after
+  the cap"). `aiVehicleSpline.SetRedLightHold`, `.HeldForLight`,
+  `:GetJunctionAhead()`. `red_hold` sf (bus 15 m short of a red light,
+  light kept red 20 s after the siren went off): hold on, moved 0.53 m on
+  red (fastest 0.0 m/s), drove on 0.3 s after green; `to=off` (old
+  behaviour) rolled 15.1 m on red at up to 12.3 m/s, to 0.35 m from the
+  line (didn't cross: the AI's own brake still stops it there).
+
+Mod:
+- Traffic pulls over for AI cops chasing you (`copSirenYield`, siren.lua):
+  the 6 nearest pursuing cops within 250 m (not the one whose car you
+  stole) each scan a strip ahead of them, 15-80 m long by their speed,
+  every 0.2 s; cars ahead going their way pull over and stop as for your
+  siren, and drive on once no siren is behind them. A cop's yield needs
+  the car to get at least 0.8 m out of its lane (else it would only stop
+  in the cop's way). `cop_yield` sf: sedan 15 m/s, yielded 0.07 s after
+  the cop came within range, 0.0 m/s and 1.78 m over when the cop passed
+  at 33 m/s, drove on 3.1 s later; `to=off`: never yielded (it stopped
+  only because the cop was in its lane, 0.14 m off its line). London
+  (Eurocargo truck, 6.8 m/s): 0.91 m over, stopped; the cop then clipped
+  it as it passed and shoved it 3 m onto the pavement (see Open). Cost per
+  scan round (all cops): sf 2.6 ms avg, 5 ms max (54 rounds); London
+  2.6 ms avg, 26 ms max (83 rounds; the max is one round, probably a GC
+  step). Every 0.2 s, so ~0.4 % of the frame time on average.
+- Inner lane (`sirenInnerShift`): `siren_yield to=inner` sf: a car in
+  the inner lane stopped, then moved 2.6-4.0 m over into the kerb lane
+  (stopped mid-move when something came up beside it; 1 car behind it
+  braked), drove back on 2.2-3.7 s after G off; London 1.7 m (stopped
+  mid-move), drove on 0.9 s after; `to=inner_off`: stopped in its lane
+  (0.05 m over). The kerb lane is now found by the nearest pavement:
+  London numbers it 0 (sf: the last), and a London kerb-lane car taken
+  for an inner one was moved 3.8 m out into the road (first try).
+- `red_hold` London: stopped 6.7-7.5 m short, held 8 s on red (0.00 m
+  along its heading), drove on 0.3 s after green; final sf `to=off`
+  rolled 6.9 m on red to 0.3 m from the line.
+- Stopped short of a red light, a yielding car slides back into its lane
+  where it stands (no roll up) and the hook then holds it.
+
+Regression on the final DLL after merging master (low-star-balance,
+ped-life): smoke, onfoot, onfoot_keys, onfoot_traffic, onfoot_hit,
+onfoot_jump, ped_variety, wanted_busted, wanted_escape, wanted_many
+London, siren_yield / traffic_yield / car_size / cop_yield / red_hold sf
+and London, siren_yield to=inner sf and London, to=inner_off: all PASS
+with their RESULT ok lines, no focus losses; the controls `cop_yield
+to=off` (never yielded) and `red_hold to=off` (rolled 14.9 m on red)
+FAIL as they should.
+
+Open:
+- Its rail stays in its own lane while a car is moved over into the kerb
+  lane, so the mod brakes kerb-lane cars behind it (cap), but traffic
+  that turns into the kerb lane ahead of it isn't checked.
+- Cops' yields only for traffic going the cop's way; none in oncoming lanes.
+- A car that pulls over only a little (a wide truck by a near kerb, 0.9 m)
+  can still be clipped by a cop driving its lane (`cop_yield` London);
+  `copSirenMinPull` (0.8 m) could be raised, untested. After a crash the
+  hook's `SideOffset` read-back keeps its last value until the AI solves
+  again (harmless so far).
+- One London `siren_yield` run (11:30) had the car stand after the siren
+  went off ("didn't drive on"); not seen again in 4 runs, cause unknown
+  (logs then had no junction/hold state; YIELD lines now do).
+- `onfoot_jump`'s running jump now reads peak 0.50 m / landed -0.32 m
+  (was 0.80 / -0.07): bisected to the test module `yield.lua` alone (the
+  mod scripts with master's tests give 0.80); the take-off lands just
+  past a kerb edge, so it's key timing in the test, not the jump.
 
 After the first release, keep iterating on any area above, or add new ones
 (combat-free interactions, more actions, mission ideas, multiplayer
