@@ -1470,7 +1470,10 @@ local function updateWanted(dt)
   if sight then
     if not copsight.isActive() then copsight.start(here) end
     local opts = nil
-    if not onFoot then opts = { range = perStar(cfg.carSightRange), targetHeight = cfg.carSightTargetHeight } end
+    if not onFoot then
+      opts = { range = perStar(cfg.carSightRange), targetHeight = cfg.carSightTargetHeight,
+               spotRange = cfg.carSpotRange and perStar(cfg.carSpotRange) or nil }
+    end
     copsight.update(dt, here, chasers, still, noneLeft, opts)
   elseif copsight.isActive() then
     copsight.stop()
@@ -2603,6 +2606,9 @@ local function onStateBegin()
   copStolen, lastEnterChoice, copPlaced = {}, nil, nil
   world.init(cfg, log)
   world.reset()
+  -- per-city config values (cfg.cityTuning; no new local here: main.lua is
+  -- at Lua's 200-local limit)
+  require("scripts/ModtownMadness/citytune").apply(cfg, cityName(), log)
 end
 
 -- Take the cars left behind out of the level's rooms before it is torn down,
