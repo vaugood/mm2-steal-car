@@ -1285,8 +1285,11 @@ Open:
 ### Traffic yields to chasing cops, red-light hold (cop-siren-yield branch, 2026-12-09)
 
 C++ (in `mm2hook/modtown.patch`; DLL md5 8481747fdf3c9ed3d8a7c2d10c195cf5,
-was b72b84eb2accc6e2831b6904d64663cc, backup
-`..\mm2hook-backup\dinput.modtown-pre-copsiren.dll`):
+was b72b84eb2accc6e2831b6904d64663cc, backups
+`..\mm2hook-backup\dinput.modtown-pre-copsiren.dll` (test bed) and
+`dinput.modtown-pre-copsiren-main.dll` (main folder); the new DLL is
+`dinput.modtown-copsiren-v2.dll`, installed in the test bed and the main
+folder after the regression below):
 - Red-light hold. A car the speed cap let go of short of a light that
   isn't green used to get the game's own kick (2 m/s, approach cut to
   5 m) and roll up to the line; now the hook holds it where it stopped
@@ -1328,6 +1331,15 @@ Mod:
   rolled 6.9 m on red to 0.3 m from the line.
 - Stopped short of a red light, a yielding car slides back into its lane
   where it stands (no roll up) and the hook then holds it.
+
+Regression on the final DLL after merging master (low-star-balance,
+ped-life): smoke, onfoot, onfoot_keys, onfoot_traffic, onfoot_hit,
+onfoot_jump, ped_variety, wanted_busted, wanted_escape, wanted_many
+London, siren_yield / traffic_yield / car_size / cop_yield / red_hold sf
+and London, siren_yield to=inner sf and London, to=inner_off: all PASS
+with their RESULT ok lines, no focus losses; the controls `cop_yield
+to=off` (never yielded) and `red_hold to=off` (rolled 14.9 m on red)
+FAIL as they should.
 
 Open:
 - Its rail stays in its own lane while a car is moved over into the kerb
