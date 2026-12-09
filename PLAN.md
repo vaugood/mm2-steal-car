@@ -257,7 +257,8 @@ Working:
   chasing cops go no faster than your speed plus a per-star margin by
   distance (escape-tuning, below): within 25 m -3/-2/-1.5/-1/-1 m/s,
   25-60 m -1.5/-1/-0.5/-0.25/0, beyond 60 m -4/-3/-2.5/-2/-1.5 (never
-  under 4 m/s). Lose them in a car by distance (no chasing cop within the
+  under 4 m/s; sf and London have their own values, `cityTuning`: see
+  "Chase balance" and "London car escapes"). Lose them in a car by distance (no chasing cop within the
   escape distance for the escape time; the count runs down at 1 s/s while
   a cop is back inside it, and drops to 0 only within 40 m) or by sight
   (`carSight`: below). Results: see "Wanted stars" below.
@@ -725,7 +726,8 @@ Open (london-escape):
 - sf's police anchor 3 (-1312.0, 48.2) puts the car 18.9 m from the ped,
   across the road's median (`respawn_anchors` sf FAILs on it; `respawn_spots`
   sf, which measures from the computed spot, doesn't): pre-existing, not
-  changed here.
+  changed here. (Fixed on chase-balance: the respawn's car placement, see
+  "Chase balance".)
 - `stars_run` sanity FAIL once in London (max height above ground 12.6 m,
   the car on its side against a wall after the autopilot hit it, no cop
   within 17 s): a ground-probe reading, not a launch.
@@ -780,15 +782,117 @@ Open (london-escape):
 Open (autopilot-fix):
 - sf's start spot gives the autopilot a 100 m lead with no cop in sight;
   a start with cops close behind would measure the chase itself better.
+  (Done on chase-balance: `_close`, see "Chase balance".)
 - `_turn` still wedges sometimes: London 3 stars `_pin_turn` LOST 92 s
   once, then STILL WANTED 150 s with 24 stuck / 6 U-turns, the car off its
   route on Trafalgar Square's paved plaza, pinned against its wall by a
   cop (`logs\20261209-013016-stars_run\modtown_shot_run_6.png`). The
   route doesn't know paved plazas, and backing out next to a cop doesn't
-  free it.
+  free it. (chase-balance: long single-lane paths such as the plaza's now
+  score low; see "Chase balance".)
 - Runs where the game window keeps losing focus (someone using the
   desktop) are worthless: the game pauses and the car crawls (run-info's
   "lost focus" lines). Check them before reading a run.
+
+Chase balance (chase-balance branch, 2026-12-09):
+
+- New start for `stars_run`: `_close`, a chase already under way. The car
+  is put on its road (slid along it so 50 m of road is behind), and once
+  two cops chase, the two nearest are put 25 and 38 m behind it on that
+  road, facing it; car and cops start at 15 m/s (shot `close_start`). The
+  old start measured the run-up more than the chase (sf: ~100 m lead, no
+  cop in sight).
+- With cops close behind, sf on master's tuning was far too hard: cops
+  held 20-45 m back at every level (median), each bend the car slows for
+  let them close again, and round a corner the following cop saw the car
+  again within a second (sight range 110 m+, no spot range in sf). 1-2
+  stars escaped 2 of 6 (84-97 s), 3 stars 0 of 3.
+- sf tuning (`cityTuning.sf`, London untouched): `carSpotRange` 40 / 45 /
+  55 / 65 / 75 m (once they've lost sight of you, a cop must come this
+  close to spot you again, as in London), chase caps `copChaseNearOver`
+  -6 / -5 / -3.5 / -2 / -1.5, `copChaseOver` -5 / -4 / -2.5 / -1 / -0.5,
+  `copChaseFarOver` -7 / -6 / -4 / -3 / -2 m/s (were -3..-1, -1.5..0,
+  -4..-1.5), `carSightLoseTime` 5 s (was 6).
+- `stars_run to=<n>_pin_close`, 3 runs per cell, `-TimeoutSec 260`;
+  ending, time:
+
+  | stars | sf before (master tuning) | sf after | London (unchanged tuning) |
+  |---|---|---|---|
+  | 1 | LOST 97 s (distance); STILL WANTED x2 | LOST 12, 12, 12 s (sight) | LOST 39, 92 s (sight), 118 s (distance) |
+  | 2 | LOST 84 s (sight); STILL WANTED; BUSTED 40 s | LOST 13, 13, 13 s (sight) | LOST 81, 111, 81 s (sight) |
+  | 3 | BUSTED 66 s; STILL WANTED x2 (trial: BUSTED 55 s) | LOST 122, 128 s (sight); BUSTED 40 s | LOST 57, 103, 85 s (sight) |
+  | 4 | LOST 128 s (sight); BUSTED 129, 106 s | LOST 140, 89 s (sight); STILL WANTED | LOST 60 s (sight); STILL WANTED x2 |
+  | 5 | BUSTED 58 s; STILL WANTED x2 | LOST 90 s (sight); BUSTED 69, 108 s | LOST 63, 62 s (sight); STILL WANTED |
+
+  Logs `logs\20261209-021458-stars_run` .. `025256` (before),
+  `025623` .. `031907` (after). The first four "before" runs (1 star x3,
+  2 stars x1) ran on hook DLL 213518b4, every other on 1ac826c1 (another
+  session installed it at ~02:20; `run-info.txt` now names the DLL).
+  Every after-run escape is by sight. At 1-2 stars the cops fall back to
+  ~50 m in the first 6 s and the car drops out of sight over the first
+  crest: lost at the same spot every run (the sf start is one road; the
+  route afterwards is mostly the same). At 3-5 stars the autopilot hits
+  the same object at (-110.6, -175.5) ~30 s in (jolt 25-27 m/s, 22 m/s,
+  on its route) in most runs and wedges 3-21 times a run, so the cops
+  catch up: these times say as much about the driver as the tuning.
+  4 stars: one `before` run flipped the car (it rammed a stopped cop and
+  went onto its nose, `run_tilt`), one 5-star run drove into the bay
+  (sanity FAIL "flip" both times: the autopilot, not ramming cops).
+- `_turn` on Trafalgar Square (London): legs along a long single-lane
+  path (half width 3 m, 100 m+: path 592 round the plaza) now score -3, so
+  the route keeps to the roads. `stars_run to=3_pin_turn_seed8623
+  city=london` (the seed of the wedged run): LOST 105 s, 0 stuck, path 592
+  not taken; a random-seed `_turn` run: LOST 147 s, path 592 not taken,
+  stuck 4 times elsewhere (a 32 m single-lane link near (766, 338),
+  which the -3 doesn't cover: it's under 100 m). One run each, so this
+  shows the plaza is avoided, not that `_turn` never wedges.
+- London close start on master's London tuning (unchanged here) is in
+  the table's last column: 1-3 stars escape every run in 39-118 s, 4-5
+  stars escape 1 run in 3 (60-63 s) and are still wanted after 150 s in
+  the others, with cops 9-22 m behind (median). 3-5 stars match the aim;
+  1-2 stars are slower than "under 40 s" (only one run of six was), but
+  the brief was London only if clearly off and never harder at 2-3, so
+  London's tuning stays (see Open).
+  London runs to 03:41 used DLL 1ac826c1, from 03:43 b72b84eb
+  (another session installed it at 03:42). Three London runs at 03:36-03:39
+  froze while loading the city (window not responding, killed after 15 s,
+  before any mod code ran a frame) while the other session was busy; they
+  were re-run.
+- sf police anchor (-1312, 48.2): the car wasn't misplaced by the anchor
+  but by the respawn: `doRespawn` placed the rebuilt car with
+  `ICS:SetMatrix` only, so the physics swept it from where `ReInit` left
+  it and a wall on the way pushed it 15.5 m sideways, across the median
+  (kerb spot (-1324.0, 105.7), car at (-1308.4, 105.7) from the first
+  frame). The respawn now places it like a car switch (`vehCar:Reset` at
+  the spot, then the matrix: `placeRebuiltCar`). `respawn_anchors` sf 6 of
+  6 (anchor 3: car 5.0 m from the ped, at the kerb, shot `anchor_3_top`),
+  London 7 of 7; control `to=3 cfg=switchResetPhysics:false` FAILs (18.9
+  m, as before).
+- `copsteal_stopped`'s target must have a clear run to drive off in (30 m
+  ahead, 20 m at 25 degrees each side, no traffic 12 m ahead): sf now
+  skips cop #16 (facing a building, "ahead blocked at 18.2 m") and 6 others
+  and takes #1; sf PASS 4 of 4 runs that reached the game (20.1-20.9 m
+  in 2 s, turned 54-90 degrees; a fifth lost its log to the runner's file
+  lock, since fixed), London PASS.
+- Regression set after the changes (DLL b72b84eb): smoke, onfoot,
+  onfoot_keys, onfoot_traffic, onfoot_hit, onfoot_jump, ped_variety,
+  wanted_busted, wanted_escape, wanted_many london all PASS, no RESULT
+  FAIL, no focus loss; respawn_anchors sf 6/6 again; one more sf 3-star
+  close run BUSTED 96 s (16 wedges).
+
+Open (chase-balance):
+- At 1-2 stars sf is now easy in the sense of "lost at the first crest
+  you clear at full speed"; whether a person finds 12 s too quick is a
+  play-test question (raise sf `carSpotRange` at 1-2 stars to make it
+  longer).
+- The autopilot drives into a fixed object at sf (-110.6, -175.5) on the
+  close-start route and wedges a lot at 3-5 stars; it has no probe for
+  static obstacles on its route.
+- 3-star sf: 2 of 4 runs escape (122-128 s, just over the 40-120 s
+  aim), 2 busted (40, 96 s), mostly after autopilot wedges.
+- London 1-2 stars take 39-118 s with a close start (aim: under 40 s).
+  Making them easier would mean a London `carSpotRange` / chase cap change
+  at 1-2 stars; not done here.
 
 ### Stealing police cars
 

@@ -28,6 +28,11 @@
 --       before escape-tuning (no car sight, calm count reset, old alert
 --       ranges / caps / bust and escape scales); _nosight: carSight off.
 --       _seed<n>: the autopilot's random seed (default: the clock; logged).
+--       _close: a chase already under way: the car is put on its road
+--       facing the longer way along it, and the two nearest chasing cops
+--       are put 25 / 38 m behind it on that road, facing it, in sight; car
+--       and cops start at 15 m/s (see closeStart). Without it the chase
+--       starts once a cop comes within 120 m (sf: ~100 m off, unseen).
 --       Controls for the sanity check, must FAIL: _kick (the car is given
 --       12 m/s upwards 10 s in), _warp (moved 40 m ahead 10 s in).
 --       Shots run_start, run_<n> every 20 s, run_end.
@@ -97,7 +102,9 @@ local function buildGraph(T)
         local u1, u2 = unit(pts[k] - pts[a]), unit(pts[b] - pts[k])
         bend = math.max(bend, math.acos(math.max(-1, math.min(1, fdot(u1, u2)))))
       end
-      local e = { id = i, a = A, b = B, pts = pts, len = len, hw = math.max(3, (path.Width or 8) / 2), bend = bend }
+      local okF, fl = pcall(function() return path.Flags end)
+      local e = { id = i, a = A, b = B, pts = pts, len = len, hw = math.max(3, (path.Width or 8) / 2), bend = bend,
+                  fl = okF and fl or 0 }
       G.edges[#G.edges + 1] = e
       A.out[#A.out + 1] = { e = e, dir = 1, to = B }
       B.out[#B.out + 1] = { e = e, dir = -1, to = A }
@@ -106,7 +113,15 @@ local function buildGraph(T)
     end
   end
   local winding = 0
-  for _, e in ipairs(G.edges) do if e.bend > 1.2 then winding = winding + 1 end end
+  local flags = {}
+  for _, e in ipairs(G.edges) do
+    if e.bend > 1.2 then winding = winding + 1 end
+    flags[e.fl] = (flags[e.fl] or 0) + 1
+  end
+  local fs = {}
+  for f, c in pairs(flags) do fs[#fs + 1] = string.format("%d:%d", f, c) end
+  table.sort(fs)
+  T.log("autopilot: path flags (value:count) %s", table.concat(fs, " "))
   T.log("autopilot: road graph %d intersections, %d paths (%d without two intersections, %d listed B to A, %d with a bend over 70 deg)",
         G.n, #G.edges, skipped, flipped, winding)
 end
@@ -144,6 +159,66 @@ local function localize(p, fwd)
     end
   end
   return best
+end
+
+-- p projected onto segment k of edge e
+local function onSegment(e, k, p)
+  local a, b = e.pts[k], e.pts[k + 1]
+  local u, len = unit(b - a)
+  local along = math.max(0, math.min(len, (p.x - a.x) * u.x + (p.z - a.z) * u.z))
+  return v(a.x + u.x * along, a.y + (b.y - a.y) * (len > 0 and along / len or 0), a.z + u.z * along)
+end
+
+-- The point d m back along the road from q (on segment k of edge e, the car
+-- driving `dir`), through intersections onto the path that carries on most
+-- nearly straight. Returns the point, the way from there towards the car,
+-- and that road's half width.
+local function backAlong(e, k, dir, q, d)
+  local pts = e.pts
+  local chain = {}
+  if dir == 1 then for j = k, 1, -1 do chain[#chain + 1] = pts[j] end
+  else for j = k + 1, #pts do chain[#chain + 1] = pts[j] end end
+  local node = dir == 1 and e.a or e.b
+  local cur, left, lastU, hw = q, d, nil, e.hw
+  for _ = 1, 6 do
+    for _, p in ipairs(chain) do
+      local u, seg = unit(p - cur)
+      if seg > 0.01 then
+        if seg >= left then
+          local r = cur + u * left
+          return v(r.x, cur.y + (p.y - cur.y) * left / seg, r.z), u * -1, hw
+        end
+        left, cur, lastU = left - seg, p, u
+      end
+    end
+    -- on through the intersection
+    local best, bs
+    for _, opt in ipairs(node.out) do
+      if opt.e ~= e then
+        local lp = legPts(opt)
+        local j = 2
+        while j < #lp and flat(lp[j], lp[1]) < 10 do j = j + 1 end
+        local s = lastU and fdot(lastU, unit(lp[j] - lp[1])) or 0
+        if not bs or s > bs then best, bs = opt, s end
+      end
+    end
+    if not best or (bs or 0) < 0.5 then break end
+    e, node, hw = best.e, best.to, best.e.hw
+    chain = legPts(best)
+  end
+  -- no road on: straight back
+  local u = lastU or v(0, 0, 1)
+  local r = cur + u * left
+  return v(r.x, cur.y, r.z), u * -1, hw
+end
+
+local function carMatrix(pos, f)
+  return Matrix34(-f.z, 0, f.x, 0, 1, 0, -f.x, 0, -f.z, pos.x, pos.y, pos.z)
+end
+
+local function groundAt(p)
+  local hit = PHYS:Collide(v(p.x, p.y + 4, p.z), v(p.x, p.y - 6, p.z))
+  return hit and hit.Point.y or nil
 end
 
 -------------------------------------------------------------------------------
@@ -310,6 +385,10 @@ local function optScore(opt, inDir, prevEdge, cops, chased)
   -- main roads: a narrow road that winds sharply is where it crashes
   if opt.e.bend > 1.2 then s = s - 3 elseif opt.e.bend > 0.8 then s = s - 1 end
   if opt.e.hw < 4 then s = s - 0.5 end
+  -- a long single-lane path (6 m wide or less) isn't a road to flee along:
+  -- London's path 592 (345 m, half width 3) runs round Trafalgar Square's
+  -- paved plaza, where _turn left the road and wedged against its wall
+  if opt.e.hw <= 3 and opt.e.len > 100 then s = s - 3 end
   s = s - 0.8 * (ap.visits[opt.e.id] or 0)
   -- where it got stuck or hit a wall hard before: not that way again
   for _, b in ipairs(ap.badSpots) do
@@ -369,8 +448,8 @@ local function extendRoute(cops, chased)
     if off > 3 then polyAdd(v(c.x, (e1.y + e2.y) / 2, c.z), best.e.hw); ap.viaCentre = ap.viaCentre + 1 end
   end
   for _, p in ipairs(lp) do polyAdd(p, best.e.hw) end
-  T.log("LEG path %d (%.0f m, half width %.1f, sharpest bend %.0f deg) from node %d %s to node %d %s, turn %.0f deg, ends %.0f m apart, score %.2f of %d ways",
-        best.e.id, best.e.len, best.e.hw, math.deg(best.e.bend), node.id, T.vecStr(node.c), best.to.id, T.vecStr(best.to.c), math.deg(bestTurn), gap,
+  T.log("LEG path %d (%.0f m, half width %.1f, flags %d, sharpest bend %.0f deg) from node %d %s to node %d %s, turn %.0f deg, ends %.0f m apart, score %.2f of %d ways",
+        best.e.id, best.e.len, best.e.hw, best.e.fl, math.deg(best.e.bend), node.id, T.vecStr(node.c), best.to.id, T.vecStr(best.to.c), math.deg(bestTurn), gap,
         bestScore, #node.out)
   return true
 end
@@ -702,6 +781,127 @@ local function chasersNear(here)
   return n, nearest, list
 end
 
+-- _close: a chase already under way. At the start the car is put on its
+-- road (the open-road spot), along it the way with more road ahead, and
+-- when the chase starts the nearest two chasing cops are put 25 and 38 m
+-- behind it on the same road (back through intersections along the most
+-- nearly straight path; on past traffic), facing it, with a clear line of
+-- sight; car and cops start rolling at CLOSE_SPEED. Without it the cops
+-- come from wherever they are (sf: ~100 m off, out of sight).
+local CLOSE_SPEED = 15     -- m/s
+local CLOSE_GAPS = { 25, 38 } -- m behind the car
+local CLOSE_BACK = 50      -- m of the car's road wanted behind it
+
+local function trafficNear(p, r)
+  local n = 0
+  for i = 0, AIMAP.NumAmbientVehicles - 1 do
+    local amb = AIMAP:Vehicle(i)
+    if amb and amb.Instance.Flags ~= 0 and flat(amb:GetMatrix():GetRow(3), p) < r then n = n + 1 end
+  end
+  return n
+end
+
+local function closePlaceCar(T)
+  if not G then buildGraph(T) end
+  local ics = Player.Car:GetICS()
+  local m = ics:GetMatrix()
+  local here = m:GetRow(3)
+  local fwd = unit(m:GetRow(2) * -1)
+  local at = localize(here, fwd)
+  if not at then T.log("close start: no road near the car at %s", T.vecStr(here)); return end
+  local e, k = at.e, at.k
+  local q = onSegment(e, k, here)
+  local function lenFrom(dir)
+    local s, cur = 0, q
+    if dir == 1 then for j = k + 1, #e.pts do s = s + flat(cur, e.pts[j]); cur = e.pts[j] end
+    else for j = k, 1, -1 do s = s + flat(cur, e.pts[j]); cur = e.pts[j] end end
+    return s
+  end
+  local a1, a2 = lenFrom(1), lenFrom(-1)
+  local dir = a1 >= a2 and 1 or -1
+  -- slide along the road so the cops behind are on it too (CLOSE_BACK m
+  -- behind the car where the road is long enough; the sf spot is at the
+  -- road's very start, and a cop put back through the junction stood on
+  -- the pavement round the corner)
+  local behind, ahead = math.min(a1, a2), math.max(a1, a2)
+  local want = math.min(CLOSE_BACK, (behind + ahead) * 0.6)
+  if behind < want then
+    local opts = legPts({ e = e, dir = dir })
+    local s, cur = 0, opts[1]
+    for j = 2, #opts do
+      local u, seg = unit(opts[j] - cur)
+      if s + seg >= want then q = cur + u * (want - s); break end
+      s, cur = s + seg, opts[j]
+    end
+    local bk, bd
+    for j = 1, #e.pts - 1 do
+      local d = flat(onSegment(e, j, q), q)
+      if not bd or d < bd then bk, bd = j, d end
+    end
+    k = bk
+    q = onSegment(e, k, q)
+    T.log("close start: slid %.0f m along the road (%.0f m of it behind)", want - behind, want)
+    a1, a2 = lenFrom(1), lenFrom(-1)
+  end
+  local f = unit(e.pts[k + 1] - e.pts[k]) * dir
+  local right = v(-f.z, 0, f.x)
+  local lat = math.max(-(e.hw - 2), math.min(e.hw - 2, fdot(here - q, right)))
+  local pos = q + right * lat
+  pos = v(pos.x, (groundAt(pos) or pos.y) + 0.6, pos.z)
+  ics:SetMatrix(carMatrix(pos, f))
+  ics.Velocity = v(0, 0, 0)
+  sr.close = { e = e, k = k, dir = dir, q = q, f = f, lat = lat, pos = pos }
+  T.log("close start: car put on path %d (half width %.1f) at %s, %.1f m right of its centre, facing %s (%.0f m of this road ahead, %.0f m behind)",
+        e.id, e.hw, T.vecStr(pos), lat, dir == 1 and "A to B" or "B to A", math.max(a1, a2), math.min(a1, a2))
+end
+
+-- puts the nearest chasing cops behind the car; true once done
+local function closeStart(T, list, now)
+  local c = sr.close
+  if not c then return true end
+  if #list == 0 or (#list < #CLOSE_GAPS and now - sr.w0 < 8) then
+    if now - sr.w0 > 40 then T.log("close start: no cop chasing after 40 s"); return true end
+    return false
+  end
+  table.sort(list, function(x, y) return x.d < y.d end)
+  local here = T.carPos()
+  local mid
+  for idx = 1, math.min(#CLOSE_GAPS, #list) do
+    local cop, was = list[idx].cop, list[idx].d
+    local p, u, hw, gap
+    for try = 0, 3 do
+      gap = CLOSE_GAPS[idx] + try * 6
+      p, u, hw = backAlong(c.e, c.k, c.dir, c.q, gap)
+      local side = v(-u.z, 0, u.x)
+      local off = c.lat + (idx == 2 and (c.lat > 0 and -3.5 or 3.5) or 0)
+      off = math.max(-(hw - 2), math.min(hw - 2, off))
+      p = p + side * off
+      if trafficNear(p, 5) == 0 then break end
+    end
+    p = v(p.x, (groundAt(p) or p.y) + 0.6, p.z)
+    local ics = cop.Car:GetICS()
+    ics:SetMatrix(carMatrix(p, u))
+    ics.Velocity = u * CLOSE_SPEED
+    ics.AngVelocity = v(0, 0, 0)
+    pcall(function()
+      local r = Level:FindRoomId(p, cop.Car.Instance.CurrentRoom or 0)
+      if r and r > 0 then Level:MoveToRoom(cop.Car.Instance, r) end
+    end)
+    T.log("close start: cop #%d (was %.0f m off) put %.0f m behind you at %s, facing you, %d m/s (gap asked %d m)",
+          list[idx].i, was, flat(p, here), T.vecStr(p), CLOSE_SPEED, gap)
+    mid = p
+  end
+  local ics = Player.Car:GetICS()
+  ics.Velocity = c.f * CLOSE_SPEED
+  -- from above: the car and the cops behind it
+  if mid then
+    local look = v((here.x + mid.x) / 2, here.y, (here.z + mid.z) / 2)
+    H.aimFreecam(look + v(0, 45, 0) + c.f * -8, look)
+    sr.closeShotAt = now
+  end
+  return true
+end
+
 local function srEnd(T, how)
   if sr.ended then return end
   sr.ended = os.clock()
@@ -774,7 +974,14 @@ local function srTick(T, frame)
   if not sr.t0 then
     -- waiting for the first cop to come near
     if frame % 60 == 0 then T.log("waiting: %d chasing, nearest %.0f m", n, nearest) end
-    if nearest < 120 or now - sr.w0 > 40 then
+    local go
+    if sr.close then
+      go = closeStart(T, list, now)
+      if go then n, nearest = chasersNear(here) end
+    else
+      go = nearest < 120 or now - sr.w0 > 40
+    end
+    if go then
       sr.t0, sr.lastPos, sr.dmg0 = now, here, Player.Car.CarDamage.DamageAmount
       local info = a.wantedInfo()
       sr.escD, sr.escT = info.escapeDistance, info.escapeTime
@@ -784,6 +991,10 @@ local function srTick(T, frame)
       T.log("SHOT run_start")
     end
     return
+  end
+  if sr.closeShotAt then
+    if not sr.closeShot and now - sr.closeShotAt > 0.25 then sr.closeShot = true; T.log("SHOT close_start") end
+    if now - sr.closeShotAt > 0.8 then sr.closeShotAt = nil; Player.CamView:SetCam(Player.NearCam) end
   end
   local pend = a.respawnPending()
   if pend then srEnd(T, string.upper(pend)); return end
@@ -1013,6 +1224,7 @@ local function starsRun()
         if mode:find("nospot") then c.carSpotRange = nil; T.log("carSpotRange off (comparison)") end
         turnMode = mode:find("turn") ~= nil
         if turnMode then T.log("autopilot: turns off the road at junctions (_turn)") end
+        if mode:find("close") then closePlaceCar(T) end
         -- the autopilot's choices are random: seed<n> repeats a run's
         sr.seed = tonumber(mode:match("seed(%d+)") or "") or (os.time() % 100000)
         math.randomseed(sr.seed)

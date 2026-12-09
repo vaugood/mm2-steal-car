@@ -110,6 +110,12 @@ local function respawnAnchors()
     local from = a.getPosition()
     ra.kind = an.kind == "police" and "busted" or "wasted"
     if ra.kind == "busted" and flat(from, v(an.x, 0, an.z)) < (cfg.respawnBustAway or 0) + 50 then ra.kind = "wasted" end
+    local s = a.respawnSpotFor(ra.kind, from)
+    if s then
+      ra.spot = s
+      T.log("anchor %d spot: pavement %s, kerb (car) %s, lane-pavement gap %.1f m, along (%.2f, %.2f), %.0f m from the anchor",
+            ra.i + 0, T.vecStr(s.walk), T.vecStr(s.kerb), s.gap or -1, s.fwd.x, s.fwd.z, flat(s.walk, v(an.x, 0, an.z)))
+    end
     a.setVirtualInput({ throttle = 0, brake = 0, steering = 0, run = false })
     a.forceRespawn(ra.kind)
     ra.started, ra.back = frame, nil
@@ -171,6 +177,7 @@ local function respawnAnchors()
         end
         if ra.back then
           local k = frame - ra.back
+          if k == 1 or k == 15 then T.log("anchor %d +%d frames: ped %s, car %s", ra.i, k, T.vecStr(a.getPosition()), T.vecStr(T.carPos())) end
           if k == 30 then check(T) end
           if k == 40 then T.log("SHOT anchor_%d", ra.i) end
           if k == 70 then
