@@ -988,9 +988,12 @@ Open (low-star-balance):
   hinges on the cop re-spotting the car at the first crest 41-46 m behind
   (spot range 55): at 40-45 m it was 12 s. A person who takes the crest
   differently gets either. Play-test it.
-- London 2 stars from the default start is 41-52 s; much of a London chase
-  is the autopilot slowing to 8-11 m/s for bends with the cop 30-50 m
-  behind and in sight.
+- London 2 stars from the default start is 41-52 s (was 56-109), but from
+  start 1 London stays slow (1 star 32-91 s, 2 stars 64-112 s, before and
+  after, one "after" run each): much of a London chase is the autopilot
+  slowing to 8-11 m/s for bends with the cop 30-50 m behind and in sight.
+  More runs per cell would tell whether London needs more (a shorter
+  `carSightLoseTime` or spot range at 1-2 stars).
 - One sanity FAIL: a first sf start spot (-745.8, 48.3) on one of sf's
   steep hills hopped the car over a crest ("launch" 9.5 m/s); replaced.
   sf start 2 (-651.3, -737.6) gave a poor close start (one cop chasing
