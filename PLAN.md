@@ -780,6 +780,12 @@ Open (london-escape):
 Open (autopilot-fix):
 - sf's start spot gives the autopilot a 100 m lead with no cop in sight;
   a start with cops close behind would measure the chase itself better.
+- `_turn` still wedges sometimes: London 3 stars `_pin_turn` LOST 92 s
+  once, then STILL WANTED 150 s with 24 stuck / 6 U-turns, the car off its
+  route on Trafalgar Square's paved plaza, pinned against its wall by a
+  cop (`logs\20261209-013016-stars_run\modtown_shot_run_6.png`). The
+  route doesn't know paved plazas, and backing out next to a cop doesn't
+  free it.
 - Runs where the game window keeps losing focus (someone using the
   desktop) are worthless: the game pauses and the car crawls (run-info's
   "lost focus" lines). Check them before reading a run.
