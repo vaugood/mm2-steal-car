@@ -125,3 +125,27 @@ function Invoke-GameKeyLine([string]$Line, [System.Diagnostics.Process]$Process,
 function Clear-GameKeys {
   foreach ($k in @($script:GameKeysHeld)) { [void](Send-GameKey $k $true) }
 }
+
+# The complete lines added to a log since the last call. $State is a
+# hashtable @{ Pos = 0L; Rest = '' } kept by the caller (the byte offset
+# read up to and an unfinished last line). Opened with full sharing, so the
+# game keeps appending while we read.
+function Read-NewLogLines([string]$Path, [hashtable]$State) {
+  $fs = $null
+  try {
+    $fs = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]'ReadWrite, Delete')
+  } catch { return }
+  try {
+    if ($fs.Length -lt $State.Pos) { $State.Pos = 0L; $State.Rest = '' }  # a new file
+    $count = [int]($fs.Length - $State.Pos)
+    if ($count -le 0) { return }
+    [void]$fs.Seek($State.Pos, [IO.SeekOrigin]::Begin)
+    $buf = New-Object byte[] $count
+    $n = $fs.Read($buf, 0, $count)
+    $State.Pos += $n
+  } finally { $fs.Dispose() }
+  $parts = ($State.Rest + [Text.Encoding]::UTF8.GetString($buf, 0, $n)) -split "`n"
+  $State.Rest = $parts[-1]
+  if ($parts.Count -le 1) { return }
+  return @($parts[0..($parts.Count - 2)] | ForEach-Object { $_.TrimEnd("`r") })
+}

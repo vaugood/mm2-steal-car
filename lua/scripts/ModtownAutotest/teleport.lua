@@ -29,6 +29,22 @@
 --       (the hook's snap, crashes in sf). Add `_hooksnap` to any mode (e.g.
 --       far_hooksnap) for the control: config ownGroundSnap = false, the
 --       hook's own ground snap as before the fix (crashes at the sf spot).
+--
+--   foot_ground [city=..] [to=<max slope>]
+--       is the on-foot ped's feet on the ground on slopes and kerbs? (run
+--       with run-batch cfg=ownGroundSnap:false for the hook's own snap
+--       against the mod's). The car is put on the steepest road lane under
+--       the max slope (default 0.36: sf path 181, ~0.35), at the kerb,
+--       facing downhill; real E, then real keys: walk downhill 3 s (UP),
+--       turn to the kerb (LEFT/RIGHT held until facing it) and walk 3 s
+--       (up the kerb onto the pavement), turn uphill and walk 3 s, turn
+--       back to the road and walk 2.5 s (down the kerb). Every frame: the
+--       feet (api.getPosition) against the ground under them (a short ray
+--       from 1.2 m above); every 10 frames also the body (ped matrix).
+--       RESULT: frames walked, max feet above / below the ground, frames
+--       more than 0.25 m off, height climbed and dropped. FAILs if the
+--       feet are over 0.5 m off the ground for 5+ frames in a row.
+--       Shots fg_out, fg_slope, fg_kerb, fg_pavement, fg_back, fg_end.
 
 local F = {}
 local T, H
@@ -212,10 +228,161 @@ local function respawnMany()
   }
 end
 
+-- the steepest lane segment under maxSlope, away from intersections; the
+-- spot is beside it towards the kerb
+local function steepestLane(maxSlope)
+  local function flat(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.z - b.z) ^ 2) end
+  local best
+  for i = 0, AIMAP.NumPaths - 1 do
+    local path = AIMAP:Path(i)
+    local n = path and path.NumVerts or 0
+    for side = 0, 1 do
+      local lanes = n >= 2 and path:GetLaneCount(side) or 0
+      if lanes > 0 and path:GetSidewalkCount(side) > 0 then
+        for sg = 0, n - 2 do
+          local a, b = path:GetLaneVertex(sg, lanes - 1, side), path:GetLaneVertex(sg + 1, lanes - 1, side)
+          local len = flat(a, b)
+          local mid = (a + b) * 0.5
+          if len > 12 and flat(mid, path:GetCenterVertex(0)) > 25 and flat(mid, path:GetCenterVertex(n - 1)) > 25 then
+            local slope = math.abs(b.y - a.y) / len
+            if slope < maxSlope and (not best or slope > best.slope) then
+              local hi, lo = a, b
+              if a.y < b.y then hi, lo = b, a end
+              local down = v(lo.x - hi.x, 0, lo.z - hi.z) * (1 / len)
+              local w = (path:GetSidewalkVertex(sg, 0, side) + path:GetSidewalkVertex(sg + 1, 0, side)) * 0.5
+              local d = flat(mid, w)
+              local kerb = d > 0.1 and v((w.x - mid.x) / d, 0, (w.z - mid.z) / d) or v(down.z, 0, -down.x)
+              -- start uphill on the segment so the walk downhill stays on it
+              best = { pos = mid + down * (-len * 0.3), down = down, kerb = kerb, slope = slope, path = i, seg = sg, side = side }
+            end
+          end
+        end
+      end
+    end
+  end
+  return best
+end
+
+local function footGround()
+  local fg = {}
+  local function heading(dir) return math.atan(dir.x, dir.z) end  -- api heading: dir = (sin h, 0, cos h)
+  local function angDiff(a, b)
+    local d = a - b
+    while d > math.pi do d = d - 2 * math.pi end
+    while d < -math.pi do d = d + 2 * math.pi end
+    return d
+  end
+  local function keys(T, want)
+    for _, k in ipairs({ "UP", "LEFT", "RIGHT" }) do
+      local on = want[k] or false
+      if (fg.keys[k] or false) ~= on then fg.keys[k] = on; T.log("KEYS %s %s", on and "down" or "up", k) end
+    end
+  end
+  local phases = {
+    { name = "slope", dir = function() return fg.hill.down end, walk = 3.0 },
+    { name = "kerb", dir = function() return fg.hill.kerb end, walk = 3.0 },
+    { name = "pavement", dir = function() return fg.hill.down * -1 end, walk = 3.0 },
+    { name = "back", dir = function() return fg.hill.kerb * -1 end, walk = 2.5 },
+  }
+  local function sample(T, a)
+    local p = a.getPosition()
+    local hit = PHYS:Collide(p + v(0, 1.2, 0), p - v(0, 3, 0))
+    if not hit then fg.noGround = fg.noGround + 1; return end
+    local off = p.y - hit.Point.y
+    fg.n = fg.n + 1
+    fg.maxAbove = math.max(fg.maxAbove, off)
+    fg.maxBelow = math.min(fg.maxBelow, off)
+    if math.abs(off) > 0.25 then fg.bad = fg.bad + 1 end
+    if math.abs(off) > 0.5 then fg.run = fg.run + 1; fg.maxRun = math.max(fg.maxRun, fg.run) else fg.run = 0 end
+    fg.minY, fg.maxY = math.min(fg.minY or p.y, p.y), math.max(fg.maxY or p.y, p.y)
+    if fg.frames % 10 == 0 then
+      local body = a.getPed():GetMatrix():GetRow(3)
+      T.log("FEET %s %s: feet %s, ground %.2f, off %+.2f; body y %.2f", fg.phase and phases[fg.phase].name or "-",
+            fg.state or "-", T.vecStr(p), hit.Point.y, off, body.y)
+    end
+  end
+  return {
+    { at = 30, run = function(T)
+        local maxSlope = tonumber(os.getenv("MODTOWN_TEST_TO") or "") or 0.36
+        fg.hill = steepestLane(maxSlope)
+        fg.keys, fg.n, fg.bad, fg.run, fg.maxRun, fg.maxAbove, fg.maxBelow, fg.noGround, fg.frames = {}, 0, 0, 0, 0, -9, 9, 0, 0
+        if not fg.hill then T.log("RESULT FAIL no lane with a sidewalk under slope %.2f", maxSlope); T.quit(); return end
+        local h = fg.hill
+        T.log("hill: path %d seg %d side %d slope %.3f at %s, downhill %s, kerb %s (own ground snap config %s)", h.path, h.seg,
+              h.side, h.slope, T.vecStr(h.pos), T.vecStr(h.down), T.vecStr(h.kerb), tostring(H.modCfg.ownGroundSnap))
+        local hit = PHYS:Collide(h.pos + v(0, 3, 0), h.pos - v(0, 6, 0))
+        local y = hit and hit.Point.y or h.pos.y
+        local back = h.down * -1
+        local side = v(back.z, 0, -back.x)
+        local ics = Player.Car:GetICS()
+        ics:SetMatrix(Matrix34(side.x, side.y, side.z, 0, 1, 0, back.x, back.y, back.z, h.pos.x, y + 0.6, h.pos.z))
+        ics.Velocity = v(0, 0, 0)
+        ics.AngVelocity = v(0, 0, 0)
+      end },
+    { at = 90, run = function(T) if fg.hill then T.log("KEYS tap E") end end },
+    { from = 91, to = 3000, each = function(T, frame)
+        if not fg.hill or fg.done then return end
+        local a = api()
+        if not fg.phase then
+          if not a.isOnFoot() then
+            if frame % 60 == 0 then T.log("KEYS tap E") end
+            if frame > 600 then T.log("RESULT FAIL not on foot"); fg.done = true; T.quit() end
+            return
+          end
+          if not fg.outAt then fg.outAt = frame; T.log("on foot at %s (own ground snap %s)", T.vecStr(a.getPosition()), tostring(a.ownGroundSnap())) end
+          if frame - fg.outAt == 30 then T.log("SHOT fg_out") end
+          if frame - fg.outAt < 45 then return end
+          fg.phase, fg.state = 1, "turn"
+        end
+        fg.frames = fg.frames + 1
+        sample(T, a)
+        local ph = phases[fg.phase]
+        if fg.state == "turn" then
+          local d = angDiff(heading(ph.dir()), a.getHeading())
+          if math.abs(d) < 0.12 or (fg.turnAt and frame - fg.turnAt > 240) then
+            fg.state, fg.walkAt, fg.turnAt = "walk", os.clock(), nil
+            keys(T, { UP = true })
+          else
+            fg.turnAt = fg.turnAt or frame
+            -- (which key turns which way: learnt from the first turn)
+            local k = d > 0 and (fg.posKey or "LEFT") or (fg.posKey == "RIGHT" and "LEFT" or "RIGHT")
+            if fg.lastD and fg.lastK == k and math.abs(d) > math.abs(fg.lastD) + 0.02 and frame - fg.turnAt > 20 then
+              fg.posKey = (fg.posKey or "LEFT") == "LEFT" and "RIGHT" or "LEFT"  -- turning away: the other key
+              fg.turnAt = frame
+              k = d > 0 and fg.posKey or (fg.posKey == "RIGHT" and "LEFT" or "RIGHT")
+              T.log("turn keys swapped (+ heading is %s)", fg.posKey)
+            end
+            fg.lastD, fg.lastK = d, k
+            keys(T, { [k] = true })
+          end
+        else
+          local t = os.clock() - fg.walkAt
+          if not fg.shot and t > ph.walk * 0.6 then fg.shot = true; T.log("SHOT fg_%s", ph.name) end
+          if t > ph.walk then
+            keys(T, {})
+            fg.phase, fg.state, fg.shot, fg.lastD = fg.phase + 1, "turn", nil, nil
+            if fg.phase > #phases then
+              fg.done = true
+              T.log("SHOT fg_end")
+              local bad = fg.maxRun >= 5
+              T.log("RESULT %sfoot_ground (own ground snap %s): %d frames walked (%d with no ground under the feet), feet above the ground max %+.2f m, below max %+.2f m, %d frames more than 0.25 m off, longest run more than 0.5 m off %d frames; height %.1f .. %.1f m",
+                    bad and "FAIL " or "", tostring(a.ownGroundSnap()), fg.n, fg.noGround, fg.maxAbove, fg.maxBelow, fg.bad, fg.maxRun,
+                    fg.minY or 0, fg.maxY or 0)
+              fg.quitAt = frame
+            end
+          end
+        end
+      end },
+    { from = 91, to = 3100, each = function(T, frame) if fg.quitAt and frame == fg.quitAt + 60 then T.quit() end end },
+    { at = 3200, done = true },
+  }
+end
+
 function F.register(scenarios, t, helpers)
   T, H = t, helpers
   scenarios.foot_teleport = footTeleport()
   scenarios.respawn_many = respawnMany()
+  scenarios.foot_ground = footGround()
 end
 
 return F

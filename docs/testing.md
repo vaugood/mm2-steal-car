@@ -96,7 +96,11 @@ screenshots it and drives 2 s ahead.
 Scenarios live in `lua/scripts/ModtownAutotest/main.lua`. Run
 `tools\make-traffic-tuning.ps1` once first: the traffic-car scenarios need it.
 Several take a parameter through `to=` in a batch run (e.g.
-`'traffic_swap to=va_bus_f'`, `'park_keys to=drivable3'`).
+`'traffic_swap to=va_bus_f'`, `'park_keys to=drivable3'`). Any run can
+also override the mod's `config.lua` for that run with
+`cfg=<key>:<value>[,<key>:<value>...]` (true / false / numbers / strings;
+logged as `config override:` when Cruise starts), e.g.
+`'onfoot cfg=ownGroundSnap:false'`, for A/B tests of a tunable.
 
 | Scenario | Checks |
 |---|---|
@@ -198,7 +202,9 @@ scenario asks `run.ps1` for real input by logging a line:
 - `SHOT <label>`: saves the game window as `modtown_shot_<label>.png` in the
   run's log folder.
 
-Both arrive up to ~0.3 s late (the log is polled every 250 ms), so leave
+Both arrive 30-100 ms late (`run.ps1` reads what was added to the log
+every 30 ms; until 2026-12-08 it re-read the whole log every 250 ms, up to
+~0.3 s late), so leave
 about a second between the last `SHOT` and the end of the scenario.
 
 Mod `log()` lines (`Display`) don't reliably reach the saved `mm2.log`
