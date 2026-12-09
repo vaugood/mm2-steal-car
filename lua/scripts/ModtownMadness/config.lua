@@ -94,6 +94,23 @@ return {
   carjackDriverDodgeSpeed = 4.0, -- m/s; you (driving or sprinting) at least this fast...
   carjackDriverDodgeTime = 1.2,  -- s ...and reaching it within this...
   carjackDriverDodgeWidth = 1.8, -- m ...this close to your line: it dives aside
+  -- hand-off to the city's own ped AI (modtown hook, ped-handoff: aiPedestrian
+  -- :PlaceOnPath, ModelId): once the staying driver walks its pavement, a
+  -- city ped of the same model (one off any path, else one far from you and
+  -- out of your sight) is put on that pavement at its feet, walking its way,
+  -- in its outfit, and the scripted driver is put away the same frame. From
+  -- then on it's an ordinary pedestrian (crossings, lights, dodging your car,
+  -- recycled by the game when you leave). No such ped (or the stock hook):
+  -- it stays the scripted walker above and tries again every
+  -- carjackHandoffRetry s.
+  carjackHandoff = true,
+  carjackHandoffDelay = 1.5,     -- s walking its pavement (after its run) before the hand-off
+  carjackHandoffRetry = 1.0,     -- s between tries when no ped could be had
+  carjackHandoffDonorDist = 70.0, -- m; a ped taken off another path is at least this far from you...
+  carjackHandoffDonorSeen = false, -- ...and out of your sight (true: in sight is fine too)
+  carjackHandoffDonorChecks = 6, -- far peds of that model looked at per try (at random; sight lines cost)
+  carjackHandoffDonorFar = 150.0, -- m; none out of sight: the farthest one at least this far, in sight or not (a speck)
+  carjackHandoffTries = 30,      -- tries at most, then it stays scripted
   -- nearby pedestrians react to a carjack (peddodge.lua's stock dives and braces)
   carjackStartle = true,
   carjackStartleRadius = 15.0, -- m from the car: walking ones dive away from it, standing ones brace...
@@ -103,11 +120,17 @@ return {
   -- (peddodge.lua) a startled ped already walking away from the car runs
   -- off instead: its own RUN sequence (its AI keeps steering it along its
   -- way), then RUN_WALK back to walking. Peds walking towards the car or
-  -- standing still dive / brace as above (Lua can't turn a stock ped).
+  -- standing still dive / brace as above (pedStartleTurn: walking towards it, turned round).
   pedStartleRun = true,
   pedStartleRunAway = 0.2,     -- its heading . (away from the car) at least this (0 = side-on)
   pedStartleRunDist = 15.0,    -- m it runs...
   pedStartleRunTime = 4.0,     -- s ...at most
+  -- (modtown hook, ped-handoff: aiPedestrian:TurnAround) a startled ped
+  -- walking towards the car turns round (reverses its walk along its
+  -- pavement; its AI turns it at its own rate) and runs off the same way
+  pedStartleTurn = true,
+  pedStartleTurnToward = 0.2,  -- its heading . (towards the car) at least this
+  pedStartleTurnInstant = false, -- true: turned on the spot in one frame (a snap) instead
 
   -- stealing police cars (main.lua "stealing police cars"): E at a stopped
   -- or crawling police car takes it like a carjack; the cop is off duty

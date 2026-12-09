@@ -1439,6 +1439,80 @@ Open / next:
   "lose the tail" jobs (start wanted, reach the garage), a getaway timer,
   police-car orders (needs the stolen-cop flow).
 
+### Jacked drivers become city peds, startled peds turn round (ped-handoff branch, 2026-12-09)
+
+C++ (in `mm2hook/modtown.patch`; DLL md5 e651eb2c4b63c127d6aa50e7834be6a6,
+built with msbuild directly, installed in the test bed and, after the
+regression, the main folder; backup
+`..\mm2hook-backup\dinput.modtown-pedhandoff-v1.dll`; the one before,
+8481747f, is `dinput.modtown-copsiren-v2.dll`, and the main folder's copy
+from before is `dinput.modtown-pre-pedhandoff-main.dll`):
+- `aiPedestrian` readers `PathId`, `Side`, `Direction`, `Distance`,
+  `Section`, `SubState`, `ListState` (0 nowhere, 1 on its path, 2 free).
+- `aiPedestrian:PlaceOnPath(path, side, pos, facing)`: unlinks the ped
+  (its path or the free list), `Reset(path, side)` (0x54B5C0), then puts it
+  at the nearest point of that sidewalk to `pos`, walking the way nearer
+  `facing`, lateral offset inside the walk band; returns false (and leaves
+  the ped alone) if anything doesn't fit. `TurnAround(instant)`: a
+  wandering ped on its path walks the other way (flips +0/+2; instant also
+  sets heading and matrix).
+- `pedAnimationInstance.ModelId` / `pedScripted.ModelId` (the shared
+  pedAnimation pointer: same number, same model).
+
+Mod (`carjack.lua`, `peddodge.lua`, config `carjackHandoff*`,
+`pedStartleTurn*`):
+- Once a jacked driver has walked the pavement `carjackHandoffDelay` s
+  (past `carjackKerbRun`), a city ped of its model (a free one, or one off
+  another path >= 70 m from you and out of sight; a speck >= 150 m in
+  sight after 3 tries) is put on the driver's sidewalk where it stands,
+  facing its way, in its outfit; the scripted ped is hidden. From then on
+  it's an ordinary ambient ped (waits at lights, crosses, is recycled by
+  the game far off). No ped to be had: the scripted walker carries on
+  (retries every 1 s, 30 tries).
+- A startled ped walking towards the car (dot <= -0.2) is turned round
+  and runs away instead of diving / bracing.
+
+Measured (`carjack_flee`, DLL e651eb2c, no focus losses; control
+`cfg=carjackHandoff:false,pedStartleTurn:false`, 3 runs per city):
+- Hand-off: sf 15 of 16 drivers (4 runs), London 15 of 16 (4 runs), at
+  6.5-10 s after the jack, placed 0.00 m from the driver (two at 0.8 m),
+  heading matching; the misses had no ped of that model out of sight (the
+  random pick and far-speck fallback came after them). Before / after
+  shots (`cjf_ho_before_<n>` / `cjf_ho_after_<n>`): same ped, same
+  outfit, same spot.
+- Presence: every driver still about at 30 s in both arms (handed peds
+  counted while on their path). Distance from the car at 30 s: sf 55 m
+  (control 30 m: the scripted walker turns back at dead ends), London 50 m
+  (control 52 m). `to=long` (75 s): all 4 handed peds still walking at
+  60 s+.
+- Crossings: 7 of 34 handed peds seen at / on a crossing (walk sub-state
+  1-3) within 30-75 s; London `to=long` ped #40 crossed (state 3, 5 s).
+- Startled peds: sf 30 of 38 ran (control 8 of 19), 27 of 38 got 5 m+
+  further from the car by 6 s (control 7 of 19), 15 turned round; London
+  34 of 52 ran (control 19 of 50), 34 of 52 got 5 m+ further (control 17
+  of 50), 12 turned round.
+
+Regression on DLL e651eb2c after merging master (release-package), no
+focus losses, all PASS with their RESULT lines read: smoke, onfoot,
+onfoot_keys, onfoot_traffic, onfoot_hit, onfoot_jump (standing 0.80 m,
+running 0.76 m), ped_variety, wanted_busted, wanted_escape, wanted_many
+London, carjack_flee sf (4 of 4 handed, 48 m at 30 s) and London (4 of 4,
+52 m), carjack_light sf and London (London: driver handed, "phase now
+ambient"), ped_dodge (5 of 6), siren_yield, cop_yield, red_hold, car_size
+sf and London (0 stale).
+
+Open:
+- The close-up camera meant for the hand-off shots doesn't take (they're
+  the usual high mid shot, still comparable).
+- One sf run of 4 FAILed `flee summary` (2 of 4 on the pavement by 5 s),
+  which is before any hand-off; the controls passed 3 of 3; spot noise
+  in the scripted flee, not chased.
+- Oncoming-lane yield to sirens (task 3) not done: `scanAhead` only takes
+  cars going the siren's way; oncoming cars would need their own pull
+  target (kerb on the other side) and a separate strip test.
+- The test bed's `MM2Hook.pdb` was replaced by this build's pdb without a
+  backup (it only matches this DLL anyway).
+
 After the first release, keep iterating on any area above, or add new ones
 (combat-free interactions, more actions, mission ideas, multiplayer
 considerations).

@@ -26,12 +26,16 @@
 -- door for a gap. Then it runs along the pavement away from you, on to the
 -- next pavement at a junction, walks once it has run carjackKerbRun, and is
 -- put away once it's carjackDriverHideDist from you and out of your sight.
--- Lua can't hand a scripted ped to the stock pedestrian AI (the C++ it
--- would take: docs/lua-api-notes.md), so "back to normal life" is staying
--- about as a scripted pedestrian (carjackDriverStay, "stays about"): it
--- walks the pavements on (turning back at a dead end), dives out of your
--- way when you drive or sprint at it, and is put away only out of your
--- sight (carjackDriverStayHide) or far off (carjackDriverStayFar).
+-- Then it goes back to normal life (carjackDriverStay, "stays about"):
+-- with the modtown hook (ped-handoff) it is handed to the city's own ped AI
+-- (carjackHandoff): a city ped of the same model is put on its pavement at
+-- its feet, walking its way, in its outfit (aiPedestrian:PlaceOnPath), and
+-- the scripted one is put away the same frame; from then on the game owns
+-- it. Until that works (no such ped yet, or the stock hook) it stays about
+-- as a scripted pedestrian: it walks the pavements on (turning back at a
+-- dead end), dives out of your way when you drive or sprint at it, and is
+-- put away only out of your sight (carjackDriverStayHide) or far off
+-- (carjackDriverStayFar).
 -- With carjackFleeKerb off it runs straight away from the car and you,
 -- turning only at walls (the old way; no pavement data needed).
 --
@@ -48,6 +52,7 @@ local peddodge = require("scripts/ModtownMadness/peddodge")
 local cfg, log = nil, function() end
 local pool = {}       -- { p = pedScriptedPed, name = ..., busy = bool }
 local drivers = {}    -- active drivers, oldest first
+local handed = {}     -- drivers handed to the city's ped AI (phase "ambient"), followed until the game recycles them
 local keepAlive = {}  -- peds are never released (their level instance stays)
 local stats = { spawned = 0, falls = 0, hidden = 0, recycled = 0, blocked = 0,
                 kerb = 0, noKerb = 0, around = 0, crossCentre = 0, crossWaits = 0, crossWaitTime = 0,
@@ -55,7 +60,14 @@ local stats = { spawned = 0, falls = 0, hidden = 0, recycled = 0, blocked = 0,
                 -- staying about (carjackDriverStay): dives out of your way, turns
                 -- back at a dead end, put away far off in sight, recycled while
                 -- in sight (a pop: the pool ran out)
-                dodges = 0, turnBacks = 0, farHidden = 0, recycledSeen = 0 }
+                dodges = 0, turnBacks = 0, farHidden = 0, recycledSeen = 0,
+                -- hand-off to the city's ped AI (carjackHandoff): done, tries
+                -- with no ped of that model to be had, refused by the hook,
+                -- donors off the free list / off another path, metres between
+                -- the driver and where the ped was put (sum, max), handed peds
+                -- later recycled by the game
+                handoffs = 0, handoffNoDonor = 0, handoffRefused = 0, handoffFree = 0, handoffFar = 0,
+                handoffErr = 0, handoffMaxErr = 0, handoffGone = 0 }
 -- the player's motion (C.update): flat velocity, smoothed, for the dodges
 local motion = { pos = nil, vx = 0, vz = 0 }
 local hiddenSpot = Vector3(9000, -200, 9000)
@@ -614,6 +626,125 @@ local function resumeLine(d)
   startMoving(d, "tokerb")
 end
 
+-------------------------------------------------------------------------------
+-- hand-off to the city's ped AI (carjackHandoff, modtown hook ped-handoff)
+-------------------------------------------------------------------------------
+local handoffOk = nil -- nil: not checked this level
+
+local function handoffSupported(p)
+  if handoffOk == nil then
+    local ped = AIMAP.NumPedestrians > 0 and AIMAP:Pedestrian(0)
+    handoffOk = ped and prop(ped, "ListState") ~= nil and prop(ped, "PlaceOnPath") ~= nil
+                and prop(p, "ModelId") ~= nil and prop(ped.Instance.AnimationInstance, "ModelId") ~= nil or false
+    log("carjack: hand-off to the city's peds %s", handoffOk and "available" or "not available (hook)")
+  end
+  return handoffOk
+end
+
+-- a city ped to become driver `d`: same model; one off every path (the
+-- free list: not drawn) first, else the farthest one walking a path at
+-- least carjackHandoffDonorDist from you and (unless carjackHandoffDonorSeen)
+-- out of your sight. Returns { i, ped, free } or nil, why.
+local function findDonor(d, playerPos)
+  local want = prop(d.entry.p, "ModelId")
+  if not want or want == 0 then return nil, "no model" end
+  local busy = {}
+  for _, h in ipairs(handed) do busy[h.ambient.i] = true end
+  local far, same = {}, 0
+  for i = 0, AIMAP.NumPedestrians - 1 do
+    local ped = AIMAP:Pedestrian(i)
+    if ped and not busy[i] and ped.Instance.AnimationInstance.ModelId == want then
+      same = same + 1
+      local ls = ped.ListState
+      if ls == 2 then return { i = i, ped = ped, free = true } end
+      if ls == 1 and ped.State == 0 and not peddodge.isActive(i) then
+        local dd = playerPos and flat(ped.Position, playerPos) or 1e9
+        if dd >= cfg.carjackHandoffDonorDist then far[#far + 1] = { i = i, ped = ped, d = dd } end
+      end
+    end
+  end
+  -- (a few at random each try: the farthest ones can all stand in one long
+  -- open view, sf: 17 tries in a row found the 4 farthest in sight)
+  for n = #far, 2, -1 do
+    local k = math.random(1, n)
+    far[n], far[k] = far[k], far[n]
+  end
+  for n = 1, math.min(cfg.carjackHandoffDonorChecks or 6, #far) do
+    local c = far[n]
+    if cfg.carjackHandoffDonorSeen or not playerPos or not seen(playerPos, c.ped.Position) then return c end
+  end
+  -- (none out of sight after 3 tries: one so far off it's a speck, if there is one)
+  local best = nil
+  for _, c in ipairs(far) do
+    if (d.hoTries or 0) >= 3 and c.d >= (cfg.carjackHandoffDonorFar or 1e9) and (best == nil or c.d > best.d) then best = c end
+  end
+  if best then best.seenFar = true; return best end
+  return nil, string.format("%d of that model, %d far enough, none of %d looked at out of sight", same, #far,
+                            math.min(cfg.carjackHandoffDonorChecks or 6, #far))
+end
+
+local function handoff(d, playerPos)
+  local donor, why = findDonor(d, playerPos)
+  if not donor then
+    stats.handoffNoDonor = stats.handoffNoDonor + 1
+    d.handoffWhy = why
+    return false
+  end
+  local ped, line = donor.ped, d.line
+  local target = line.pts[d.idx]
+  local facing = flatUnit(target - d.pos)
+  local was = ped.Position
+  local ok, placed = pcall(function() return ped:PlaceOnPath(AIMAP:Path(line.path), line.side, d.pos, facing) end)
+  if not ok or not placed then
+    stats.handoffRefused = stats.handoffRefused + 1
+    d.handoffWhy = ok and "refused" or tostring(placed)
+    log("carjack: hand-off to ped #%d refused (%s)", donor.i, d.handoffWhy)
+    return false
+  end
+  if d.variant then pcall(function() ped.Instance.AnimationInstance.Variant = d.variant end) end
+  local at = ped.Position
+  local err = flat(at, d.pos)
+  local h = ped.Heading
+  local dot = math.sin(h) * facing.x + math.cos(h) * facing.z
+  -- the scripted one goes the same frame
+  local p = d.entry.p
+  p:Stop()
+  p:SetPosition(hiddenSpot)
+  d.entry.busy = false
+  stats.handoffs = stats.handoffs + 1
+  if donor.free then stats.handoffFree = stats.handoffFree + 1 else stats.handoffFar = stats.handoffFar + 1 end
+  stats.handoffErr = stats.handoffErr + err
+  stats.handoffMaxErr = math.max(stats.handoffMaxErr, err)
+  if donor.seenFar then stats.handoffFarSeen = (stats.handoffFarSeen or 0) + 1 end
+  d.ambient = { i = donor.i, at = d.life, err = err, from = was, free = donor.free, last = at, dot = dot, seenFar = donor.seenFar,
+                fromYou = playerPos and flat(was, playerPos) or -1 }
+  d.phase, d.pos = "ambient", at
+  log("carjack: driver '%s' (outfit %s) handed to city ped #%d (%s, was %.0f m from you) on path %d side %d at %.1f, %.1f: %.2f m off, heading . its way %.2f",
+      d.model, tostring(d.variant), donor.i, donor.free and "free" or (donor.seenFar and "off another path, in sight but far" or "off another path"), d.ambient.fromYou,
+      line.path, line.side, at.x, at.z, err, dot)
+  return true
+end
+
+-- a handed driver, each frame: where its city ped is; false once the game
+-- has taken that ped elsewhere (off its path: you left the area; or a jump)
+local function followHanded(d, dt)
+  local a = d.ambient
+  local ped = AIMAP:Pedestrian(a.i)
+  d.life = d.life + dt
+  if not ped then d.hiddenWhy = "no ped" return false end
+  local pos = ped.Position
+  local ls = ped.ListState
+  if ls ~= 1 or flat(pos, a.last) > cfg.pedDodgeRecycleJump then
+    d.hiddenWhy = ls ~= 1 and "freed by the game (left the area)" or "moved elsewhere by the game"
+    stats.handoffGone = stats.handoffGone + 1
+    log("carjack: handed ped #%d %s, %.0f s after the hand-off", a.i, d.hiddenWhy, d.life - a.at)
+    a.gone = d.life
+    return false
+  end
+  a.last, d.pos = pos, pos
+  return true
+end
+
 local function kerbPhase(d, dt)
   local p = d.entry.p
   -- (it always runs over the road: to the pavement, and across a junction)
@@ -704,6 +835,16 @@ local function kerbPhase(d, dt)
         log("carjack: driver dives out of your way (%.1f m/s)", math.sqrt(motion.vx ^ 2 + motion.vz ^ 2))
         startFall(d)
         return
+      end
+    end
+    -- walking its pavement after its run: hand it to the city's ped AI
+    if cfg.carjackHandoff and d.ran >= cfg.carjackKerbRun and d.line and handoffSupported(p) then
+      d.alongT = (d.alongT or 0) + dt
+      if d.alongT >= cfg.carjackHandoffDelay and d.life >= (d.hoNext or 0)
+         and (d.hoTries or 0) < cfg.carjackHandoffTries and (C.handoffGate == nil or C.handoffGate(d)) then
+        d.hoTries = (d.hoTries or 0) + 1
+        if handoff(d, motion.pos) then return end
+        d.hoNext = d.life + cfg.carjackHandoffRetry
       end
     end
   end
@@ -834,6 +975,7 @@ local function updateDriver(d, dt, playerPos)
   else -- stand
     p:Update()
   end
+  if d.phase == "ambient" then return false end -- (handed to the city's ped AI: C.update follows it)
   d.pos = p:GetMatrix():GetRow(3)
   -- far from you (or old): put away
   local stay = staying(d)
@@ -874,7 +1016,8 @@ end
 
 -- new level: the old peds went with it (kept alive, unused)
 function C.reset()
-  pool, drivers = {}, {}
+  pool, drivers, handed = {}, {}, {}
+  handoffOk = nil
   lines, grid = nil, nil
   motion = { pos = nil, vx = 0, vz = 0 }
 end
@@ -891,6 +1034,14 @@ function C.update(dt, playerPos)
     motion.vx, motion.vz = 0, 0
   end
   motion.pos = playerPos
+  if #handed > 0 then
+    local still = {}
+    for _, d in ipairs(handed) do
+      local ok, alive = pcall(followHanded, d, dt)
+      if ok and alive then still[#still + 1] = d end
+    end
+    handed = still
+  end
   if #drivers == 0 then return end
   local keep = {}
   for _, d in ipairs(drivers) do
@@ -900,6 +1051,8 @@ function C.update(dt, playerPos)
       pcall(hide, d)
     elseif alive then
       keep[#keep + 1] = d
+    elseif d.phase == "ambient" then
+      handed[#handed + 1] = d
     end
   end
   drivers = keep
@@ -909,6 +1062,10 @@ end
 -- kerb (still on the kerb flee), route { pts, len, around, cross }, onKerbAt (s),
 -- crossWait (s), hops, straightWhy, hiddenWhy }
 function C.drivers() return drivers end
+-- tests: drivers handed to the city's ped AI, still followed ({ ambient =
+-- { i = ped index, at, err, from, free, gone } } plus the driver fields)
+function C.handed() return handed end
+-- tests: C.handoffGate = function(d) -> false to put a hand-off off a frame
 -- tests: the pavement route a driver would take from `door` (no side effects)
 function C.kerbRoute(m, half, front, back, side, door) return kerbRoute(m, half, front, back, side, door) end
 -- tests: traffic on a leg a..b (closest predicted gap, or nil)

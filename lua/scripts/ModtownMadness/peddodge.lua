@@ -399,15 +399,26 @@ function P.updateStartles()
           -- walking away from it already: it runs off (its RUN, along its own way)
           local anim = ped.Instance.AnimationInstance
           local h = ped.Heading
-          if cfg.pedStartleRun and anim.State == anim:LookupSequence("WALK")
-             and math.sin(h) * rx + math.cos(h) * rz >= cfg.pedStartleRunAway
+          local away = math.sin(h) * rx + math.cos(h) * rz
+          local walking = anim.State == anim:LookupSequence("WALK")
+          -- walking towards it: turned round first (modtown hook TurnAround:
+          -- reverses its walk; its AI brings it round), then it runs off too
+          local turned = false
+          if cfg.pedStartleRun and cfg.pedStartleTurn and walking and -away >= cfg.pedStartleTurnToward
+             and hasMember(ped, "TurnAround") then
+            local ok, r = pcall(function() return ped:TurnAround(cfg.pedStartleTurnInstant and true or false) end)
+            turned = ok and r == true
+            if not turned then stats.turnRefused = (stats.turnRefused or 0) + 1 end
+          end
+          if cfg.pedStartleRun and walking and (away >= cfg.pedStartleRunAway or turned)
              and start(anim, "RUN") then
-            active[s.i] = { phase = "run", t0 = now, pos = pp, from = pp, dist = cfg.pedStartleRunDist }
+            active[s.i] = { phase = "run", t0 = now, pos = pp, from = pp, dist = cfg.pedStartleRunDist, turned = turned }
             cooldown[s.i] = now + cfg.pedDodgeCooldown
             stats.startleRuns = stats.startleRuns + 1
+            if turned then stats.startleTurns = (stats.startleTurns or 0) + 1 end
             stats.lastDive = { index = s.i, phase = "run", from = pp, at = now }
             if cfg.pedDodgeShout and ped.Audio then ped.Audio:PlayAvoidanceReaction(1.0) end
-            note("ped #%d runs off (%.1f m from the car)", s.i, len)
+            note("ped #%d %s (%.1f m from the car)", s.i, turned and "turns round and runs off" or "runs off", len)
           else
             react(s.i, ped, 1.0, -rz, rx, now, s.mode == "brace" and "only" or "first-if-standing")
           end
