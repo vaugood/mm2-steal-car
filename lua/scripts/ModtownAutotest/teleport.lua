@@ -250,8 +250,10 @@ local function steepestLane(maxSlope)
               if a.y < b.y then hi, lo = b, a end
               local down = v(lo.x - hi.x, 0, lo.z - hi.z) * (1 / len)
               local w = (path:GetSidewalkVertex(sg, 0, side) + path:GetSidewalkVertex(sg + 1, 0, side)) * 0.5
-              local d = flat(mid, w)
-              local kerb = d > 0.1 and v((w.x - mid.x) / d, 0, (w.z - mid.z) / d) or v(down.z, 0, -down.x)
+              -- (square to the road, on the sidewalk's side: the sidewalk's
+              -- vertices aren't the lane's, so not straight at w)
+              local kerb = v(down.z, 0, -down.x)
+              if (w.x - mid.x) * kerb.x + (w.z - mid.z) * kerb.z < 0 then kerb = kerb * -1 end
               -- start uphill on the segment so the walk downhill stays on it
               best = { pos = mid + down * (-len * 0.3), down = down, kerb = kerb, slope = slope, path = i, seg = sg, side = side }
             end
@@ -273,12 +275,19 @@ local function footGround()
     return d
   end
   local function keys(T, want)
-    for _, k in ipairs({ "UP", "LEFT", "RIGHT" }) do
+    for _, k in ipairs({ "UP", "LEFT", "RIGHT", "SPACE" }) do
       local on = want[k] or false
       if (fg.keys[k] or false) ~= on then fg.keys[k] = on; T.log("KEYS %s %s", on and "down" or "up", k) end
     end
   end
   local phases = {
+    -- (the car rolls down the hill before the ped is out, and holding it
+    -- there didn't work: walk back up to the spot first, uphill)
+    { name = "climb", dir = function()
+        local d = fg.hill.pos - api().getPosition()
+        local l = math.sqrt(d.x * d.x + d.z * d.z)
+        return l > 0.1 and v(d.x / l, 0, d.z / l) or fg.hill.down * -1
+      end, walk = 25.0, near = true, run = true },
     { name = "slope", dir = function() return fg.hill.down end, walk = 3.0 },
     { name = "kerb", dir = function() return fg.hill.kerb end, walk = 3.0 },
     { name = "pavement", dir = function() return fg.hill.down * -1 end, walk = 3.0 },
@@ -315,7 +324,8 @@ local function footGround()
         local back = h.down * -1
         local side = v(back.z, 0, -back.x)
         local ics = Player.Car:GetICS()
-        ics:SetMatrix(Matrix34(side.x, side.y, side.z, 0, 1, 0, back.x, back.y, back.z, h.pos.x, y + 0.6, h.pos.z))
+        fg.carM = Matrix34(side.x, side.y, side.z, 0, 1, 0, back.x, back.y, back.z, h.pos.x, y + 0.6, h.pos.z)
+        ics:SetMatrix(fg.carM)
         ics.Velocity = v(0, 0, 0)
         ics.AngVelocity = v(0, 0, 0)
       end },
@@ -341,7 +351,7 @@ local function footGround()
           local d = angDiff(heading(ph.dir()), a.getHeading())
           if math.abs(d) < 0.12 or (fg.turnAt and frame - fg.turnAt > 240) then
             fg.state, fg.walkAt, fg.turnAt = "walk", os.clock(), nil
-            keys(T, { UP = true })
+            keys(T, { UP = true, SPACE = ph.run })
           else
             fg.turnAt = fg.turnAt or frame
             -- (which key turns which way: learnt from the first turn)
@@ -358,7 +368,13 @@ local function footGround()
         else
           local t = os.clock() - fg.walkAt
           if not fg.shot and t > ph.walk * 0.6 then fg.shot = true; T.log("SHOT fg_%s", ph.name) end
-          if t > ph.walk then
+          local p = a.getPosition()
+          local arrived = ph.near and math.sqrt((p.x - fg.hill.pos.x) ^ 2 + (p.z - fg.hill.pos.z) ^ 2) < 3
+          if arrived then T.log("SHOT fg_%s", ph.name); T.log("at the spot after %.1f s: %s", t, T.vecStr(p)) end
+          if ph.near and not arrived and t < ph.walk and math.abs(angDiff(heading(ph.dir()), a.getHeading())) > 0.35 then
+            fg.state = "turn"; keys(T, {}); return  -- (off line: aim again)
+          end
+          if t > ph.walk or arrived then
             keys(T, {})
             fg.phase, fg.state, fg.shot, fg.lastD = fg.phase + 1, "turn", nil, nil
             if fg.phase > #phases then
