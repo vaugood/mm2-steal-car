@@ -1377,6 +1377,68 @@ Open:
   mod scripts with master's tests give 0.80); the take-off lands just
   past a kerb edge, so it's key timing in the test, not the jump.
 
+### Car-theft orders (car-jobs branch, 2026-12-09)
+
+The first job loop, combat-free, stock assets only, Lua only (`jobs.lua`;
+main.lua got one `require` plus calls in its existing hooks; tunables
+`carJob*` in config.lua; `carJobs = false` turns it all off).
+
+- A garage per city (sf: the waterfront boulevard, kerb (-167.3, -624.2);
+  London: the Mall by the park, (-13.3, 13.4); picked with `job_spots`:
+  60 m clear lane before it, no cop nearby) posts an order a few seconds
+  after the level starts: a random labelled model that is in the city's
+  traffic right now, not the last one ("New order: a taxi ($1200)", HUD
+  line 1). Pay by model in `carJobPay` (700-2500).
+- HUD line 2 (refreshed every 0.5 s while not wanted; the wanted stars
+  use that line) reads "Taxi: garage 420 m ahead left" (8 directions from
+  the camera), "Taxi: you're at the garage", or "Cash $X (N delivered)"
+  between orders. The HUD map (when the player turns it on) shows the
+  garage as a yellow triangle (`onRenderHudmap` + `Map:DrawIcon`).
+  Tried and dropped: `RegisterOpponents` (froze the game once the map was
+  shown), `mmArrow:SetInterest` (draws nothing in Cruise), an ImGui
+  overlay (never rendered in Cruise): lua-api-notes "Car jobs".
+- Delivery: steal the ordered model (the existing carjack / get-in), drive
+  it within 6 m of the garage and stop (under 0.6 m/s for 1 s). Paid base
+  minus base x damage fraction (`carJobDamageCut`), the player gets out
+  (normal exit), the next order comes 4 s later. Wanted: refused, "Lose
+  the cops first" (every 4 s while you wait there). Wrong model: "Wrong
+  car: they want a ..."; a car already delivered: "Already delivered".
+  The delivered car stays parked (it becomes the parked stand-in when the
+  next car is taken) and is removed once you're 40 m away.
+- Cash / delivered / refused persist for the session across Lua reloads
+  (`serialize` / `deserialize`, untested across a level change).
+
+Tests (`car_job`, real E / UP / DOWN; hook DLL md5 e651eb2c throughout,
+no focus losses): sf 6 runs, 5 PASS; London 5 runs, all PASS. Each run:
+order posted 2.1-2.5 s in, carjack with E, 30 % damage paid exactly
+base - 30 % ($700 for $1000), refused while wanted (0.1-0.7 s after the
+stop), delivered 0.3-1.8 s after the stop with the player on foot 2-6 m
+from the garage, next order 3.9-4.4 s later, round 2 paid in full, the
+first car put away (86-585 m off), map icon drawn (74-150 draws). The
+one sf FAIL (14:35) was the test's drive controller hunting UP / DOWN at
+the line until a cop busted it; fixed (no throttle within 5 m, a bust
+ends the run with a clear FAIL), then 4 clean sf runs. Controls
+`car_job to=off` sf and London: no order, no HUD line, a stolen car
+stopped in the zone stays yours, nothing paid. In sf the ordered model
+sometimes has no car with a clear door near you within 15 s; the test
+then re-orders (`J.postOrder`), logged (3 of 12 sf orders).
+
+Found on the way: long vertical `PHYS:Collide` probes (y 200 to -100) for
+~60 candidate kerbs crashed sf three times; the garage height now comes
+from the AI map (lua-api-notes).
+
+Open / next:
+- One garage per city; more (`carJobGarages` takes a list, the order
+  picks one at random) want spots checked with `job_spots` first.
+- No time limit, no reward beyond the session total; no save between
+  game sessions.
+- The direction is relative to the camera, not the car (fine on foot and
+  with the chase camera).
+- Ideas for next job types: taxi fares (pick up a ped, drop them off),
+  deliveries with the delivery truck (fragile: damage-limited),
+  "lose the tail" jobs (start wanted, reach the garage), a getaway timer,
+  police-car orders (needs the stolen-cop flow).
+
 After the first release, keep iterating on any area above, or add new ones
 (combat-free interactions, more actions, mission ideas, multiplayer
 considerations).
