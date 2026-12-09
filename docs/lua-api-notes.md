@@ -417,7 +417,10 @@ Limits found in the C++ source:
   `Player.HUD:SetMessage2(text)` sets the second line with no timer of its
   own: alone it stays up indefinitely; after any `SetMessage` it's gone.
   The mod keeps the wanted stars there (`WANTED **---`, re-set after each
-  message and every 0.5 s). It draws centred below the first line, in the
+  message and every 0.5 s). Checked at the moment the stars change
+  (low-star-balance: `stars_climb` 0->1->2->3, `stars_run` 1->2 in sf and
+  London, shots taken 0-0.5 s after the change): the HUD showed the new
+  level every time; no lag found. It draws centred below the first line, in the
   same yellow font (screenshots `stars_*`, `cops_*`); plain ASCII only
   (the text is ANSI, `*` and `-` render fine).
 - **Police:** `AIMAP.NumPolice` (19 in San Francisco Cruise) and
@@ -509,6 +512,22 @@ Limits found in the C++ source:
   lanes on one side (one-way); 379 of 428 sf paths have sidewalks.
   `AIMAP.NumIntersections` / `AIMAP:Intersection(i).Center` give the
   junctions (sf: x -2147..158, z -2380..1482).
+- **Medians** (low-star-balance): a path's centre line (`GetCenterVertex`)
+  is the middle of the whole road, so on a road with a median it runs down
+  the median. sf's waterfront road (paths 258/259/304, half width
+  17.5-22.5 m) has a grass median with palm trees every ~20 m on its centre
+  line (screenshot `logs61209-104358-stars_run\modtown_shot_close_start.png`);
+  its inner lanes (`GetLaneVertex(s, 0, side)`) are 5 m off the centre.
+  Inner lanes 3.2 m+ off the centre and at most 0.35 of the half width
+  pick out 37 of sf's 428 paths. London's wide roads put the inner lanes
+  6-10 m off the centre (half width 12-16 m, 185 of 610 paths) with no
+  median: driving those lanes ran the stars_run autopilot into kerbside
+  walls. Undivided roads: inner lanes ~2 m off the centre.
+- `PHYS:Collide` didn't report sf's median palm trees: rays at 0.7 m above
+  the centre line, 15 m pieces along the route, never reported one ahead
+  on the centre line while the car drove into them at 22 m/s
+  (`logs61209-100022-stars_run`, one run; elsewhere the rays hit
+  building walls). Props (trees, posts) seem invisible to rays.
 - **Traffic lanes** (`traffic_yield`): a traffic car drives on its path's
   lane vertex line (0.0-0.5 m off it); `amb.CurrentRoadId` is the
   `AIMAP:Path` index and `amb.CurrentLane` the lane index on its side

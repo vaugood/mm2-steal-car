@@ -64,6 +64,13 @@ local function fdot(a, b) return a.x * b.x + a.z * b.z end
 -- its centre line (GetCenterVertex) goes from one stop line to the other.
 -- Width is the whole road. Paths are driven both ways.
 local G
+local MEDIAN_MIN = 3.2 -- m from the centre line to both inner lanes: a road with a median...
+-- ...and no more than this share of the road's half width: London's AI map
+-- puts the inner lanes 6-10 m off the centre of its wide roads (half width
+-- 12-16 m, share 0.43-0.63) with no median there, and driving those lanes
+-- hit the kerbside walls at 6-12 m off the centre (3-star wall hits 0-2 ->
+-- 3-8 a run); sf's real medians (paths 258/259/304) are 5 m on 17.5-22.5 m
+local MEDIAN_SHARE = 0.35
 local function buildGraph(T)
   G = { nodes = {}, edges = {}, n = 0 }
   for i = 0, AIMAP.NumIntersections - 1 do
@@ -103,8 +110,26 @@ local function buildGraph(T)
         bend = math.max(bend, math.acos(math.max(-1, math.min(1, fdot(u1, u2)))))
       end
       local okF, fl = pcall(function() return path.Flags end)
+      -- a median: the inner lanes of both sides well off the centre line
+      -- (lanes run from the centre out; an undivided road's inner lane
+      -- centres are ~2 m off it). Its centre line is no place to drive:
+      -- sf's path 259 has posts or trees down it every ~20 m
+      local med = 0
+      pcall(function()
+        local mid = math.floor(n / 2)
+        local c = path:GetCenterVertex(mid)
+        local d = {}
+        for side = 0, 1 do
+          if path:GetLaneCount(side) > 0 then
+            local lv = path:GetLaneVertex(mid, 0, side)
+            d[#d + 1] = math.sqrt((lv.x - c.x) ^ 2 + (lv.z - c.z) ^ 2)
+          end
+        end
+        local inner = #d == 2 and math.min(d[1], d[2]) or 0
+        if inner > MEDIAN_MIN and inner <= MEDIAN_SHARE * (path.Width or 8) / 2 then med = inner end
+      end)
       local e = { id = i, a = A, b = B, pts = pts, len = len, hw = math.max(3, (path.Width or 8) / 2), bend = bend,
-                  fl = okF and fl or 0 }
+                  fl = okF and fl or 0, med = med }
       G.edges[#G.edges + 1] = e
       A.out[#A.out + 1] = { e = e, dir = 1, to = B }
       B.out[#B.out + 1] = { e = e, dir = -1, to = A }
@@ -112,18 +137,19 @@ local function buildGraph(T)
       skipped = skipped + 1
     end
   end
-  local winding = 0
+  local winding, medians = 0, 0
   local flags = {}
   for _, e in ipairs(G.edges) do
     if e.bend > 1.2 then winding = winding + 1 end
+    if e.med > 0 then medians = medians + 1 end
     flags[e.fl] = (flags[e.fl] or 0) + 1
   end
   local fs = {}
   for f, c in pairs(flags) do fs[#fs + 1] = string.format("%d:%d", f, c) end
   table.sort(fs)
   T.log("autopilot: path flags (value:count) %s", table.concat(fs, " "))
-  T.log("autopilot: road graph %d intersections, %d paths (%d without two intersections, %d listed B to A, %d with a bend over 70 deg)",
-        G.n, #G.edges, skipped, flipped, winding)
+  T.log("autopilot: road graph %d intersections, %d paths (%d without two intersections, %d listed B to A, %d with a bend over 70 deg, %d with a median)",
+        G.n, #G.edges, skipped, flipped, winding, medians)
 end
 
 -- a leg's points in driving order
@@ -298,19 +324,22 @@ local function inFlight(name)
 end
 
 -- the route polyline
-local function polyReset(here, hw)
-  ap.poly, ap.cum, ap.hws, ap.i, ap.s = { here }, { 0 }, { hw }, 1, 0
+local function polyReset(here, hw, med)
+  ap.poly, ap.cum, ap.hws, ap.meds, ap.i, ap.s = { here }, { 0 }, { hw }, { med or 0 }, 1, 0
 end
-local function polyAdd(p, hw)
+local function polyAdd(p, hw, med)
   local n = #ap.poly
   local d = flat(p, ap.poly[n])
   if d < 0.5 then return end
   ap.poly[n + 1] = p
   ap.cum[n + 1] = ap.cum[n] + d
   ap.hws[n + 1] = hw
+  ap.meds[n + 1] = med or 0
 end
 -- half width of the road the car is on
 local function hwHere() return ap.hws[math.min(#ap.hws, ap.i + 1)] or 6 end
+-- the median's half width where the car is (0: none)
+local function medHere() return ap.meds[math.min(#ap.meds, ap.i + 1)] or 0 end
 
 local function polyEnd() return ap.cum[#ap.cum] end
 
@@ -389,6 +418,10 @@ local function optScore(opt, inDir, prevEdge, cops, chased)
   -- London's path 592 (345 m, half width 3) runs round Trafalgar Square's
   -- paved plaza, where _turn left the road and wedged against its wall
   if opt.e.hw <= 3 and opt.e.len > 100 then s = s - 3 end
+  -- and a short one is a tight link between two 90-degree turns: London's
+  -- paths 250 (4 m) and 252 (32 m) near (766, 338), in a sunken road with
+  -- walls, where _turn wedged (low-star-balance)
+  if opt.e.hw <= 3 and opt.e.len <= 100 then s = s - 1.5 end
   s = s - 0.8 * (ap.visits[opt.e.id] or 0)
   -- where it got stuck or hit a wall hard before: not that way again
   for _, b in ipairs(ap.badSpots) do
@@ -445,11 +478,11 @@ local function extendRoute(cops, chased)
     local e1, e2 = ap.poly[#ap.poly], lp[1]
     local u, len = unit(e2 - e1)
     local off = math.abs((c.x - e1.x) * u.z - (c.z - e1.z) * u.x)
-    if off > 3 then polyAdd(v(c.x, (e1.y + e2.y) / 2, c.z), best.e.hw); ap.viaCentre = ap.viaCentre + 1 end
+    if off > 3 then polyAdd(v(c.x, (e1.y + e2.y) / 2, c.z), best.e.hw, 0); ap.viaCentre = ap.viaCentre + 1 end
   end
-  for _, p in ipairs(lp) do polyAdd(p, best.e.hw) end
-  T.log("LEG path %d (%.0f m, half width %.1f, flags %d, sharpest bend %.0f deg) from node %d %s to node %d %s, turn %.0f deg, ends %.0f m apart, score %.2f of %d ways",
-        best.e.id, best.e.len, best.e.hw, best.e.fl, math.deg(best.e.bend), node.id, T.vecStr(node.c), best.to.id, T.vecStr(best.to.c), math.deg(bestTurn), gap,
+  for _, p in ipairs(lp) do polyAdd(p, best.e.hw, best.e.med) end
+  T.log("LEG path %d (%.0f m, half width %.1f, median %.1f, flags %d, sharpest bend %.0f deg) from node %d %s to node %d %s, turn %.0f deg, ends %.0f m apart, score %.2f of %d ways",
+        best.e.id, best.e.len, best.e.hw, best.e.med, best.e.fl, math.deg(best.e.bend), node.id, T.vecStr(node.c), best.to.id, T.vecStr(best.to.c), math.deg(bestTurn), gap,
         bestScore, #node.out)
   return true
 end
@@ -463,7 +496,7 @@ local function newRoute(T, why, back)
   local at = localize(here, fwd)
   if not at then T.log("autopilot: no road near %s (%s)", T.vecStr(here), why); return false end
   ap.startDir = fwd
-  polyReset(here, at.e.hw)
+  polyReset(here, at.e.hw, at.e.med)
   local leg = { e = at.e, dir = at.dir, to = at.dir == 1 and at.e.b or at.e.a }
   ap.legs = { leg }
   ap.visits[at.e.id] = (ap.visits[at.e.id] or 0) + 1
@@ -473,8 +506,8 @@ local function newRoute(T, why, back)
   local function ahead(p) return fdot(p - here, fwd) > 3 end
   -- (none ahead: the car is past the leg's end, in its intersection; the
   -- next leg is picked from there, along the way the car faces)
-  if at.dir == 1 then for k = at.k + 1, #pts do if ahead(pts[k]) then polyAdd(pts[k], at.e.hw) end end
-  else for k = at.k, 1, -1 do if ahead(pts[k]) then polyAdd(pts[k], at.e.hw) end end end
+  if at.dir == 1 then for k = at.k + 1, #pts do if ahead(pts[k]) then polyAdd(pts[k], at.e.hw, at.e.med) end end
+  else for k = at.k, 1, -1 do if ahead(pts[k]) then polyAdd(pts[k], at.e.hw, at.e.med) end end end
   local cops = chasers()
   for _ = 1, 4 do
     if polyEnd() > 160 then break end
@@ -511,8 +544,71 @@ local function speedPlan(speed, vmax)
   return lim, at
 end
 
--- sideways offset from the route to get round traffic and cops ahead;
--- returns the offset and the distance to anything that can't be passed
+-- sideways offsets from the route the autopilot may drive at (m, + right)
+local OFFSETS = { 0, -1.8, 1.8, -3.6, 3.6, -5.4, 5.4, -7.2, 7.2 }
+
+-- Fixed objects on the route (low-star-balance): rays along the route,
+-- one per offset, at bonnet height, in short pieces (long probes can
+-- overflow the city collision, lua-api-notes). sf's path 259 runs its
+-- centre line along a median with posts/trees ~20 m apart (the car hit
+-- (-110.6, -175.5), (-106, -155.6), (-101.3, -135.9)... at 22 m/s and
+-- wedged there in most 3-5 star close runs); rays don't hit cars, so
+-- traffic and cops are still handled by positions. Hits with an upward
+-- normal are the road itself (a crest) and don't count. Returns
+-- { [offset] = metres ahead of the car to the first hit } (nil: clear),
+-- recomputed every PROBE_EVERY s.
+local PROBE_EVERY = 0.1
+local PROBE_STEP = 15     -- m per ray
+local PROBE_HEIGHT = 0.7  -- m above the route's centre line
+-- _noprobe: the old autopilot (no rays, no median lane, no remembered
+-- objects), for comparison
+local probeOff = false
+-- the traffic's side of the road: +1 right (sf), -1 left (London)
+local function laneSide()
+  return string.lower(tostring(Level.Name)) == "london" and -1 or 1
+end
+local function probeStatic(here, speed, room, base)
+  if probeOff then return {} end
+  local now = os.clock()
+  if ap.probes and now - (ap.probeAt or 0) < PROBE_EVERY then return ap.probes end
+  ap.probeAt = now
+  local out = {}
+  local look = math.min(65, 12 + speed * 1.5)
+  local s0 = ap.s + 3
+  for _, d in ipairs(OFFSETS) do
+    local off = base + d
+    if math.abs(off) <= room + 0.01 then
+      local prev
+      local s = s0
+      while s < ap.s + look do
+        local p, u = polyAt(s)
+        local q = v(p.x - u.z * off, p.y + PROBE_HEIGHT, p.z + u.x * off)
+        if prev then
+          ap.rays = (ap.rays or 0) + 1
+          local hit = PHYS:Collide(prev, q)
+          if hit and hit.Normal.y < 0.6 then
+            out[d] = (s - PROBE_STEP - ap.s) + hit.NormalizedDistance * PROBE_STEP
+            if d == 0 then ap.probeHit = hit.Point end
+            ap.rayHits = (ap.rayHits or 0) + 1
+            if ap.rayHits <= 5 or ap.rayHits % 200 == 0 then
+              T.log("autopilot: ray hit %d at %s (offset %.1f, %.0f m ahead, normal y %.2f)", ap.rayHits, T.vecStr(hit.Point), off,
+                    out[d], hit.Normal.y)
+            end
+            break
+          end
+        end
+        prev = q
+        s = s + PROBE_STEP
+      end
+    end
+  end
+  ap.probes = out
+  return out
+end
+
+-- sideways offset from the route to get round traffic, cops and fixed
+-- objects ahead; returns the offset and the distance to anything that
+-- can't be passed
 local function avoid(here, fwd, speed)
   local look = 10 + speed * 1.4
   local obs = {}
@@ -549,14 +645,27 @@ local function avoid(here, fwd, speed)
       if flat(p, here) < look + 15 then consider("c" .. i, p, dt) end
     end
   end
+  -- fixed objects the car has hit (BUMP): kept, and steered round like a
+  -- stopped car next time (rays don't see every post: see probeStatic)
+  for i, p in ipairs(ap.objects) do
+    if flat(p, here) < look + 15 then consider("o" .. i, p, dt) end
+  end
   ap.obsPrev = seen
   -- (around the centre line: keeping to a lane on the city's side of the
-  -- road hit more kerbs and walls, London 3 -> 10-13 a run)
+  -- road hit more kerbs and walls, London 3 -> 10-13 a run. But on a road
+  -- with a median the centre line runs down the median: sf's path 259 has
+  -- posts or trees on it every ~20 m, which the car hit at 22-30 m/s and
+  -- wedged on in most 3-5 star close runs. There: the inner lane on the
+  -- traffic's side.)
+  local hw = hwHere()
   local base = 0
-  if #obs == 0 then return base, nil end
-  local room = math.max(0, hwHere() - 1.6)
+  local med = medHere()
+  if med > 0 and not probeOff then base = laneSide() * math.min(med, hw - 2) end
+  local room = math.max(0, hw - 1.6)
+  local probes = probeStatic(here, speed, room, base)
+  if #obs == 0 and not probes[0] then return base, nil end
   local best, bestCost, bestBlock
-  for _, d in ipairs({ 0, -1.8, 1.8, -3.6, 3.6, -5.4, 5.4, -7.2, 7.2 }) do
+  for _, d in ipairs(OFFSETS) do
     local off = base + d
     if math.abs(off) <= room + 0.01 then
       local cost, block = math.abs(d) * 0.08 + math.abs(off - (ap.off or 0)) * 0.05, nil
@@ -566,7 +675,22 @@ local function avoid(here, fwd, speed)
           if not block or o.ahead < block then block = o.ahead end
         end
       end
+      -- a fixed object (post, tree, wall) on this line
+      local sh = probes[d]
+      if sh then
+        cost = cost + 40 / (sh + 5)
+        if not block or sh < block then block = sh end
+      end
       if not bestCost or cost < bestCost then best, bestCost, bestBlock = off, cost, block end
+    end
+  end
+  if probes[0] and best and best ~= base then
+    local now = os.clock()
+    if now - (ap.staticLogAt or 0) > 2 then
+      ap.staticLogAt = now
+      ap.staticDodges = (ap.staticDodges or 0) + 1
+      T.log("autopilot: fixed object %.0f m ahead on the route's line at %s, driving %.1f m %s of it", probes[0],
+            T.vecStr(ap.probeHit or here), math.abs(best), best > 0 and "right" or "left")
     end
   end
   return best or base, bestBlock
@@ -577,6 +701,7 @@ local function apStart(T, trace)
   ap = { keys = {}, sent = {}, lag = {}, lagLost = 0, legs = {}, visits = {}, junctions = 0, turns = 0, deadEnds = 0,
          replans = 0, recoveries = 0, stuckFor = 0, offFor = 0, offTime = 0, mode = "drive", off = 0, steerSign = nil,
          wallHits = 0, trafficHits = 0, stuckSpots = {}, badSpots = {}, uturns = 0, lastSteerAt = 0, viaCentre = 0,
+         objects = {},
          }
   ap.trace = trace and true or false
   return newRoute(T, "start")
@@ -634,12 +759,12 @@ local function apTick(T, dt, vmax, cops)
   end
   if ap.i > 60 then
     local keep = ap.i - 2
-    local poly, cum, hws = {}, {}, {}
+    local poly, cum, hws, meds = {}, {}, {}, {}
     for k = keep, #ap.poly do
-      poly[#poly + 1] = ap.poly[k]; cum[#cum + 1] = ap.cum[k] - ap.cum[keep]; hws[#hws + 1] = ap.hws[k]
+      poly[#poly + 1] = ap.poly[k]; cum[#cum + 1] = ap.cum[k] - ap.cum[keep]; hws[#hws + 1] = ap.hws[k]; meds[#meds + 1] = ap.meds[k]
     end
     ap.s = ap.s - ap.cum[keep]
-    ap.poly, ap.cum, ap.hws, ap.i = poly, cum, hws, 3
+    ap.poly, ap.cum, ap.hws, ap.meds, ap.i = poly, cum, hws, meds, 3
     while #ap.legs > 3 do table.remove(ap.legs, 1) end
   end
 
@@ -801,9 +926,43 @@ local function trafficNear(p, r)
   return n
 end
 
-local function closePlaceCar(T)
+-- _start<n>: other start spots (x, z) for the close start, so a city isn't
+-- judged on one road (low-star-balance: every sf close run left over the
+-- same crest). The car is moved there, then put on the nearest road as
+-- usual. sf 1: the flat waterfront road north of (-41.7, 25.4) (path 304,
+-- with a median); the others are respawn anchors (on the AI map's roads,
+-- open sky). (sf (-745.8, 48.3) was tried: a 72 m road down one of sf's
+-- steep hills, the car hopped its crests.)
+local START_SPOTS = {
+  sf = { { 0.0, 89.0 }, { -651.3, -737.6 }, { -1189.3, 1022.2 } },
+  london = { { 78.6, -56.4 }, { -369.8, -318.7 }, { 990.6, 34.3 } },
+}
+-- the top ground at (x, z): short downward probes from high up (a long
+-- vertical probe can overflow the city collision, lua-api-notes)
+local function topGround(x, z)
+  for y = 200, -60, -20 do
+    local hit = PHYS:Collide(v(x, y, z), v(x, y - 20, z))
+    if hit then return hit.Point.y end
+  end
+  return nil
+end
+
+local function closePlaceCar(T, startN)
   if not G then buildGraph(T) end
   local ics = Player.Car:GetICS()
+  if startN then
+    local city = string.lower(tostring(Level.Name))
+    local sp = START_SPOTS[city] and START_SPOTS[city][startN]
+    if sp then
+      local gy = topGround(sp[1], sp[2])
+      local f = unit(ics:GetMatrix():GetRow(2) * -1)
+      ics:SetMatrix(carMatrix(v(sp[1], (gy or 0) + 0.6, sp[2]), f))
+      ics.Velocity = v(0, 0, 0)
+      T.log("close start: start spot %d (%.1f, %.1f), ground %s", startN, sp[1], sp[2], gy and string.format("%.1f", gy) or "not found")
+    else
+      T.log("close start: no start spot %d for city '%s'", startN, city)
+    end
+  end
   local m = ics:GetMatrix()
   local here = m:GetRow(3)
   local fwd = unit(m:GetRow(2) * -1)
@@ -846,6 +1005,9 @@ local function closePlaceCar(T)
   local f = unit(e.pts[k + 1] - e.pts[k]) * dir
   local right = v(-f.z, 0, f.x)
   local lat = math.max(-(e.hw - 2), math.min(e.hw - 2, fdot(here - q, right)))
+  -- (a road with a median: on the traffic's side of it, not on the
+  -- median's palm trees, where sf's start spot 1 first put car and cops)
+  if e.med > 0 then lat = laneSide() * math.min(e.med, e.hw - 2) end
   local pos = q + right * lat
   pos = v(pos.x, (groundAt(pos) or pos.y) + 0.6, pos.z)
   ics:SetMatrix(carMatrix(pos, f))
@@ -873,7 +1035,11 @@ local function closeStart(T, list, now)
       gap = CLOSE_GAPS[idx] + try * 6
       p, u, hw = backAlong(c.e, c.k, c.dir, c.q, gap)
       local side = v(-u.z, 0, u.x)
-      local off = c.lat + (idx == 2 and (c.lat > 0 and -3.5 or 3.5) or 0)
+      -- (the second one a lane over: towards the centre, or away from the
+      -- median on a road with one)
+      local inward = c.lat > 0 and -3.5 or 3.5
+      if c.e.med > 0 then inward = -inward end
+      local off = c.lat + (idx == 2 and inward or 0)
       off = math.max(-(hw - 2), math.min(hw - 2, off))
       p = p + side * off
       if trafficNear(p, 5) == 0 then break end
@@ -953,9 +1119,10 @@ local function srEnd(T, how)
   local lagMs = ap and median(ap.lag) * 1000 or -1
   local lagMax = 0
   if ap then for _, x in ipairs(ap.lag) do lagMax = math.max(lagMax, x) end end
-  T.log("RESULT stars_run autopilot: %d legs (%d turns off), %d dead ends, stuck %d times (backed out), %d U-turns after being stuck in one spot, %d new routes, %.1f s off the route, %d times across an intersection by its centre; walls/objects hit %d, traffic hit %d; stars %d at the start, %d at most; key lag median %.0f ms, max %.0f ms (%d samples, %d never seen); seed %d",
+  T.log("RESULT stars_run autopilot: %d legs (%d turns off), %d dead ends, stuck %d times (backed out), %d U-turns after being stuck in one spot, %d new routes, %.1f s off the route, %d times across an intersection by its centre; walls/objects hit %d, traffic hit %d; fixed objects steered round %d (%d rays, %d hits; %d objects remembered from hits%s); stars %d at the start, %d at most; key lag median %.0f ms, max %.0f ms (%d samples, %d never seen); seed %d",
         ap and ap.junctions or 0, ap and ap.turns or 0, ap and ap.deadEnds or 0, ap and ap.recoveries or 0, ap and ap.uturns or 0,
-        ap and math.max(0, ap.replans - 1) or 0, ap and ap.offTime or 0, ap and ap.viaCentre or 0, sr.wallHits, sr.trafficHits, sr.stars, sr.maxStars or sr.stars,
+        ap and math.max(0, ap.replans - 1) or 0, ap and ap.offTime or 0, ap and ap.viaCentre or 0, sr.wallHits, sr.trafficHits,
+        ap and ap.staticDodges or 0, ap and ap.rays or 0, ap and ap.rayHits or 0, ap and #ap.objects or 0, sr.noProbe and ", rays off" or "", sr.stars, sr.maxStars or sr.stars,
         lagMs, lagMax * 1000, ap and #ap.lag or 0, ap and ap.lagLost or 0, sr.seed)
   T.log("SHOT run_end")
 end
@@ -1114,6 +1281,13 @@ local function srTick(T, frame)
     local last = cs.last
     T.log("STARS %d -> %d at +%.1f s; last crime %s", sr.lastStars, stars, now - sr.t0,
           last and string.format("%s %.1f s ago (seen %s)", last.kind, now - last.at, tostring(last.seen)) or "none")
+    -- the HUD line at the change (and what the mod last put there)
+    sr.starShots = (sr.starShots or 0) + 1
+    if sr.starShots <= 4 then
+      local hud = a.wantedInfo().hud
+      T.log("HUD at the change: '%s'", tostring(hud))
+      T.log("SHOT stars_%d_to_%d", sr.lastStars, stars)
+    end
   end
   sr.lastStars = stars
   sr.maxStars = math.max(sr.maxStars or 0, stars)
@@ -1139,6 +1313,11 @@ local function srTick(T, frame)
         end
         if traffic then sr.trafficHits = sr.trafficHits + 1 else sr.wallHits = sr.wallHits + 1 end
         if not traffic and hjolt > 6 then ap.badSpots[#ap.badSpots + 1] = here end
+        -- what it hit: about at the front bumper, along the way it was going
+        if not traffic and hjolt > 6 and not probeOff then
+          local hd = unit(v(sr.vel.x, 0, sr.vel.z))
+          ap.objects[#ap.objects + 1] = here + hd * 2.5
+        end
         T.log("BUMP at +%.1f s at %s: %s, jolt %.1f m/s at %.1f m/s (mode %s, target %.0f m/s, steer err %.0f deg, %.1f m off the route)",
               now - sr.t0, T.vecStr(here), traffic and "traffic" or "wall/object", jolt, math.sqrt(sr.vel.x ^ 2 + sr.vel.z ^ 2), ap.mode,
               ap.vt or 0, math.deg(ap.ang or 0), ap.lat or 0)
@@ -1223,8 +1402,11 @@ local function starsRun()
         -- _nospot: London's carSpotRange off (the tuning before london-escape)
         if mode:find("nospot") then c.carSpotRange = nil; T.log("carSpotRange off (comparison)") end
         turnMode = mode:find("turn") ~= nil
+        probeOff = mode:find("noprobe") ~= nil
+        sr.noProbe = probeOff
+        if probeOff then T.log("autopilot: no rays for fixed objects (_noprobe, comparison)") end
         if turnMode then T.log("autopilot: turns off the road at junctions (_turn)") end
-        if mode:find("close") then closePlaceCar(T) end
+        if mode:find("close") then closePlaceCar(T, tonumber(mode:match("start(%d)") or "")) end
         -- the autopilot's choices are random: seed<n> repeats a run's
         sr.seed = tonumber(mode:match("seed(%d+)") or "") or (os.time() % 100000)
         math.randomseed(sr.seed)

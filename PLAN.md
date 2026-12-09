@@ -896,12 +896,118 @@ Open (chase-balance):
   longer).
 - The autopilot drives into a fixed object at sf (-110.6, -175.5) on the
   close-start route and wedges a lot at 3-5 stars; it has no probe for
-  static obstacles on its route.
+  static obstacles on its route. (low-star-balance: palm trees on a
+  median; it drives beside medians now, see below.)
 - 3-star sf: 2 of 4 runs escape (122-128 s, just over the 40-120 s
   aim), 2 busted (40, 96 s), mostly after autopilot wedges.
 - London 1-2 stars take 39-118 s with a close start (aim: under 40 s).
   Making them easier would mean a London `carSpotRange` / chase cap change
-  at 1-2 stars; not done here.
+  at 1-2 stars; not done here. (Done on low-star-balance, below.)
+
+Low-star balance (low-star-balance branch, 2026-12-09). Aim: 1-2 stars a
+short but real chase, most runs lost in ~20-45 s.
+
+- Why sf was 12 s: with sf's chase-balance margins (-6 / -5 / -7 m/s at 1
+  star) the cops fell back to ~45 m in the first 6 s, and once out of sight
+  a cop had to come within 40 / 45 m (`carSpotRange`) to see you again, so
+  the first crest (at -312, -664) lost them for good: 5 s unseen after the
+  search began (it begins within a second: the cop is ~25 m from the last
+  known position). London 2 stars was slow because the cop following kept
+  re-spotting the car 37-50 m behind (spot range 60 m) on its long streets.
+- Changes (`cityTuning`, 3-5 stars untouched in both cities):
+  - sf 1-2 stars: `carSpotRange` 55 / 55 (was 40 / 45; 3 stars is 55),
+    `copChaseNearOver` -5 / -4.5, `copChaseOver` -4 / -3.5,
+    `copChaseFarOver` -6 / -5.5 (were -6/-5, -5/-4, -7/-6): the cop
+    cresting the hill 41-46 m behind sees you again; you lose it later.
+  - London 1-2 stars: `carSpotRange` 45 / 50 (was 55 / 60), the chase
+    margins as sf's 1-2 star ones (were -3/-2.5, -2/-1.5, -4/-3.5).
+  - Tried and dropped: London `carSightRange` 100 / 105 at 1-2 stars (2
+    stars 54, 80, 123 s: no better).
+- `stars_run to=<n>_pin_close`, `-TimeoutSec 260`; time to "You lost the
+  cops" (all by sight unless marked). `_start1`: the other start spot
+  (sf: the waterfront road north of (-41.7, 25.4); London (78.6, -56.4)).
+  "Before" is master's tuning; the start-spot "before" runs used this
+  branch's autopilot (copied into a master checkout, `..\low-star-base`).
+
+  | city, start | stars | before (master tuning) | after |
+  |---|---|---|---|
+  | sf | 1 | 11.9, 11.6, 11.5 | 44.9, 42.2, 46.5 |
+  | sf | 2 | 12.6, 13.0, 12.6 | 33.8, 30.2, 33.4 |
+  | sf `_start1` | 1 | 20.8 | 22.8 |
+  | sf `_start1` | 2 | 24.0, 20.8 | 24.2, 22.0 |
+  | London | 1 | 38.3, 38.3 (both by distance) | 23.7, 39.3, 37.8 |
+  | London | 2 | 98.3, 108.9, 55.9 | 51.6, 43.2, 41.2 |
+  | London `_start1` | 1 | 71.7 (distance), 32.4 | 90.9 |
+  | London `_start1` | 2 | 75.0, 112.4 | 64.0 |
+
+  Hook DLLs (`run-info.txt`; other sessions installed new ones during the
+  round): the sf and London default-start "before" runs b72b84eb; sf 1
+  star's first "after" run 928b748a; everything else 8481747f. sf's first
+  1-star "after" run (44.9 s) had an earlier driver (a lane on every road
+  12 m+ wide). Trial runs not in the table (`logs\20261209-1*`), all with
+  the autopilot driving London's inner lanes (dropped, below): London 1
+  star 34-99 s, 2 stars 43-123 s (spot 55 / 60 or 45 / 50, sight range 120
+  or 105); a London 1-star "before" 38.8 s; sf start spots that were
+  dropped (below). Unpinned 1-star runs (a crash raised
+  them to 2): sf 42.5 s, London 39.3 s. sf's 1-star runs are longer than
+  its 2-star ones by the route: at 1 star the cop re-spotted the car at
+  the crest and followed to the next sight break at ~41 s; at 2 stars a cop
+  fell out of sight range (120 m) at ~30 s.
+- 3 stars after the change (tuning unchanged; the driver is new, see
+  below), `to=3_pin_close`: sf LOST 49.1, 70.3, 48.3 s (chase-balance:
+  122, 128 s, BUSTED 40 s, mostly wedges); the seed of a wedged run
+  (`_seed14014`): 38.1 s, 0 stuck, where the old driver took 142.8 s with
+  12 stuck. London LOST 90.9, 111.3, 57.2 s (chase-balance 57, 103, 85 s).
+  `_turn` London 3 stars: STILL WANTED 150 s, LOST 129 s, 0 stuck in both.
+  So 3 stars isn't easier by tuning; sf's shorter times are the autopilot
+  no longer wedging (`_noprobe`, the old driver, same DLL: LOST 87.1 s with
+  9 stuck, STILL WANTED 150 s with 12 stuck / 14 wall hits).
+- Autopilot wedges (`chase.lua`): sf's waterfront road (paths 258/259/304)
+  has a grass median with palm trees every ~20 m right on the AI map's
+  centre line, which the autopilot drove (it hit (-110.6, -175.5),
+  (-106, -155.6), (-101.3, -135.9), (-88.8, -95)...). Rays don't see the
+  trees (lua-api-notes). Now on a road with a median (both inner lanes
+  3.2 m+ and at most 0.35 of the half width off the centre: 37 sf paths,
+  no London ones) it drives the inner lane on the traffic's side; it
+  remembers fixed objects it hit hard and steers round them; short
+  single-lane links (half width 3 m, under 100 m: London 250 / 252 near
+  (766, 338), where `_turn` wedged) score -1.5; the close start puts car
+  and cops beside a median, not on it. Stuck (backed out) per run, sf 3
+  stars: 16, 8, 3 (chase-balance), 12, 9, 12 (old driver on this branch's
+  DLL) -> 0, 2, 1, 0; sf 1-2 stars 0 before and after; London 1-3 stars 0-1
+  before and after; London `_turn` 3 stars 4, 24 (chase-balance) -> 0, 0.
+  Tries that didn't work: a lane on every road 12 m+ wide (hit something
+  at the sf start road's crest); taking London's inner lanes as medians
+  (kerbside walls: 3-star wall hits 0-2 -> 3-8 a run, 2 of 3 STILL WANTED).
+- HUD stars: checked at the moment they change (`stars_climb` 0 -> 1 -> 2
+  -> 3, `stars_run` unpinned 1 -> 2 in sf and London, shots 0-0.5 s after):
+  the HUD showed the new level every time (`stars_run` now logs `SHOT
+  stars_<a>_to_<b>` and the HUD text at each change). No lag found; where
+  it was seen before isn't recorded.
+- Regression set (DLL 8481747f): smoke, onfoot, onfoot_keys,
+  onfoot_traffic, onfoot_hit, onfoot_jump, ped_variety, wanted_busted,
+  wanted_escape, wanted_many london, copsteal_stopped, copsteal_london,
+  stars_climb all PASS, no RESULT FAIL, no focus loss.
+- Again after merging master 3fdd217 (ped-life), DLL 8481747f, no focus
+  loss, all PASS with no RESULT FAIL: the regression set, copsteal_stopped,
+  copsteal_london, stars_run 1/2_pin_close sf (44.1 s, 33.1 s) and London
+  (40.1 s, 43.3 s), all lost by sight, 0 stuck.
+
+Open (low-star-balance):
+- sf 1 star on the default start (42-47 s) is at the top of the aim and
+  hinges on the cop re-spotting the car at the first crest 41-46 m behind
+  (spot range 55): at 40-45 m it was 12 s. A person who takes the crest
+  differently gets either. Play-test it.
+- London 2 stars from the default start is 41-52 s (was 56-109), but from
+  start 1 London stays slow (1 star 32-91 s, 2 stars 64-112 s, before and
+  after, one "after" run each): much of a London chase is the autopilot
+  slowing to 8-11 m/s for bends with the cop 30-50 m behind and in sight.
+  More runs per cell would tell whether London needs more (a shorter
+  `carSightLoseTime` or spot range at 1-2 stars).
+- One sanity FAIL: a first sf start spot (-745.8, 48.3) on one of sf's
+  steep hills hopped the car over a crest ("launch" 9.5 m/s); replaced.
+  sf start 2 (-651.3, -737.6) gave a poor close start (one cop chasing
+  after 8 s, put 9 m behind); not used in the tables.
 
 ### Stealing police cars
 
