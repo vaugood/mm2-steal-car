@@ -54,9 +54,16 @@ Push-Location $Src
 try {
   git cat-file -e "$Commit^{commit}" 2>$null
   if ($LASTEXITCODE) { git fetch origin; if ($LASTEXITCODE) { throw "git fetch failed" } }
-  git apply --check --reverse $patch 2>$null
+  # --ignore-whitespace: a tree with CRLF line endings still counts as patched
+  git apply --check --reverse --ignore-whitespace $patch 2>$null
   if ($LASTEXITCODE) {
-    # not applied yet: start from the pinned commit
+    # not applied yet: start from the pinned commit. Never throw away
+    # uncommitted source edits: stash them first (git stash list / pop).
+    if (git status --porcelain) {
+      git stash push -q -u -m "build-mm2hook.ps1 $(Get-Date -Format s): edits before reset"
+      if ($LASTEXITCODE) { throw "could not stash the uncommitted edits in $Src; not resetting it" }
+      "stashed uncommitted edits in $Src (git stash list)"
+    }
     git checkout -q $Commit -- .
     git apply --whitespace=nowarn $patch
     if ($LASTEXITCODE) { throw "patch did not apply" }
