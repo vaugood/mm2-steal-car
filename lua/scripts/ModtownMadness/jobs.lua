@@ -24,20 +24,56 @@
 -- Cruise but nothing is drawn; ImGui overlays only draw while the F10 menu
 -- is open: not used.)
 --
+-- more-jobs branch:
+--   * several garages per city (carJobGarages); each order comes from one
+--     of the carJobGarageChoices nearest to you, not the last one if
+--     there's a choice;
+--   * hot orders (carJobHot, carJobHotChance): once you drive the ordered
+--     model the cops are tipped off (carJobHotStars); the garage takes it
+--     only once you've lost them; it pays carJobHotBonus x;
+--   * taxi fares (taxi.lua, taxiFares): driving a taxi, pick up a waiting
+--     pedestrian and drop them off; shares the total and HUD line 2;
+--   * "ahead left" is relative to the car's heading when you drive (the
+--     camera's on foot);
+--   * picks come from the module's own generator, seeded per level from
+--     the clock and an address (the hook seeds math.random with os.time()
+--     only, and the game shares that C rand() state); carJobSeed fixes it.
+--
 -- main.lua calls init (each level), update (each frame, in the normal
 -- flow), stop (level end), renderMap (hook onRenderHudmap) and
 -- save/loadSession, and hands in what it owns through `H` (onStateBegin).
 
 local J = {}
+local taxi = require("scripts/ModtownMadness/taxi")
 
 local cfg, log, H
 -- for the whole game session: the running total (main.lua serializes it
 -- across the Lua reload at each level end)
-local session = { cash = 0, delivered = 0, refused = 0, wrongCar = 0, last = nil }
+local session = { cash = 0, delivered = 0, refused = 0, wrongCar = 0, hot = 0, fares = 0, faresCancelled = 0, last = nil }
 -- this level
 local S = nil
 
 local function v(x, y, z) return Vector3(x, y, z) end
+
+-- the module's own random numbers (a 64-bit LCG, Lua 5.3 integers wrap):
+-- rnd() in [0, 1), rnd(n) an integer 1..n
+local rngState, rngSeed = nil, nil
+local function seedRng(seed)
+  if not seed then
+    local addr = tonumber((tostring({}):match("(%x+)$")) or "0", 16) or 0
+    seed = os.time() * 1000003 + math.floor((os.clock() * 1e6) % 1e9) + addr
+  end
+  rngSeed = math.floor(seed)
+  rngState = rngSeed
+  for _ = 1, 4 do rngState = rngState * 6364136223846793005 + 1442695040888963407 end
+end
+local function rnd(n)
+  if not rngState then seedRng() end
+  rngState = rngState * 6364136223846793005 + 1442695040888963407
+  local r = ((rngState >> 11) & 0x1FFFFFFFFFFFFF) / 9007199254740992.0
+  if n then return math.floor(r * n) + 1 end
+  return r
+end
 local function flatDist(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.z - b.z) ^ 2) end
 local function on() return cfg and cfg.carJobs and true or false end
 
@@ -102,11 +138,14 @@ end
 -------------------------------------------------------------------------------
 -- the HUD's second line
 -------------------------------------------------------------------------------
--- where `p` is from the camera: "ahead", "ahead left", .. (8 sectors)
+-- where `p` is from the car (its heading) when you drive, from the
+-- camera on foot: "ahead", "ahead left", .. (8 sectors)
 local SECTORS = { "ahead", "ahead right", "right", "behind right", "behind", "behind left", "left", "ahead left" }
 local function direction(p)
   local ok, f, r, c = pcall(function()
-    local m = Player.CamView.CurrentCamera:GetMatrix()
+    local m
+    if cfg.carJobDirFromCar ~= false and not H.onFoot() then m = Player.Car.Instance:GetMatrix()
+    else m = Player.CamView.CurrentCamera:GetMatrix() end
     local back = m:GetRow(2)
     return v(-back.x, 0, -back.z), v(m.m00, 0, m.m02), m:GetRow(3)
   end)
@@ -119,15 +158,19 @@ local function direction(p)
 end
 
 local function lineText(here)
+  local t = taxi.lineText(here, direction)
+  if t then return t end
   local o = S.order
   if not o then
-    if session.delivered == 0 then return "" end
-    return string.format("Cash %s (%d delivered)", money(session.cash), session.delivered)
+    if session.delivered == 0 and (session.fares or 0) == 0 then return "" end
+    local n = session.delivered + (session.fares or 0)
+    return string.format("Cash %s (%d job%s)", money(session.cash), n, n == 1 and "" or "s")
   end
   local d = flatDist(here, o.garage.pos)
-  if d < (cfg.carJobRadius or 6) then return string.format("%s: you're at the %s", capital(o.label), o.garage.name) end
+  local what = (o.hot and "Hot " or "") .. (o.hot and o.label or capital(o.label))
+  if d < (cfg.carJobRadius or 6) then return string.format("%s: you're at the %s", what, o.garage.name) end
   local dir = direction(o.garage.pos)
-  return string.format("%s: %s %.0f m%s", capital(o.label), o.garage.name, d, dir and (" " .. dir) or "")
+  return string.format("%s: %s %.0f m%s", what, o.garage.name, d, dir and (" " .. dir) or "")
 end
 
 -- refreshed every carJobLineRefresh s (a line-1 message blanks it), only
@@ -135,6 +178,7 @@ end
 local function updateLine(dt, here)
   if not cfg.carJobHudLine then return end
   S.lineIn = (S.lineIn or 0) - dt
+  if taxi.takeLineRefresh() then S.lineIn = 0 end
   if S.lineIn > 0 then return end
   S.lineIn = cfg.carJobLineRefresh or 0.5
   if H.wanted() > 0 then S.line = nil return end
@@ -168,7 +212,27 @@ local function modelsInTraffic()
   return list, seen
 end
 
-local function postOrder(model, why)
+-- one of the carJobGarageChoices garages nearest to you (not the one
+-- you last delivered to, if there's a choice)
+local function pickGarage(garages)
+  local here = H.playerPos() or garages[1].pos
+  local list = {}
+  for _, g in ipairs(garages) do list[#list + 1] = g end
+  table.sort(list, function(a, b) return flatDist(a.pos, here) < flatDist(b.pos, here) end)
+  local cands = {}
+  for k = 1, math.min(#list, cfg.carJobGarageChoices or 2) do
+    if list[k] ~= S.lastGarage or #list == 1 then cands[#cands + 1] = list[k] end
+  end
+  if #cands == 0 then cands = { list[1] } end
+  local g = cands[rnd(#cands)]
+  local rank = 0
+  for k, e in ipairs(list) do if e == g then rank = k end end
+  S.garageRank = rank
+  return g
+end
+
+local function postOrder(model, why, opts)
+  opts = opts or {}
   local garages = garagesHere()
   if #garages == 0 then
     if not S.noGarageLogged then log("car jobs: no garage for city '%s'", cityName()); S.noGarageLogged = true end
@@ -182,17 +246,23 @@ local function postOrder(model, why)
       if m ~= S.lastModel or #list == 1 then pick[#pick + 1] = m end
     end
     if #pick == 0 then return false end
-    model = pick[math.random(#pick)]
+    model = pick[rnd(#pick)]
   end
-  local g = garages[math.random(#garages)]
+  local g = pickGarage(garages)
+  local hot = cfg.carJobHot and true or false
+  if hot and opts.hot == nil then hot = rnd() < (cfg.carJobHotChance or 0.3) elseif hot then hot = opts.hot end
   S.orders = S.orders + 1
-  S.order = { model = model, label = label(model), pay = basePay(model), garage = g, n = S.orders,
-              postedAt = S.t, inTraffic = seen[model] or 0 }
+  local pay = basePay(model)
+  if hot then pay = math.floor(pay * (cfg.carJobHotBonus or 1.5) + 0.5) end
+  S.order = { model = model, label = label(model), pay = pay, base = basePay(model), garage = g, n = S.orders,
+              postedAt = S.t, inTraffic = seen[model] or 0, hot = hot, heated = 0, heatSwitch = nil }
   S.zone = { inside = false, still = 0, warned = false, refusedAt = nil }
   S.lineIn = 0
-  log("car jobs: order #%d (%s): a %s ('%s', %d in traffic) to the %s at %.1f, %.1f, pays %s",
-      S.orders, why or "new", S.order.label, model, S.order.inTraffic, g.name, g.pos.x, g.pos.z, money(S.order.pay))
-  hud(string.format("New order: a %s (%s)", S.order.label, money(S.order.pay)), cfg.carJobMessageTime or 4.0)
+  log("car jobs: order #%d (%s): a %s%s ('%s', %d in traffic) to the %s at %.1f, %.1f (nearest-%d of %d), pays %s",
+      S.orders, why or "new", hot and "hot " or "", S.order.label, model, S.order.inTraffic, g.name, g.pos.x, g.pos.z,
+      S.garageRank or 0, #garages, money(S.order.pay))
+  hud(string.format("%s: a %s (%s)", hot and "Hot order" or "New order", S.order.label, money(S.order.pay)),
+      cfg.carJobMessageTime or 4.0)
   return true
 end
 
@@ -211,8 +281,9 @@ local function deliver()
   local pay = o.pay - cut
   session.cash = session.cash + pay
   session.delivered = session.delivered + 1
+  if o.hot then session.hot = (session.hot or 0) + 1 end
   session.last = { n = o.n, model = o.model, label = o.label, base = o.pay, damage = dmg, cut = cut, pay = pay,
-                   total = session.cash, garage = o.garage.name, city = cityName() }
+                   total = session.cash, garage = o.garage.name, city = cityName(), hot = o.hot, unhot = o.base }
   S.stats.delivered = S.stats.delivered + 1
   log("car jobs: delivered order #%d: %s ('%s'), damage %.0f %%, base %s - %s = %s; total %s (%d delivered)",
       o.n, o.label, o.model, dmg * 100, money(o.pay), money(cut), money(pay), money(session.cash), session.delivered)
@@ -222,6 +293,7 @@ local function deliver()
   if not out then log("car jobs: couldn't get you out of the car (%.1f m/s)", H.carSpeed and H.carSpeed() or -1) end
   S.spent = { pos = pos, model = o.model, switches = H.switches and H.switches() or 0 }
   S.lastModel = o.model
+  S.lastGarage = o.garage  -- (the next order goes elsewhere if there's a choice)
   S.order = nil
   S.nextIn = cfg.carJobNextDelay or 4.0
   S.lineIn = 0
@@ -270,7 +342,13 @@ local function updateZone(dt, here, onFoot)
   if z.still < (cfg.carJobStopTime or 1.0) then return end
   local model = string.lower(tostring(H.carModel()))
   local spent = S.spent and S.spent.switches == (H.switches and H.switches() or 0)
-  if model ~= o.model then
+  if taxi.busy() then
+    if not z.warned then
+      z.warned = true
+      log("car jobs: a taxi fare is aboard")
+      hud("Drop your fare off first", 3.0)
+    end
+  elseif model ~= o.model then
     if not z.warned then
       z.warned = true
       session.wrongCar = session.wrongCar + 1
@@ -303,7 +381,29 @@ end
 function J.init(config, logger, hooks)
   cfg, log, H = config, logger, hooks
   S = { t = 0, orders = 0, order = nil, nextIn = cfg.carJobFirstDelay or 3.0, spent = nil, lastModel = nil,
-        stats = { refused = 0, putAway = 0, delivered = 0, wrongCar = 0, mapDraws = 0 }, active = false }
+        stats = { refused = 0, putAway = 0, delivered = 0, wrongCar = 0, mapDraws = 0, heated = 0 }, active = false }
+  seedRng(cfg.carJobSeed)
+  log("car jobs: random seed %d%s", rngSeed, cfg.carJobSeed and " (carJobSeed)" or "")
+  taxi.init(cfg, log, H, session, rnd, hud)
+end
+
+-- a hot order: the cops are tipped off when you drive the ordered model
+-- (again after each change of car: a bust takes it off you)
+local function updateHot()
+  local o = S.order
+  if not o or not o.hot or H.onFoot() then return end
+  local sw = H.switches and H.switches() or 0
+  if o.heatSwitch == sw then return end
+  if string.lower(tostring(H.carModel())) ~= o.model then return end
+  if S.spent and S.spent.switches == sw then return end
+  o.heatSwitch = sw
+  o.heated = o.heated + 1
+  S.stats.heated = S.stats.heated + 1
+  local lo, hi = (cfg.carJobHotStars or { 1, 2 })[1] or 1, (cfg.carJobHotStars or { 1, 2 })[2] or 2
+  local stars = lo + rnd(hi - lo + 1) - 1
+  o.stars = stars
+  log("car jobs: hot order #%d: you're in the %s: the cops are tipped off (%d star(s))", o.n, o.label, stars)
+  if H.setWanted then H.setWanted(stars, "hot car", cfg.carJobHotText or "Hot car! Lose the cops") end
 end
 
 function J.update(dt)
@@ -312,6 +412,7 @@ function J.update(dt)
     if S.active then
       -- switched off: take the line back, drop the order
       S.active, S.order = false, nil
+      taxi.update(dt, H.playerPos())
       if (S.line or "") ~= "" and H.wanted() == 0 then pcall(function() Player.HUD:SetMessage2("") end) end
       S.line = nil
     end
@@ -326,11 +427,14 @@ function J.update(dt)
     S.nextIn = S.nextIn - dt
     if S.nextIn <= 0 and not postOrder(nil) then S.nextIn = 2.0 end -- (no traffic yet: again shortly)
   end
+  if S.order then updateHot() end
   if S.order then updateZone(dt, here, H.onFoot()) end
+  taxi.update(dt, here)
   updateLine(dt, here)
 end
 
 function J.stop()
+  taxi.stop()
   S = nil
 end
 
@@ -342,13 +446,21 @@ end
 -- game froze as soon as the map was shown.)
 local mapMtx = nil
 function J.renderMap()
-  if not S or not on() or not cfg.carJobMapIcon or not S.order then return end
+  if not S or not on() or not cfg.carJobMapIcon then return end
   local ok, err = pcall(function()
-    local g = S.order.garage.pos
     if not mapMtx then mapMtx = Matrix34(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0) end
-    mapMtx.m30, mapMtx.m31, mapMtx.m32 = g.x, g.y, g.z
-    Player.HUD.Map:DrawIcon(cfg.carJobMapIconIndex or 3, mapMtx)
-    S.stats.mapDraws = S.stats.mapDraws + 1
+    if S.order then
+      local g = S.order.garage.pos
+      mapMtx.m30, mapMtx.m31, mapMtx.m32 = g.x, g.y, g.z
+      Player.HUD.Map:DrawIcon(cfg.carJobMapIconIndex or 3, mapMtx)
+      S.stats.mapDraws = S.stats.mapDraws + 1
+    end
+    local t = taxi.mapTarget()
+    if t then
+      mapMtx.m30, mapMtx.m31, mapMtx.m32 = t.x, t.y, t.z
+      Player.HUD.Map:DrawIcon(cfg.taxiMapIconIndex or 2, mapMtx)
+      taxi.countDraw()
+    end
   end)
   if not ok and not S.mapErr then S.mapErr = tostring(err); log("car jobs: HUD map icon: %s", S.mapErr) end
 end
@@ -356,7 +468,8 @@ end
 -- the session total across the Lua reload at each level end (main.lua's
 -- serialize / deserialize: the hook keeps it for the game's lifetime)
 function J.saveSession()
-  return { cash = session.cash, delivered = session.delivered, refused = session.refused, wrongCar = session.wrongCar }
+  return { cash = session.cash, delivered = session.delivered, refused = session.refused, wrongCar = session.wrongCar,
+           hot = session.hot, fares = session.fares, faresCancelled = session.faresCancelled }
 end
 function J.loadSession(d)
   if type(d) ~= "table" then return end
@@ -364,6 +477,9 @@ function J.loadSession(d)
   session.delivered = tonumber(d.delivered) or session.delivered
   session.refused = tonumber(d.refused) or session.refused
   session.wrongCar = tonumber(d.wrongCar) or session.wrongCar
+  session.hot = tonumber(d.hot) or session.hot
+  session.fares = tonumber(d.fares) or session.fares
+  session.faresCancelled = tonumber(d.faresCancelled) or session.faresCancelled
 end
 
 -------------------------------------------------------------------------------
@@ -375,12 +491,13 @@ function J.session() return session end
 function J.state()
   if not S then return nil end
   return { order = S.order, zone = S.zone, spent = S.spent, stats = S.stats, nextIn = S.nextIn, line = S.line,
-           lastText = S.lastText, mapErr = S.mapErr, angle = S.angle }
+           lastText = S.lastText, mapErr = S.mapErr, angle = S.angle, seed = rngSeed, garageRank = S.garageRank }
 end
--- tests: post an order for `model` now (nil: a random one from traffic)
-function J.postOrder(model)
+-- tests: post an order for `model` now (nil: a random one from traffic);
+-- opts.hot = true / false forces a hot order (with carJobHot on)
+function J.postOrder(model, opts)
   if not S then return false end
-  return postOrder(model, "test")
+  return postOrder(model, "test", opts)
 end
 -- tests: replace this city's garages with one at pos (snapped to a kerb if `snap`)
 function J.setGarage(pos, name, snap)
@@ -393,5 +510,9 @@ function J.setGarage(pos, name, snap)
 end
 function J.garages() return garagesHere() end
 function J.modelsInTraffic() return modelsInTraffic() end
+J.taxi = taxi
+-- tests: the direction word for a point, and the module's random numbers
+function J.direction(p) return direction(p) end
+function J.rnd(n) return rnd(n) end
 
 return J

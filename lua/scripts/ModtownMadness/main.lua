@@ -2625,6 +2625,7 @@ local function onStateBegin()
     carModel = currentBasename, carSpeed = function() return carSpeed(Player.Car) end, playerPos = playerPosition,
     parked = function() return parked end, removeParked = removeParked, canDrive = hasPlayerTuning, kerbSpot = sidewalkSpot,
     switches = function() return eStats.switches or 0 end,
+    setWanted = function(n, why, label) setStars(math.min(n, maxStars()), why, label) end,
   })
   -- per-city config values (cfg.cityTuning; no new local here: main.lua is
   -- at Lua's 200-local limit)

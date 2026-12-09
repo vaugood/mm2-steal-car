@@ -1428,8 +1428,8 @@ Found on the way: long vertical `PHYS:Collide` probes (y 200 to -100) for
 from the AI map (lua-api-notes).
 
 Open / next:
-- One garage per city; more (`carJobGarages` takes a list, the order
-  picks one at random) want spots checked with `job_spots` first.
+- (done in more-jobs: three garages per city, taxi fares, hot orders,
+  direction from the car's heading.)
 - No time limit, no reward beyond the session total; no save between
   game sessions.
 - The direction is relative to the camera, not the car (fine on foot and
@@ -1438,6 +1438,63 @@ Open / next:
   deliveries with the delivery truck (fragile: damage-limited),
   "lose the tail" jobs (start wanted, reach the garage), a getaway timer,
   police-car orders (needs the stolen-cop flow).
+
+### More jobs: garages, taxi fares, hot orders (more-jobs branch, 2026-12-09)
+
+Lua only (`jobs.lua`, new `taxi.lua`; main.lua got one entry in the hooks
+table it hands to `jobs.init`, `setWanted`, and no new top-level local).
+Switches: `carJobs` (all of it), `carJobHot`, `taxiFares`; tunables
+`carJob*` / `taxi*` in config.lua.
+
+- **Three garages per city**, picked with `job_spots` (60 m of clear lane
+  before each, no cop within ~200 m, on the top surface; checked again
+  with `job_spots to=config`, shots `js_1..3`): sf docks (-167.3, -624.2),
+  downtown (-357.9, 7.8), north (-180.0, 704.1); London Mall (-13.3, 13.4),
+  parkside (103.8, 261.8), backstreet (343.9, -450.5). Each order comes
+  from one of the `carJobGarageChoices` (2) nearest to you, not the one
+  the last order used; HUD line 2 names it ("Taxi: downtown 420 m ahead
+  left").
+- **Direction from the car**: while you drive, "ahead left" is relative to
+  the car's heading (`carJobDirFromCar`), on foot to the camera.
+- **Random picks**: the hook seeds `math.random` with `os.time()` at each
+  Lua load, so earlier sessions did vary (8 car-jobs runs, 7 different
+  first orders); jobs.lua now has its own generator seeded from the
+  clock and an address per level (`carJobSeed` fixes it; lua-api-notes).
+- **Hot orders** (`carJobHot`, 30 % of orders): "Hot order: a limo
+  ($3750)". Once you drive the ordered model you get 1-2 stars ("Hot car!
+  Lose the cops"; again after each change of car, e.g. a bust); the
+  garage refuses while you're wanted; pays x1.5. Line 2 reads "Hot limo:
+  docks ..." (hidden while wanted: the stars use it; the map icon stays).
+- **Taxi fares** (`taxiFares`, `taxi.lua`): in a taxi (`taxiModels`: sf
+  va_taxi_f, London va_cab_l), 3 s later a fare waits at a kerb 40-250 m
+  ahead (a scripted stock ped on the pavement, turned to face the taxi;
+  "Fare waiting 117 m ahead", blue map triangle). Stop within 10 m: they
+  walk to the car (2-3 s) and vanish into it ("Fare getting in...").
+  Drop-off: a kerb 300-1200 m off (AI-map pavement, random direction);
+  "Drop-off 586 m right". Stop within 12 m: paid $100 + $600/km (straight
+  line), minus 2 x the damage share since the pick-up and $4 per second
+  over (distance x 1.5 / 10 m/s + 20 s), at most 80 % off; they get out
+  on the kerb side and walk off along the pavement. Leaving the taxi or
+  getting wanted cancels (a passenger gets out if the taxi is slow); an
+  offer is dropped after 120 s or 400 m. A car order isn't delivered
+  while a fare is aboard ("Drop your fare off first"). The session total
+  and "Cash $X (N jobs)" include fares.
+
+Tests: see "Results" below and docs/testing.md (`taxi_fare`, `hot_order`,
+`car_job`, `job_probe`, `job_spots to=config`).
+
+RESULTS_PLACEHOLDER
+
+Open / next:
+- Hot orders are "lost" by the test calling the cops off, not by a real
+  escape (the escape itself is covered by the chase scenarios).
+- The fare's drop-off distance is a straight line; a route along the road
+  graph (and a route arrow) would be fairer, and a long detour isn't
+  penalised beyond the time cut.
+- The passenger walks to a point beside the car and disappears; there's no
+  door animation. Waiting peds are scripted peds: they don't dodge traffic
+  or react to crimes while waiting.
+- Line 2 can wrap for the longest hot-order texts.
 
 After the first release, keep iterating on any area above, or add new ones
 (combat-free interactions, more actions, mission ideas, multiplayer

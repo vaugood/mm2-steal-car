@@ -2049,6 +2049,11 @@ require("scripts/ModtownAutotest/camview").register(scenarios, T, {
 require("scripts/ModtownAutotest/carjobs").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, aimFreecam = aimFreecam, modCfg = modCfg,
 })
+-- taxi fares and hot orders (taxijobs.lua, with carjobs.lua's helpers): taxi_fare, hot_order
+require("scripts/ModtownAutotest/taxijobs").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, aimFreecam = aimFreecam, modCfg = modCfg,
+  CJ = require("scripts/ModtownAutotest/carjobs").h,
+})
 
 -------------------------------------------------------------------------------
 -- chaos: a long random play session with real keys, to find crashes, hangs
