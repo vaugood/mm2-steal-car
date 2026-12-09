@@ -1482,9 +1482,15 @@ Tested with `job_probe` (sf) and `car_job`:
   (`PersistentDataStore`) for the game's lifetime. The job total uses it
   (from reading `modsystem.lua` / `modserializer.lua`; not checked across a
   level change in game).
-- A free camera aimed at far sf kerbs (`job_spots`' first version, a spot
-  at (-1831, -2423)) crashed the game ("Guru Meditation"), like the known
-  free-camera renderer crash; `job_spots` now puts the car there instead.
+- **Long vertical `PHYS:Collide` probes crash sf again.** The first
+  `jobs.lua` took each garage's height from a 300 m probe (y 200 to -100).
+  One garage at level start was fine, but `job_spots` (about 60 of them,
+  one per sampled intersection) crashed sf three runs in a row ("Guru
+  Meditation", right after the scan; London was fine), whether a free
+  camera or the car was moved afterwards. Without the probe (the kerb
+  finder's AI-map points carry the height; a 9 m probe at the kerb) the
+  same scan and all eight placements ran. Same family as the 100 m+ probe
+  crash under "Ped ground snap": keep probes short.
 
 ## Open questions to test in game
 

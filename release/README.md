@@ -30,6 +30,14 @@ Everything happens in **Cruise** mode (races and other modes are unchanged).
   tougher cops. Lose them by getting out of sight for long enough, on wheels
   or on foot. If they stop you, you are BUSTED.
 - Traffic gets out of the way of cops chasing you with their sirens on.
+- **Car-theft orders**: a garage (San Francisco: the waterfront boulevard;
+  London: the Mall) wants a certain kind of car, shown on the HUD ("New
+  order: a taxi") with the distance and direction to the garage underneath,
+  and as a yellow triangle on the game's map when the map is on. Steal one,
+  drive it to the garage and stop there: you are paid (less for a damaged
+  car), get out, and the next order comes. Not while you are wanted ("Lose
+  the cops first"). Your total lasts until you quit the game. Off with
+  `carJobs = false` in the config.
 
 ## Controls
 

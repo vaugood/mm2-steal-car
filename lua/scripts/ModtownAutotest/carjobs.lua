@@ -545,7 +545,7 @@ local function spots()
         for i = 0, n - 1, step do
           local c = AIMAP:Intersection(i).Center
           local g = jobs().setGarage(c, "probe", true)
-          -- (the city's far corners: a car or camera put at (-1831, -2423) crashed the game)
+          -- (not the city's far corners)
           if g and g.fwd and math.abs(g.pos.x) < 1500 and math.abs(g.pos.z) < 1500 then
             local dup = false
             for _, e in ipairs(found) do if flat(e.pos, g.pos) < 25 then dup = true break end end
@@ -568,8 +568,7 @@ local function spots()
         end
         SP = { list = found, k = 0 }
       end },
-    -- each candidate: the car put on its lane 25 m before it, the car's
-    -- own camera (a free camera at some far spots crashed the renderer)
+    -- each candidate: the car put on its lane 25 m before it, the car's own camera
     { from = 60, to = 1e9, each = function(T, f)
         if not SP or SP.done then return end
         if (f - 60) % 90 ~= 0 then return end
