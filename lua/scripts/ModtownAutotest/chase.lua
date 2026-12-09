@@ -86,7 +86,18 @@ local function buildGraph(T)
       if flat(pts[1], A.c) > flat(pts[n], A.c) then A, B = B, A; flipped = flipped + 1 end
       local len = 0
       for k = 2, n do len = len + flat(pts[k], pts[k - 1]) end
-      local e = { id = i, a = A, b = B, pts = pts, len = len, hw = math.max(3, (path.Width or 8) / 2) }
+      -- its sharpest bend between two points ~10 m apart (radians): sf's
+      -- path 389 winds 1.6 km round the waterfront piers, 6 m wide, with
+      -- bends the car can't take and walls in them
+      local bend = 0
+      for k = 2, n - 1 do
+        local a, b = k - 1, k + 1
+        while a > 1 and flat(pts[a], pts[k]) < 5 do a = a - 1 end
+        while b < n and flat(pts[b], pts[k]) < 5 do b = b + 1 end
+        local u1, u2 = unit(pts[k] - pts[a]), unit(pts[b] - pts[k])
+        bend = math.max(bend, math.acos(math.max(-1, math.min(1, fdot(u1, u2)))))
+      end
+      local e = { id = i, a = A, b = B, pts = pts, len = len, hw = math.max(3, (path.Width or 8) / 2), bend = bend }
       G.edges[#G.edges + 1] = e
       A.out[#A.out + 1] = { e = e, dir = 1, to = B }
       B.out[#B.out + 1] = { e = e, dir = -1, to = A }
@@ -94,8 +105,10 @@ local function buildGraph(T)
       skipped = skipped + 1
     end
   end
-  T.log("autopilot: road graph %d intersections, %d paths (%d without two intersections, %d listed B to A)",
-        G.n, #G.edges, skipped, flipped)
+  local winding = 0
+  for _, e in ipairs(G.edges) do if e.bend > 1.2 then winding = winding + 1 end end
+  T.log("autopilot: road graph %d intersections, %d paths (%d without two intersections, %d listed B to A, %d with a bend over 70 deg)",
+        G.n, #G.edges, skipped, flipped, winding)
 end
 
 -- a leg's points in driving order
@@ -155,7 +168,7 @@ end
 --     + 6 m for 1.5 s, e.g. thrown by a cop): a new route from the nearest
 --     road.
 local ap
-local BRAKE = 7.0        -- m/s^2 the speed plan counts on
+local BRAKE = 6.0        -- m/s^2 the speed plan counts on
 local ACT_LAG = 0.35     -- s: a key not seen by the game after this is taken as seen
 
 local DIK = {}
@@ -274,9 +287,15 @@ local function optScore(opt, inDir, prevEdge, cops, chased)
   if opt.e == prevEdge then s = s - 6 end                  -- straight back
   if #opt.to.out <= 1 then s = s - 3 end                   -- dead end
   if turn > 2.2 then s = s - 2.5 end                       -- hairpin
-  if chased then s = s + 0.9 * math.sin(turn) + 0.3 * c   -- turn off: out of sight
-  else s = s + 0.8 * c end                                 -- straight on: keep the speed
+  -- a cop close behind: turn off (out of sight); else straight on and
+  -- keep the speed (turning at every junction kept London's cops 30 m
+  -- behind a car doing 8-10 m/s)
+  if chased then s = s + 0.6 * math.sin(turn) + 0.2 * c
+  else s = s + 0.8 * c end
   if opt.e.len < 15 then s = s - 0.3 end
+  -- main roads: a narrow road that winds sharply is where it crashes
+  if opt.e.bend > 1.2 then s = s - 3 elseif opt.e.bend > 0.8 then s = s - 1 end
+  if opt.e.hw < 4 then s = s - 0.5 end
   s = s - 0.8 * (ap.visits[opt.e.id] or 0)
   -- where it got stuck or hit a wall hard before: not that way again
   for _, b in ipairs(ap.badSpots) do
@@ -336,8 +355,8 @@ local function extendRoute(cops, chased)
     if off > 3 then polyAdd(v(c.x, (e1.y + e2.y) / 2, c.z), best.e.hw); ap.viaCentre = ap.viaCentre + 1 end
   end
   for _, p in ipairs(lp) do polyAdd(p, best.e.hw) end
-  T.log("LEG path %d (%.0f m, half width %.1f) from node %d %s to node %d %s, turn %.0f deg, ends %.0f m apart, score %.2f of %d ways",
-        best.e.id, best.e.len, best.e.hw, node.id, T.vecStr(node.c), best.to.id, T.vecStr(best.to.c), math.deg(bestTurn), gap,
+  T.log("LEG path %d (%.0f m, half width %.1f, sharpest bend %.0f deg) from node %d %s to node %d %s, turn %.0f deg, ends %.0f m apart, score %.2f of %d ways",
+        best.e.id, best.e.len, best.e.hw, math.deg(best.e.bend), node.id, T.vecStr(node.c), best.to.id, T.vecStr(best.to.c), math.deg(bestTurn), gap,
         bestScore, #node.out)
   return true
 end
@@ -366,7 +385,9 @@ local function newRoute(T, why, back)
   local cops = chasers()
   for _ = 1, 4 do
     if polyEnd() > 160 then break end
-    if not extendRoute(cops, #cops > 0) then break end
+    local chased = false
+    for _, cp in ipairs(cops) do if flat(cp, here) < 60 then chased = true end end
+    if not extendRoute(cops, chased) then break end
   end
   ap.replans = ap.replans + 1
   T.log("autopilot: route (%s) from %s: path %d %s, %.1f m off its centre, %d legs, %.0f m", why, T.vecStr(here), at.e.id,
@@ -377,7 +398,7 @@ end
 -- target speed for the route ahead: vmax, or less for the bends to come
 -- (a bend of phi over 20 m of route has a radius of about 20 / phi; the
 -- car holds ALAT m/s^2 sideways)
-local ALAT = 6.0
+local ALAT = 7.0
 local function vTurn(phi) return math.max(8, math.sqrt(ALAT * 20 / phi)) end
 local function speedPlan(speed, vmax)
   local lim, at = vmax, nil
@@ -388,7 +409,10 @@ local function speedPlan(speed, vmax)
     local _, d2 = polyAt(s0 + d + 10)
     local phi = math.acos(math.max(-1, math.min(1, fdot(d1, d2))))
     if phi > 0.12 then
-      local vt = vTurn(phi)
+      -- (into a narrow road the turn is tighter: London's 7 m wide ones)
+      local k = 1
+      while k < #ap.cum and ap.cum[k] < s0 + d do k = k + 1 end
+      local vt = vTurn(phi) * math.max(0.7, math.min(1, ((ap.hws[k] or 6) + 3) / 9))
       local allow = math.sqrt(vt * vt + 2 * BRAKE * math.max(0, d - 8))
       if allow < lim then lim, at = allow, d end
     end
@@ -511,7 +535,7 @@ local function apTick(T, dt, vmax, cops)
   inFlight("UP"); inFlight("DOWN")  -- (key lag stats)
   polyProject(here)
   local chased = false
-  for _, cp in ipairs(cops) do if flat(cp, here) < 90 then chased = true end end
+  for _, cp in ipairs(cops) do if flat(cp, here) < 60 then chased = true end end
   -- keep ~160 m of route ahead; drop what's behind now and then
   local guard = 0
   while polyEnd() - ap.s < 160 and guard < 4 do

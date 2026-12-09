@@ -237,6 +237,25 @@ Limits found in the C++ source:
   only 3 of them. The mod logs `key presses: hook press counter` when it
   uses it.
 
+- **Keyboard steering is all or nothing, fast** (`stars_run to=4_trace`,
+  TRACE lines, 2026-12-08). `Player.Car.CarSim.Steering` (-1..1, + is
+  right; RIGHT held gave 0.31 one frame in) goes from 0 to full lock in
+  ~0.12 s while LEFT/RIGHT is held (about +0.15 a frame at 60 fps), drops
+  to 0 within a frame or two of the key going up, and the opposite key
+  snaps it through 0. With real keys from a test (30-100 ms late) a part
+  value can't be held by watching `Steering` and correcting: that
+  chattered LEFT/RIGHT every ~50 ms and threw the car into walls. What
+  works is pulses: hold the key for a share of a short period (the
+  autopilot: |wanted steering| of each 0.18 s, at least ~2 frames) and
+  release, never the opposite key as a correction.
+- **When a key really reached the game**: `ioKeyboard.GetKey(DIK_UP /
+  DIK_DOWN / DIK_LEFT / DIK_RIGHT)` (the `DIK_*` arrow constants exist)
+  turns true / false the frame the game sees it. `stars_run` measures the
+  lag from its `KEYS` line with it: median 33 ms with `run.ps1` polling
+  the log every 30 ms (49 ms in the first version, which still re-read
+  the whole log each poll), now and then 0.3-1.6 s while the runner was
+  busy (a screenshot).
+
 ## Confirmed in game (probe mod, Cruise)
 
 - A `pedScriptedPed` (`pedmodel_man`) spawns next to the car, stays on the
@@ -1083,6 +1102,33 @@ needed):
   cop 30 m away on the other side (the sight line ends in the road), as
   noted above for peds; the HUD said "The cops are searching" there in a
   play session.
+
+- **The AI map as a road graph** (`chase.lua`, the `stars_run`
+  autopilot). `AIMAP.NumIntersections` / `AIMAP:Intersection(i)` (`.ID`,
+  `.Center`) and, per path, `path:GetIntersection(0)` / `(1)`: every one
+  of sf's 428 paths has both (214 intersections). The centre line
+  (`GetCenterVertex`) runs from the stop line at one end to the other;
+  every path but one (sf 428 of 428, London 609 of 610: 328
+  intersections) lists its vertices from `GetIntersection(1)`'s end to
+  `GetIntersection(0)`'s (check by distance, don't assume). `path.Width`
+  is the whole road (6-30 m seen; London has long 6 m ones). Ends of
+  two paths at an intersection can be 2-80 m apart; a straight line
+  between them can cut through a corner building, so the autopilot goes
+  by the intersection's `Center` when they're over 12 m apart.
+- **`vehCarSim:OnGround()`** (number, 0 in the air) tells a car in the air
+  without a ground probe; `stars_run` uses it for the "rose more than its
+  take-off speed explains" launch check.
+- **The game resets a stuck car in the water by itself**: driven into
+  sf's bay off the waterfront apron at (-72, -330) (y -1.9), the player's
+  car stood still ~4 s and then jumped 278-292 m to a road at (-343, 25,
+  -290) in one frame, keeping its damage. `stars_run` counts that as the
+  game's reset (stopped 1 s+ before the jump), not a teleport.
+- **Cars crest sf's hills without "launching"**: at 30-36 m/s the car
+  leaves the road at crests, but it climbs no higher than the speed it
+  left with explains (vy^2 / 2g); the old `stars_run` check, 2.5 m above
+  the ground below, failed there because the ground falls away under the
+  car. Upward speed off the car's own heading (a ram) or extra climb in
+  the air is what a launch looks like.
 
 ## Open questions to test in game
 
