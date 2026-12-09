@@ -26,13 +26,18 @@
 -- door for a gap. Then it runs along the pavement away from you, on to the
 -- next pavement at a junction, walks once it has run carjackKerbRun, and is
 -- put away once it's carjackDriverHideDist from you and out of your sight.
--- Lua can't hand a scripted ped to the stock pedestrian AI, so "back to
--- normal life" is walking on along the pavement, then gone.
+-- Lua can't hand a scripted ped to the stock pedestrian AI (the C++ it
+-- would take: docs/lua-api-notes.md), so "back to normal life" is staying
+-- about as a scripted pedestrian (carjackDriverStay, "stays about"): it
+-- walks the pavements on (turning back at a dead end), dives out of your
+-- way when you drive or sprint at it, and is put away only out of your
+-- sight (carjackDriverStayHide) or far off (carjackDriverStayFar).
 -- With carjackFleeKerb off it runs straight away from the car and you,
 -- turning only at walls (the old way; no pavement data needed).
 --
 -- Nearby pedestrians react (carjackStartle): peddodge.startle, the stock
--- dives and braces, away from the car.
+-- dives and braces, away from the car; ones already walking away from it
+-- run off (pedStartleRun).
 --
 -- Tunables: carjackDriver* (and copStealOfficer*), carjackKerb*,
 -- carjackCross*, carjackStartle* in config.lua.
@@ -46,7 +51,13 @@ local drivers = {}    -- active drivers, oldest first
 local keepAlive = {}  -- peds are never released (their level instance stays)
 local stats = { spawned = 0, falls = 0, hidden = 0, recycled = 0, blocked = 0,
                 kerb = 0, noKerb = 0, around = 0, crossCentre = 0, crossWaits = 0, crossWaitTime = 0,
-                crossGaveUp = 0, hops = 0, lineEnds = 0, outOfSight = 0, startled = 0, gridMs = -1, gridSegs = 0 }
+                crossGaveUp = 0, hops = 0, lineEnds = 0, outOfSight = 0, startled = 0, gridMs = -1, gridSegs = 0,
+                -- staying about (carjackDriverStay): dives out of your way, turns
+                -- back at a dead end, put away far off in sight, recycled while
+                -- in sight (a pop: the pool ran out)
+                dodges = 0, turnBacks = 0, farHidden = 0, recycledSeen = 0 }
+-- the player's motion (C.update): flat velocity, smoothed, for the dodges
+local motion = { pos = nil, vx = 0, vz = 0 }
 local hiddenSpot = Vector3(9000, -200, 9000)
 
 -- the stock dive (anim/pedmodel_*.csv, 30 fps): WALK_xDIVE 24 frames +
@@ -295,13 +306,20 @@ end
 
 -- At a pavement's end (`p`, running along `dir`): the next pavement within
 -- carjackKerbHop, the one carrying on most nearly the same way and away
--- from `from` (you). { line, idx, dir, start } or nil.
-local function nextPavement(line, idx, p, dir, from)
+-- from `from` (you). { line, idx, dir, start } or nil. `wander`: (staying
+-- about, past its run) "away from you" no longer counts, the hop may reach
+-- carjackWanderHop m, turn a corner (only a hop straight back is out) and
+-- climb carjackWanderSlope (sf's hills: the next pavement across a junction
+-- is often more than carjackKerbHeight higher).
+local function nextPavement(line, idx, p, dir, from, wander)
   local best, bestScore = nil, -math.huge
+  local why = { ends = 0, far = 0, back = 0, away = 0, wall = 0 }  -- (why none: for the log)
   local away = flatUnit(p - from)
   local k = math.max(1, math.min(idx, #line.pts - 1))
   local mySide = centreSide(line, k, p) > 0
-  for _, e in ipairs(segsNear(p, cfg.carjackKerbHop)) do
+  local reach = wander and cfg.carjackWanderHop or cfg.carjackKerbHop
+  local backDot = wander and -0.75 or -0.2
+  for _, e in ipairs(segsNear(p, reach)) do
     if e.line ~= line then
       local n = #e.line.pts
       local ends = {}
@@ -311,23 +329,48 @@ local function nextPavement(line, idx, p, dir, from)
         local s = e.line.pts[en.idx]
         local nxt = e.line.pts[en.idx + en.step]
         local d = flat(s, p)
-        if d < cfg.carjackKerbHop and math.abs(s.y - p.y) < cfg.carjackKerbHeight then
+        local dy = math.abs(s.y - p.y)
+        local near = d < reach and (dy < cfg.carjackKerbHeight or (wander and dy < d * cfg.carjackWanderSlope))
+        why.ends = why.ends + 1
+        if not near then why.far = why.far + 1 end
+        if near then
           local nd = flatUnit(nxt - s)
           -- (over to the other side of the road it came along: only if nothing else)
           local across = (centreSide(line, k, s) > 0) ~= mySide
           -- the hop itself mustn't double back (a short pavement at a corner)
           local leg = flatUnit(s - p)
-          local back = d > 2 and (leg.x * dir.x + leg.z * dir.z) < -0.2
-          local score = (nd.x * dir.x + nd.z * dir.z) + 0.7 * (nd.x * away.x + nd.z * away.z) - 2 * d / cfg.carjackKerbHop
+          local back = d > 2 and (leg.x * dir.x + leg.z * dir.z) < backDot
+          local awayDot = wander and 0 or (nd.x * away.x + nd.z * away.z)
+          local score = (nd.x * dir.x + nd.z * dir.z) + 0.7 * awayDot - 2 * d / reach
                         - (across and 3 or 0)
-          if score > bestScore and not back and (nd.x * away.x + nd.z * away.z) > -0.3 and legClear(p, s) then
-            best, bestScore = { line = e.line, idx = en.idx + en.step, dir = en.step, start = s, across = across, d = d }, score
+          if back then why.back = why.back + 1
+          elseif awayDot <= -0.3 then why.away = why.away + 1
+          elseif score > bestScore then
+            if legClear(p, s) then
+              best, bestScore = { line = e.line, idx = en.idx + en.step, dir = en.step, start = s, across = across, d = d }, score
+            else
+              why.wall = why.wall + 1
+            end
           end
         end
       end
     end
   end
-  return best
+  return best, why
+end
+
+-- a sight line from you to it, probed in short pieces (long probes can crash)
+local function seen(from, to)
+  local a, b = from + v(0, 1.5, 0), to + v(0, 1.4, 0)
+  local n = math.max(1, math.ceil(a:Dist(b) / (cfg.sightProbeStep or 10)))
+  local prev = a
+  for i = 1, n do
+    local k = i / n
+    local q = a + (b - a) * k
+    if PHYS:Collide(prev, q) then return false end
+    prev = q
+  end
+  return true
 end
 
 -------------------------------------------------------------------------------
@@ -340,7 +383,7 @@ local function hide(d)
   stats.hidden = stats.hidden + 1
 end
 
-local function takePed()
+local function takePed(playerPos)
   local city = AIMAP.CityData
   local name = city:GetGoodWeatherPedName(math.random(0, city.NumPedTypes - 1))
   local entry = nil
@@ -362,7 +405,17 @@ local function takePed()
       if not e.busy then entry = e break end
     end
     if entry == nil and #drivers > 0 then
-      local old = table.remove(drivers, 1)
+      -- the oldest, or (staying about) the one out of your sight, else the farthest
+      local pick = 1
+      if cfg.carjackDriverStay and playerPos then
+        local best = -1
+        for n, d in ipairs(drivers) do
+          local score = flat(d.pos, playerPos) + (seen(playerPos, d.pos) and 0 or 1000)
+          if score > best then pick, best = n, score end
+        end
+        if best < 1000 then stats.recycledSeen = stats.recycledSeen + 1 end
+      end
+      local old = table.remove(drivers, pick)
       hide(old)
       stats.recycled = stats.recycled + 1
       entry = old.entry
@@ -397,7 +450,7 @@ end
 -- Returns the driver record (or nil if no ped could be had).
 function C.eject(m, half, side, playerPos, fall, opts)
   opts = opts or {}
-  local entry = takePed()
+  local entry = takePed(playerPos)
   if entry == nil then return nil end
   local door, out = C.doorSpot(m, half, side)
   -- you're standing in the doorway: it gets out a little further forward
@@ -488,20 +541,6 @@ end
 -------------------------------------------------------------------------------
 -- kerb flee
 -------------------------------------------------------------------------------
--- a sight line from you to it, probed in short pieces (long probes can crash)
-local function seen(from, to)
-  local a, b = from + v(0, 1.5, 0), to + v(0, 1.4, 0)
-  local n = math.max(1, math.ceil(a:Dist(b) / (cfg.sightProbeStep or 10)))
-  local prev = a
-  for i = 1, n do
-    local k = i / n
-    local q = a + (b - a) * k
-    if PHYS:Collide(prev, q) then return false end
-    prev = q
-  end
-  return true
-end
-
 -- One step towards `target`: true once there, nil if walled in.
 local function stepTo(d, target, run)
   if flat(d.pos, target) < 0.9 then return true end
@@ -518,6 +557,7 @@ local function stepTo(d, target, run)
   return false
 end
 
+local staying
 -- off the kerb flee for good: the old straight run / walk from here
 local function goStraight(d, why)
   d.kerb = false
@@ -534,6 +574,44 @@ local function joinLine(d, line, k, at)
   d.line = line
   d.dir = score >= 0 and 1 or -1
   d.idx = d.dir > 0 and k + 1 or k
+end
+
+-- staying about as a pedestrian after the flee (carjackDriverStay)
+function staying(d) return cfg.carjackDriverStay and cfg.carjackFleeKerb and not d.stay end
+
+-- (staying about) you coming at it, driving or sprinting: the way to dive
+-- (flat unit vector, off your line), or nil
+local function dodgeDir(d)
+  local pos = motion.pos
+  if not pos then return nil end
+  local sp = math.sqrt(motion.vx * motion.vx + motion.vz * motion.vz)
+  if sp < cfg.carjackDriverDodgeSpeed then return nil end
+  local dx, dz = motion.vx / sp, motion.vz / sp
+  local rx, rz = d.pos.x - pos.x, d.pos.z - pos.z
+  local along = rx * dx + rz * dz
+  local lat = rx * dz - rz * dx  -- + = left of your line
+  if along <= 0 or along > sp * cfg.carjackDriverDodgeTime or math.abs(lat) > cfg.carjackDriverDodgeWidth
+     or math.abs(d.pos.y - pos.y) > 2.5 then
+    return nil
+  end
+  local s = lat >= 0 and 1 or -1
+  local out = v(dz * s, 0, -dx * s)
+  if wallAhead(d.pos, out, cfg.carjackFallDistance + 0.5) then
+    if wallAhead(d.pos, out * -1.0, cfg.carjackFallDistance + 0.5) then return nil end
+    out = out * -1.0
+  end
+  return out
+end
+
+-- after a dive (or anything else that took it off its pavement): back to
+-- the nearest point of the pavement it was walking, then on along it
+local function resumeLine(d)
+  local a = d.line.pts[d.idx - d.dir] or d.line.pts[d.idx]
+  local q = nearestOn(a, d.line.pts[d.idx], d.pos)
+  d.route = { pts = { q } }
+  d.ri, d.legChecked, d.legForce = 1, false, nil
+  d.next = { line = d.line, idx = d.idx, dir = d.dir }
+  startMoving(d, "tokerb")
 end
 
 local function kerbPhase(d, dt)
@@ -613,6 +691,22 @@ local function kerbPhase(d, dt)
     return
   end
   -- along the pavement
+  if staying(d) then
+    -- (staying about) you coming at it: it dives aside, then walks on
+    d.dodgeIn = (d.dodgeIn or 0) - dt
+    if d.dodgeIn <= 0 then
+      d.dodgeIn = 0.1
+      local out = dodgeDir(d)
+      if out then
+        stats.dodges = stats.dodges + 1
+        d.dodges = (d.dodges or 0) + 1
+        d.away, d.resume = out, true
+        log("carjack: driver dives out of your way (%.1f m/s)", math.sqrt(motion.vx ^ 2 + motion.vz ^ 2))
+        startFall(d)
+        return
+      end
+    end
+  end
   local target = d.line.pts[d.idx]
   local r = stepTo(d, target, run)
   if r == nil then
@@ -629,7 +723,7 @@ local function kerbPhase(d, dt)
       stats.lineEnds = stats.lineEnds + 1
       local prev = d.line.pts[d.idx - d.dir]
       local dir = prev and flatUnit(target - prev) or d.away
-      local np = nextPavement(d.line, d.idx, target, dir, d.youAt)
+      local np, why = nextPavement(d.line, d.idx, target, dir, d.youAt, staying(d) and d.ran >= cfg.carjackKerbRun)
       if np then
         if np.across then stats.hopsAcross = (stats.hopsAcross or 0) + 1 end
         log("carjack: driver on to the next pavement %.1f m off%s", np.d, np.across and " (across the road)" or "")
@@ -638,6 +732,13 @@ local function kerbPhase(d, dt)
         d.route = { pts = { np.start } }
         d.ri, d.legChecked, d.next, d.legForce = 1, false, np, nil
         d.phase = "tokerb"
+      elseif staying(d) and prev then
+        -- (staying about) a dead end: back the way it came, like the city's peds
+        stats.turnBacks = stats.turnBacks + 1
+        log("carjack: driver turns back at %.1f, %.1f (path %d end; pavement ends near %d: too far %d, doubling back %d, towards you %d, walled %d)",
+            target.x, target.z, d.line.path, why.ends, why.far, why.back, why.away, why.wall)
+        d.dir = -d.dir
+        d.idx = d.idx + d.dir
       else
         d.away = dir
         goStraight(d, "no pavement after the junction")
@@ -701,7 +802,11 @@ local function updateDriver(d, dt, playerPos)
     local eased = 1 - (1 - k) * (1 - k)
     place(p, d.from + d.away * (d.dist * eased))
     p:Update()
-    if d.t >= DIVE_TOTAL_TIME then p:Stop(); startMoving(d, d.kerb and "tokerb" or "run") end
+    if d.t >= DIVE_TOTAL_TIME then
+      p:Stop()
+      if d.resume and d.kerb and d.line then d.resume = nil; resumeLine(d)
+      else startMoving(d, d.kerb and "tokerb" or "run") end
+    end
   elseif d.kerb and (d.phase == "tokerb" or d.phase == "waitcross" or d.phase == "along") then
     kerbPhase(d, dt)
   elseif d.phase == "run" or d.phase == "walk" then
@@ -731,20 +836,29 @@ local function updateDriver(d, dt, playerPos)
   end
   d.pos = p:GetMatrix():GetRow(3)
   -- far from you (or old): put away
-  local far = playerPos and math.sqrt((d.pos.x - playerPos.x) ^ 2 + (d.pos.z - playerPos.z) ^ 2) > cfg.carjackDriverForget
+  local stay = staying(d)
+  local dist = playerPos and flat(d.pos, playerPos) or 0
+  local far = playerPos and dist > (stay and cfg.carjackDriverStayFar or cfg.carjackDriverForget)
+  if far then
+    d.hiddenWhy = stay and "far off" or "far"
+    if stay then stats.farHidden = stats.farHidden + 1 end
+  end
   -- (kerb flee) out of your sight some way off: put away too
   if not far and cfg.carjackFleeKerb and not d.stay and playerPos and d.phase ~= "shock" and d.phase ~= "fall" then
     d.sightIn = (d.sightIn or 0) - dt
     if d.sightIn <= 0 then
       d.sightIn = 0.5
-      if flat(d.pos, playerPos) > cfg.carjackDriverHideDist and not seen(playerPos, d.pos) then
+      if dist > (stay and cfg.carjackDriverStayHide or cfg.carjackDriverHideDist) and not seen(playerPos, d.pos) then
         far = true
         d.hiddenWhy = "out of sight"
         stats.outOfSight = stats.outOfSight + 1
       end
     end
   end
-  if far or d.life > (d.maxLife or cfg.carjackDriverLife) then
+  local maxLife = d.maxLife or cfg.carjackDriverLife
+  if stay then maxLife = math.max(maxLife, cfg.carjackDriverStayLife) end
+  if not far and d.life > maxLife then d.hiddenWhy = "old" end
+  if far or d.life > maxLife then
     hide(d)
     return false
   end
@@ -762,10 +876,21 @@ end
 function C.reset()
   pool, drivers = {}, {}
   lines, grid = nil, nil
+  motion = { pos = nil, vx = 0, vz = 0 }
 end
 
 function C.update(dt, playerPos)
   if cfg and cfg.carjackStartle then pcall(peddodge.updateStartles) end
+  -- your motion (for the drivers' dodges), smoothed
+  if playerPos and motion.pos and dt > 0 then
+    local ix, iz = (playerPos.x - motion.pos.x) / dt, (playerPos.z - motion.pos.z) / dt
+    if ix * ix + iz * iz > 60 * 60 then ix, iz = 0, 0 end -- (teleported)
+    local k = math.min(1, dt * 10)
+    motion.vx, motion.vz = motion.vx + (ix - motion.vx) * k, motion.vz + (iz - motion.vz) * k
+  else
+    motion.vx, motion.vz = 0, 0
+  end
+  motion.pos = playerPos
   if #drivers == 0 then return end
   local keep = {}
   for _, d in ipairs(drivers) do

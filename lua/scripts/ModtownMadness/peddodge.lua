@@ -27,13 +27,18 @@ local scanIn = 0
 local cooldown = {}        -- ped index -> os.clock() before which it won't react again
 local active = {}          -- ped index -> { phase = "brace"/"dive", side = "L"/"R", t0, pos }
 local startles = {}        -- pending reactions to a carjack: { i, at, from, cx, cz, mode }
+local lastActive = 0       -- os.clock() of the last updateActive
 local stats = nil
 
 local function newStats()
   return { dives = 0, braces = 0, braceDives = 0, overridden = 0, busy = 0, takenOver = 0, walled = 0, stuck = 0, recycled = 0, finished = 0,
            scans = 0, scanned = 0, scanTime = 0, maxScanTime = 0, maxReactTime = 0, longestDive = 0, lastDive = nil,
            byKind = {}, -- reactions per threat kind ("sprint", "car", "cop")
-           startled = 0, startleDives = 0, startleBraces = 0, startleSkipped = 0, startleCalls = 0, lastStartle = nil }
+           startled = 0, startleDives = 0, startleBraces = 0, startleSkipped = 0, startleCalls = 0, lastStartle = nil,
+           -- startled peds that run off (pedStartleRun): started, stopped by us
+           -- (far enough / long enough), ended by their own AI (a crossing,
+           -- a corner), metres run in all
+           startleRuns = 0, runsDone = 0, runsEnded = 0, runDist = 0 }
 end
 stats = newStats()
 
@@ -161,6 +166,7 @@ end
 -- pose; a diving ped is done once it walks or stands again. One stuck for
 -- too long is stood up.
 local function updateActive(now)
+  lastActive = now
   for i, e in pairs(active) do
     local ped = AIMAP:Pedestrian(i)
     if not ped then
@@ -174,6 +180,24 @@ local function updateActive(now)
         -- recycled into a new ped somewhere else
         active[i] = nil
         stats.recycled = stats.recycled + 1
+      elseif e.phase == "run" then
+        -- (startled, running off along its own way: the RUN sequence's speed
+        -- moves it and its AI steers it; we only end the run)
+        local ran = math.sqrt((pos.x - e.from.x) ^ 2 + (pos.z - e.from.z) ^ 2)
+        e.pos = pos
+        if ped.State ~= 0 or state ~= anim:LookupSequence("RUN") then
+          -- its AI took over (a crossing to wait at, avoiding your car, hit)
+          active[i] = nil
+          stats.runsEnded = stats.runsEnded + 1
+          stats.runDist = stats.runDist + ran
+          note("ped #%d: run ended by its AI after %.1f m (state %d, anim %d)", i, ran, ped.State, state)
+        elseif ran >= e.dist or age > cfg.pedStartleRunTime then
+          start(anim, "RUN_WALK")  -- (chains into WALK)
+          active[i] = nil
+          stats.runsDone = stats.runsDone + 1
+          stats.runDist = stats.runDist + ran
+          note("ped #%d ran %.1f m in %.1f s, walks on", i, ran, age)
+        end
       elseif ped.State ~= 0 then
         -- the game's own logic has it now (hit by a car, or avoiding yours):
         -- never start anything on it again
@@ -353,8 +377,10 @@ end
 -- Every frame (also from carjack.lua: main's update skips peddodge while
 -- you're at the car's door): start the startles that are due.
 function P.updateStartles()
-  if #startles == 0 then return end
   local now = os.clock()
+  -- (the runs end in updateActive: also here while P.update doesn't run it)
+  if next(active) and supported and now - lastActive > 0.05 then updateActive(now) end
+  if #startles == 0 then return end
   local keep = {}
   for _, s in ipairs(startles) do
     if now < s.at then
@@ -370,11 +396,26 @@ function P.updateStartles()
           local len = math.sqrt(rx * rx + rz * rz)
           if len < 1e-3 then rx, rz, len = 1, 0, 1 end
           rx, rz = rx / len, rz / len
-          react(s.i, ped, 1.0, -rz, rx, now, s.mode == "brace" and "only" or "first-if-standing")
+          -- walking away from it already: it runs off (its RUN, along its own way)
+          local anim = ped.Instance.AnimationInstance
+          local h = ped.Heading
+          if cfg.pedStartleRun and anim.State == anim:LookupSequence("WALK")
+             and math.sin(h) * rx + math.cos(h) * rz >= cfg.pedStartleRunAway
+             and start(anim, "RUN") then
+            active[s.i] = { phase = "run", t0 = now, pos = pp, from = pp, dist = cfg.pedStartleRunDist }
+            cooldown[s.i] = now + cfg.pedDodgeCooldown
+            stats.startleRuns = stats.startleRuns + 1
+            stats.lastDive = { index = s.i, phase = "run", from = pp, at = now }
+            if cfg.pedDodgeShout and ped.Audio then ped.Audio:PlayAvoidanceReaction(1.0) end
+            note("ped #%d runs off (%.1f m from the car)", s.i, len)
+          else
+            react(s.i, ped, 1.0, -rz, rx, now, s.mode == "brace" and "only" or "first-if-standing")
+          end
           if active[s.i] then
             ok = true
             stats.startled = stats.startled + 1
-            if s.mode == "dive" then stats.startleDives = stats.startleDives + 1
+            if active[s.i].phase == "run" then -- (counted above)
+            elseif s.mode == "dive" then stats.startleDives = stats.startleDives + 1
             else stats.startleBraces = stats.startleBraces + 1 end
             stats.byKind.carjack = (stats.byKind.carjack or 0) + 1
             stats.lastDive.kind = "carjack"

@@ -171,6 +171,8 @@ Working:
   reacted, London 8 of 8 (20 of 26 in a busier run; the rest were busy
   with their own AI or recycled). Screenshot: `cj_driver_out_2` (London,
   two peds diving in the junction).
+  Since ped-life, ones walking away from the car run off instead
+  (`pedStartleRun`; see "Pedestrian life after a carjack" below).
 - Driver's door per city: checked against which side traffic keeps to
   (every traffic car on a two-way road): sf 40 right / 0 left, London 0 /
   12, so left-hand drive in sf (door -1) and right-hand drive in London
@@ -467,10 +469,11 @@ Not yet:
   strong car can still shove it aside. It isn't used on foot. Ideas: a
   second cop blocking a side street, turning the blocker across the lane
   (needs an end-orientation binding), blocking ahead of a moving car.
-- Pedestrians react only by diving or bracing (`peddodge.lua`): Lua can
-  start their animation sequences but can't steer them, so no real
-  fleeing (running away from a crash or a chase) yet; that needs a C++
-  hook into `aiPedestrian`'s heading/target. Peds don't block or bump the
+- Pedestrians react by diving or bracing (`peddodge.lua`), and a ped
+  startled by a carjack while walking away from it runs off (its own RUN,
+  ped-life). Lua can start their sequences but can't steer them, so one
+  walking towards the danger can't turn and flee; that needs a C++ hook
+  into `aiPedestrian`'s heading/target. Peds don't block or bump the
   on-foot player (you run through one that doesn't dodge). Ideas: shout
   when you bump them, startle peds near a crash, scatter while you're
   wanted.
@@ -484,15 +487,18 @@ Not yet:
   `aiVehicleSpline::SetSpeed`/`PlayHorn` would make both real.
 - Get-in/out is instant (no transitions), apart from the carjack's pause.
 - Carjacking: the driver can't become a normal AI pedestrian (a scripted
-  ped can't be handed to the stock ped AI): it walks on along pavements
-  and is put away out of sight (35 m) or 80 m off / after 60 s. Traffic
+  ped can't be handed to the stock ped AI; the C++ it would take is in
+  docs/lua-api-notes.md): it stays about as a scripted ped walking the
+  pavements (`carjackDriverStay`, ped-life) and is put away out of sight
+  60 m off, or 160 m off in sight. It doesn't wait at crossings like the
+  city's peds (it checks traffic and runs over), and a pool of 3 means a
+  4th jack takes the one you can't see (or the farthest). Traffic
   prediction is straight-line, so a car turning at a junction can still
   run through it (cars don't hit scripted peds anyway: they pass through).
   It falls only when its door is on the kerb side (else it runs). Hops
   only to pavement ends (not a pavement starting mid-block at a T); with
-  no next pavement it falls back to the straight run. Peds startled by a
-  carjack only dive or brace; they can't run off (stock AI). The driver's
-  "back to normal" is a walk, then gone. No door animation (the stock
+  no next pavement it falls back to the straight run (staying about: it
+  turns back). Startled peds walking towards the car only dive or brace. No door animation (the stock
   models have none). `aiPath:IsPosOnRoad` disagrees with the map on some
   paths (docs/lua-api-notes.md).
 - Traffic car handling is a first pass (scaled from one sports car).
@@ -1169,6 +1175,107 @@ Open:
   sirens (AI cops) or in the oncoming lanes.
 - Why loading the horn wave from Lua froze the game isn't pinned down
   (lua-api-notes); the mod uses the car's own horn instead.
+
+### Pedestrian life after a carjack (ped-life branch, 2026-12-09)
+
+Two changes. The jacked driver used to walk ~30 m and stop, or vanish.
+Now it stays around as a pedestrian. Startled peds that are already
+walking away from the car now run.
+
+- **Can the driver be handed to the city's ped AI? Not from Lua.**
+  `aiPedestrian` is read-only. `AIMAP:AdjustPedestrians` only deals
+  free peds onto paths you've just come near, at random spots. The C++
+  it would take is listed in docs/lua-api-notes.md: a "place this ambient
+  ped on path/side/distance" binding and a model/outfit reader, so the
+  driver could be swapped for a matching ambient ped at the kerb.
+- **What it does instead** (`carjackDriverStay`, carjack.lua, kerb flee
+  only). After the flee the scripted driver keeps walking the pavements:
+  - It hops to the next pavement at junctions, with the traffic checks
+    it already had.
+  - Once past its run, "away from you" no longer counts. Hops may reach
+    `carjackWanderHop` (28 m), turn a corner, and climb
+    `carjackWanderSlope` (0.4 m per m), which sf's hills need.
+  - At a dead end it turns back.
+  - It dives aside (the stock dive, moved by us) when you drive or
+    sprint at it (`carjackDriverDodge*`), then walks back to its
+    pavement and on.
+  - It is put away only out of your sight 60 m off
+    (`carjackDriverStayHide`), or 160 m off even in view
+    (`carjackDriverStayFar`), or after 900 s.
+  - When the pool of 3 runs out, the driver you can't see (or the
+    farthest) is the one reused.
+  - The control (`carjackDriverStay = false`) is the old behaviour:
+    put away out of sight 35 m off, at 80 m or after 60 s, and "walk
+    30 m, then stand".
+- **Startled peds run** (`pedStartleRun`, peddodge.lua). A ped startled
+  by a carjack that is walking (WALK) with its heading pointing away
+  from the car (dot >= 0.2) gets its own RUN sequence. Its AI keeps
+  steering it along its way. After `pedStartleRunDist` (15 m) or 4 s
+  it gets RUN_WALK. Its AI also ends the run by itself at a crossing.
+  The rest dive or brace as before. BACKUP can't be used: from Lua it
+  stalls at frame 0 (`ped_run_probe`).
+- **`carjack_flee`, 4 jacks a run, each watched 30 s**, with the default
+  config against the control (`cfg=carjackDriverStay:false,pedStartleRun:false`),
+  on DLL 8481747f:
+
+  | | Driver there at 10 s | At 20 s | At 30 s | Mean distance from the car at 30 s |
+  |---|---|---|---|---|
+  | sf, new (3 runs) | 11/11 | 11/11 | 11/11 | 34 m |
+  | London, new (3 runs) | 12/12 | 12/12 | 11/12 | 60 m |
+  | sf, control (3 runs) | 10/10 | 6/10 | 6/10 | 49 m |
+  | London, control (3 runs) | 12/12 | 11/12 | 11/12 | 53 m |
+
+  - Where the drivers were at 30 s:
+    - New: 22 of 23 still walking (phase along / tokerb). One was put
+      away out of sight at 21 s, 58 m off.
+    - Control: 12 of 22 standing frozen ("stand"), 5 walking, 5 put
+      away out of sight at 12.8-18 s.
+  - Earlier runs on DLLs b72b84eb / 928b748a, before the hop relaxing:
+    sf 16/16 and London 12/12 drivers still there at 30 s. Back then
+    the sf drivers paced to and fro at dead ends (11-19 turn-backs a
+    run). With the relaxed hop there were 0-2 a run.
+  - Startled peds (stock peds within 15 m of the car, followed for 8 s):
+    - New: sf 8 of 21 and London 22 of 51 ran. 37 of 72 got 5 m+
+      further from the car by 6 s. Mean distance from the car went
+      8.3 -> 16.1 m (sf) and 9.8 -> 19.0 m (London).
+    - Control: 2 of 42 ran (their own AI). 17 of 42 got 5 m+ further.
+      Mean distance went 9.4 -> 14.1 m (sf) and 11.6 -> 14.4 m (London).
+  - `to=4dodge`: E out at 15 s and sprint (real UP + SPACE) at the
+    walking driver from 10 m ahead. It dived in 3 of 4 tries in each of
+    2 runs. Each miss was crossing a road at the time (no dodge then).
+    Shot `cjf_dodge_3`: the driver lying on the pavement beside you.
+  - Screenshots:
+    - `cjf_e_1` (London, new): the driver walking the pavement 30 s on.
+    - Control `cjf_e_1` (sf): the driver standing frozen.
+    - `cjf_a_1` (London, new): startled peds running along the
+      pavement.
+  - FAILs seen:
+    - Flee summary FAILs (2.4 and 3.2 s per jack on the road):
+      - In one London jack the test's road classifier read the kerb as
+        294 m off (map data), so a driver on the pavement (screenshot
+        `cjf_c_4`) counted as on the road for 11 s.
+      - In the dodge run, drivers crossing at junctions while walking on
+        pushed the 12 s on-road average over 2.2 s.
+    - Carjack FAILs in sf, new and control alike: the ped stopped 1.6-1.8 m
+      short of a bus and E took another car, or nothing. That is the
+      test's walk-up, not this branch.
+
+- Regression (DLL 8481747f, no focus losses), all PASS: smoke, onfoot,
+  onfoot_keys, onfoot_traffic, onfoot_hit, onfoot_jump, ped_variety,
+  wanted_busted, wanted_escape, wanted_many london, carjack_light (sf,
+  London), carjack_cop, carjack_nocop, carjack_moving, ped_dodge (5 of 6),
+  copsteal_stopped to=flee (the officer still walking at 23.6 m),
+  carjack_flee to=4dodge.
+
+Open:
+- Lua can't turn a stock ped. Peds walking towards the car still only
+  dive or brace, and the driver can't become a real city ped (C++ above).
+- The staying driver crosses roads at junctions on its own traffic check,
+  not at the lights.
+- Cars pass through it, as before. When it is put away it isn't faded:
+  that happens only out of sight or 160 m off.
+- The "on the road" judgement in `carjack_flee` is unreliable on some
+  London paths (kerb 294 m) and narrow sf streets.
 
 After the first release, keep iterating on any area above, or add new ones
 (combat-free interactions, more actions, mission ideas, multiplayer
