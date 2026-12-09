@@ -718,7 +718,8 @@ Open (london-escape):
   the autopilot crashes and wedges (cops 7-34 m at the median), so it
   never gets the 45 m+ gap a turn needs. Whether a person can is unproven;
   if not, lower London's `carSpotRange` at 3 stars or its
-  `copChaseOver`.
+  `copChaseOver`. (Answered by the autopilot-fix driver below: 3 of 3
+  pinned London 3-star runs escaped, by sight, 54-131 s.)
 - sf's police anchor 3 (-1312.0, 48.2) puts the car 18.9 m from the ped,
   across the road's median (`respawn_anchors` sf FAILs on it; `respawn_spots`
   sf, which measures from the computed spot, doesn't): pre-existing, not
@@ -729,6 +730,57 @@ Open (london-escape):
 - `_turn` is still a bad driver (wedges, hits walls, slows to 9 m/s for
   every turn); numbers per cell are single runs and vary a lot (sf 2 stars
   straight: LOST 27 s, then STILL WANTED with the same config).
+
+`stars_run` autopilot (autopilot-fix branch, 2026-12-08/09):
+
+- The autopilot now drives the AI map's road graph (intersections and the
+  paths between them), two legs ahead, away from the chasing cops, no
+  U-turns / dead ends / winding narrow paths, roads not driven lately;
+  turns off only with a cop within 60 m (`_turn`: the other way round);
+  crosses intersections by their centre; pure-pursuit steering by key
+  pulses (the keyboard steers all or nothing), full speed braking early
+  for bends; round traffic and cops; stuck: backs out steering round,
+  three times in one spot: a route the other way. Keys are polled every
+  30 ms (key lag median 33 ms). All real key presses.
+- Before (the old centre-line autopilot, this and earlier branches): 7-14
+  "stuck / backed out" in many runs, wall hits up to 13 a run, 11-16 m/s
+  average. After: 6 stuck in 30 pinned runs (max 2 in a run), 0-4 wall
+  hits, 19-25 m/s average, 28 of 30 runs escaped.
+- Sanity check: FAILs only on a flip (roof under the horizon 1 s+), a
+  launch (8 m/s+ upwards off the car's own heading, or 2 m+ higher in the
+  air than its take-off speed explains) or a teleport (a jump no speed
+  explains; the game's own reset of a car in the water is counted, not
+  failed). "Max height above the ground" is logged only (sf crests and a
+  car on its side against a London wall gave false FAILs). Controls
+  `_kick` / `_warp` must FAIL.
+- Escapes with stars pinned (`to=<n>_pin`, straight-on default driver,
+  `-TimeoutSec 260`, 3 runs per cell; time to "You lost the cops", how):
+
+  | stars | sf | London |
+  |---|---|---|
+  | 1 | 3/3: 16, 18, 17 s (distance) | 3/3: 11, 11, 11 s (distance) |
+  | 2 | 3/3: 20, 19, 22 s (distance) | 2/3: 52 s (sight), 87 s (distance); STILL WANTED 150 s (stuck 2, 5 wall hits) |
+  | 3 | 3/3: 40, 41, 23 s (distance) | 3/3: 105, 54, 131 s (all sight) |
+  | 4 | 3/3: 48 s (distance), 73 s (sight), 28 s (distance) | 3/3: 39, 37, 29 s (sight) |
+  | 5 | 3/3: 71 s (sight), 34, 33 s (distance) | 2/3: 53, 35 s (sight); STILL WANTED 150 s (cop median 55 m) |
+
+  Logs `logs\20261209-000705-stars_run` .. `20261209-010953-stars_run`.
+  London 3 stars does escape (3 of 3, 54-131 s, every time by breaking
+  sight; cops 41-60 m behind at the median), where the old autopilot got
+  0 of 8 turn runs and 1 of 3 straight-on. sf is easy for this driver: the
+  chase starts with the nearest cop ~100 m off and not in sight, and at
+  36 m/s on sf's long straight roads the capped cops fall back to 150-400
+  m (median), so most sf escapes are by distance in 16-48 s even at 4-5
+  stars. That says the chase caps (`copChaseOver` etc.) let a clean
+  driver outrun cops in sf; whether that's too easy for a person is a
+  tuning question (not tuned here).
+
+Open (autopilot-fix):
+- sf's start spot gives the autopilot a 100 m lead with no cop in sight;
+  a start with cops close behind would measure the chase itself better.
+- Runs where the game window keeps losing focus (someone using the
+  desktop) are worthless: the game pauses and the car crawls (run-info's
+  "lost focus" lines). Check them before reading a run.
 
 ### Stealing police cars
 

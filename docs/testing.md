@@ -216,7 +216,12 @@ Mod `log()` lines (`Display`) don't reliably reach the saved `mm2.log`
 mod's `api` and log it from the scenario.
 
 Limits: test windows take focus while keys are sent. Only one game can run
-at a time (the game lock enforces it).
+at a time (the game lock enforces it). Someone using the desktop during a
+run steals focus again and again: each time the game pauses and held keys
+are lost for a moment, so a driving run crawls (a `stars_run` sf 1-star run
+with 11 "lost focus" lines averaged 5.4 m/s and was busted) and a real-E
+step can miss (`respawn_many` "not on foot"). Count the `lost focus` lines
+in `run-info.txt` before reading a run.
 
 MM2 stops updating while its window isn't in front, which looks like a
 freeze (this was the "London load freeze": another window popped up). The
