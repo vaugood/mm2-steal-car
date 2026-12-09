@@ -80,3 +80,6 @@ desktop.ini
 /mods/tune/
 /mods/aud/
 /modtown_shot_*.png
+
+# Release packages (tools/make-release.ps1)
+/dist/

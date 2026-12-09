@@ -23,6 +23,7 @@
   tools\make-traffic-tuning.ps1             # all traffic cars
   tools\make-traffic-tuning.ps1 -Remove     # delete what it made
   tools\make-traffic-tuning.ps1 -GameDir ..\mm2-testbed -KeepBounds   # the old bounds (control)
+  tools\make-traffic-tuning.ps1 -GameDir <mm2> -OutDir <dir>   # write elsewhere (the release installer)
 #>
 param(
   # Stock player car whose files are used as the template.
@@ -40,11 +41,15 @@ param(
   [string]$GameDir,
   # Power-to-weight compared to the template (traffic cars are slower).
   [double]$PowerRatio = 0.6,
+  # Where to write (default <GameDir>\mods). The release installer writes
+  # into a staging folder first, so it can back up anything it replaces.
+  [string]$OutDir,
   [switch]$Remove
 )
 
 $ErrorActionPreference = 'Stop'
 $root = if ($GameDir) { (Resolve-Path $GameDir).Path } else { Split-Path -Parent $PSScriptRoot }
+$outRoot = if ($OutDir) { $OutDir } else { Join-Path $root 'mods' }
 # Not drivable: rail vehicles.
 $skip = @('va_cablecar_f')
 # The template's mass belongs with this traffic car's AI mass; others scale
@@ -235,7 +240,7 @@ $clearance = if ($MinClearance -ge 0) { $MinClearance } else { (Get-BoundBox $Te
 $made = 0
 foreach ($car in $cars) {
   foreach ($t in $templateFiles) {
-    $dest = Join-Path $root ('mods\' + ($t -replace [regex]::Escape($Template), $car) -replace '/', '\')
+    $dest = Join-Path $outRoot (($t -replace [regex]::Escape($Template), $car) -replace '/', '\')
     if ($Remove) { Remove-Item $dest -ErrorAction SilentlyContinue; continue }
     $data = $files[$t]
     if ($t -match '\.vehcarsim$') {
@@ -269,7 +274,7 @@ foreach ($car in $cars) {
   }
   # its collision bound, lifted clear of kerbs
   $boundKey = "bound/$($car)_bound.bnd"
-  $boundDest = Join-Path $root "mods\bound\$($car)_BOUND.bnd"
+  $boundDest = Join-Path $outRoot "bound\$($car)_BOUND.bnd"
   if ($Remove -or $KeepBounds) { Remove-Item $boundDest -ErrorAction SilentlyContinue; continue }
   $wheelBottom = Get-WheelBottom $car
   if (-not $files.ContainsKey($boundKey) -or $null -eq $wheelBottom) { continue }

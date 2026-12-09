@@ -82,6 +82,24 @@ Each milestone is a starting point for its area, not a final version.
    - Test in Cruise first, then decide how it behaves in race modes.
    - Test alongside common community mods (car packs, other mm2hook add-ons).
 
+   Status (release-package branch, 2026-12-09): first package, 0.1.0.
+   `tools\make-release.ps1` builds `dist\modtown-madness-<version>.zip`:
+   the modtown hook DLL (`dinput.dll`, MD5 in `build-info.txt`), the mod's
+   Lua scripts, the tuning generator, the hook patch, README (controls,
+   install, known issues, credits) and third-party notices; install.cmd /
+   uninstall.cmd. It's an mm2hook add-on: the player installs NuHook Gold
+   2026-08-29 first (its DLL is backed up and restored); NuHook's other
+   files, game files and the derived traffic tuning are never shipped (the
+   installer generates the tuning from the player's own archives). Tested on
+   a clean install (stock files hash-identical to the Program Files copy,
+   plus NuHook): install, `smoke`, `onfoot`, `onfoot_keys`,
+   `carjack_light`, uninstall back to a matching snapshot. See
+   `docs\release.md`. Open: neither mm2hook repository states a licence
+   (we credit it and ship our patch, but redistributing a build of it needs
+   the authors' blessing before a public release); not tested in race
+   modes or with other community mods; no person has installed it from
+   the zip yet.
+
 ## MVP status (2026-12-05)
 
 Lua prototype in `lua/scripts/ModtownMadness/`, tested unattended with real
