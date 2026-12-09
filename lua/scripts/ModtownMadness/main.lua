@@ -2327,12 +2327,18 @@ local function pickRespawnSpot(kind, here)
   return sidewalkSpot(here, here, math.max(cfg.respawnFallbackDistance, away))
 end
 
-local function placeCar(pos, fwd)
+-- rebuilt: the car was just rebuilt by Player:ReInit (respawn), so its
+-- physics is put there too (placeRebuiltCar). With SetMatrix alone the
+-- physics swept it from where it was before to the kerb and a wall on the
+-- way pushed it out: sf's police anchor (-1312, 48.2) left the car 15.5 m
+-- off the kerb spot, across the road's median, 18.9 m from you
+-- (respawn_anchors, chase-balance).
+local function placeCar(pos, fwd, rebuilt)
   -- cars face -Z: row 2 points backwards; row 0 = up x row 2
   local back = fwd * -1.0
   local side = cross(v(0, 1, 0), back)
-  Player.Car:GetICS():SetMatrix(Matrix34(side.x, side.y, side.z, 0, 1, 0, back.x, back.y, back.z,
-                                         pos.x, pos.y, pos.z))
+  local m = Matrix34(side.x, side.y, side.z, 0, 1, 0, back.x, back.y, back.z, pos.x, pos.y, pos.z)
+  if rebuilt then placeRebuiltCar(m) else Player.Car:GetICS():SetMatrix(m) end
   -- (ICS:Zero() would hang the game; the rebuilt car is at rest anyway)
 end
 
@@ -2406,7 +2412,7 @@ local function doRespawn(kind)
   unregisterCarAudio()
   Player:ReInit(homeCar)
   playerBasename = homeCar  -- the parked-car code must know the model
-  placeCar(kerb, spot.fwd)
+  placeCar(kerb, spot.fwd, true)
   parkCar(true)
 
   -- you, on the pavement, facing your car

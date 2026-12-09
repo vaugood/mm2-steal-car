@@ -431,6 +431,21 @@ return {
   -- per city (level name): config values replaced while that city is
   -- loaded (citytune.lua; the others keep the values above)
   cityTuning = {
+    -- sf (chase-balance): with the cops already 25-38 m behind (stars_run
+    -- _close), the base values held them 20-45 m back at every star level:
+    -- each bend the car slows for lets them close again, and round a corner
+    -- the one following sees you again within a second (sight range 110 m+).
+    -- 2 of 9 runs at 1-3 stars escaped, after 84-97 s. So in sf cops drop
+    -- back faster while you drive, more so at 1-2 stars, and once they've
+    -- lost sight of you they have to come within carSpotRange to spot you
+    -- again (as in London)
+    sf = {
+      carSpotRange = { 40, 45, 55, 65, 75 },
+      copChaseNearOver = { -6.0, -5.0, -3.5, -2.0, -1.5 },
+      copChaseOver = { -5.0, -4.0, -2.5, -1.0, -0.5 },
+      copChaseFarOver = { -7.0, -6.0, -4.0, -3.0, -2.0 },
+      carSightLoseTime = 5.0,
+    },
     -- London's long straight roads kept a fleeing car in the cops' sight:
     -- with the straight-on autopilot 0 sight losses in 7 runs; turning at
     -- junctions broke the line 11 times in a run, but the cop that came

@@ -521,6 +521,14 @@ Limits found in the C++ source:
   in a stolen car and wasted on foot both respawn 170-700 m away without
   a crash (audio fix before `ReInit`); the rebuilt car is placed with the
   ground height from a downward ray + 0.6 m and drives off normally.
+  (Corrected, chase-balance: `ICS:SetMatrix` alone isn't enough for a
+  rebuilt car. The physics sweeps it from where `ReInit` left it to the
+  new spot on the next frame, and a wall on the way pushes it out, as
+  with stolen cars (`switchResetPhysics`, below): sf's police anchor
+  (-1312, 48.2) put the car at (-1308.4, 105.7) instead of the kerb spot
+  (-1324.0, 105.7), across the median, 18.9 m from the ped, from the
+  first frame on. The respawn now places it with `vehCar:Reset` at the
+  spot, then the matrix, like a car switch.)
   (Corrected: this note said a car parked with `SetDrivable(false, 3)`
   rolls down hills, "1 m in its first second". That metre was the car
   dropping the 0.6 m onto a sloped kerb and settling; parked, it holds
