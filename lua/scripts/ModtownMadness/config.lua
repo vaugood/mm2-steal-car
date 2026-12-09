@@ -79,12 +79,35 @@ return {
   carjackKerbFallOnRoad = false, -- false: it only falls (carjackDriverFallChance) when the fall lands it
                                  -- at the pavement (its door on the kerb side), not to lie ~2.7 s in the road
   carjackDriverHideDist = 35.0, -- m from you and no line of sight from you: put away (kerb flee only)
+  -- after the flee the driver stays about as a pedestrian (carjack.lua
+  -- "stays about"; kerb flee only): it walks the pavements on and on
+  -- (turning back at a dead end), dives out of the way of your car (or you
+  -- sprinting at it), and is put away only out of your sight
+  -- carjackDriverStayHide m off, or carjackDriverStayFar m off even in view
+  -- (a few pixels tall by then). false: put away as above (the control).
+  carjackDriverStay = true,
+  carjackDriverStayHide = 60.0,  -- m from you and no line of sight from you: put away
+  carjackDriverStayFar = 160.0,  -- m from you: put away even in sight
+  carjackDriverStayLife = 900.0, -- s at most
+  carjackWanderHop = 28.0,       -- m; walking on, the next pavement may be this far (across a junction)...
+  carjackWanderSlope = 0.4,      -- ...and this much higher or lower per metre (hills)
+  carjackDriverDodgeSpeed = 4.0, -- m/s; you (driving or sprinting) at least this fast...
+  carjackDriverDodgeTime = 1.2,  -- s ...and reaching it within this...
+  carjackDriverDodgeWidth = 1.8, -- m ...this close to your line: it dives aside
   -- nearby pedestrians react to a carjack (peddodge.lua's stock dives and braces)
   carjackStartle = true,
   carjackStartleRadius = 15.0, -- m from the car: walking ones dive away from it, standing ones brace...
   carjackStartleDive = 8.0,    -- m: ...the ones further than this only brace and walk on
   carjackStartleMax = 6,       -- at most this many
   carjackStartleDelay = 0.5,   -- s; each one reacts after a random delay up to this
+  -- (peddodge.lua) a startled ped already walking away from the car runs
+  -- off instead: its own RUN sequence (its AI keeps steering it along its
+  -- way), then RUN_WALK back to walking. Peds walking towards the car or
+  -- standing still dive / brace as above (Lua can't turn a stock ped).
+  pedStartleRun = true,
+  pedStartleRunAway = 0.2,     -- its heading . (away from the car) at least this (0 = side-on)
+  pedStartleRunDist = 15.0,    -- m it runs...
+  pedStartleRunTime = 4.0,     -- s ...at most
 
   -- stealing police cars (main.lua "stealing police cars"): E at a stopped
   -- or crawling police car takes it like a carjack; the cop is off duty
@@ -474,11 +497,17 @@ return {
     -- back faster while you drive, more so at 1-2 stars, and once they've
     -- lost sight of you they have to come within carSpotRange to spot you
     -- again (as in London)
+    -- (low-star-balance) That made 1-2 stars too easy: the cops fell back
+    -- to ~45 m in 6 s and the car was lost over the first crest every run
+    -- (12-13 s, spot range 40/45 m). Now at 1-2 stars they drop back a
+    -- little slower and spot you again within 55 m (as at 3 stars): the
+    -- cop cresting the hill 41-46 m behind sees you again, and losing them
+    -- takes 22-47 s (stars_run _close, PLAN "Low-star balance")
     sf = {
-      carSpotRange = { 40, 45, 55, 65, 75 },
-      copChaseNearOver = { -6.0, -5.0, -3.5, -2.0, -1.5 },
-      copChaseOver = { -5.0, -4.0, -2.5, -1.0, -0.5 },
-      copChaseFarOver = { -7.0, -6.0, -4.0, -3.0, -2.0 },
+      carSpotRange = { 55, 55, 55, 65, 75 },
+      copChaseNearOver = { -5.0, -4.5, -3.5, -2.0, -1.5 },
+      copChaseOver = { -4.0, -3.5, -2.5, -1.0, -0.5 },
+      copChaseFarOver = { -6.0, -5.5, -4.0, -3.0, -2.0 },
       carSightLoseTime = 5.0,
     },
     -- London's long straight roads kept a fleeing car in the cops' sight:
@@ -488,12 +517,15 @@ return {
     -- every time (stars_run to=2_pin_turn). So round a corner they have to
     -- come within carSpotRange to spot you again (london-escape)
     london = {
-      carSpotRange = { 55, 60, 65, 70, 75 },
+      -- (low-star-balance: 1-2 stars were 55 / 60 m, chase margins -3 /
+      -- -2.5 near, -2 / -1.5 mid, -4 / -3.5 far: 2 stars took 56-109 s with
+      -- the cop re-spotting you 39-50 m behind. Now 1-2 stars as sf's)
+      carSpotRange = { 45, 50, 65, 70, 75 },
       -- and while you keep driving, cops in the middle band and far off drop
       -- back a little faster than in sf (gaps of 45 m+ to turn off in)
-      copChaseNearOver = { -3.0, -2.5, -2.0, -1.5, -1.5 },
-      copChaseOver = { -2.0, -1.5, -1.25, -1.0, -0.75 },
-      copChaseFarOver = { -4.0, -3.5, -3.0, -2.5, -2.0 },
+      copChaseNearOver = { -5.0, -4.5, -2.0, -1.5, -1.5 },
+      copChaseOver = { -4.0, -3.5, -1.25, -1.0, -0.75 },
+      copChaseFarOver = { -6.0, -5.5, -3.0, -2.5, -2.0 },
       -- out of sight after a search: lost after 5 s x escapeScale (sf 6 s;
       -- at 3 stars the autopilot's longest unseen spells were 9.1-9.4 s
       -- against 9 s needed after the search started)

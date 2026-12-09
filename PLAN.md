@@ -171,6 +171,8 @@ Working:
   reacted, London 8 of 8 (20 of 26 in a busier run; the rest were busy
   with their own AI or recycled). Screenshot: `cj_driver_out_2` (London,
   two peds diving in the junction).
+  Since ped-life, ones walking away from the car run off instead
+  (`pedStartleRun`; see "Pedestrian life after a carjack" below).
 - Driver's door per city: checked against which side traffic keeps to
   (every traffic car on a two-way road): sf 40 right / 0 left, London 0 /
   12, so left-hand drive in sf (door -1) and right-hand drive in London
@@ -467,10 +469,11 @@ Not yet:
   strong car can still shove it aside. It isn't used on foot. Ideas: a
   second cop blocking a side street, turning the blocker across the lane
   (needs an end-orientation binding), blocking ahead of a moving car.
-- Pedestrians react only by diving or bracing (`peddodge.lua`): Lua can
-  start their animation sequences but can't steer them, so no real
-  fleeing (running away from a crash or a chase) yet; that needs a C++
-  hook into `aiPedestrian`'s heading/target. Peds don't block or bump the
+- Pedestrians react by diving or bracing (`peddodge.lua`), and a ped
+  startled by a carjack while walking away from it runs off (its own RUN,
+  ped-life). Lua can start their sequences but can't steer them, so one
+  walking towards the danger can't turn and flee; that needs a C++ hook
+  into `aiPedestrian`'s heading/target. Peds don't block or bump the
   on-foot player (you run through one that doesn't dodge). Ideas: shout
   when you bump them, startle peds near a crash, scatter while you're
   wanted.
@@ -484,15 +487,18 @@ Not yet:
   `aiVehicleSpline::SetSpeed`/`PlayHorn` would make both real.
 - Get-in/out is instant (no transitions), apart from the carjack's pause.
 - Carjacking: the driver can't become a normal AI pedestrian (a scripted
-  ped can't be handed to the stock ped AI): it walks on along pavements
-  and is put away out of sight (35 m) or 80 m off / after 60 s. Traffic
+  ped can't be handed to the stock ped AI; the C++ it would take is in
+  docs/lua-api-notes.md): it stays about as a scripted ped walking the
+  pavements (`carjackDriverStay`, ped-life) and is put away out of sight
+  60 m off, or 160 m off in sight. It doesn't wait at crossings like the
+  city's peds (it checks traffic and runs over), and a pool of 3 means a
+  4th jack takes the one you can't see (or the farthest). Traffic
   prediction is straight-line, so a car turning at a junction can still
   run through it (cars don't hit scripted peds anyway: they pass through).
   It falls only when its door is on the kerb side (else it runs). Hops
   only to pavement ends (not a pavement starting mid-block at a T); with
-  no next pavement it falls back to the straight run. Peds startled by a
-  carjack only dive or brace; they can't run off (stock AI). The driver's
-  "back to normal" is a walk, then gone. No door animation (the stock
+  no next pavement it falls back to the straight run (staying about: it
+  turns back). Startled peds walking towards the car only dive or brace. No door animation (the stock
   models have none). `aiPath:IsPosOnRoad` disagrees with the map on some
   paths (docs/lua-api-notes.md).
 - Traffic car handling is a first pass (scaled from one sports car).
@@ -890,12 +896,118 @@ Open (chase-balance):
   longer).
 - The autopilot drives into a fixed object at sf (-110.6, -175.5) on the
   close-start route and wedges a lot at 3-5 stars; it has no probe for
-  static obstacles on its route.
+  static obstacles on its route. (low-star-balance: palm trees on a
+  median; it drives beside medians now, see below.)
 - 3-star sf: 2 of 4 runs escape (122-128 s, just over the 40-120 s
   aim), 2 busted (40, 96 s), mostly after autopilot wedges.
 - London 1-2 stars take 39-118 s with a close start (aim: under 40 s).
   Making them easier would mean a London `carSpotRange` / chase cap change
-  at 1-2 stars; not done here.
+  at 1-2 stars; not done here. (Done on low-star-balance, below.)
+
+Low-star balance (low-star-balance branch, 2026-12-09). Aim: 1-2 stars a
+short but real chase, most runs lost in ~20-45 s.
+
+- Why sf was 12 s: with sf's chase-balance margins (-6 / -5 / -7 m/s at 1
+  star) the cops fell back to ~45 m in the first 6 s, and once out of sight
+  a cop had to come within 40 / 45 m (`carSpotRange`) to see you again, so
+  the first crest (at -312, -664) lost them for good: 5 s unseen after the
+  search began (it begins within a second: the cop is ~25 m from the last
+  known position). London 2 stars was slow because the cop following kept
+  re-spotting the car 37-50 m behind (spot range 60 m) on its long streets.
+- Changes (`cityTuning`, 3-5 stars untouched in both cities):
+  - sf 1-2 stars: `carSpotRange` 55 / 55 (was 40 / 45; 3 stars is 55),
+    `copChaseNearOver` -5 / -4.5, `copChaseOver` -4 / -3.5,
+    `copChaseFarOver` -6 / -5.5 (were -6/-5, -5/-4, -7/-6): the cop
+    cresting the hill 41-46 m behind sees you again; you lose it later.
+  - London 1-2 stars: `carSpotRange` 45 / 50 (was 55 / 60), the chase
+    margins as sf's 1-2 star ones (were -3/-2.5, -2/-1.5, -4/-3.5).
+  - Tried and dropped: London `carSightRange` 100 / 105 at 1-2 stars (2
+    stars 54, 80, 123 s: no better).
+- `stars_run to=<n>_pin_close`, `-TimeoutSec 260`; time to "You lost the
+  cops" (all by sight unless marked). `_start1`: the other start spot
+  (sf: the waterfront road north of (-41.7, 25.4); London (78.6, -56.4)).
+  "Before" is master's tuning; the start-spot "before" runs used this
+  branch's autopilot (copied into a master checkout, `..\low-star-base`).
+
+  | city, start | stars | before (master tuning) | after |
+  |---|---|---|---|
+  | sf | 1 | 11.9, 11.6, 11.5 | 44.9, 42.2, 46.5 |
+  | sf | 2 | 12.6, 13.0, 12.6 | 33.8, 30.2, 33.4 |
+  | sf `_start1` | 1 | 20.8 | 22.8 |
+  | sf `_start1` | 2 | 24.0, 20.8 | 24.2, 22.0 |
+  | London | 1 | 38.3, 38.3 (both by distance) | 23.7, 39.3, 37.8 |
+  | London | 2 | 98.3, 108.9, 55.9 | 51.6, 43.2, 41.2 |
+  | London `_start1` | 1 | 71.7 (distance), 32.4 | 90.9 |
+  | London `_start1` | 2 | 75.0, 112.4 | 64.0 |
+
+  Hook DLLs (`run-info.txt`; other sessions installed new ones during the
+  round): the sf and London default-start "before" runs b72b84eb; sf 1
+  star's first "after" run 928b748a; everything else 8481747f. sf's first
+  1-star "after" run (44.9 s) had an earlier driver (a lane on every road
+  12 m+ wide). Trial runs not in the table (`logs\20261209-1*`), all with
+  the autopilot driving London's inner lanes (dropped, below): London 1
+  star 34-99 s, 2 stars 43-123 s (spot 55 / 60 or 45 / 50, sight range 120
+  or 105); a London 1-star "before" 38.8 s; sf start spots that were
+  dropped (below). Unpinned 1-star runs (a crash raised
+  them to 2): sf 42.5 s, London 39.3 s. sf's 1-star runs are longer than
+  its 2-star ones by the route: at 1 star the cop re-spotted the car at
+  the crest and followed to the next sight break at ~41 s; at 2 stars a cop
+  fell out of sight range (120 m) at ~30 s.
+- 3 stars after the change (tuning unchanged; the driver is new, see
+  below), `to=3_pin_close`: sf LOST 49.1, 70.3, 48.3 s (chase-balance:
+  122, 128 s, BUSTED 40 s, mostly wedges); the seed of a wedged run
+  (`_seed14014`): 38.1 s, 0 stuck, where the old driver took 142.8 s with
+  12 stuck. London LOST 90.9, 111.3, 57.2 s (chase-balance 57, 103, 85 s).
+  `_turn` London 3 stars: STILL WANTED 150 s, LOST 129 s, 0 stuck in both.
+  So 3 stars isn't easier by tuning; sf's shorter times are the autopilot
+  no longer wedging (`_noprobe`, the old driver, same DLL: LOST 87.1 s with
+  9 stuck, STILL WANTED 150 s with 12 stuck / 14 wall hits).
+- Autopilot wedges (`chase.lua`): sf's waterfront road (paths 258/259/304)
+  has a grass median with palm trees every ~20 m right on the AI map's
+  centre line, which the autopilot drove (it hit (-110.6, -175.5),
+  (-106, -155.6), (-101.3, -135.9), (-88.8, -95)...). Rays don't see the
+  trees (lua-api-notes). Now on a road with a median (both inner lanes
+  3.2 m+ and at most 0.35 of the half width off the centre: 37 sf paths,
+  no London ones) it drives the inner lane on the traffic's side; it
+  remembers fixed objects it hit hard and steers round them; short
+  single-lane links (half width 3 m, under 100 m: London 250 / 252 near
+  (766, 338), where `_turn` wedged) score -1.5; the close start puts car
+  and cops beside a median, not on it. Stuck (backed out) per run, sf 3
+  stars: 16, 8, 3 (chase-balance), 12, 9, 12 (old driver on this branch's
+  DLL) -> 0, 2, 1, 0; sf 1-2 stars 0 before and after; London 1-3 stars 0-1
+  before and after; London `_turn` 3 stars 4, 24 (chase-balance) -> 0, 0.
+  Tries that didn't work: a lane on every road 12 m+ wide (hit something
+  at the sf start road's crest); taking London's inner lanes as medians
+  (kerbside walls: 3-star wall hits 0-2 -> 3-8 a run, 2 of 3 STILL WANTED).
+- HUD stars: checked at the moment they change (`stars_climb` 0 -> 1 -> 2
+  -> 3, `stars_run` unpinned 1 -> 2 in sf and London, shots 0-0.5 s after):
+  the HUD showed the new level every time (`stars_run` now logs `SHOT
+  stars_<a>_to_<b>` and the HUD text at each change). No lag found; where
+  it was seen before isn't recorded.
+- Regression set (DLL 8481747f): smoke, onfoot, onfoot_keys,
+  onfoot_traffic, onfoot_hit, onfoot_jump, ped_variety, wanted_busted,
+  wanted_escape, wanted_many london, copsteal_stopped, copsteal_london,
+  stars_climb all PASS, no RESULT FAIL, no focus loss.
+- Again after merging master 3fdd217 (ped-life), DLL 8481747f, no focus
+  loss, all PASS with no RESULT FAIL: the regression set, copsteal_stopped,
+  copsteal_london, stars_run 1/2_pin_close sf (44.1 s, 33.1 s) and London
+  (40.1 s, 43.3 s), all lost by sight, 0 stuck.
+
+Open (low-star-balance):
+- sf 1 star on the default start (42-47 s) is at the top of the aim and
+  hinges on the cop re-spotting the car at the first crest 41-46 m behind
+  (spot range 55): at 40-45 m it was 12 s. A person who takes the crest
+  differently gets either. Play-test it.
+- London 2 stars from the default start is 41-52 s (was 56-109), but from
+  start 1 London stays slow (1 star 32-91 s, 2 stars 64-112 s, before and
+  after, one "after" run each): much of a London chase is the autopilot
+  slowing to 8-11 m/s for bends with the cop 30-50 m behind and in sight.
+  More runs per cell would tell whether London needs more (a shorter
+  `carSightLoseTime` or spot range at 1-2 stars).
+- One sanity FAIL: a first sf start spot (-745.8, 48.3) on one of sf's
+  steep hills hopped the car over a crest ("launch" 9.5 m/s); replaced.
+  sf start 2 (-651.3, -737.6) gave a poor close start (one cop chasing
+  after 8 s, put 9 m behind); not used in the tables.
 
 ### Stealing police cars
 
@@ -1069,6 +1181,107 @@ Open:
 - Why loading the horn wave from Lua froze the game isn't pinned down
   (lua-api-notes); the mod uses the car's own horn instead.
 
+### Pedestrian life after a carjack (ped-life branch, 2026-12-09)
+
+Two changes. The jacked driver used to walk ~30 m and stop, or vanish.
+Now it stays around as a pedestrian. Startled peds that are already
+walking away from the car now run.
+
+- **Can the driver be handed to the city's ped AI? Not from Lua.**
+  `aiPedestrian` is read-only. `AIMAP:AdjustPedestrians` only deals
+  free peds onto paths you've just come near, at random spots. The C++
+  it would take is listed in docs/lua-api-notes.md: a "place this ambient
+  ped on path/side/distance" binding and a model/outfit reader, so the
+  driver could be swapped for a matching ambient ped at the kerb.
+- **What it does instead** (`carjackDriverStay`, carjack.lua, kerb flee
+  only). After the flee the scripted driver keeps walking the pavements:
+  - It hops to the next pavement at junctions, with the traffic checks
+    it already had.
+  - Once past its run, "away from you" no longer counts. Hops may reach
+    `carjackWanderHop` (28 m), turn a corner, and climb
+    `carjackWanderSlope` (0.4 m per m), which sf's hills need.
+  - At a dead end it turns back.
+  - It dives aside (the stock dive, moved by us) when you drive or
+    sprint at it (`carjackDriverDodge*`), then walks back to its
+    pavement and on.
+  - It is put away only out of your sight 60 m off
+    (`carjackDriverStayHide`), or 160 m off even in view
+    (`carjackDriverStayFar`), or after 900 s.
+  - When the pool of 3 runs out, the driver you can't see (or the
+    farthest) is the one reused.
+  - The control (`carjackDriverStay = false`) is the old behaviour:
+    put away out of sight 35 m off, at 80 m or after 60 s, and "walk
+    30 m, then stand".
+- **Startled peds run** (`pedStartleRun`, peddodge.lua). A ped startled
+  by a carjack that is walking (WALK) with its heading pointing away
+  from the car (dot >= 0.2) gets its own RUN sequence. Its AI keeps
+  steering it along its way. After `pedStartleRunDist` (15 m) or 4 s
+  it gets RUN_WALK. Its AI also ends the run by itself at a crossing.
+  The rest dive or brace as before. BACKUP can't be used: from Lua it
+  stalls at frame 0 (`ped_run_probe`).
+- **`carjack_flee`, 4 jacks a run, each watched 30 s**, with the default
+  config against the control (`cfg=carjackDriverStay:false,pedStartleRun:false`),
+  on DLL 8481747f:
+
+  | | Driver there at 10 s | At 20 s | At 30 s | Mean distance from the car at 30 s |
+  |---|---|---|---|---|
+  | sf, new (3 runs) | 11/11 | 11/11 | 11/11 | 34 m |
+  | London, new (3 runs) | 12/12 | 12/12 | 11/12 | 60 m |
+  | sf, control (3 runs) | 10/10 | 6/10 | 6/10 | 49 m |
+  | London, control (3 runs) | 12/12 | 11/12 | 11/12 | 53 m |
+
+  - Where the drivers were at 30 s:
+    - New: 22 of 23 still walking (phase along / tokerb). One was put
+      away out of sight at 21 s, 58 m off.
+    - Control: 12 of 22 standing frozen ("stand"), 5 walking, 5 put
+      away out of sight at 12.8-18 s.
+  - Earlier runs on DLLs b72b84eb / 928b748a, before the hop relaxing:
+    sf 16/16 and London 12/12 drivers still there at 30 s. Back then
+    the sf drivers paced to and fro at dead ends (11-19 turn-backs a
+    run). With the relaxed hop there were 0-2 a run.
+  - Startled peds (stock peds within 15 m of the car, followed for 8 s):
+    - New: sf 8 of 21 and London 22 of 51 ran. 37 of 72 got 5 m+
+      further from the car by 6 s. Mean distance from the car went
+      8.3 -> 16.1 m (sf) and 9.8 -> 19.0 m (London).
+    - Control: 2 of 42 ran (their own AI). 17 of 42 got 5 m+ further.
+      Mean distance went 9.4 -> 14.1 m (sf) and 11.6 -> 14.4 m (London).
+  - `to=4dodge`: E out at 15 s and sprint (real UP + SPACE) at the
+    walking driver from 10 m ahead. It dived in 3 of 4 tries in each of
+    2 runs. Each miss was crossing a road at the time (no dodge then).
+    Shot `cjf_dodge_3`: the driver lying on the pavement beside you.
+  - Screenshots:
+    - `cjf_e_1` (London, new): the driver walking the pavement 30 s on.
+    - Control `cjf_e_1` (sf): the driver standing frozen.
+    - `cjf_a_1` (London, new): startled peds running along the
+      pavement.
+  - FAILs seen:
+    - Flee summary FAILs (2.4 and 3.2 s per jack on the road):
+      - In one London jack the test's road classifier read the kerb as
+        294 m off (map data), so a driver on the pavement (screenshot
+        `cjf_c_4`) counted as on the road for 11 s.
+      - In the dodge run, drivers crossing at junctions while walking on
+        pushed the 12 s on-road average over 2.2 s.
+    - Carjack FAILs in sf, new and control alike: the ped stopped 1.6-1.8 m
+      short of a bus and E took another car, or nothing. That is the
+      test's walk-up, not this branch.
+
+- Regression (DLL 8481747f, no focus losses), all PASS: smoke, onfoot,
+  onfoot_keys, onfoot_traffic, onfoot_hit, onfoot_jump, ped_variety,
+  wanted_busted, wanted_escape, wanted_many london, carjack_light (sf,
+  London), carjack_cop, carjack_nocop, carjack_moving, ped_dodge (5 of 6),
+  copsteal_stopped to=flee (the officer still walking at 23.6 m),
+  carjack_flee to=4dodge.
+
+Open:
+- Lua can't turn a stock ped. Peds walking towards the car still only
+  dive or brace, and the driver can't become a real city ped (C++ above).
+- The staying driver crosses roads at junctions on its own traffic check,
+  not at the lights.
+- Cars pass through it, as before. When it is put away it isn't faded:
+  that happens only out of sight or 160 m off.
+- The "on the road" judgement in `carjack_flee` is unreliable on some
+  London paths (kerb 294 m) and narrow sf streets.
+
 ### Traffic yields to chasing cops, red-light hold (cop-siren-yield branch, 2026-12-09)
 
 C++ (in `mm2hook/modtown.patch`; DLL md5 8481747fdf3c9ed3d8a7c2d10c195cf5,
@@ -1090,19 +1303,29 @@ Mod:
 - Traffic pulls over for AI cops chasing you (`copSirenYield`, siren.lua):
   the 6 nearest pursuing cops within 250 m (not the one whose car you
   stole) each scan a strip ahead of them, 15-80 m long by their speed,
-  every 0.1 s; cars ahead going their way pull over and stop as for your
+  every 0.2 s; cars ahead going their way pull over and stop as for your
   siren, and drive on once no siren is behind them. A cop's yield needs
   the car to get at least 0.8 m out of its lane (else it would only stop
   in the cop's way). `cop_yield` sf: sedan 15 m/s, yielded 0.07 s after
   the cop came within range, 0.0 m/s and 1.78 m over when the cop passed
   at 33 m/s, drove on 3.1 s later; `to=off`: never yielded (it stopped
-  only because the cop was in its lane, 0.14 m off its line). Cost:
-  104 scans, avg 2.3 ms, max 5.0 ms (before caching the matrices per scan
-  round; see the final numbers below).
+  only because the cop was in its lane, 0.14 m off its line). London
+  (Eurocargo truck, 6.8 m/s): 0.91 m over, stopped; the cop then clipped
+  it as it passed and shoved it 3 m onto the pavement (see Open). Cost per
+  scan round (all cops): sf 2.6 ms avg, 5 ms max (54 rounds); London
+  2.6 ms avg, 26 ms max (83 rounds; the max is one round, probably a GC
+  step). Every 0.2 s, so ~0.4 % of the frame time on average.
 - Inner lane (`sirenInnerShift`): `siren_yield to=inner` sf: a car in
-  lane 0 of 2 stopped, moved 3.98 m over into the kerb lane once clear
-  (1 car behind it braked), drove back on 3.7 s after G off;
-  `to=inner_off`: stopped in its lane (0.04 m over).
+  the inner lane stopped, then moved 2.6-4.0 m over into the kerb lane
+  (stopped mid-move when something came up beside it; 1 car behind it
+  braked), drove back on 2.2-3.7 s after G off; London 1.7 m (stopped
+  mid-move), drove on 0.9 s after; `to=inner_off`: stopped in its lane
+  (0.05 m over). The kerb lane is now found by the nearest pavement:
+  London numbers it 0 (sf: the last), and a London kerb-lane car taken
+  for an inner one was moved 3.8 m out into the road (first try).
+- `red_hold` London: stopped 6.7-7.5 m short, held 8 s on red (0.00 m
+  along its heading), drove on 0.3 s after green; final sf `to=off`
+  rolled 6.9 m on red to 0.3 m from the line.
 - Stopped short of a red light, a yielding car slides back into its lane
   where it stands (no roll up) and the hook then holds it.
 
@@ -1111,6 +1334,19 @@ Open:
   lane, so the mod brakes kerb-lane cars behind it (cap), but traffic
   that turns into the kerb lane ahead of it isn't checked.
 - Cops' yields only for traffic going the cop's way; none in oncoming lanes.
+- A car that pulls over only a little (a wide truck by a near kerb, 0.9 m)
+  can still be clipped by a cop driving its lane (`cop_yield` London);
+  `copSirenMinPull` (0.8 m) could be raised, untested. After a crash the
+  hook's `SideOffset` read-back keeps its last value until the AI solves
+  again (harmless so far).
+- One London `siren_yield` run (11:30) had the car stand after the siren
+  went off ("didn't drive on"); not seen again in 4 runs, cause unknown
+  (logs then had no junction/hold state; YIELD lines now do).
+- `onfoot_jump`'s running jump now reads peak 0.50 m / landed -0.32 m
+  (was 0.80 / -0.07): bisected to the test module `yield.lua` alone (the
+  mod scripts with master's tests give 0.80); the take-off lands just
+  past a kerb edge, so it's key timing in the test, not the jump.
+
 After the first release, keep iterating on any area above, or add new ones
 (combat-free interactions, more actions, mission ideas, multiplayer
 considerations).

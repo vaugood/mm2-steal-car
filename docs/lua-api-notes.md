@@ -417,7 +417,10 @@ Limits found in the C++ source:
   `Player.HUD:SetMessage2(text)` sets the second line with no timer of its
   own: alone it stays up indefinitely; after any `SetMessage` it's gone.
   The mod keeps the wanted stars there (`WANTED **---`, re-set after each
-  message and every 0.5 s). It draws centred below the first line, in the
+  message and every 0.5 s). Checked at the moment the stars change
+  (low-star-balance: `stars_climb` 0->1->2->3, `stars_run` 1->2 in sf and
+  London, shots taken 0-0.5 s after the change): the HUD showed the new
+  level every time; no lag found. It draws centred below the first line, in the
   same yellow font (screenshots `stars_*`, `cops_*`); plain ASCII only
   (the text is ANSI, `*` and `-` render fine).
 - **Police:** `AIMAP.NumPolice` (19 in San Francisco Cruise) and
@@ -509,6 +512,22 @@ Limits found in the C++ source:
   lanes on one side (one-way); 379 of 428 sf paths have sidewalks.
   `AIMAP.NumIntersections` / `AIMAP:Intersection(i).Center` give the
   junctions (sf: x -2147..158, z -2380..1482).
+- **Medians** (low-star-balance): a path's centre line (`GetCenterVertex`)
+  is the middle of the whole road, so on a road with a median it runs down
+  the median. sf's waterfront road (paths 258/259/304, half width
+  17.5-22.5 m) has a grass median with palm trees every ~20 m on its centre
+  line (screenshot `logs61209-104358-stars_run\modtown_shot_close_start.png`);
+  its inner lanes (`GetLaneVertex(s, 0, side)`) are 5 m off the centre.
+  Inner lanes 3.2 m+ off the centre and at most 0.35 of the half width
+  pick out 37 of sf's 428 paths. London's wide roads put the inner lanes
+  6-10 m off the centre (half width 12-16 m, 185 of 610 paths) with no
+  median: driving those lanes ran the stars_run autopilot into kerbside
+  walls. Undivided roads: inner lanes ~2 m off the centre.
+- `PHYS:Collide` didn't report sf's median palm trees: rays at 0.7 m above
+  the centre line, 15 m pieces along the route, never reported one ahead
+  on the centre line while the car drove into them at 22 m/s
+  (`logs61209-100022-stars_run`, one run; elsewhere the rays hit
+  building walls). Props (trees, posts) seem invisible to rays.
 - **Traffic lanes** (`traffic_yield`): a traffic car drives on its path's
   lane vertex line (0.0-0.5 m off it); `amb.CurrentRoadId` is the
   `AIMAP:Path` index and `amb.CurrentLane` the lane index on its side
@@ -902,6 +921,54 @@ see a difference). Checked with `hook_probe` and `traffic_yield`.
   - Peds do get out of the way of chasing cops this way
     (`ped_dodge_cops`, 23 dives in one London run, 0-4 in sf); the stock
     AI ignores AI cop cars entirely.
+- **Making a stock ped run (ped-life branch, `ped_run_probe`):**
+  - `aiPedestrian::Update` (0x54B9C0) moves the ped every frame along its
+    heading (+0x1C) by the current sequence's own speed (a float in the
+    sequence table, `[anim+0x1C]+4`, entry `seq * 0x24 + 0xC`), times a
+    factor its Avoid logic can change. So the sequence decides the speed
+    and the AI (Wander, state 0) keeps steering the heading.
+  - `StartSequence(RUN)` on a walking ped (State 0, WALK): it runs on
+    along its own way at ~7 m/s (1.6-2.0 m per 0.25 s), round corners, and
+    RUN loops until something else starts: 39-57 m in 8 s (sf 3, London 3
+    peds). `RUN_WALK` ends it (chains to WALK). Its AI ends it by itself at
+    a crossing (back to STAND / STAND2 / WALK while it waits) or when it
+    starts avoiding your car. A standing ped given RUN went back to STAND
+    within 0.5 s.
+  - **`StartSequence(BACKUP)` from Lua stalls**: the ped stayed at frame 0,
+    not moving, for the whole 8 s (2 of 2 in sf and London). The stock
+    avoid logic must drive its frames itself. Don't use it.
+  - So a startled ped can only run the way it already walks; one walking
+    towards the danger can't be turned round from Lua (heading is
+    read-only). `peddodge.startle` runs only the ones heading away
+    (`pedStartleRun`).
+- **Handing a scripted ped to the stock ped AI isn't possible from Lua**
+  (ped-life branch). `aiPedestrian` exposes Position / Heading / State
+  read-only; Lua 5.3 has no FFI. What the game does: `aiMap::AdjustPedestrians`
+  (0x539A20, bound as `AIMAP:AdjustPedestrians(prevRoom, nextRoom, player)`)
+  takes the paths of the rooms you left that aren't in the new ones, puts
+  their peds back into the free list (+0x88, linked by +0x98) and deals
+  free peds round-robin onto the newly entered paths with
+  `aiPedestrian::Reset(aiPath*, side)` (0x54B5C0: path +0xA0, side +0x4,
+  random distance along it +0x2C (`frand`), then position +0x60, heading
+  +0x1C, `aiPath::AddPedestrian`). Paths near you are already active and
+  the free list is normally empty, so calling it can't put a ped where a
+  driver stands, and it would strip peds off other paths. C++ that would
+  make "the jacked driver becomes a city ped" work:
+  1. `aiPedestrian:PlaceOn(path, side, distance)`: `aiPath::RemovePedestrian`
+     (0x549910) from its old path, `Reset(path, side)`, then overwrite the
+     distance (+0x2C) and redo the part of Reset that derives the section
+     (+0xC), target and position from it (or a `SetPosition` that solves the
+     nearest section itself). Pick the ped to move: one far from you and out
+     of sight.
+  2. Its look: `aiPedestrian::Init(name, ...)` (0x54B0D0) loads the model;
+     a binding reading the model name and outfit (`pedAnimationInstance`
+     variant, as `pedScriptedPed.Variant` reads +0x68 of the animation) so
+     the mod can dress the scripted driver as the ped it will become (or a
+     setter to dress the ambient ped as the driver).
+  3. Then the mod swaps at the kerb: the scripted driver is put away the
+     frame the ambient one appears at its spot, heading along the pavement.
+  Until then the driver stays a scripted ped walking the pavements
+  (`carjackDriverStay`, PLAN.md).
 - **Renderer crash that looks like a freeze: switching to
   `Player.FreeCam`** (not the mod's gameplay; our test scripts caused it):
   `c0000005` at `vglBegin+0x45` (0x4A5545) from
