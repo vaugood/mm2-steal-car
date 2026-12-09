@@ -474,7 +474,10 @@ Not yet:
   on-foot player (you run through one that doesn't dodge). Ideas: shout
   when you bump them, startle peds near a crash, scatter while you're
   wanted.
-- Traffic yields by replaying its AI's path with a lag (Lua can't brake
+- (Superseded with the modtown hook: traffic yields by capping its AI's
+  speed, `yieldUseHook`, and honks with its own horn; see "Hook: car size,
+  traffic yield and siren pull-over" below. Without the hook:) Traffic
+  yields by replaying its AI's path with a lag (Lua can't brake
   it): after a long wait it drives on a little faster than traffic and
   jumps to its AI once 120 m from you. Its honk is silent (playing the horn
   wave from Lua froze the game). Hook bindings for
@@ -938,9 +941,12 @@ Open:
   back while you play on.
 - Siren: G (`sirenKey`) toggles light bar and siren sound in a stolen
   police car (stock MM2's horn key H does the same); it goes off when you
-  get out, switch cars or respawn. `sirenYield` (off by default, only
-  seen in logs) slows traffic ahead within 45 m to 2 m/s while the siren
-  is on; nothing pulls over. The siren
+  get out, switch cars or respawn. `sirenYield` (on by default since
+  hook-yield, needs the modtown hook) brakes kerb-lane traffic ahead
+  within 50 m with the AI speed cap, eases it up to 3.5 m sideways
+  towards its own kerb (`SetSideOffset`, room checked with a ray), stops
+  it, and lets it ease back and drive on once you're past or the siren is
+  off (`siren_yield`). Cars in inner lanes only slow and stop. The siren
   sound's on/off state can't be read from Lua (only what the mod asked
   for). No police radio; other cops don't treat you differently.
 - The officer only stands and watches; it doesn't chase you on foot,
@@ -1002,15 +1008,65 @@ them like walls, and in a bus the chase camera sat inside the bus.
   change (compact NearCam 4.5 m back instead of 5.4 m).
 
 Open:
-- `CarSim.Size` after a steal is the previous car's (hook bug, see
-  lua-api-notes): the mod's body box for your own car (walking into it,
-  crash and ped-hit attribution) is the wrong size in a stolen car.
+- ~~`CarSim.Size` after a steal is the previous car's~~ fixed in the
+  modtown hook (hook-yield): `vehCar::Init` set it before the new model's
+  bound was loaded; the hook now refreshes it after
+  `vehCarModel::InitBound` (`car_size`, see lua-api-notes).
 - Tall vehicles in NearCam still fill the lower third of the screen (as
   the stock buses do); the delivery truck's camera sits just under its
   roof line. Tune `$camHeightScale` if play-testers want more.
 - Kerbs higher than 0.15 m weren't found near the test spots; a car's
   lifted bound still meets kerbs over ~0.27 m (as vpbullet does).
 - DashCam isn't in the C cycle; its file is generated but unchecked.
+
+### Hook: car size, traffic yield and siren pull-over (hook-yield branch, 2026-12-09)
+
+C++ (in `mm2hook/modtown.patch`; DLL md5 b72b84eb2accc6e2831b6904d64663cc,
+was 213518b494ef54ee4290bf122044a1d7, backup
+`..\mm2hook-backup\dinput.modtown-pre-hookyield.dll`):
+- `CarSim.Size` refreshed after `vehCarModel::InitBound` (it was set in
+  `vehCarSim::Init`, before the new model's bound existed, so it lagged
+  one car). `car_size`: old DLL a stolen va_bus_f read (2.03, 1.17, 5.04),
+  8.78 m off its bound; new DLL start car, va_bus_f, va_taxi_f (sf),
+  va_ddbus_l, va_compact_s (London) all 0.00 m off.
+- `aiVehicleSpline:SetSideOffset/ClearSideOffset/.SideOffset` (shift a
+  traffic car's solved matrix sideways, for pulling over) and `.HornState`.
+- Truncated thunk addresses fixed: `GetBrakesVal` 0x52DA00, `Speed`
+  0x551C70, `CurrentRoadId` 0x551BF0, `aiVehicleInstance::GetEntity` 0x552F50.
+- A car the speed cap held at a stop now sets off again when the cap goes
+  (`RestartAfterCap`). Before, a car stopped mid-block in a junction's
+  approach stood there for good (its AI brakes with -v²/2d, 0 at v = 0):
+  `siren_yield` sf van (path 152) and London diesel (path 344) still at
+  0 m/s 10 s after G off with the light green, every run; with the fix the
+  same cars drive on 0.9 s and 2.9 s after G off.
+
+Mod:
+- Siren pull-over (`sirenYield`, on): see "Stealing police cars".
+  `siren_yield` with the siren vs the controls (same spot, same car):
+  sf sedan 18.2 m/s before G, braking at once, stopped 3.1 s after G, slid
+  1.51 m to the right kerb, drove on 1.5 s after G off; `to=off` 18.2 ->
+  19.0 m/s, never stopped. London diesel 17.0 m/s, stopped 2.8 s after G,
+  2.37 m to the left kerb (the ray keeps it 0.3 m off the kerb face),
+  drove on 2.9 s after G off; London sedan (earlier spot) `to=nokey` held
+  23 m/s until the junction (3.9 s), then braked for the light and the
+  cop car ran into it. Before the London pull aimed at the kerb on its own
+  side of the road it slid a car 3.5 m into the oncoming lane (the path's
+  sidewalk rows don't follow its lane sides in London).
+- On-foot yield (`yieldUseHook`, hook speed cap since hook-bindings) now
+  retries a busy horn (`yieldHonkRetry`) and counts horns heard
+  (`HornState`). `traffic_yield` sf / London: stops with its bumper 2.5 m
+  from you, 1 honk, horn played 1, heard 1; `to=off`: drives through you
+  (health 24).
+
+Open:
+- The restart kick makes a car released short of a red light roll up to
+  the line (the game's own kick: 2 m/s, then its 5 m approach) rather
+  than wait where it stopped; not seen to run a red, not tested for it.
+- Only kerb-lane cars pull over; inner-lane cars slow and stop in lane
+  (a car can't be shifted through another). No yielding for cops'
+  sirens (AI cops) or in the oncoming lanes.
+- Why loading the horn wave from Lua froze the game isn't pinned down
+  (lua-api-notes); the mod uses the car's own horn instead.
 
 After the first release, keep iterating on any area above, or add new ones
 (combat-free interactions, more actions, mission ideas, multiplayer

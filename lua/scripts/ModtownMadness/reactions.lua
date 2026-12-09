@@ -156,14 +156,36 @@ end
 -- sound once one can be played safely.
 -- With the modtown hook the car's own horn plays (the game's avoidance
 -- horn; it stays quiet if audio is off or the car has no sound slot).
-local function honk(i, dist, waited, amb)
+-- PlayAvoidanceHorn returns false while the car's last horn is still
+-- playing or it has no sound slot this moment; then it's tried again each
+-- frame for up to yieldHonkRetry s (e.hornRetry). The modtown hook's
+-- HornState (hook-yield) says when a horn really sounds: counted as
+-- stats.hornHeard.
+local function honk(i, dist, waited, amb, e)
   stats.honks = stats.honks + 1
   local played = false
   if hookMode and amb then
     played = amb:PlayAvoidanceHorn()
-    if played then stats.hornPlays = (stats.hornPlays or 0) + 1 end
+    if played then stats.hornPlays = (stats.hornPlays or 0) + 1
+    elseif e then e.hornRetry = cfg.yieldHonkRetry or 0 end
   end
   log("traffic #%d honks at the player (%.0f m, waited %.1f s, horn %s)", i, dist, waited, tostring(played))
+end
+
+local function hornTick(i, e, amb, dt)
+  if e.hornRetry and e.hornRetry > 0 then
+    e.hornRetry = e.hornRetry - dt
+    if amb:PlayAvoidanceHorn() then
+      e.hornRetry = nil
+      stats.hornPlays = (stats.hornPlays or 0) + 1
+      log("traffic #%d horn played on retry", i)
+    end
+  end
+  local ok, hs = pcall(function() return amb.HornState end)
+  if ok and hs ~= nil then
+    if hs == 2 and e.lastHorn ~= 2 then stats.hornHeard = (stats.hornHeard or 0) + 1 end
+    e.lastHorn = hs
+  end
 end
 
 -------------------------------------------------------------------------------
@@ -203,11 +225,12 @@ local function updateHook(dt, pedPos, playerPos)
             e.honkIn = e.honkIn - dt
             if e.honkIn <= 0 then
               e.honkIn = cfg.yieldHonkRepeat
-              honk(i, playerPos and m:GetRow(3):Dist(playerPos) or 0, e.blockedFor, amb)
+              honk(i, playerPos and m:GetRow(3):Dist(playerPos) or 0, e.blockedFor, amb, e)
             end
           else
             e.blockedFor, e.honkIn = 0, cfg.yieldHonkDelay
           end
+          hornTick(i, e, amb, dt)
         end
       elseif near and amb.Speed > 0.5 and want < amb.Speed then
         e = { cap = amb.Speed, blockedFor = 0, honkIn = cfg.yieldHonkDelay, front = amb.FrontBumperDistance }

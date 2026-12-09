@@ -13,10 +13,10 @@ index 23dbb59..1065cff 100644
              Error("  onModLoaded failed, mod will not be loaded")
              Error(loadResult)
 diff --git a/src/handlers/bugfix_handlers/aiVehicleAmbientHandler.cpp b/src/handlers/bugfix_handlers/aiVehicleAmbientHandler.cpp
-index c1e1abb..ac36323 100644
+index c1e1abb..ee4c7ff 100644
 --- a/src/handlers/bugfix_handlers/aiVehicleAmbientHandler.cpp
 +++ b/src/handlers/bugfix_handlers/aiVehicleAmbientHandler.cpp
-@@ -14,7 +14,23 @@ void* aiVehicleAmbientHandler::CloneImpactAudio(void* otherAudio)
+@@ -14,7 +14,40 @@ void* aiVehicleAmbientHandler::CloneImpactAudio(void* otherAudio)
      return audio;
  }
  
@@ -24,10 +24,20 @@ index c1e1abb..ac36323 100644
 +// its car's speed and advances it along the rail; then apply a Lua speed cap.
 +void aiVehicleAmbientHandler::RandomDriveSolveVelocity()
 +{
-+    hook::Thunk<0x56CDF0>::Call<void>(this); // aiGoalRandomDrive::SolveVelocity
 +    auto railSet = *getPtr<void*>(this, 0x08);
 +    auto vehicle = *getPtr<aiVehicleSpline*>(this, 0x0C);
++    aiVehicleSpline::RestartAfterCap(vehicle, railSet, this);
++    hook::Thunk<0x56CDF0>::Call<void>(this); // aiGoalRandomDrive::SolveVelocity
 +    aiVehicleSpline::ApplySpeedCap(vehicle, railSet);
++    aiVehicleSpline::TickSideOffset(vehicle);
++}
++
++// modtown: aiGoalRandomDrive::Update solves the car's matrix from its rail;
++// then shift it sideways by a Lua side offset (pulling over).
++void aiVehicleAmbientHandler::RandomDriveSolvePosition()
++{
++    hook::Thunk<0x5686E0>::Call<void>(this); // aiVehicleSpline::SolvePositionAndOrientation
++    aiVehicleSpline::ApplySideOffset(reinterpret_cast<aiVehicleSpline*>(this));
 +}
 +
  void aiVehicleAmbientHandler::Install() {
@@ -37,18 +47,26 @@ index c1e1abb..ac36323 100644
 +        }
 +    );
 +
++    InstallCallback("aiVehicleSpline::SolvePositionAndOrientation", "modtown: Lua side offset for traffic (aiVehicleSpline:SetSideOffset)",
++        &RandomDriveSolvePosition, {
++            cb::call(0x56CC90), // aiGoalRandomDrive::Update, moving
++            cb::call(0x56CD99), // aiGoalRandomDrive::Update, stopped (once, near a player)
++        }
++    );
++
      // fixes traffic vehicles using a different color
      // than their respective breakables
      InstallPatch({ 0x90, 0x90, 0x90, 0x90, 0x90 }, {
 diff --git a/src/handlers/bugfix_handlers/aiVehicleAmbientHandler.h b/src/handlers/bugfix_handlers/aiVehicleAmbientHandler.h
-index 3203eef..7947591 100644
+index 3203eef..4a138d3 100644
 --- a/src/handlers/bugfix_handlers/aiVehicleAmbientHandler.h
 +++ b/src/handlers/bugfix_handlers/aiVehicleAmbientHandler.h
-@@ -6,6 +6,7 @@
+@@ -6,6 +6,8 @@
  class aiVehicleAmbientHandler {
  private:
      void* CloneImpactAudio(void* otherAudio);
 +    void RandomDriveSolveVelocity(); // this = aiGoalRandomDrive
++    void RandomDriveSolvePosition(); // this = aiVehicleSpline
  public:
      static void Install();
  };
@@ -79,6 +97,56 @@ index 56310e3..4c16a06 100644
      case WM_KEYUP:
      case WM_SYSKEYUP:
      {
+diff --git a/src/handlers/feature_handlers/vehCarModelFeatureHandler.cpp b/src/handlers/feature_handlers/vehCarModelFeatureHandler.cpp
+index 12ee1e6..d59ac2f 100644
+--- a/src/handlers/feature_handlers/vehCarModelFeatureHandler.cpp
++++ b/src/handlers/feature_handlers/vehCarModelFeatureHandler.cpp
+@@ -71,6 +71,20 @@ const Matrix34& vehCarModelFeatureHandler::GetMatrix(Matrix34* a1)
+     return model->vehCarModel::GetMatrix(a1);
+ }
+ 
++// modtown: vehCar::Init (0x42BE10) runs vehCarSim::Init (which takes Size
++// from the model's bound) before vehCarModel::Init / InitBound load the new
++// model's bound, so Size was the previous model's (or the .sim default on a
++// fresh car). Redo it once the new bound is in.
++void vehCarModelFeatureHandler::InitBound(const char* basename, bool useFullBound)
++{
++    auto model = reinterpret_cast<vehCarModel*>(this);
++    hook::Thunk<0x4CDA20>::Call<void>(this, basename, useFullBound); // original
++    auto car = model->GetCar();
++    auto bound = model->GetBound(0);
++    if (car && bound && car->GetCarSim())
++        car->GetCarSim()->SetSize(bound->GetSize());
++}
++
+ void vehCarModelFeatureHandler::DrawGlow() {
+     auto model = reinterpret_cast<vehCarModel*>(this);
+     model->vehCarModel::DrawGlow();
+@@ -93,6 +107,12 @@ void vehCarModelFeatureHandler::Install() {
+         }
+     );
+ 
++    InstallCallback("vehCarModel::InitBound", "modtown: refresh vehCarSim Size from the new bound.",
++        &InitBound, {
++            cb::call(0x42BE96),
++        }
++    );
++
+     InstallCallback("vehCarModel::EjectOneShot", "add more mechanical breakables.",
+         &vehCarModel::EjectOneshot, {
+             cb::call(0x4CAE16),
+diff --git a/src/handlers/feature_handlers/vehCarModelFeatureHandler.h b/src/handlers/feature_handlers/vehCarModelFeatureHandler.h
+index 43d9abb..2027a6f 100644
+--- a/src/handlers/feature_handlers/vehCarModelFeatureHandler.h
++++ b/src/handlers/feature_handlers/vehCarModelFeatureHandler.h
+@@ -12,6 +12,7 @@ public:
+     void ApplyImpact(MM2::vehDamageImpactInfo* a1);
+     void SetVariant(int a1);
+     const MM2::Matrix34& GetMatrix(MM2::Matrix34* a1);
++    void InitBound(const char* basename, bool useFullBound); // modtown
+     static void Install();
+ };
+ 
 diff --git a/src/modules/ai/aiPedestrian.cpp b/src/modules/ai/aiPedestrian.cpp
 index df320ff..30ef045 100644
 --- a/src/modules/ai/aiPedestrian.cpp
@@ -406,19 +474,51 @@ index 436854f..92f32df 100644
          void Init(int id);
          void Init(int id, const char* basename, int flags);
          
+diff --git a/src/modules/ai/aiVehicle.cpp b/src/modules/ai/aiVehicle.cpp
+index 2233a85..693ae2d 100644
+--- a/src/modules/ai/aiVehicle.cpp
++++ b/src/modules/ai/aiVehicle.cpp
+@@ -30,7 +30,7 @@ namespace MM2
+         this->GetGenBreakableMgr()->SetVariant(variant);
+     }
+ 
+-    AGE_API dgPhysEntity* aiVehicleInstance::GetEntity()                 { return hook::Thunk<0x52F50>::Call<dgPhysEntity*>(this); };
++    AGE_API dgPhysEntity* aiVehicleInstance::GetEntity()                 { return hook::Thunk<0x552F50>::Call<dgPhysEntity*>(this); };
+     AGE_API dgPhysEntity* aiVehicleInstance::AttachEntity()              { return hook::Thunk<0x552FBD>::Call<dgPhysEntity*>(this); };
+     AGE_API void aiVehicleInstance::Detach()                             { hook::Thunk<0x552F80>::Call<void>(this); }
+     AGE_API void aiVehicleInstance::DrawShadow()                         { hook::Thunk<0x552CC0>::Call<void>(this); }
 diff --git a/src/modules/ai/aiVehicleSpline.cpp b/src/modules/ai/aiVehicleSpline.cpp
-index 521c20c..78b082e 100644
+index 521c20c..80fbf9c 100644
 --- a/src/modules/ai/aiVehicleSpline.cpp
 +++ b/src/modules/ai/aiVehicleSpline.cpp
-@@ -1,6 +1,7 @@
+@@ -1,6 +1,8 @@
  #pragma once
  #include "aiVehicleSpline.h"
  #include <modules/rgl/vgl.h>
 +#include <unordered_map>
++#include <unordered_set>
  
  using namespace MM2;
  
-@@ -124,10 +125,96 @@ BOOL aiVehicleSpline::IsAmbientBlockingPlayer(int playerId) const
+@@ -18,7 +20,7 @@ aiVehicleSpline::~aiVehicleSpline()
+ void aiVehicleSpline::UpdateObstacleMap()               { hook::Thunk<0x568410>::Call<void>(this); }
+ 
+ void aiVehicleSpline::Position(Vector3 &a1)             { hook::Thunk<0x551C40>::Call<void>(this, &a1); }
+-float aiVehicleSpline::Speed()                          { return hook::Thunk<0x51C70>::Call<float>(this); }
++float aiVehicleSpline::Speed()                          { return hook::Thunk<0x551C70>::Call<float>(this); }
+ int aiVehicleSpline::CurrentRoadIdx(aiPath **a1, const bool *a2, int *a3)
+                                                         { return hook::Thunk<0x5681C0>::Call<int>(this, a1, a2, a3); }
+ int aiVehicleSpline::CurrentRdVert()                    { return hook::Thunk<0x5683F0>::Call<int>(this); }
+@@ -32,7 +34,7 @@ float aiVehicleSpline::BackBumperDistance()             { return hook::Thunk<0x5
+ float aiVehicleSpline::LSideDistance()                  { return hook::Thunk<0x551C20>::Call<float>(this); }
+ float aiVehicleSpline::RSideDistance()                  { return hook::Thunk<0x551C30>::Call<float>(this); }
+ int aiVehicleSpline::CurrentLane()                      { return hook::Thunk<0x551BE0>::Call<int>(this); }
+-int aiVehicleSpline::CurrentRoadId()                    { return hook::Thunk<0x51BF0>::Call<int>(this); }
++int aiVehicleSpline::CurrentRoadId()                    { return hook::Thunk<0x551BF0>::Call<int>(this); }
+ 
+ void aiVehicleSpline::DrawId() const
+ {
+@@ -124,10 +126,223 @@ BOOL aiVehicleSpline::IsAmbientBlockingPlayer(int playerId) const
      return hook::Thunk<0x569DD0>::Call<BOOL>(this, playerId);
  }
  
@@ -454,6 +554,8 @@ index 521c20c..78b082e 100644
 +    // a cap lasts this many AI updates unless set again (refresh it every frame)
 +    const int SPEED_CAP_TTL = 4;
 +    std::unordered_map<const aiVehicleSpline*, SpeedCap> s_speedCaps;
++    // cars whose cap just went (RestartAfterCap); only compared, never dereferenced
++    std::unordered_set<const aiVehicleSpline*> s_capReleased;
 +}
 +
 +float aiVehicleSpline::GetSpeedCap() const
@@ -470,7 +572,35 @@ index 521c20c..78b082e 100644
 +
 +void aiVehicleSpline::ClearSpeedCap()
 +{
-+    s_speedCaps.erase(this);
++    if (s_speedCaps.erase(this))
++        s_capReleased.insert(this);
++}
++
++// A car the cap held at a stop can stay stopped once the cap goes: the AI's
++// own accel (railSet+0x44) is whatever its last branch left, and in the
++// approach to a junction it brakes with -v^2/2d (0 at v = 0), only kicking a
++// stopped car on once its react ticks (+0xF2) pass +0xF0 (siren_yield: a car
++// stopped mid-block stood there 10 s after its cap went, light green). On
++// the first update after the cap is let go, a car under 0.5 m/s gets its
++// normal accel (+0x54) and target (SpeedLimit) back and its ticks past the
++// wait, so SolveVelocity's own branches (car ahead, junction) take over.
++void aiVehicleSpline::RestartAfterCap(aiVehicleSpline* vehicle, void* railSet, void* goal)
++{
++    if (s_capReleased.empty() || vehicle == nullptr)
++        return;
++    auto it = s_capReleased.find(vehicle);
++    if (it == s_capReleased.end())
++        return;
++    s_capReleased.erase(it);
++    if (railSet == nullptr || goal == nullptr || s_speedCaps.count(vehicle) || _curSpeed.get(vehicle) >= 0.5f)
++        return;
++    auto veh = reinterpret_cast<byte*>(vehicle);
++    *reinterpret_cast<short*>(veh + 0xF2) = *reinterpret_cast<short*>(veh + 0xF0) + 1;
++    auto rail = reinterpret_cast<byte*>(railSet);
++    using SpeedLimitFn = float(__thiscall*)(void*);
++    float limit = reinterpret_cast<SpeedLimitFn>(0x56D6A0)(goal); // aiGoalRandomDrive::SpeedLimit
++    *reinterpret_cast<float*>(rail + 0x4C) = limit + 0.0001f;
++    *reinterpret_cast<float*>(rail + 0x44) = *reinterpret_cast<float*>(rail + 0x54);
 +}
 +
 +// aiGoalRandomDrive::SolveVelocity ends with the speed (+0xF4) integrated, then
@@ -486,8 +616,10 @@ index 521c20c..78b082e 100644
 +        return;
 +
 +    float cap = it->second.maxSpeed;
-+    if (--it->second.ttl <= 0)
++    if (--it->second.ttl <= 0) {
 +        s_speedCaps.erase(it);
++        s_capReleased.insert(vehicle);
++    }
 +
 +    float speed = _curSpeed.get(vehicle);
 +    if (speed <= cap)
@@ -501,6 +633,97 @@ index 521c20c..78b082e 100644
 +    _curSpeed.set(vehicle, cap);
 +}
 +
++// Side offset (pulling over). aiGoalRandomDrive::Update solves the car's
++// matrix (+0xD8) from its rail with SolvePositionAndOrientation every update
++// while it moves, and only once when it stops (flag +0xE8, "solved stop
++// orientation", when a player is near). We shift the solved matrix along its
++// own X row by the offset Lua asked for; for a stopped car whose offset
++// changed we clear +0xE8 so the stop branch solves (and shifts) it again.
++// Like the speed cap, an offset lasts SIDE_OFFSET_TTL AI updates unless set
++// again; then it goes back to 0 (one more re-solve if it was shown shifted).
++namespace {
++    struct SideOffset { float want; float applied; int ttl; };
++    const int SIDE_OFFSET_TTL = 4;
++    const float SIDE_OFFSET_MAX = 4.0f;
++    std::unordered_map<const aiVehicleSpline*, SideOffset> s_sideOffsets;
++}
++
++float aiVehicleSpline::GetSideOffset() const
++{
++    auto it = s_sideOffsets.find(this);
++    return (it == s_sideOffsets.end()) ? 0.0f : it->second.applied;
++}
++
++void aiVehicleSpline::SetSideOffset(float metres)
++{
++    if (!(metres == metres)) metres = 0.0f; // NaN
++    if (metres > SIDE_OFFSET_MAX) metres = SIDE_OFFSET_MAX;
++    if (metres < -SIDE_OFFSET_MAX) metres = -SIDE_OFFSET_MAX;
++    auto& e = s_sideOffsets[this]; // a new entry starts at applied 0
++    e.want = metres;
++    e.ttl = SIDE_OFFSET_TTL;
++}
++
++void aiVehicleSpline::ClearSideOffset()
++{
++    auto it = s_sideOffsets.find(this);
++    if (it == s_sideOffsets.end()) return;
++    it->second.want = 0.0f;
++    it->second.ttl = 0;
++}
++
++void aiVehicleSpline::TickSideOffset(aiVehicleSpline* vehicle)
++{
++    if (s_sideOffsets.empty() || vehicle == nullptr) return;
++    auto it = s_sideOffsets.find(vehicle);
++    if (it == s_sideOffsets.end()) return;
++    auto& e = it->second;
++    if (e.ttl > 0) {
++        if (--e.ttl <= 0) e.want = 0.0f;
++    }
++    if (e.ttl <= 0 && e.want == 0.0f && e.applied == 0.0f) {
++        s_sideOffsets.erase(it);
++        return;
++    }
++    // stopped and shown at another offset: let the stop branch solve it again
++    if (fabsf(e.want - e.applied) > 0.005f)
++        _solvedStopOrientation.set(vehicle, FALSE);
++}
++
++void aiVehicleSpline::ApplySideOffset(aiVehicleSpline* vehicle)
++{
++    if (s_sideOffsets.empty() || vehicle == nullptr) return;
++    auto it = s_sideOffsets.find(vehicle);
++    if (it == s_sideOffsets.end()) return;
++    auto& e = it->second;
++    e.applied = e.want;
++    if (e.applied != 0.0f) {
++        Matrix34* m = _matrix.get(vehicle);
++        if (m != nullptr) {
++            m->m30 += m->m00 * e.applied;
++            m->m31 += m->m01 * e.applied;
++            m->m32 += m->m02 * e.applied;
++        }
++    }
++    if (e.ttl <= 0 && e.applied == 0.0f)
++        s_sideOffsets.erase(it);
++}
++
++// aiAmbientVehicleAudio (+0x100) holds its vehHornAudio at +0x74 (null when
++// this car has no horn loaded); the horn has a sound slot at +0x04 only while
++// it's one of the cars near the listener (3D slots are shared), and
++// vehHornAudio::IsPlaying (0x4DB1C0) says whether its timing is running.
++// -1 no horn, 0 no sound slot (silent), 1 idle, 2 playing.
++int aiVehicleSpline::GetHornState() const
++{
++    auto audio = reinterpret_cast<const byte*>(this) + 0x100;
++    void* horn = *reinterpret_cast<void* const*>(audio + 0x74);
++    if (horn == nullptr) return -1;
++    if (*reinterpret_cast<void**>(reinterpret_cast<byte*>(horn) + 0x04) == nullptr) return 0;
++    using Fn = bool(__thiscall*)(void* horn);
++    return reinterpret_cast<Fn>(0x4DB1C0)(horn) ? 2 : 1;
++}
++
  //lua
  void aiVehicleSpline::BindLua(LuaState L) {
      LuaBinding(L).beginExtendClass<aiVehicleSpline, aiVehicle>("aiVehicleSpline")
@@ -512,15 +735,19 @@ index 521c20c..78b082e 100644
 +        .addFunction("ClearSpeedCap", &ClearSpeedCap)
 +        .addFunction("PlayAvoidanceHorn", &PlayAvoidanceHorn)
 +        .addFunction("PlayAvoidanceReaction", &PlayAvoidanceReaction)
++        .addPropertyReadOnly("SideOffset", &GetSideOffset)
++        .addFunction("SetSideOffset", &SetSideOffset)
++        .addFunction("ClearSideOffset", &ClearSideOffset)
++        .addPropertyReadOnly("HornState", &GetHornState)
          .endClass();
  }
      
 \ No newline at end of file
 diff --git a/src/modules/ai/aiVehicleSpline.h b/src/modules/ai/aiVehicleSpline.h
-index 3fa2287..d742442 100644
+index 3fa2287..cc00db9 100644
 --- a/src/modules/ai/aiVehicleSpline.h
 +++ b/src/modules/ai/aiVehicleSpline.h
-@@ -74,6 +74,16 @@ namespace MM2
+@@ -74,6 +74,27 @@ namespace MM2
          BOOL DetectPlayerCollision(int playerId) const;
          BOOL IsAmbientBlockingPlayer(int playerId) const;
  
@@ -533,6 +760,17 @@ index 3fa2287..d742442 100644
 +        void ClearSpeedCap();
 +        // called after aiGoalRandomDrive::SolveVelocity (aiVehicleAmbientHandler)
 +        static void ApplySpeedCap(aiVehicleSpline* vehicle, void* railSet);
++        // called before it (goal = the aiGoalRandomDrive): restart a car its cap stopped
++        static void RestartAfterCap(aiVehicleSpline* vehicle, void* railSet, void* goal);
++        // modtown: sideways shift of the solved matrix (pulling over), horn state
++        float GetSideOffset() const;
++        void SetSideOffset(float metres);
++        void ClearSideOffset();
++        int GetHornState() const;
++        // after aiGoalRandomDrive's SolvePositionAndOrientation (aiVehicleAmbientHandler)
++        static void ApplySideOffset(aiVehicleSpline* vehicle);
++        // once per aiGoalRandomDrive update, after SolveVelocity
++        static void TickSideOffset(aiVehicleSpline* vehicle);
 +
          //lua
          static void BindLua(LuaState L);
@@ -583,6 +821,19 @@ index 634e42e..1037fd7 100644
                  .endClass();
          }
      };
+diff --git a/src/modules/mminput/input.h b/src/modules/mminput/input.h
+index 9fd70ba..e9437f7 100644
+--- a/src/modules/mminput/input.h
++++ b/src/modules/mminput/input.h
+@@ -28,7 +28,7 @@ namespace MM2
+         AGE_API float GetThrottle() const                               { return hook::Thunk<0x52D950>::Call<float>(this); }
+         AGE_API float GetThrottleVal() const                            { return hook::Thunk<0x52D970>::Call<float>(this); }
+         AGE_API float GetBrakes() const                                 { return hook::Thunk<0x52D9E0>::Call<float>(this); }
+-        AGE_API float GetBrakesVal() const                              { return hook::Thunk<0x52DA0>::Call<float>(this); }
++        AGE_API float GetBrakesVal() const                              { return hook::Thunk<0x52DA00>::Call<float>(this); } // modtown: was 0x52DA0
+         AGE_API float GetHandBrake() const                              { return hook::Thunk<0x52DA70>::Call<float>(this); }
+         AGE_API float GetSteering(float(__cdecl* filterFunc)(float) = nullptr) 
+                                                                         { return hook::Thunk<0x52DE90>::Call<float>(this, filterFunc); }
 diff --git a/src/modules/ped/pedanim.h b/src/modules/ped/pedanim.h
 index 63d29e6..340e483 100644
 --- a/src/modules/ped/pedanim.h

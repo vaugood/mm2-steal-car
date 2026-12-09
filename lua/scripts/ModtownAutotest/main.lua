@@ -3158,6 +3158,9 @@ scenarios.traffic_yield = {
   { from = 100, to = 1700, each = function(T, f)
       local api = onfootApi()
       if not yieldT.car then
+        -- the start car can still be rolling at the first E (London: 4 m/s,
+        -- "too fast to get out", 2 runs of 6): press it again
+        if not api.isOnFoot() and f % 60 == 0 and f <= 400 then T.log("KEYS tap E") end
         if f % 10 ~= 0 or not api.isOnFoot() then return end
         local best = findYieldCar(T)
         if not best then return end
@@ -3253,8 +3256,11 @@ scenarios.traffic_yield = {
       if since == 20 then T.log("SHOT yield_approach") end
       if since == 300 then
         local d, held = yieldState(T, "waiting")
-        T.log("RESULT waiting: car %.1f m from ped, held %s, shown speed %.1f, honks %d",
-              d, tostring(held), api.reactions.speedOf(yieldT.car.i, yieldT.car.amb), api.reactions.stats().honks)
+        local hst = api.reactions.stats()
+        T.log("RESULT waiting: car %.1f m from ped (bumper gap %.1f m), held %s, shown speed %.1f, honks %d, horn played %d, horn heard %d (HornState), mode %s",
+              d, select(2, laneGap(yieldT.car.amb, yieldT.car.amb:GetMatrix(), api.getPosition())), tostring(held),
+              api.reactions.speedOf(yieldT.car.i, yieldT.car.amb), hst.honks, hst.hornPlays or 0, hst.hornHeard or 0,
+              tostring(api.reactions.mode()))
         local verdict = string.format("held %s, stopped in your lane within %.1f m for %d frames, closest bumper gap in your lane %.1f m, hit %s",
                                       tostring(yieldT.everHeld), modCfg.yieldStopGap + 3.0, yieldT.stopped,
                                       math.min(yieldT.minGap, 999), tostring(yieldT.hit or false))
@@ -3276,9 +3282,9 @@ scenarios.traffic_yield = {
       if since == 520 then T.log("SHOT yield_drive_on") end
       if since == 600 then
         local st = api.reactions.stats()
-        T.log("RESULT after: closest %.1f m, health %d, car still held %s, AI speed %.1f, started %d caught up %d let go far %d dropped %d honks %d max lag %.1f m",
+        T.log("RESULT after: closest %.1f m, health %d, car still held %s, AI speed %.1f, started %d caught up %d let go far %d dropped %d honks %d (played %d, heard %d) max lag %.1f m",
               yieldT.minDist or -1, math.floor(api.getHealth() + 0.5), tostring(api.reactions.isHeld(yieldT.car.i)),
-              yieldT.car.amb.Speed, st.started, st.released, st.far, st.dropped, st.honks, st.maxLag)
+              yieldT.car.amb.Speed, st.started, st.released, st.far, st.dropped, st.honks, st.hornPlays or 0, st.hornHeard or 0, st.maxLag)
         T.log("RESULT held cars at the mod's update: still where shown %d frames, moved by the game %d frames; room moves %d",
               st.keptShown or 0, st.overwritten or 0, st.roomMoves or 0)
       end
@@ -3294,6 +3300,13 @@ scenarios.traffic_yield = {
   { at = 1700, run = function(T) T.log("RESULT FAIL no suitable traffic car found") end },
   { at = 1710, done = true },
 }
+
+-- hook-yield (yield.lua): car_size, siren_yield (uses the lane helpers above)
+require("scripts/ModtownAutotest/yield").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, aimFreecam = aimFreecam, modCfg = modCfg,
+  laneOf = laneOf, aheadInLane = aheadInLane,
+  ensureLanes = function() if not laneLines then buildLaneLines() end end,
+})
 
 -- horn_probe: which step of playing a wave through AudSoundBase crashes?
 -- (traffic_yield froze right when the horn first played)
