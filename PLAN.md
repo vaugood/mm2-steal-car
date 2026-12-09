@@ -107,7 +107,9 @@ Working:
   slow: see carjacking below): the
   player car is rebuilt as that model in its place and paint, and the
   traffic original disappears. Needs `tools/make-traffic-tuning.ps1` run
-  once (generates player tuning for 21 traffic models under `mods\`).
+  once (generates player tuning, cameras sized to each body and
+  kerb-safe collision bounds for 21 traffic models under `mods\`; see
+  "Driving traffic cars" below).
 - Carjacking (carjack branch; `carjack.lua`, `carjack*` in `config.lua`,
   needs the modtown hook for the hold): E takes a traffic car only while
   it's stopped or crawling (`carjackMaxSpeed` 2.5 m/s, its shown speed);
@@ -837,6 +839,68 @@ Open:
 - Stealing a chasing cop's car works when it has stopped near you on
   foot, but the bust timer still runs (on foot, 10 m, 2 s): you have to
   get there fast.
+
+### Driving traffic cars (traffic-feel branch, 2026-12-09)
+
+A play-tester found two problems with stolen traffic cars: kerbs stopped
+them like walls, and in a bus the chase camera sat inside the bus.
+
+- **Kerbs.** Root cause: traffic cars' collision bounds sit much lower
+  over the wheels than the stock car whose suspension the generated tuning
+  copies (vpbullet 0.37 m; the taxi 0.04 m, ultrasport 0.16, compact /
+  cooper 0.23), and they are flat-bottomed boxes. On the player car's
+  suspension (the body sags ~0.1 m) the taxi drags its bound on the road
+  and its bottom edge meets the kerb face. Fix: `make-traffic-tuning.ps1`
+  also writes every traffic car's bound to `modsound\` with the
+  vertices below the template's clearance lifted to it (quads split into
+  triangles); `-KeepBounds` is the old way. The same file is the AI car's
+  bound: knocked traffic still sits on the road (`traffic_hit` shot), as
+  ambient cars ride on their AI data's springs.
+- `kerb_hit` (new): 0.15 m kerbs, 10/20/30 m/s at 15/30/45 degrees, speed
+  as a % of a run along the road at the same moment, and whether the car
+  got onto the pavement:
+
+  | city, car | old bounds | lifted bounds |
+  |---|---|---|
+  | sf vpbullet (stock control) | 9/9 climbed, 111 % | 9/9, 111 % |
+  | sf va_taxi_f | 0/9, 73 % (37 % at 10 m/s 45 deg, 14 % 0.6 s on) | 9/9, 98 % |
+  | sf va_compact_s / va_cooper_l | 8/9 each, 100 / 98 % | 9/9, 101 / 100 % |
+  | sf va_sedans_s | 9/9, 100 % | 9/9, 100 % |
+  | sf va_bus_f | 8/9, 97 % | 8/9, 97 % |
+  | London vpbullet | 9/9, 109 % | 9/9, 99 % |
+  | London va_taxi_f | 0/9, 72 % (7 % 0.6 s after 10 m/s 45 deg) | 9/9, 100 % |
+  | London cooper / compact | 9/9, 98 / 101 % | cooper 9/9, 97 % |
+  | London va_ddbus_l / va_cab_l | - | 9/9, 99 % each |
+
+  (Over 100 %: the stock car speeds up onto the pavement's slope and the
+  control slows a little in the junction ahead. The bus's miss is a
+  glancing try that ended 0.3 m past the line, old and new.) The taxi was
+  the wall; the others only lost the odd glancing high-speed try on these
+  0.15 m kerbs, more on higher ones.
+- **Cameras.** The change-view key cycles NearCam, PovCam (bumper) and
+  FarCam; all three were vpbullet's, so in the bus NearCam was 5.4 m
+  behind its centre, inside a body reaching 7.35 m back. The generator now
+  places each camera from the car's bound: the chase cameras the same gap
+  behind its rear (x 1 + 0.35 (h-1)), height x (1 + 0.9 (h-1)), look-at
+  point x (1 + 0.75 (h-1)), trailing distances with them, where h is the
+  car's height over vpbullet's (0.85-3); the bumper camera the same way
+  back from its front bumper and up. The stock vpbus / vpddbus cameras
+  were the yardstick (bus NearCam 11.3 m back, 3.3 m up; vpbus 10.3,
+  3.25). `cam_view` (new) screenshots each camera with real C taps: bus,
+  double-decker, delivery truck, Eurocargo, eurovan, compact, cooper and
+  vpbullet in sf and London (`cv_<car>_<n>_<camera>`); small cars barely
+  change (compact NearCam 4.5 m back instead of 5.4 m).
+
+Open:
+- `CarSim.Size` after a steal is the previous car's (hook bug, see
+  lua-api-notes): the mod's body box for your own car (walking into it,
+  crash and ped-hit attribution) is the wrong size in a stolen car.
+- Tall vehicles in NearCam still fill the lower third of the screen (as
+  the stock buses do); the delivery truck's camera sits just under its
+  roof line. Tune `$camHeightScale` if play-testers want more.
+- Kerbs higher than 0.15 m weren't found near the test spots; a car's
+  lifted bound still meets kerbs over ~0.27 m (as vpbullet does).
+- DashCam isn't in the C cycle; its file is generated but unchecked.
 
 After the first release, keep iterating on any area above, or add new ones
 (combat-free interactions, more actions, mission ideas, multiplayer
