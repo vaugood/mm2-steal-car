@@ -117,11 +117,12 @@ Limits found in the C++ source:
   unbounded probe, see "Ped ground snap" under "Line of sight" below).
   Fixed in the modtown hook from the `hook-snapfix` build on (DLL MD5
   213518b494ef54ee4290bf122044a1d7); the stock hook and older modtown
-  builds still have it. The mod still keeps `SnapToGround` off and snaps
-  the feet itself (`ownGroundSnap`), as older builds need: on those never
-  set `SnapToGround = true` (it probes at once) and never `SetPosition` /
-  `SetMatrix` a ped that still snaps where the city might be one of the
-  bad spots.
+  builds still have it. Since 2026-12-08 the mod leaves the snap to the
+  hook (`ownGroundSnap = false`, A/B below); on an older modtown build
+  set `ownGroundSnap = true` (the mod keeps `SnapToGround` off and snaps
+  the feet itself): on those never set `SnapToGround = true` (it probes
+  at once) and never `SetPosition` / `SetMatrix` a ped that still snaps
+  where the city might be one of the bad spots.
 - **No wall collision.** It walks through buildings. We need our own check,
   e.g. raycasting ahead with `PHYS:Collide(start, end)` (returns a
   `LuaRaycastResult` with `Point`, `Normal`, `NormalizedDistance`).
@@ -909,10 +910,21 @@ What `copsight.lua` uses, checked with `sight_probe` and `foot_hide`:
     (Guru Meditation at `vglBegin+0x6a` from `psdl_draw_buildings_thing`).
     New DLL: the same three and `respawn_many to=6_hooksnap` pass
     (`RESULT ok still running`, `6 of 6 respawns good`), the ped standing
-    on the apron in the shots, snapped by the hook alone. The Lua
-    workaround (`ownGroundSnap`) is still on: it is what keeps the
-    stock hook and older modtown builds safe; removing it is a later
-    step.
+    on the apron in the shots, snapped by the hook alone.
+  - **`ownGroundSnap` A/B on the snapfix DLL (2026-12-08): no
+    difference, now off by default.** Same runs with the default (then
+    on) and `cfg=ownGroundSnap:false`, sf and London: `foot_ground`
+    (real keys: run up an sf 36% hill, path 106, walk down it, over the
+    kerb onto the sloped pavement, up it and back down the kerb; London:
+    a 33% tunnel ramp) feet 0.00 m off the ground under them in every
+    frame (1710-1726 frames sf, 871-874 London) either way, and the shots
+    show the feet on the road, the kerb and the pavement alike;
+    `onfoot_jump` landed -0.06 / -0.07 m from take-off height either way;
+    `onfoot`, `onfoot_traffic` pass either way; `respawn_busted` puts ped
+    and car at the same spots ((-643.8, -776.6) sf, (129.3, 546.6)
+    London, 0.00 m above the ground). So the workaround only matters on
+    modtown builds before the snapfix: `ownGroundSnap = false` now, the
+    code stays for those (`ownGroundSnap = true`).
   - Other bad rooms: unknown. They can't be searched for from Lua without
     crashing (every probe big enough to show it crashes). The respawn
     spots (sidewalks near the anchors) don't seem to be in one:

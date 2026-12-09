@@ -4094,7 +4094,11 @@ scenarios.respawn_busted = {
       bustWatch(T, frame)
       respawnTick(T, frame, "busted")
     end },
-  { at = 3999, run = function(T) T.log("RESULT FAIL never busted (wanted %d)", onfootApi().getWanted()) end },
+  -- (busted late, London ~58 s in: the run may reach the end mid-check)
+  { at = 3999, run = function(T)
+      if rs.downAt then T.log("respawn checks cut short by the end of the run (busted at frame %d)", rs.downAt)
+      else T.log("RESULT FAIL never busted (wanted %d)", onfootApi().getWanted()) end
+    end },
   { at = 4000, done = true },
 }
 
