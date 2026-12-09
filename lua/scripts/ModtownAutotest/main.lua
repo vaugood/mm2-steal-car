@@ -3158,6 +3158,9 @@ scenarios.traffic_yield = {
   { from = 100, to = 1700, each = function(T, f)
       local api = onfootApi()
       if not yieldT.car then
+        -- the start car can still be rolling at the first E (London: 4 m/s,
+        -- "too fast to get out", 2 runs of 6): press it again
+        if not api.isOnFoot() and f % 60 == 0 and f <= 400 then T.log("KEYS tap E") end
         if f % 10 ~= 0 or not api.isOnFoot() then return end
         local best = findYieldCar(T)
         if not best then return end
