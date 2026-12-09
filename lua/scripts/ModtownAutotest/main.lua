@@ -4922,7 +4922,7 @@ local function cjLightScenario(kind)
           modCfg.crimes.carjack = { heat = 0, witness = "cop", label = "Carjacking!" }
           require("scripts/ModtownAutotest/carjackflee").reset()
           -- each jack is watched 30 s (to=..short: 12 s, the old length)
-          cj.watchEnd = to:find("short") and 12 or 30
+          cj.watchEnd = to:find("short") and 12 or (to:find("long") and 75 or 30)
           T.log("carjack_flee: %d jacks, kerb flee %s, startle %s, driver stays %s, startled peds run %s, watched %d s",
                 cj.reps, tostring(modCfg.carjackFleeKerb), tostring(modCfg.carjackStartle), tostring(modCfg.carjackDriverStay),
                 tostring(modCfg.pedStartleRun), cj.watchEnd)
@@ -5097,7 +5097,7 @@ local function cjLightScenario(kind)
                   cj.doorSide.keeps > 0 and "right" or (cj.doorSide.keeps < 0 and "left" or "?"))
             local ds = api.peddodge.stats()
             cj.startle0 = { startled = ds.startled or 0, dives = ds.startleDives or 0, braces = ds.startleBraces or 0,
-                            runs = ds.startleRuns or 0 }
+                            runs = ds.startleRuns or 0, turns = ds.startleTurns or 0 }
           end
           T.log("tap E at '%s' (#%d, %.2f m/s, %s), ped %.2f m from its body", cj.want, t.i, speed,
                 t.held and "held by the test" or "stopped by its AI", d)
@@ -5181,6 +5181,42 @@ local function cjLightScenario(kind)
             end
             local alive = false
             if d then for _, x in ipairs(api.carjack.drivers()) do if x == d then alive = true end end end
+            -- (handed to the city's ped AI: followed by carjack.lua until the game recycles that ped)
+            if d and not alive and d.ambient and not d.ambient.gone and api.carjack.handed then
+              for _, x in ipairs(api.carjack.handed()) do if x == d then alive = true end end
+            end
+            -- the hand-off: a shot just before it (held back 0.5 s by the gate) and 0.6 s after, close up
+            if api.carjack.handoffGate == nil or cj.hoGateFor ~= cj.rep then
+              cj.hoGateFor = cj.rep
+              api.carjack.handoffGate = function(dd)
+                if dd ~= cj.driver then return true end
+                if not cj.hoGateAt then
+                  cj.hoGateAt = os.clock()
+                  cj.hoCam = true
+                  return false
+                end
+                if not cj.hoBefore then
+                  if os.clock() - cj.hoGateAt > 0.25 then cj.hoBefore = true; shot("cjf_ho_before") end
+                  return false
+                end
+                return os.clock() - cj.hoGateAt > 0.6
+              end
+            end
+            if d and d.ambient and not cj.hoAt then
+              cj.hoAt = now
+              local a = d.ambient
+              T.log("HANDOFF %d at %.1f s: city ped #%d (%s, was %.0f m from you), %.2f m from the driver, heading . its way %.2f",
+                    cj.rep, since, a.i, a.free and "free" or "off another path", a.fromYou or -1, a.err, a.dot or 0)
+            end
+            if cj.hoAt and not cj.hoAfter and now - cj.hoAt > 0.6 then cj.hoAfter = true; shot("cjf_ho_after") end
+            if cj.hoAt and cj.hoAfter and now - cj.hoAt > 1.2 then cj.hoCam = false end
+            if d and d.ambient and alive then
+              local ped = AIMAP:Pedestrian(d.ambient.i)
+              if ped then
+                fl.subs = fl.subs or {}
+                fl.subs[ped.SubState] = (fl.subs[ped.SubState] or 0) + 1
+              end
+            end
             -- the peds near the car, for 8 s; the driver, at 5, 10, .. 30 s
             if since <= 8.5 then PL.trackPeds(fl.peds, since, cj.carAtTap) end
             for _, mark in ipairs({ 5, 10, 15, 20, 25, 30 }) do
@@ -5189,6 +5225,9 @@ local function cjLightScenario(kind)
                 if L.present then
                   L.dist, L.door, L.phase = cjFlat(d.pos, cj.carAtTap), cjFlat(d.pos, cj.door), tostring(d.phase)
                   L.road = R.roadInfo(d.pos).onRoad
+                  L.ambient = d.phase == "ambient"
+                  if L.ambient then L.phase = string.format("ambient (city ped #%d, walk state %d)", d.ambient.i,
+                                                            AIMAP:Pedestrian(d.ambient.i).SubState) end
                 end
                 fl.late[mark] = L
                 T.log("LATER %d t=%d: driver %s", cj.rep, mark, L.present and string.format("there, %s, phase %s, %.1f m from the car (%.1f from the door), %s",
@@ -5199,7 +5238,8 @@ local function cjLightScenario(kind)
             end
             local step = since - fl.lastT
             fl.lastT = since
-            if d and alive and since >= modCfg.carjackDriverShock and since <= 12 then
+            -- (until the hand-off: from then on the game walks it, crossings included)
+            if d and alive and since >= modCfg.carjackDriverShock and since <= 12 and d.phase ~= "ambient" then
               local info = R.roadInfo(d.pos)
               fl.watched = fl.watched + step
               if info.onRoad then
@@ -5255,6 +5295,18 @@ local function cjLightScenario(kind)
                 aimFreecam(d.pos - Vector3(back.x / bl * 9, -13, back.z / bl * 9), d.pos)
               else
                 aimFreecam(c + Vector3(4, 25, 4), c)
+              end
+            end
+            if cj.hoCam and d and not api.isOnFoot() then
+              -- close up on the driver for the hand-off shots: behind and above it, looking along its way
+              local w = (d.line and d.idx and d.line.pts[d.idx] or d.pos) - d.pos
+              local wl = math.sqrt(w.x * w.x + w.z * w.z)
+              if wl < 0.1 then w, wl = Vector3(0, 0, 1), 1 end
+              cj.hoDir = cj.hoDir or Vector3(w.x / wl, 0, w.z / wl)
+              aimFreecam(d.pos - cj.hoDir * 6 + Vector3(0, 4, 0) + Vector3(-cj.hoDir.z, 0, cj.hoDir.x) * 2, d.pos + Vector3(0, 0.9, 0))
+              if not cj.hoCamLogged then
+                cj.hoCamLogged = true
+                T.log("hand-off camera on the driver at %s (phase %s)", T.vecStr(d.pos), tostring(d.phase))
               end
             end
             -- to=..dodge: at 15 s get out (E) and sprint (UP + SPACE) at the
@@ -5322,10 +5374,11 @@ local function cjLightScenario(kind)
                     d.firstRoute.cross and " across" or "") or "straight", d and d.crossWait or 0, d and d.crossWaits or 0,
                     d and d.hops or 0, fl.goneAt and string.format("put away at %.1f s (%s)", fl.goneAt, tostring(d and d.hiddenWhy or "far"))
                     or ("still there, phase " .. tostring(d and d.phase)), fl.minCar, fl.minCarAt or "-", res.ok and "ok: pavement by 5 s, under 3.5 s on the road" or "NOT ok (want: pavement by 5 s, under 3.5 s on the road, off it at the end)")
-              T.log("RESULT startle %d: %d peds within %.0f m, %d reacted (%d dive, %d brace only, %d ran off)", cj.rep, fl.near,
+              T.log("RESULT startle %d: %d peds within %.0f m, %d reacted (%d dive, %d brace only, %d ran off, %d of them turned round first)", cj.rep, fl.near,
                     modCfg.carjackStartleRadius, res.startled, res.dives, res.braces,
-                    (ds.startleRuns or 0) - (s0.runs or 0))
+                    (ds.startleRuns or 0) - (s0.runs or 0), (ds.startleTurns or 0) - (s0.turns or 0))
               res.runs = (ds.startleRuns or 0) - (s0.runs or 0)
+              res.turns = (ds.startleTurns or 0) - (s0.turns or 0)
             end
             if cj.judged and since > cj.watchEnd and not cj.lateDone then
               cj.lateDone = true
@@ -5345,6 +5398,15 @@ local function cjLightScenario(kind)
                     tostring(d and d.hiddenWhy)) or string.format("still there at %d s (phase %s, dodges %d)", cj.watchEnd,
                     tostring(d and d.phase), d and d.dodges or 0), table.concat(parts, ", "))
               res.late, res.goneAt = fl.late, fl.goneAt
+              local subs = {}
+              for k, n in pairs(fl.subs or {}) do subs[#subs + 1] = string.format("%d: %d", k, n) end
+              table.sort(subs)
+              res.ho = d and d.ambient and { at = d.ambient.at, err = d.ambient.err, free = d.ambient.free, gone = d.ambient.gone,
+                                             crossed = fl.subs and ((fl.subs[1] or 0) + (fl.subs[2] or 0) + (fl.subs[3] or 0)) or 0 }
+              T.log("RESULT handoff %d: %s", cj.rep, res.ho and string.format("city ped #%d from %.1f s (%s), %.2f m from the driver; walk states seen (frames) %s%s",
+                    d.ambient.i, d.ambient.at, d.ambient.free and "free" or "off another path", d.ambient.err, table.concat(subs, ", "),
+                    d.ambient.gone and string.format("; recycled by the game at %.1f s", d.ambient.gone) or "")
+                    or string.format("none (%s; tries %d)", tostring(d and d.handoffWhy or "-"), d and d.hoTries or 0))
               if cj.rep < cj.reps then
                 cj = { kind = cj.kind, to = cj.to, reps = cj.reps, rep = cj.rep + 1, results = cj.results, bad = cj.bad,
                        stopped = {}, tries = 0, taps = 0, phase = "exit", t = now, nextTap = f + 60, watchEnd = cj.watchEnd }
@@ -5389,6 +5451,14 @@ local function cjLightScenario(kind)
                 end
                 T.log("RESULT later summary: drivers still about %s; dodges %d, dead-end turn-backs %d, put away far off %d, recycled in sight %d",
                       table.concat(lp, ", "), cs.dodges or 0, cs.turnBacks or 0, cs.farHidden or 0, cs.recycledSeen or 0)
+                local hn, hat, herr, hcross, tturn = 0, 0, 0, 0, 0
+                for _, r in ipairs(cj.results) do
+                  if r.ho then hn, hat, herr, hcross = hn + 1, hat + r.ho.at, herr + r.ho.err, hcross + ((r.ho.crossed or 0) > 0 and 1 or 0) end
+                  tturn = tturn + (r.turns or 0)
+                end
+                T.log("RESULT handoff summary: %d of %d drivers handed to city peds (at %.1f s after the jack on average, %.2f m from the driver on average, %.2f max), %d of them seen at a crossing; donors free %d, off another path %d (in sight but far %d); tries with no ped to be had %d, refused %d; recycled by the game later %d; startled peds turned round %d",
+                      hn, n, hn > 0 and hat / hn or -1, hn > 0 and herr / hn or -1, cs.handoffMaxErr or -1, hcross, cs.handoffFree or 0, cs.handoffFar or 0, cs.handoffFarSeen or 0,
+                      cs.handoffNoDonor or 0, cs.handoffRefused or 0, cs.handoffGone or 0, tturn)
                 local pn, pr, pd, pb, pa, m0, m6, mc = 0, 0, 0, 0, 0, 0, 0, 0
                 for _, r in ipairs(cj.results) do
                   local ps = r.peds

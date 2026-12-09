@@ -148,10 +148,19 @@ index 43d9abb..2027a6f 100644
  };
  
 diff --git a/src/modules/ai/aiPedestrian.cpp b/src/modules/ai/aiPedestrian.cpp
-index df320ff..30ef045 100644
+index df320ff..646a0c0 100644
 --- a/src/modules/ai/aiPedestrian.cpp
 +++ b/src/modules/ai/aiPedestrian.cpp
-@@ -43,9 +43,27 @@ Matrix34* aiPedestrian::GetMatrix() const
+@@ -1,6 +1,8 @@
+ #pragma once
+ #include "aiPedestrian.h"
+ #include "..\rgl.h"
++#include "aiPath.h"
++#include "aiMap.h"
+ 
+ using namespace MM2;
+ 
+@@ -43,9 +45,242 @@ Matrix34* aiPedestrian::GetMatrix() const
  	return _matrix.ptr(this);
  }
  
@@ -170,20 +179,243 @@ index df320ff..30ef045 100644
 +	return *getPtr<short>(this, 0x10);
 +}
 +
++
++// ---------------------------------------------------------------------------
++// modtown (ped-handoff): placing an ambient ped on a sidewalk, turning it round
++// (aiPedestrian fields from the disassembly of Reset 0x54B5C0 / Wander
++// 0x54CDB0 / SolveRoadSegment 0x54F1D0: +0x0 direction, +0x2 previous
++// direction, +0x4 side, +0xC section, +0x10 state, +0x14 walk sub-state,
++// +0x1C heading, +0x24 lateral offset, +0x28 1 / section length,
++// +0x2C distance along the sidewalk, +0x60 position, +0xA0 path, +0x98 next
++// in its list; aiPath +0x8 vertex count, +0xA id, +0x20 its ped list,
++// +0x38 / +0x9C lane counts (left / right), +0x108 section X rows;
++// aiMap +0x88 the free ped list)
++// ---------------------------------------------------------------------------
++namespace
++{
++    inline byte* raw(const void* p) { return reinterpret_cast<byte*>(const_cast<void*>(p)); }
++    template <typename T> inline T& at(const void* p, int off) { return *reinterpret_cast<T*>(raw(p) + off); }
++
++    inline float sidewalkLen(aiPath* path, int from, int to, int side)
++    {
++        return reinterpret_cast<float(__thiscall*)(aiPath*, int, int, short)>(0x544290)(path, from, to, (short)side); // aiPath::SidewalkSubSectionLength
++    }
++    inline Vector3 sidewalkVert(aiPath* path, int idx, int side)
++    {
++        return *reinterpret_cast<Vector3*(__thiscall*)(aiPath*, int, short)>(0x544300)(path, idx, (short)side);  // aiPath::SidewalkVertice
++    }
++    inline int pathIndex(aiPath* path, float dist, int lane, int side)
++    {
++        return reinterpret_cast<int(__thiscall*)(aiPath*, float, int, int)>(0x547740)(path, dist, lane, side);          // aiPath::Index
++    }
++    inline float pathHeading(aiPath* path, float dist, int lane, int dir)
++    {
++        return reinterpret_cast<float(__thiscall*)(aiPath*, float, int, int)>(0x5473A0)(path, dist, lane, dir);         // aiPath::GetHeading
++    }
++    inline int laneOf(aiPath* path, int side)
++    {
++        return side == 1 ? at<short>(path, 0x9C) : at<short>(path, 0x38);
++    }
++
++    // its instance's pedAnimationInstance (+0x18) starts with the ragdoll (pedActive*)
++    inline bool ragdolled(const aiPedestrian* ped)
++    {
++        byte* inst = at<byte*>(ped, 0x9C);
++        return inst == nullptr || *reinterpret_cast<void**>(inst + 0x18) != nullptr;
++    }
++
++    void setMatrixFromHeading(aiPedestrian* ped)
++    {
++        float h = at<float>(ped, 0x1C);
++        float c = cosf(h), s = sinf(h);
++        // as Reset / Update: rows (-cos, 0, sin), (0, 1, 0), (-sin, 0, -cos)
++        at<float>(ped, 0x3C) = -c; at<float>(ped, 0x40) = 0.f; at<float>(ped, 0x44) = s;
++        at<float>(ped, 0x48) = 0.f; at<float>(ped, 0x4C) = 1.f; at<float>(ped, 0x50) = 0.f;
++        at<float>(ped, 0x54) = -s; at<float>(ped, 0x58) = 0.f; at<float>(ped, 0x5C) = -c;
++    }
++}
++
++int aiPedestrian::GetPathId() const
++{
++    aiPath* path = at<aiPath*>(this, 0xA0);
++    return path ? at<short>(path, 0xA) : -1;
++}
++
++int aiPedestrian::GetSide() const       { return at<short>(this, 0x4); }
++int aiPedestrian::GetDirection() const  { return at<short>(this, 0x0); }
++float aiPedestrian::GetDistance() const { return at<float>(this, 0x2C); }
++int aiPedestrian::GetSection() const    { return at<short>(this, 0xC); }
++int aiPedestrian::GetSubState() const   { return at<short>(this, 0x14); }
++
++int aiPedestrian::GetListState() const
++{
++    aiPath* path = at<aiPath*>(this, 0xA0);
++    if (path != nullptr)
++    {
++        int guard = 0;
++        for (aiPedestrian* q = at<aiPedestrian*>(path, 0x20); q != nullptr && guard < 4096; q = q->GetNext(), guard++)
++            if (q == this) return 1;
++    }
++    aiMap* map = aiMap::GetInstance();
++    if (map != nullptr)
++    {
++        int guard = 0;
++        for (aiPedestrian* q = at<aiPedestrian*>(map, 0x88); q != nullptr && guard < 4096; q = q->GetNext(), guard++)
++            if (q == this) return 2;
++    }
++    return 0;
++}
++
++bool aiPedestrian::PlaceOnPath(aiPath* path, int side, Vector3 pos, Vector3 facing)
++{
++    if (path == nullptr) return false;
++    side = (side == 1) ? 1 : 0;
++    int n = at<short>(path, 0x8);
++    if (n < 2) return false;
++    short sidewalks = (side == 1) ? at<short>(path, 0xA2) : at<short>(path, 0x3E);
++    if (sidewalks <= 0) return false;
++    if (ragdolled(this)) return false; // (ragdoll, or no instance)
++
++    // off the list it's in (its path's, or the free list)
++    int listed = GetListState();
++    if (listed == 1)
++        reinterpret_cast<void(__thiscall*)(aiPath*, aiPedestrian*)>(0x549910)(at<aiPath*>(this, 0xA0), this); // aiPath::RemovePedestrian
++    else if (listed == 2)
++        reinterpret_cast<void(__thiscall*)(aiMap*, aiPedestrian*)>(0x539D70)(aiMap::GetInstance(), this);    // aiMap::RemovePedestrian
++    else
++        return false;
++
++    // the game's own reset onto that sidewalk (adds it to the path's list,
++    // files it in the path's room, WALK, audio, state 0), at a random spot...
++    reinterpret_cast<void(__thiscall*)(aiPedestrian*, aiPath*, int)>(0x54B5C0)(this, path, side);
++
++    // ...then where we want it: the sidewalk point nearest pos
++    int lane = laneOf(path, side);
++    int bestSec = 1;
++    float bestT = 0.f, bestD2 = 3.4e38f;
++    for (int i = 1; i < n; i++)
++    {
++        Vector3 a = sidewalkVert(path, i - 1, side), b = sidewalkVert(path, i, side);
++        float dx = b.X - a.X, dz = b.Z - a.Z;
++        float l2 = dx * dx + dz * dz;
++        float t = 0.f;
++        if (l2 > 1e-6f) t = ((pos.X - a.X) * dx + (pos.Z - a.Z) * dz) / l2;
++        t = t < 0.f ? 0.f : (t > 1.f ? 1.f : t);
++        float qx = a.X + dx * t - pos.X, qz = a.Z + dz * t - pos.Z;
++        float d2 = qx * qx + qz * qz;
++        if (d2 < bestD2) { bestD2 = d2; bestSec = i; bestT = t; }
++    }
++    float d0 = sidewalkLen(path, 0, bestSec - 1, side);
++    float seg = sidewalkLen(path, bestSec - 1, bestSec, side);
++    if (seg < 0.01f) seg = 0.01f;
++    float t = bestT < 0.002f ? 0.002f : (bestT > 0.998f ? 0.998f : bestT);
++    float dist = d0 + seg * t;
++    int sec = pathIndex(path, dist, lane, side);
++    if (sec < 1) sec = 1;
++    if (sec > n - 1) sec = n - 1;
++    if (sec != bestSec)
++    {
++        d0 = sidewalkLen(path, 0, sec - 1, side);
++        seg = sidewalkLen(path, sec - 1, sec, side);
++        if (seg < 0.01f) seg = 0.01f;
++    }
++    float k = (dist - d0) / seg;
++
++    // direction: the one whose heading is nearest `facing`
++    float h1 = pathHeading(path, dist, lane, 1);
++    int dir = (sinf(h1) * facing.X + cosf(h1) * facing.Z) >= 0.f ? 1 : -1;
++
++    // lateral offset off the sidewalk line (CalcCurve moves it by -lat * the
++    // section's X row), clamped as Reset's random one is
++    Vector3 a = sidewalkVert(path, sec - 1, side), b = sidewalkVert(path, sec, side);
++    Vector3* oriX = at<Vector3*>(path, 0x108);
++    float nx = oriX[sec - 1].X + (oriX[sec].X - oriX[sec - 1].X) * k;
++    float nz = oriX[sec - 1].Z + (oriX[sec].Z - oriX[sec - 1].Z) * k;
++    float bx = a.X + (b.X - a.X) * k, bz = a.Z + (b.Z - a.Z) * k;
++    float nn = nx * nx + nz * nz;
++    float lat = nn > 1e-6f ? -((pos.X - bx) * nx + (pos.Z - bz) * nz) / nn : 0.f;
++    float wa = (side == 1) ? at<float>(path, 0xB4 + lane * 8) : at<float>(path, 0x50 + lane * 8);
++    float wb = (side == 1) ? at<float>(path, 0xB0 + lane * 8) : at<float>(path, 0x4C + lane * 8);
++    float half = (wa - wb) * 0.5f - 0.5f;
++    if (half < 0.f) half = -half;
++    if (half > 1.5f) half = 1.5f;
++    if (lat > half) lat = half;
++    if (lat < -half) lat = -half;
++
++    at<short>(this, 0x0) = (short)dir;
++    at<short>(this, 0x2) = (short)dir;
++    at<float>(this, 0x2C) = dist;
++    at<float>(this, 0x24) = lat;
++    at<short>(this, 0xC) = (short)sec;
++    at<float>(this, 0x1C) = pathHeading(path, dist, lane, dir);
++
++    Vector3& p60 = at<Vector3>(this, 0x60);
++    p60.X = a.X + (b.X - a.X) * k;
++    p60.Y = a.Y + (b.Y - a.Y) * k;
++    p60.Z = a.Z + (b.Z - a.Z) * k;
++    reinterpret_cast<void(__thiscall*)(aiPedestrian*, int, int, float)>(0x5504A0)(this, sec - 1, sec, lat);            // CalcCurve
++    at<float>(this, 0x28) = 1.f / seg;
++    reinterpret_cast<void(__thiscall*)(aiPedestrian*, Vector3*, float)>(0x550BA0)(this, &p60, dist - d0 >= 0.f ? (dist - d0) / seg : 0.f); // SolvePosition (x, z)
++    p60.Y = pos.Y;                                                          // (the caller's ground; Update re-probes)
++    setMatrixFromHeading(this);
++    reinterpret_cast<void(__thiscall*)(aiPedestrian*, float)>(0x550400)(this, dir * 6.f + dist);             // SolveTargetPoint
++    return true;
++}
++
++bool aiPedestrian::TurnAround(bool instant)
++{
++    aiPath* path = at<aiPath*>(this, 0xA0);
++    if (path == nullptr) return false;
++    if (at<short>(this, 0x10) != 0 || at<short>(this, 0x14) != 0) return false; // wandering only
++    if (ragdolled(this)) return false; // (ragdoll, or no instance)
++    if (GetListState() != 1) return false;
++    int n = at<short>(path, 0x8);
++    int sec = at<short>(this, 0xC);
++    if (sec < 1 || sec > n - 1) return false; // (on a junction's connector: no)
++    int dir = at<short>(this, 0x0) == 1 ? -1 : 1;
++    at<short>(this, 0x0) = (short)dir;
++    at<short>(this, 0x2) = (short)dir;
++    float dist = at<float>(this, 0x2C);
++    if (instant)
++    {
++        at<float>(this, 0x1C) = pathHeading(path, dist, laneOf(path, at<short>(this, 0x4)), dir);
++        setMatrixFromHeading(this);
++    }
++    reinterpret_cast<void(__thiscall*)(aiPedestrian*, float)>(0x550400)(this, dir * 6.f + dist);             // SolveTargetPoint
++    return true;
++}
++
  void aiPedestrian::BindLua(LuaState L) {
  	LuaBinding(L).beginClass<aiPedestrian>("aiPedestrian")
  		.addPropertyReadOnly("Instance", &GetInstance)
 +		.addPropertyReadOnly("Position", &GetPosition)
 +		.addPropertyReadOnly("Heading", &GetHeading)
 +		.addPropertyReadOnly("State", &GetState)
++		.addPropertyReadOnly("PathId", &GetPathId)
++		.addPropertyReadOnly("Side", &GetSide)
++		.addPropertyReadOnly("Direction", &GetDirection)
++		.addPropertyReadOnly("Distance", &GetDistance)
++		.addPropertyReadOnly("Section", &GetSection)
++		.addPropertyReadOnly("SubState", &GetSubState)
++		.addPropertyReadOnly("ListState", &GetListState)
++		.addFunction("PlaceOnPath", &PlaceOnPath)
++		.addFunction("TurnAround", &TurnAround)
  		.addPropertyReadOnly("Audio", &GetAudio)
  		.addFunction("DrawDebug", &DrawDebug)
  		.endClass();
 diff --git a/src/modules/ai/aiPedestrian.h b/src/modules/ai/aiPedestrian.h
-index 6250839..cc6169b 100644
+index 6250839..ae4f5bb 100644
 --- a/src/modules/ai/aiPedestrian.h
 +++ b/src/modules/ai/aiPedestrian.h
-@@ -30,6 +30,12 @@ namespace MM2
+@@ -8,6 +8,7 @@ namespace MM2
+ 
+     // External declarations
+     extern class aiPedestrianInstance;
++    extern class aiPath;
+ 
+     // Class definitions
+ 
+@@ -30,6 +31,35 @@ namespace MM2
          aiPedestrian* GetNext() const;
          Matrix34* GetMatrix() const;
  
@@ -192,6 +424,29 @@ index 6250839..cc6169b 100644
 +        Vector3 GetPosition() const;
 +        float GetHeading() const;
 +        int GetState() const; // +0x10: 0 normal, 1 anticipate, 2 avoid, 3 hit
++
++        // modtown (ped-handoff): where it walks. Path ID (-1 none), side (0/1),
++        // direction along the path (+1/-1), distance along its sidewalk,
++        // section, walk sub-state (+0x14: 0 wander, 1 pre-cross, 2 wait, 3 cross)
++        int GetPathId() const;
++        int GetSide() const;
++        int GetDirection() const;
++        float GetDistance() const;
++        int GetSection() const;
++        int GetSubState() const;
++        // 1 = in its path's ped list (walking), 2 = in the AI map's free list
++        // (not on any path, not drawn), 0 = neither (left alone by PlaceOnPath)
++        int GetListState() const;
++        // Moves this ped onto `path`'s sidewalk on `side`, at the point nearest
++        // `pos`, walking the way closest to `facing`: unlinks it from its list,
++        // aiPedestrian::Reset(path, side), then puts distance, lateral offset,
++        // direction, heading, position and target where asked. False if refused.
++        bool PlaceOnPath(aiPath* path, int side, Vector3 pos, Vector3 facing);
++        // Reverses its walking direction (wandering along a sidewalk section
++        // only; false otherwise). instant: heading set at once, else its own
++        // turn rate (0.15 rad per update) brings it round.
++        bool TurnAround(bool instant);
++
 +
          static void BindLua(LuaState L);
      };
@@ -975,7 +1230,7 @@ index 9fd70ba..e9437f7 100644
          AGE_API float GetSteering(float(__cdecl* filterFunc)(float) = nullptr) 
                                                                          { return hook::Thunk<0x52DE90>::Call<float>(this, filterFunc); }
 diff --git a/src/modules/ped/pedanim.h b/src/modules/ped/pedanim.h
-index 63d29e6..340e483 100644
+index 63d29e6..579fdbb 100644
 --- a/src/modules/ped/pedanim.h
 +++ b/src/modules/ped/pedanim.h
 @@ -61,6 +61,8 @@ namespace MM2
@@ -987,7 +1242,17 @@ index 63d29e6..340e483 100644
  
          int LookupSequence(const char* name) const              { return hook::Thunk<0x57A7A0>::Call<int>(this, name); }
          void DrawSkeleton(int variant, crSkeleton* skeleton)    { hook::Thunk<0x57AB60>::Call<void>(this, variant, skeleton); }
-@@ -102,11 +104,31 @@ namespace MM2
+@@ -91,6 +93,9 @@ namespace MM2
+         pedAnimation * GetAnimation() const  { return m_Animation; }
+         int GetVariant() const               { return m_Variant; }
+         int GetCurrentFrame() const          { return m_Frame; }
++        // modtown (ped-handoff): which model (the shared pedAnimation, one per ped
++        // name: the game caches them by name), as a number to compare
++        int GetModelId() const               { return (int)(uintptr_t)m_Animation; }
+                                              
+         void SetActive(pedActive* active)    { m_Active = active; }
+         void SetVariant(int variant)         { m_Variant = variant; }
+@@ -102,11 +107,32 @@ namespace MM2
          void Update()                        { hook::Thunk<0x57B2F0>::Call<void>(this); }
          void VerifySequence(int index) const { return hook::Thunk<0x57B520>::Call<void>(this, index); }
  
@@ -1014,13 +1279,14 @@ index 63d29e6..340e483 100644
                  .addPropertyReadOnly("State", &GetCurrentState)
                  .addPropertyReadOnly("NextState", &GetNextState)
 +                .addPropertyReadOnly("Frame", &GetCurrentFrame)
++                .addPropertyReadOnly("ModelId", &GetModelId)
 +                .addFunction("LookupSequence", &LookupSequenceIndex)
 +                .addFunction("StartSequence", &StartSequence)
                  .addProperty("Variant", &GetVariant, &SetVariant)
                  .addFunction("SetVariant", &SetVariant) // lvlInstance parity
                  .endClass();
 diff --git a/src/modules/ped/pedscripted.cpp b/src/modules/ped/pedscripted.cpp
-index 918d4b2..1d33aa3 100644
+index 918d4b2..7cc26d1 100644
 --- a/src/modules/ped/pedscripted.cpp
 +++ b/src/modules/ped/pedscripted.cpp
 @@ -147,9 +147,10 @@ void pedScriptedPed::SetPosition(Vector3 const& position)
@@ -1087,22 +1353,23 @@ index 918d4b2..1d33aa3 100644
  void MM2::pedScriptedPed::UpdateWalkRun()
  {
      Vector3 dirToTarget = m_Target - m_Position;
-@@ -256,5 +301,10 @@ void pedScriptedPed::BindLua(LuaState L)
+@@ -256,5 +301,11 @@ void pedScriptedPed::BindLua(LuaState L)
          .addFunction("SetPosition", &SetPosition)
          .addFunction("GetMatrix", &GetMatrix)
          .addFunction("SetMatrix", &SetMatrix)
 +        .addProperty("SnapToGround", &GetSnapToGround, &SetSnapToGround)
 +        .addProperty("Variant", &GetVariant, &SetVariant)
 +        .addPropertyReadOnly("VariantCount", &GetVariantCount)
++        .addPropertyReadOnly("ModelId", &GetModelId)
 +        .addPropertyReadOnly("Frame", &GetCurrentFrame)
 +        .addFunction("GetSequenceFrameCount", &GetSequenceFrameCount)
          .endClass();
  }
 diff --git a/src/modules/ped/pedscripted.h b/src/modules/ped/pedscripted.h
-index 13486c6..6213ae1 100644
+index 13486c6..66cae49 100644
 --- a/src/modules/ped/pedscripted.h
 +++ b/src/modules/ped/pedscripted.h
-@@ -71,6 +71,14 @@ namespace MM2
+@@ -71,6 +71,15 @@ namespace MM2
          void SetPosition(Vector3 const & position);
          void SetMatrix(Matrix34 const& matrix);
  
@@ -1111,6 +1378,7 @@ index 13486c6..6213ae1 100644
 +        int GetVariant() const;
 +        void SetVariant(int variant);
 +        int GetVariantCount() const;
++        int GetModelId() const { return m_Animation.GetModelId(); } // modtown (ped-handoff)
 +        int GetCurrentFrame() const;
 +        int GetSequenceFrameCount(const char* name) const;
 +
