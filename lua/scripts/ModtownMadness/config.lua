@@ -115,11 +115,26 @@ return {
   -- lights / sound alone. G is free in MM2, the hook and this mod.)
   sirenKey = DIK_G,
   sirenOffOnExit = true,  -- getting out switches it off (else the parked car keeps flashing and wailing)
-  -- traffic ahead of you pulls over while the siren is on (modtown hook: SetSpeedCap)
-  sirenYield = false, -- off until checked in game (only logs so far)
-  sirenYieldRange = 45.0, -- m ahead of your car a traffic car is slowed
-  sirenYieldWidth = 4.5,  -- m to either side of your line
-  sirenYieldSpeed = 2.0,  -- m/s it's held to while you're close behind
+  -- traffic ahead of you pulls over while the siren is on (siren.lua; modtown
+  -- hook: aiVehicleSpline SetSpeedCap + SetSideOffset): a car going your way
+  -- in a strip ahead of you brakes, slides over towards its kerb (to where
+  -- the mod parks cars at a kerb, at most sirenPullMax), stops there while
+  -- you're behind it, and once you're past (or the siren is off / you're
+  -- gone for sirenYieldHold s) slides back and drives on. false = the
+  -- control (traffic ignores the siren)
+  sirenYield = true,
+  sirenYieldRange = 50.0, -- m ahead of your car's centre a traffic car yields
+  sirenYieldWidth = 5.0,  -- m to either side of your line
+  sirenYieldHeading = 0.7, -- cos of the angle between its heading and yours (going your way)
+  sirenYieldSpeed = 3.0,  -- m/s while it pulls over; once over, it stops
+  sirenYieldDecel = 6.0,  -- m/s^2 it brakes at
+  sirenPullMax = 3.5,     -- m sideways at most (a car further from its kerb, or not in the kerb lane, only slows and stops)
+  sirenPullClear = 0.3,   -- m kept between its side and a kerb face / wall (a level ray 8 cm over the road)
+  sirenPullRate = 1.2,    -- m/s sideways
+  sirenPullKerb = 0.4,    -- where it stops between its outer lane line (0) and the pavement line (1) (as respawnCarKerb)
+  sirenYieldHold = 1.5,   -- s it stays over after you're no longer behind it
+  sirenYieldPassed = 4.0, -- m: you're past it once your centre is this far ahead of its centre
+  sirenResumeSpeed = 4.0, -- m/s while it slides back into its lane
 
   -- cars you leave behind when you take another one
   maxParkedCars = 3,      -- the oldest left car disappears past this many
@@ -460,6 +475,7 @@ return {
   yieldUseHook = true,
   yieldHonkDelay = 1.0,   -- s stopped for you before it honks...
   yieldHonkRepeat = 3.5,  -- s ...and again every so often
+  yieldHonkRetry = 1.0,   -- s a honk is retried for while its horn is busy or has no sound slot
 
   -- pedestrians dodging you (peddodge.lua; needs the modtown hook): sprint
   -- at a pedestrian and it dives aside with its stock dive, or braces first

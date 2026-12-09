@@ -61,16 +61,24 @@ These are notes from reading code, not yet tested in game unless marked.
   Traffic speed: `amb.Speed` (`aiObstacle`); size:
   `FrontBumperDistance`, `BackBumperDistance`, `LSideDistance`,
   `RSideDistance`.
-- **`vehCarSim.Size` after `Player:ReInit` is the previous car's.** The
-  hook's `vehCarSim::Init` sets it from `carModel:GetBound(0)` before the
-  new model's bound is loaded, so it lags one car behind (traffic-feel,
-  `kerb_hit` `KERB car` lines: the start vpbullet reads (2.50, 2.00, 5.00),
-  the default; rebuilt as a taxi it reads (2.03, 1.17, 5.04), vpbullet's
-  bound; then as a compact (1.95, 1.55, 4.97), the taxi's). The mod's
-  body-box checks that use `Player.Car.CarSim.Size` (walking into your car,
-  crash and ped-hit attribution) therefore use the car you came from after
-  a steal. Not fixed yet; wheel positions (`CarSim:GetWheel(i):GetPosition()`,
-  `.Radius`) are right at once.
+- **`vehCarSim.Size` was the previous car's after `Player:ReInit`; fixed
+  in the modtown hook (hook-yield, DLL b72b84eb).** Root cause: `vehCar::Init`
+  (0x42BE10) calls `vehCarSim::Init` (0x42BE75; the hook's override sets
+  `Size` from `carModel:GetBound(0)`) *before* `vehCarModel::Init`
+  (0x42BE86) and `vehCarModel::InitBound` (0x42BE96) load the new model's
+  bound, so `GetBound(0)` still returned the old model's bound (or none on
+  a fresh car: then `Size` kept the .sim default, vpbullet (2.50, 2.00,
+  5.00) against its real bound (2.03, 1.17, 5.04)). `mmPlayer::ReInit`
+  (0x4039B0) goes through `vehCar::Init`, so every rebuild lagged one car
+  behind (traffic-feel `kerb_hit`; `car_size` on the old DLL: a stolen
+  va_bus_f read vpbullet's (2.03, 1.17, 5.04) against its own (2.62, 3.22,
+  13.82)). The fix hooks the `InitBound` call at 0x42BE96: after it,
+  `Size` = the new bound's `Max - Min` (`vehCarModelFeatureHandler::InitBound`).
+  `car_size` on the new DLL: start car, va_bus_f, va_taxi_f (sf),
+  va_ddbus_l, va_compact_s (London) all 0.00 m off their bounds. Cops and
+  every other `vehCar` go through the same path, so their `Size` is now
+  their own bound too (before: the .sim default). Wheel positions
+  (`CarSim:GetWheel(i):GetPosition()`, `.Radius`) were always right.
 
 ## On-foot player: `pedScriptedPed`
 
@@ -204,8 +212,12 @@ Limits found in the C++ source:
   car is driven: a car parked (`SetDrivable(false, 3)`) or rebuilt
   (`ReInit`) while reversing leaves it set, so on foot UP read as brake
   (`bust_reverse`). `GetThrottleVal()` (0x52D970) is the raw throttle;
-  the hook binds `GetBrakesVal` to 0x52DA0 (a typo for 0x52DA00): don't
-  call it. The mod reads `GetThrottleVal` on foot and, when it differs
+  the stock hook binds `GetBrakesVal` to 0x52DA0 (a typo for 0x52DA00):
+  don't call it there (the mod doesn't). The modtown hook since hook-yield
+  (DLL b72b84eb) calls 0x52DA00; the same patch fixes three more truncated
+  addresses Lua never reached (those calls go through the game's vtables):
+  `aiVehicleSpline::Speed` 0x551C70, `CurrentRoadId` 0x551BF0,
+  `aiVehicleInstance::GetEntity` 0x552F50. The mod reads `GetThrottleVal` on foot and, when it differs
   from `GetThrottle`, takes `GetThrottle` as the brake (`footPedals`).
   The flag itself isn't writable from Lua.
 - New controls (enter/exit car) would use `ioKeyboard` with a configurable
@@ -592,7 +604,11 @@ C++ source and disassembly (`objdump -d` on `midtown2.exe`; names from
   `PlayHorn`, `Impact` and `SwitchState` exist in the hook's C++ but aren't
   bound in the stock hook (`aiVehicleSpline::PlayHorn` is an empty virtual,
   `ret 8`, anyway). The modtown hook adds a speed cap and the real horn:
-  see "Modtown hook bindings" below.
+  see "Modtown hook bindings" below. (Binding the hook's own
+  `aiVehicleSpline::SetSpeed` wouldn't brake a car: it only writes the
+  speed at +0xF4, which `aiGoalRandomDrive::SolveVelocity` recomputes from
+  its own target every update before moving the car; the cap redoes the
+  step after it.)
 - **`amb:GetMatrix()` is a live reference** (LuaIntf pushes a returned
   `Matrix34&` by pointer), so `m:Set(other)` or writing `m.m30..m32` moves
   the drawn and collided car. The AI doesn't read it back: each frame it
@@ -643,6 +659,15 @@ C++ source and disassembly (`objdump -d` on `midtown2.exe`; names from
   `traffic_yield` with sound on); `"carhornamb1"` just returns false. So
   with the stock hook the mod's honk is a logged/counted event only; the
   modtown hook plays the car's own horn (`PlayAvoidanceHorn`, below).
+  Why the Lua wave froze is still not pinned down (hook-yield looked, didn't
+  re-run it): `AudSoundBase::Load` (0x50DE90) builds the path, loads it
+  with `audObject::CreateFromFile` and registers it with `audControl::Add`
+  under the sound's handle; a missing file only gives a `Warningf` and
+  `false` (that's the `"carhornamb1"` case), so the freeze came from a
+  loaded wave being created/played from Lua mid-frame, not from the path.
+  The safe way is the one the game uses: the traffic car's own horn,
+  loaded with the car (`aiAmbientVehicleAudio::LoadHorn`) and played
+  through its 3D slot (`PlayAvoidanceHorn`). Don't load waves from Lua.
 - **Pedestrians (`aiPedestrian`)** expose `Instance`, `Audio` and
   `DrawDebug` only. Their matrix (`aiPedestrian` + 0x3C) isn't reachable:
   `aiPedestrianInstance::SetMatrix` is an empty function (`ret 4`) and the
@@ -678,6 +703,19 @@ see a difference). Checked with `hook_probe` and `traffic_yield`.
   `ClearSpeedCap` it pulled away at its own acceleration. Only cars driven
   by `aiGoalRandomDrive` (state 0, normal traffic) are capped; a car in
   another state (avoiding the player's car, crashed) ignores it.
+  **A capped-to-a-stop car could stay stopped after the cap went** (before
+  hook-yield): the AI integrates speed with its rail's accel
+  (`aiRailSet` +0x44, normal accel +0x54, target speed +0x4C; at the target
+  the accel goes to 0), and in the approach to a junction
+  (`SolveVelocity` 0x56D186...) it brakes with -v²/2d, 0 at v = 0, and only
+  kicks a stopped car on (speed 2, target `SpeedLimit` 0x56D6A0) once the
+  car's react ticks (+0xF2) pass +0xF0. `siren_yield`: a van (sf) and a
+  diesel saloon (London) stopped mid-block stood at 0 m/s, state 0, 10 s
+  after the cap went, light green. Since hook-yield, on the first update after a
+  cap is let go (expired or `ClearSpeedCap`), a car under 0.5 m/s gets
+  target = `SpeedLimit`, accel = +0x54 and its ticks past +0xF0
+  (`aiVehicleSpline::RestartAfterCap`); the AI's own car-ahead and junction
+  branches then take over again.
 - **`aiVehicleSpline:PlayAvoidanceHorn()`** → bool and
   **`:PlayAvoidanceReaction(f)`** (the driver's shout): the calls
   `aiGoalAvoidPlayer` makes (`aiAmbientVehicleAudio` at +0x100,
@@ -690,6 +728,30 @@ see a difference). Checked with `hook_probe` and `traffic_yield`.
 - `aiVehicleSpline.State` (+0xEC: 0 drive, 2 collision, 3 regain rail,
   4 avoid player, 6 crashed; `InAccident` is `State ~= 0`) and `.CurSpeed`
   (+0xF4).
+- **`aiVehicleSpline:SetSideOffset(m)`**, `:ClearSideOffset()`,
+  `.SideOffset` (hook-yield, DLL b72b84eb): shifts the car sideways along
+  its own X row (`m:GetRow(0)`, its right) by `m` metres (clamped to ±4),
+  for pulling over. `aiGoalRandomDrive::Update` solves the car's matrix
+  (+0xD8) from its rail with `SolvePositionAndOrientation` (0x5686E0) every
+  update while it moves (call 0x56CC90) and only once when it stops (call
+  0x56CD99, guarded by the "solved stop orientation" flag +0xE8 and a
+  player within range); the hook wraps both calls and adds the offset to
+  the solved matrix, and clears +0xE8 when a stopped car's offset changed
+  so it is solved (and shifted) again. Drawn, collided and what the
+  player's car hits all follow the matrix; the AI's rail (and so how
+  cars behind queue) doesn't move. Like the cap it lasts 4 AI updates
+  unless set again, then goes back to 0 in one step (one more re-solve if
+  it was shifted): ease it back to 0 from Lua before letting go, or the
+  car jumps back into its lane. Only state-0 traffic. `.SideOffset` is
+  what's shown. `siren_yield` London: a car slid 3.38 m off its lane line
+  for an offset of 3.50 (the rest is the car's own drift on its rail).
+- **`aiVehicleSpline.HornState`** (hook-yield): -1 no horn loaded, 0 no
+  3D sound slot (silent: only cars near the listener get one), 1 idle, 2
+  playing (`aiAmbientVehicleAudio` +0x100 → `vehHornAudio*` at +0x74; slot
+  at +0x04; `vehHornAudio::IsPlaying` 0x4DB1C0). `PlayAvoidance`
+  (0x4DB1E0) plays only with a slot and with its timing stopped, which is
+  why `PlayAvoidanceHorn` returns false so often; the mod retries for
+  `yieldHonkRetry` s and counts horns heard by `HornState` turning 2.
 - **`aiPedestrian.Position`** (Vector3 copy of +0x60), **`.Heading`**
   (+0x1C; forward = (sin h, 0, cos h)), **`.State`** (+0x10: 0 normal,
   1 anticipate, 2 avoid, 3 hit). Read-only: `aiPedestrian::Update`
