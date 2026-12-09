@@ -1572,7 +1572,23 @@ E, G, UP again; then the first checkpoint driven through (car put 15 m
 short of it) and the rest by putting the car on each one until the race
 ends; shots at each step. Hook DLL e651eb2c throughout, no focus losses.
 
-RACE_RESULTS_TABLE
+| Mode (race 0) | City | Mod | E / G | Checkpoints counted | Race end (shot `race_<mode>_end`) |
+| --- | --- | --- | --- | --- | --- |
+| Blitz (180 s) | sf | not loaded | still in the car, drove 6.3 m after | 6 of 6 (1 driven through) | "You Won!", 2:49 left |
+| Blitz | London | not loaded | in the car, 6.9 m | 5 of 5 | finished (Game.State 5), countdown 169.7 s |
+| Checkpoint | sf | not loaded | in the car, 14.4 m | 7 of 8 (the finish ends it) | "You finished 1st!" |
+| Checkpoint | London | not loaded | in the car, 6.9 m | 6 of 7 | "You finished 1st!" |
+| Circuit (2 laps) | sf | not loaded | in the car, 7.4 m | 19 | "You finished 1st!", lap times listed |
+| Circuit | London | not loaded | in the car, 7.0 m | 13 | finished (Game.State 5) |
+| Crash Course | sf | not loaded | in the car, 6.7 m | 4 of 5 | "Good jumping!" (Game.State 6) |
+| Crash Course | London | not loaded | in the car, 6.6 m | 4 of 5 | done (Game.State 6) |
+| Cruise (control) | sf, London | loaded | E got out, back in, drove on | - | - |
+
+Every race timer ran (race time, and the countdown in Blitz / Crash
+Course), the race HUD (checkpoint count, place, lap, timers, arrow) was
+untouched in the shots, and mm2.log had no `[modtown]` line in any race
+and no Lua errors beyond the hook's own start-up tracebacks that every run
+has (the mod's load line reads "not specified to run in this context"). Logs `logs\20261209-1527*` to `-1541*`.
 
 Controls: `race_mode` in Cruise (mod on: E got out, G with no police car
 did nothing, E back in, drove on); `race_mode modes=fakemp:true` (a test
@@ -1580,6 +1596,12 @@ switch in modes.lua making the game count as multiplayer: the mod logged
 off and E did nothing); `race_mode mode=blitz modes=blitz:true` (opt-in:
 the mod ran in Blitz, E got out, back in, the race still finished; the
 car-job HUD line replaced the lap timer).
+
+Regression after merging master (ped-handoff), DLL e651eb2c, no focus
+losses, all PASS with RESULT lines read: smoke, onfoot, onfoot_keys,
+onfoot_traffic, onfoot_hit, onfoot_jump (0.79 / 0.73 m), ped_variety,
+wanted_busted, wanted_escape, wanted_many London, carjack_light, car_job
+(2 rounds), race_mode Cruise, Blitz sf, Checkpoint London.
 
 Open:
 - Real multiplayer is untested (needs a DirectPlay session and two
