@@ -2,6 +2,24 @@
 -- Everything here can be changed without touching the mod's logic.
 
 return {
+  -- game modes the mod runs in (modes.lua; PLAN.md "Game modes"). Only
+  -- Cruise is tested: in races every feature would get in the way (getting
+  -- out mid-race, cops raising and busting you, traffic held for the
+  -- player, the car-theft order on the race HUD), so the whole mod stays
+  -- unloaded there. Turning a race mode on runs everything as in Cruise,
+  -- untested. Multiplayer is always off unless `multiplayer` is true: the
+  -- mod can't sync its pedestrian, cops or cars to other players.
+  -- (Read when the mod loads, at each level start: edit, then start a level.)
+  modesEnabled = {
+    cruise = true,
+    blitz = false,
+    checkpoint = false,
+    circuit = false,
+    crashcourse = false,
+    cnr = false,           -- Cops 'n Robbers (multiplayer only)
+    multiplayer = false,   -- any mode while in a network session
+  },
+
   -- keys (DirectInput codes, see lua/dinput_keys.lua)
   enterExitKey = DIK_E,
   diveKey = DIK_LCONTROL, -- dive left, or right while steering right

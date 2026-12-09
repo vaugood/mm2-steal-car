@@ -8,7 +8,13 @@ Version and build details are in `build-info.txt`.
 
 ## What it does
 
-Everything happens in **Cruise** mode (races and other modes are unchanged).
+Everything happens in single-player **Cruise**. In Blitz, Checkpoint,
+Circuit and Crash Course the mod switches itself off, so races play as in
+the stock game (E does nothing, no wanted stars, no car-theft orders on the
+race HUD). It is also off in multiplayer, in every mode, because it can't
+share what it does with the other players. (`modesEnabled` in the config
+can turn a race mode on: everything then runs as in Cruise, untested, and
+the car-theft line covers the race's lap timer.)
 
 - **Get out of your car** (E) when it is stopped or rolling slowly. You are
   a random stock pedestrian, a different one each time.
@@ -125,9 +131,11 @@ This is a first release, tested by automated runs more than by people.
 - Escaping 4-5 stars and London chases haven't been balanced by real
   players yet.
 - Tall vehicles (buses, trucks) have a cramped close camera.
-- Cruise only; race modes and multiplayer are untested with the mod (the
-  mod switches itself off outside Cruise, and mm2hook turns Lua off in
-  multiplayer).
+- Cruise only. Races were checked with the mod installed (it stays off and
+  they finish normally); multiplayer hasn't been tried for real: the mod
+  is meant to switch itself off as soon as you are in a network game.
+- The mod's traffic tuning files (installed in `mods\`) give traffic cars
+  a slightly higher collision bottom in every mode, races included.
 
 ## Credits and licences
 

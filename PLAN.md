@@ -96,9 +96,13 @@ Each milestone is a starting point for its area, not a final version.
    `carjack_light`, uninstall back to a matching snapshot. See
    `docs\release.md`. Open: neither mm2hook repository states a licence
    (we credit it and ship our patch, but redistributing a build of it needs
-   the authors' blessing before a public release); not tested in race
-   modes or with other community mods; no person has installed it from
-   the zip yet.
+   the authors' blessing before a public release); not tested with other
+   community mods; no person has installed it from the zip yet.
+
+   Race modes (race-modes branch, 2026-12-09): the mod runs only in
+   Cruise; Blitz, Checkpoint, Circuit, Crash Course and multiplayer are
+   off (config.lua `modesEnabled`), checked with real keys in each mode
+   in sf and London (`race_mode`): see "Game modes" below.
 
 ## MVP status (2026-12-05)
 
@@ -1439,6 +1443,87 @@ Open / next:
   "lose the tail" jobs (start wanted, reach the garage), a getaway timer,
   police-car orders (needs the stolen-cop flow).
 
+### Game modes (race-modes branch, 2026-12-09)
+
+Until now everything was tested only in Cruise. Decision: **the mod runs
+in single-player Cruise only**; every other mode is the stock game.
+
+How the mode is known: the hook rebuilds Lua at every level start (and on
+the way back to the menu), and its modsystem only loads a mod whose
+`info.context` names the mode being started (`MMSTATE.GameMode`: 0 cruise,
+1 checkpoint, 2 cnr, 3 circuit, 4 blitz, 6 crashcourse). main.lua's context
+is now built from config.lua `modesEnabled` (`modes.lua`), so in a mode
+that's off the mod is never loaded: none of our Lua runs, nothing is
+changed. Multiplayer can't be told apart by context (a network Cruise is
+"cruise" too, and NuHook's modsystem has `allowMp = true`: the old note
+that the hook turns Lua off in multiplayer was wrong), so `onModLoaded`
+checks `NETMGR.InSession` and `onStateBegin` checks again that `Game` is
+an `mmGameSingle` (an `mmGameMulti` lacks `GetOpponentFinishPosition`).
+When that says multiplayer, the mod's hooks are taken out of its table
+before the modsystem caches them (works on NuHook's stock loader too,
+which ignores `onModLoaded` returning false) and it logs
+`[modtown] game mode cruise: off (multiplayer ...)`.
+
+| Feature | Cruise | Blitz / Checkpoint / Circuit / Crash Course | Multiplayer (any mode) |
+| --- | --- | --- | --- |
+| Getting out, on foot, getting back in (E) | on | off: getting out mid-race strands the race car and the checkpoints count only the car | off: other players would see an empty parked car; the ped isn't synced |
+| Carjacking / taking traffic and police cars | on | off: `Player:ReInit` mid-race swaps the race car | off: the car swap isn't synced |
+| Wanted stars, crimes, busts, cop chase and blocking changes | on | off: Blitz / Checkpoint have their own cops; a bust respawn or chase would wreck the run | off: Cops 'n Robbers has its own rules |
+| Stolen police car siren (G) and traffic pulling over | on | off | off |
+| Traffic reactions (held for you on foot, horns) and red-light hold | on | off: changes the traffic race AI drives through | off: traffic is simulated per machine |
+| Pedestrian dodging | on | off (harmless in itself, but it is driven by the mod's update loop, and stock peds already dodge) | off |
+| Car-theft orders (HUD line, map icon) | on | off: its HUD line replaces the race's lap timer line (seen with the opt-in run) | off |
+| Water (drowning) on foot, respawn rules | on | off (on foot only) | off |
+
+Not switchable from Lua, so the same in every mode (all harmless to races
+as far as tested): the modtown hook's C++ (traffic speed cap / side offset
+/ red-light hold and the police chase target act only on cars the mod has
+set, the `vehCarSim` size refresh after `InitBound` is a bug fix for every
+car, the key-press counter only counts) and the generated `mods\` files
+(player tuning and cameras for traffic models are used only when the
+player becomes one; the lifted traffic collision bounds apply to ambient
+traffic in every mode).
+
+`modesEnabled.blitz = true` (etc.) runs the whole mod in that mode,
+untested beyond one run: in Blitz it loaded, E got out with the timer
+running, and the car-job line covered the race's lap timer. Possible
+later: a race subset (pedestrian dodging only), which would need the
+update loop split per feature.
+
+Tests (`race_mode`, new; `run-batch ... mode=<blitz|checkpoint|circuit|crashcourse>`;
+the autotest now loads in every single-player mode, sets `MMSTATE.GameMode`
+/ `RaceId`, and gives Blitz a 180 s limit and Circuit 2 laps, which the
+menu normally sets). Real keys: 3 s of UP after the start, DOWN to a stop,
+E, G, UP again; then the first checkpoint driven through (car put 15 m
+short of it) and the rest by putting the car on each one until the race
+ends; shots at each step. Hook DLL e651eb2c throughout, no focus losses.
+
+RACE_RESULTS_TABLE
+
+Controls: `race_mode` in Cruise (mod on: E got out, G with no police car
+did nothing, E back in, drove on); `race_mode modes=fakemp:true` (a test
+switch in modes.lua making the game count as multiplayer: the mod logged
+off and E did nothing); `race_mode mode=blitz modes=blitz:true` (opt-in:
+the mod ran in Blitz, E got out, back in, the race still finished; the
+car-job HUD line replaced the lap timer).
+
+Open:
+- Real multiplayer is untested (needs a DirectPlay session and two
+  machines); the `NETMGR.InSession` / `mmGameMulti` checks are read from
+  the hook source.
+- C++ (for the hook owner, not needed now): the modtown patch's static
+  maps keyed by object pointer (`s_speedCaps`, `s_capReleased`,
+  `s_lightHolds`, `s_sideOffsets`, `s_modtownChase`) aren't cleared at a
+  level end. Entries expire after 4 updates of their own car, but one left
+  by a car destroyed with the Cruise level could be picked up by a race
+  car allocated at the same address (a few frames of speed cap or chase
+  target). Clearing them from a state-end callback would close that. A
+  `MMSTATE.IsMultiplayer` / `Game` class-name binding would make the
+  multiplayer check exact.
+- Lua can't stop the lifted traffic bounds from applying in races (they
+  are files under `mods\`); a hook option to read them only for the
+  player car would.
+
 After the first release, keep iterating on any area above, or add new ones
 (combat-free interactions, more actions, mission ideas, multiplayer
 considerations).
@@ -1453,7 +1538,9 @@ considerations).
   animations.
 - Which default key is MM2's change-view control, and how to read the player's
   current binding for it.
-- How the feature should behave in race modes and multiplayer.
+- ~~How the feature should behave in race modes and multiplayer.~~ Off
+  outside single-player Cruise for now ("Game modes"); a race-friendly
+  subset is possible later.
 
 ## Rules for every release
 
