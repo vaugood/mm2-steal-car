@@ -2029,6 +2029,10 @@ require("scripts/ModtownAutotest/respawnfix").register(scenarios, T, {
 require("scripts/ModtownAutotest/chase").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, aimFreecam = aimFreecam, modCfg = modCfg,
 })
+-- respawn anchors per city (anchors.lua): respawn_anchors
+require("scripts/ModtownAutotest/anchors").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, aimFreecam = aimFreecam, modCfg = modCfg,
+})
 -- fair busts on foot (busts.lua): foot_alongside
 require("scripts/ModtownAutotest/busts").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, aimFreecam = aimFreecam, modCfg = modCfg,
