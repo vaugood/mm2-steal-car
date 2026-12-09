@@ -1,0 +1,57 @@
+Third-party software in Modtown Madness 2
+=========================================
+
+dinput.dll in this package is mm2hook "NuHook - Gold Edition"
+(https://github.com/Dummiesman/mm2hook, a fork of
+https://github.com/Fireboyd78/mm2hook) built from commit
+dc081c682c3cc157b2f9d62d4905ae2a6839a439 with the changes in
+source\modtown.patch applied. Neither mm2hook repository states a licence;
+mm2hook and NuHook remain the work and property of their authors
+(Fireboyd78, Dummiesman and contributors) and are credited here.
+
+dinput.dll links to discord_game_sdk.dll (Discord Inc.), which is not part
+of this package: it comes with NuHook.
+
+mm2hook compiles in the following libraries. Each is distributed under the
+MIT licence (text at the end) with the copyright notice given here.
+
+- Lua 5.3.2 (https://www.lua.org)
+  Copyright (C) 1994-2015 Lua.org, PUC-Rio.
+- Dear ImGui (https://github.com/ocornut/imgui)
+  Copyright (c) 2014-2023 Omar Cornut
+- ImPlot (https://github.com/epezent/implot)
+  Copyright (c) 2020-2022 Evan Pezent
+- ImGuizmo (https://github.com/CedricGuillemet/ImGuizmo)
+  Copyright (c) 2016-2021 Cedric Guillemet
+- imgui-node-editor (https://github.com/thedmd/imgui-node-editor)
+  Copyright (c) 2019 Michal Cichon
+- LuaIntf (https://github.com/SteveKChiu/lua-intf)
+  Copyright (c) 2013-2014 Steve K. Chiu
+- LuaFileSystem (https://github.com/lunarmodules/luafilesystem)
+  Copyright (C) 2003-2017 Kepler Project
+
+Dear ImGui also includes stb_rectpack, stb_textedit and stb_truetype by
+Sean Barrett (public domain / MIT) and the ProggyClean font by Tristan
+Grimmer (MIT-style licence). imgui-node-editor includes crude_json (public
+domain / MIT).
+
+MIT licence
+-----------
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to
+deal in the Software without restriction, including without limitation the
+rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+sell copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+IN THE SOFTWARE.
