@@ -241,6 +241,10 @@ return {
   carSightTargetHeight = 0.6, -- m above the car's centre the sight line ends (about its roof)
   carSightLoseTime = 6.0, -- s (6 / 7.5 / 9 / 12 / 15 s at 1-5 stars)
   carSightMinDistance = 40.0, -- m
+  -- once the cops have lost sight of your car, a cop has to come this close
+  -- to spot it again (per star; nil: carSightRange, as while they see you).
+  -- Only London sets it (cityTuning below)
+  carSpotRange = nil,
   chaseStarsMax = 3,      -- a long chase (starEvery) raises the wanted level up to this many stars
   dispatchRange = 1500,   -- m; nobody in alertRange chasing a player who sits still: send the nearest cop this close
   escapeDistance = 120,   -- m; no chasing cop this close...
@@ -363,6 +367,32 @@ return {
     sf = {
       hospital = { { -745.8, 48.3, "hospital" }, { -1189.3, 1022.2, "hospital" }, { -1756.7, -791.9, "hospital" } },
       police   = { { -651.3, -737.6, "police" }, { -41.7, 25.4, "police" }, { -1312.0, 48.2, "police" } },
+    },
+    -- London (london-escape): pavements found by respawn_anchors to=probe
+    -- (a 6 x 6 grid of intersections; all on the street level, open sky,
+    -- no water), checked with real respawns and screenshots (respawn_anchors)
+    london = {
+      hospital = { { 78.6, -56.4, "hospital" }, { 561.0, -555.0, "hospital" }, { -781.7, 201.0, "hospital" } },
+      police   = { { -369.8, -318.7, "police" }, { 990.6, 34.3, "police" }, { -1148.9, -444.0, "police" },
+                   { 133.2, 546.0, "police" } },
+    },
+  },
+  -- per city (level name): config values replaced while that city is
+  -- loaded (citytune.lua; the others keep the values above)
+  cityTuning = {
+    -- London's long straight roads kept a fleeing car in the cops' sight:
+    -- with the straight-on autopilot 0 sight losses in 7 runs; turning at
+    -- junctions broke the line 11 times in a run, but the cop that came
+    -- round the corner after you saw you again 50-90 m down the next road
+    -- every time (stars_run to=2_pin_turn). So round a corner they have to
+    -- come within carSpotRange to spot you again (london-escape)
+    london = {
+      carSpotRange = { 55, 60, 65, 70, 75 },
+      -- and while you keep driving, cops in the middle band and far off drop
+      -- back a little faster than in sf (gaps of 45 m+ to turn off in)
+      copChaseNearOver = { -3.0, -2.5, -2.0, -1.5, -1.5 },
+      copChaseOver = { -2.0, -1.5, -1.25, -1.0, -0.75 },
+      copChaseFarOver = { -4.0, -3.5, -3.0, -2.5, -2.0 },
     },
   },
   -- traffic reacting to you on foot (reactions.lua): cars brake for you in

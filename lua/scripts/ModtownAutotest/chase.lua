@@ -105,6 +105,10 @@ end
 -- the autopilot
 -------------------------------------------------------------------------------
 local ap
+-- _turn: a driver who turns off the road at junctions (breaks the cops' line
+-- of sight) instead of keeping straight on, once the nearest cop is 45 m+
+-- behind (closer: straight on, to open the gap)
+local turnMode = false
 local function apKey(name, down)
   if (ap.keys[name] or false) == down then return end
   ap.keys[name] = down
@@ -153,6 +157,13 @@ local function extendRoute()
           local c = fdot(Din, D)
           if c > -0.2 then
             local score = c * 1.0 + math.random() * 0.7 - gap * 0.02
+            -- (_turn: a turn scores over straight on; a full U-turn never)
+            -- (only with a gap to the nearest cop: turning slows you down, so a
+            -- cop close behind catches up and never loses sight; then straight
+            -- on to open the gap first)
+            if turnMode and (not cop or flat(cop.Car.Instance:GetMatrix():GetRow(3), Player.Car.Instance:GetMatrix():GetRow(3)) > 45) then
+              score = (1 - math.abs(c)) * 1.2 + math.random() * 0.5 - gap * 0.02
+            end
             if toCop and flat(cop.Car.Instance:GetMatrix():GetRow(3), E) < 200 then score = score - fdot(Din, toCop) * 0.8 end
             if not best or score > best.score then best = { L = L, dir = e.dir, score = score } end
           end
@@ -526,6 +537,14 @@ local function starsRun()
           T.log("old chase tuning (comparison: before escape-tuning)")
         end
         if mode:find("nosight") then c.carSight = false; T.log("carSight off (only the distance rule)") end
+        -- _pin: the stars stay at the starting level (maxWanted): the
+        -- autopilot's own crashes and the long-chase star otherwise raise
+        -- them mid-run, so a "2 star" run was mostly a 3-4 star one
+        if mode:find("pin") then c.maxWanted = stars; T.log("stars pinned at %d (maxWanted)", stars) end
+        -- _nospot: London's carSpotRange off (the tuning before london-escape)
+        if mode:find("nospot") then c.carSpotRange = nil; T.log("carSpotRange off (comparison)") end
+        turnMode = mode:find("turn") ~= nil
+        if turnMode then T.log("autopilot: turns off the road at junctions (_turn)") end
         math.randomseed(4242)
       end },
     { at = 60, run = function(T)
@@ -533,6 +552,9 @@ local function starsRun()
         local info = api().wantedInfo()
         T.log("wanted %d stars: cops %d, alert %.0f m, ram %s, escape %.0f m / %.1f s, bust %.2f s", info.stars, info.cops,
               info.alertRange, tostring(info.ram), info.escapeDistance, info.escapeTime, info.bustTime)
+        local sp = cfg().carSpotRange
+        T.log("car sight %s m, spot again %s m (city '%s')", tostring(cfg().carSightRange[math.min(sr.stars, 5)]),
+              type(sp) == "table" and tostring(sp[math.min(sr.stars, #sp)]) or tostring(sp), string.lower(tostring(Level.Name)))
       end },
     { from = 61, to = 1e9, each = function(T, frame) srTick(T, frame) end },
     { at = 20000, done = true },
