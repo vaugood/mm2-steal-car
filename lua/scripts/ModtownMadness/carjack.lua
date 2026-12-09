@@ -659,7 +659,9 @@ local function updateDriver(d, dt, playerPos)
         -- (kerb flee) no fall into the path of a car: it runs instead
         if d.fall and d.kerb then
           local to = d.pos + d.away * cfg.carjackFallDistance
-          if trafficOnLeg(d.pos, to) or trafficOnLeg(to, nil) then
+          -- (nor one that leaves it lying in the road, unless carjackKerbFallOnRoad)
+          local onRoad = d.route and (d.route.around or d.route.len > cfg.carjackFallDistance + 2.0)
+          if trafficOnLeg(d.pos, to) or trafficOnLeg(to, nil) or (onRoad and not cfg.carjackKerbFallOnRoad) then
             d.fall = false
             stats.fallsSkipped = (stats.fallsSkipped or 0) + 1
           end

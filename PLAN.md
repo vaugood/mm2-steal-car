@@ -132,6 +132,56 @@ Working:
   player car then shifts 2.4-4.3 m (up and forward) as the takeover drops
   it in, so that run's "where it stood" check (3 m) fails about half the
   time: the old takeover's placement, not the carjack, but not fixed.
+- Where the carjacked driver runs (driver-flee branch; `carjack.lua`
+  "kerb flee", `carjackFleeKerb`, `carjackKerb*`, `carjackCross*` in
+  `config.lua`): to the nearest pavement, read from the AI map's sidewalk
+  lines (round the car's front or back when it's on the far side; a
+  pavement across the road's centre line costs 8 m extra), then along the
+  pavement away from you, on to the next pavement past a junction (never
+  doubling back, preferring its own side of the road), walking once it
+  has run 25 m; put away once 35 m from you and out of your sight. Before
+  each leg over the road, and every 0.2 s on it, it predicts the traffic
+  (cars, cops, your car, as bodies +-2.3 m, moving on straight) and waits
+  at the kerb / door, or stops where it is when standing is safe and
+  running on isn't (5 s at most); a fall into a car's way becomes a run.
+  `carjackFleeKerb = false` is the old straight run (the control).
+  `carjack_flee` (5 jacks a run, real UP + E, watched 12 s from above,
+  "on the road" judged from the AI map's centre, lane and sidewalk lines):
+  - sf: new 0.7 s per jack on the road (6 % of the time), every driver on
+    the pavement in 1.3 s on average, closest moving car body 3.9 m;
+    control 2.3 s per jack (20 %), up to 6.4 s, one ran down the road for
+    8 s after first reaching a kerb.
+  - London: new 1.8 s per jack (16 %; the falls at the door take ~2.7 s
+    of it), all on the pavement in 2.4 s on average, closest car 5.8 m;
+    control 7.2 s per jack (64 %), one never left the road, a car passed
+    0.6 m from one.
+  - Over all runs: new 0.7-1.8 s per jack on the road (6 runs, 26 jacks),
+    control 2.3-7.5 s (6 runs); the closest moving car to a new driver's
+    body was 3.9 m (forced crossings: 1.4 m, during a fall, before falls
+    in a car's way became runs), to a control driver 0.0-0.6 m in London.
+  - Forced crossings (`to=5cross`, the far pavement preferred): sf 1.7 s,
+    London 2.4 s per jack on the road; one wait for traffic seen (1.3 s
+    at the door, sf).
+- Nearby peds react to a carjack (`carjackStartle`, `peddodge.startle`):
+  within 15 m of the car, walking ones within 8 m dive away from it
+  (standing ones brace, then dive), the rest brace and walk on, each after
+  up to 0.5 s; at most 6. `carjack_flee`: sf 13 of 13 peds near the cars
+  reacted, London 8 of 8 (20 of 26 in a busier run; the rest were busy
+  with their own AI or recycled). Screenshot: `cj_driver_out_2` (London,
+  two peds diving in the junction).
+- Driver's door per city: checked against which side traffic keeps to
+  (every traffic car on a two-way road): sf 40 right / 0 left, London 0 /
+  12, so left-hand drive in sf (door -1) and right-hand drive in London
+  (door 1), the side facing the centre line: `carjackDriverSide` was
+  right. (Per jack it's mixed, 3 of 5 / 4 of 5 doors towards the centre
+  line, because many stopped cars are on one-way streets. The stock
+  models show no driver or wheel to check.)
+- driver-flee regression (2026-12-08): smoke, onfoot, onfoot_keys,
+  onfoot_traffic, onfoot_hit, onfoot_jump, ped_variety, wanted_busted,
+  wanted_escape, wanted_many london PASS; carjack_light / _cop / _nocop in
+  sf and London PASS (drivers 5 m off in 1.4-1.7 s, 4.4 s after a fall);
+  copsteal_stopped to=flee PASS (the officer runs to the pavement, 21 m
+  off, phase along); carjack_flee sf and London PASS, `to=old` FAILs.
 - Which car E takes (cop-steal branch): of the cars within reach, the
   nearest body counts, but your own car and the cars you left count as
   `enterOwnBonus` (1 m) nearer, a car behind you up to
@@ -415,11 +465,18 @@ Not yet:
   wave from Lua froze the game). Hook bindings for
   `aiVehicleSpline::SetSpeed`/`PlayHorn` would make both real.
 - Get-in/out is instant (no transitions), apart from the carjack's pause.
-- Carjacking: the driver flees in a straight line (turning only at walls),
-  so it often runs down the road, not to the pavement; it doesn't react to
-  traffic or get hit. Nearby peds don't react to a carjack. The driver's
-  door side per city is a guess (London: right; not checked against the
-  models). No door animation (the stock models have none).
+- Carjacking: the driver can't become a normal AI pedestrian (a scripted
+  ped can't be handed to the stock ped AI): it walks on along pavements
+  and is put away out of sight (35 m) or 80 m off / after 60 s. Traffic
+  prediction is straight-line, so a car turning at a junction can still
+  run through it (cars don't hit scripted peds anyway: they pass through).
+  It falls at the door half the time and lies in the road ~2.7 s. Hops
+  only to pavement ends (not a pavement starting mid-block at a T); with
+  no next pavement it falls back to the straight run. Peds startled by a
+  carjack only dive or brace; they can't run off (stock AI). The driver's
+  "back to normal" is a walk, then gone. No door animation (the stock
+  models have none). `aiPath:IsPosOnRoad` disagrees with the map on some
+  paths (docs/lua-api-notes.md).
 - Traffic car handling is a first pass (scaled from one sports car).
 
 ### Wanted stars

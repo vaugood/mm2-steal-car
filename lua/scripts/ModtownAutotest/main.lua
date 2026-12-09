@@ -5208,7 +5208,8 @@ local function cjLightScenario(kind)
                             waits = d and d.crossWaits or 0, waited = d and d.crossWait or 0 }
               res.hopsAcross = 0
               res.reachedAt = fl.reachedAt
-              res.ok = d ~= nil and fl.reachedAt ~= nil and fl.reachedAt <= 5.0 and not (fl.info and fl.info.onRoad)
+              res.ok = d ~= nil and fl.reachedAt ~= nil and fl.reachedAt <= 5.0 and fl.road <= 3.5
+                       and not (fl.info and fl.info.onRoad)
               cj.results[#cj.results + 1] = res
               T.log("RESULT flee %d: on the road %.1f s of %.1f s watched, off it from %s, last on it at %.1f s (junctions), at the end %s %.1f m from the centre line (kerb %.1f), furthest %.1f m from the car, route %s, waited for traffic %.1f s (%d), hops %d, %s; closest moving car body %.1f m (%s); %s",
                     cj.rep, fl.road, fl.watched, fl.reachedAt and string.format("%.1f s", fl.reachedAt) or "never", res.lastOn, fl.info and (fl.info.onRoad and "ON the road" or "off the road") or "?",
@@ -5216,7 +5217,7 @@ local function cjLightScenario(kind)
                     d and d.firstRoute and string.format("%.1f m%s%s", d.firstRoute.len, d.firstRoute.around and " round the car" or "",
                     d.firstRoute.cross and " across" or "") or "straight", d and d.crossWait or 0, d and d.crossWaits or 0,
                     d and d.hops or 0, fl.goneAt and string.format("put away at %.1f s (%s)", fl.goneAt, tostring(d and d.hiddenWhy or "far"))
-                    or ("still there, phase " .. tostring(d and d.phase)), fl.minCar, fl.minCarAt or "-", res.ok and "pavement by 5 s" or "NOT on the pavement by 5 s")
+                    or ("still there, phase " .. tostring(d and d.phase)), fl.minCar, fl.minCarAt or "-", res.ok and "ok: pavement by 5 s, under 3.5 s on the road" or "NOT ok (want: pavement by 5 s, under 3.5 s on the road, off it at the end)")
               T.log("RESULT startle %d: %d peds within %.0f m, %d reacted (%d dive, %d brace only)", cj.rep, fl.near,
                     modCfg.carjackStartleRadius, res.startled, res.dives, res.braces)
               if cj.rep < cj.reps then
@@ -5236,12 +5237,12 @@ local function cjLightScenario(kind)
                 local need = math.ceil(n * 0.75)
                 local reachSum, reachN = 0, 0
                 for _, r in ipairs(cj.results) do if r.reachedAt then reachSum, reachN = reachSum + r.reachedAt, reachN + 1 end end
-                T.log("RESULT %sflee summary: %d of %d drivers on the pavement by 5 s (want %d; reached it in %.1f s on average, %d never), on the road %.1f s of %.1f s watched (%.0f%%), %.1f s per jack",
-                      okN >= need and "" or "FAIL ", okN, n, need, reachN > 0 and reachSum / reachN or -1, n - reachN, road, watched,
+                T.log("RESULT %sflee summary: %d of %d drivers on the pavement by 5 s and under 3.5 s on the road (want %d; reached it in %.1f s on average, %d never), on the road %.1f s of %.1f s watched (%.0f%%), %.1f s per jack (want 2.2 at most)",
+                      (okN >= need and road / math.max(1, n) <= 2.2) and "" or "FAIL ", okN, n, need, reachN > 0 and reachSum / reachN or -1, n - reachN, road, watched,
                       watched > 0 and 100 * road / watched or 0, road / math.max(1, n))
                 T.log("RESULT startle summary: %d peds reacted of %d near the cars (%d jacks)", st, near, n)
                 local cs = api.carjack.stats()
-                T.log("RESULT kerb flee stats: pavement found %d, none %d, round the car %d, across the centre line %d, hops %d (%d across a road), pavement ends %d, walled in %d, put away out of sight %d; traffic waits %d (%d of them mid-road), gave up %d, went on as a car came at it %d, falls skipped for traffic %d; sidewalk grid %d segments in %.0f ms",
+                T.log("RESULT kerb flee stats: pavement found %d, none %d, round the car %d, across the centre line %d, hops %d (%d across a road), pavement ends %d, walled in %d, put away out of sight %d; traffic waits %d (%d of them mid-road), gave up %d, went on as a car came at it %d, falls skipped (traffic or road) %d; sidewalk grid %d segments in %.0f ms",
                       cs.kerb, cs.noKerb, cs.around, cs.crossCentre, cs.hops, cs.hopsAcross or 0, cs.lineEnds, cs.blocked,
                       cs.outOfSight, cs.crossWaits, cs.crossStops or 0, cs.crossGaveUp, cs.crossDodges or 0, cs.fallsSkipped or 0, cs.gridSegs, cs.gridMs)
                 T.log("RESULT traffic summary: waited for traffic %d times, %.1f s in all; closest moving car body to a driver %.1f m",

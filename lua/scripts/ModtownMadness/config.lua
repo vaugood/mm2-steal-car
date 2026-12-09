@@ -76,6 +76,8 @@ return {
   carjackCarHalfLength = 2.3, -- m; a car's body for that prediction: its centre +- this along its heading
   carjackCrossMaxWait = 5.0, -- s ...and it waits at most this long, then goes anyway
   carjackFleeSpeed = 5.0,   -- m/s its run, for that prediction
+  carjackKerbFallOnRoad = false, -- false: it only falls (carjackDriverFallChance) when the fall lands it
+                                 -- at the pavement (its door on the kerb side), not to lie ~2.7 s in the road
   carjackDriverHideDist = 35.0, -- m from you and no line of sight from you: put away (kerb flee only)
   -- nearby pedestrians react to a carjack (peddodge.lua's stock dives and braces)
   carjackStartle = true,
