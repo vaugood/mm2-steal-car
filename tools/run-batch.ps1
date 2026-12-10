@@ -15,7 +15,8 @@
 #>
 param(
   [Parameter(Mandatory = $true)][string[]]$Runs,
-  [int]$TimeoutSec = 150
+  [int]$TimeoutSec = 150,
+  [int]$HangSec = 15  # kill a game not responding this long (raise it while the machine is busy, e.g. a hook build: loads then hang 15 s+)
 )
 
 $root = Split-Path -Parent $PSScriptRoot
@@ -45,7 +46,7 @@ foreach ($run in $Runs) {
   # run as ERROR, not the whole batch.
   $runError = $null
   try {
-    & (Join-Path $PSScriptRoot 'run.ps1') -Test $scenario -City $city -Car $car -TimeoutSec $TimeoutSec -GameArgs $gameArgs *> $null
+    & (Join-Path $PSScriptRoot 'run.ps1') -Test $scenario -City $city -Car $car -TimeoutSec $TimeoutSec -HangSec $HangSec -GameArgs $gameArgs *> $null
   } catch { $runError = "run.ps1 failed: $($_.Exception.Message)" }
   $dir = Get-ChildItem (Join-Path $root 'logs') -Directory | Where-Object { $before -notcontains $_.Name } | Sort-Object Name | Select-Object -Last 1
   if ($runError -or -not $dir -or -not (Test-Path (Join-Path $dir.FullName 'run-info.txt'))) {

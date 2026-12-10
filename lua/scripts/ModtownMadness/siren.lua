@@ -28,6 +28,14 @@
 -- traffic around them only every copSirenScan s, and only the
 -- copSirenMaxCops cops nearest you within copSirenNear, so the cost stays
 -- small at 5 stars.
+--
+-- With sirenOncoming on, traffic coming the other way yields to a siren too
+-- (yours or a cop's; oncoming-yield): a car heading against the siren in a
+-- wider strip ahead of it (sirenOncomingWidth; the strip's length grows with
+-- the closing speed, sirenOncomingLead) slows, moves over to its own kerb
+-- (at most sirenOncomingPullMax) and stops there until the siren is past.
+-- An oncoming car isn't in the siren's lane, so it yields even when it can't
+-- pull over (it only slows and stops).
 
 local S = {}
 
@@ -47,6 +55,7 @@ local copScanIn = 0  -- s to the next scan for traffic ahead of chasing cops
 local lightHoldSet = nil  -- what we last told the hook (SetRedLightHold)
 local sources = {}   -- this frame's sirens: { key, pos, fwd, right, range, speed, cop }
 local noPullUntil = {} -- traffic car -> os.clock() until which cops' scans skip it (it had no room to pull over)
+local noPullKerb = {}  -- traffic car -> +1 / -1: its kerb's side along its X row (nil: unknown), for those
 
 local function newStats()
   return { toggles = 0, refused = 0, capped = 0, offOnExit = 0, offOnSwitch = 0, last = nil,
@@ -64,6 +73,7 @@ function S.reset()
   stats = newStats()
   capped = {}
   yielding, hookOk, lastClock, copScanIn, sources, lightHoldSet, noPullUntil = {}, nil, nil, 0, {}, nil, {}
+  noPullKerb = {}
 end
 
 local function dot(a, b) return a.x * b.x + a.y * b.y + a.z * b.z end
@@ -256,9 +266,10 @@ end
 
 -- How far over traffic car `amb` (matrix am) would pull, and why: the kerb
 -- spot, limited to sirenPullMax and to the room a level ray finds.
-local function pullTarget(amb, am)
+local function pullTarget(amb, am, pullMax)
   local target, k, why = 0, nil, "no hook side offset"
   local inner = nil
+  pullMax = pullMax or cfg.sirenPullMax
   if hasHook(amb) then
     local innerK
     k, why, innerK = kerbOffset(amb, am, nil, cfg.sirenInnerShift)
@@ -270,8 +281,8 @@ local function pullTarget(amb, am)
     end
     if k then
       target, why = k, "to the kerb"
-      if math.abs(k) > cfg.sirenPullMax then
-        target, why = k > 0 and cfg.sirenPullMax or -cfg.sirenPullMax, string.format("towards the kerb (%.2f m off)", k)
+      if math.abs(k) > pullMax then
+        target, why = k > 0 and pullMax or -pullMax, string.format("towards the kerb (%.2f m off)", k)
       end
       -- never into anything: a level ray from its centre that way
       -- (a kerb face, a wall: the city only, not other cars)
@@ -345,9 +356,11 @@ end
 local function findSources(onFoot)
   sources = {}
   if cfg.sirenYield and not onFoot and S.isOn() then
-    local m = Player.Car:GetICS():GetMatrix()
-    sources[1] = { key = "you", pos = m:GetRow(3), fwd = m:GetRow(2) * -1.0, right = m:GetRow(0),
-                   range = cfg.sirenYieldRange, speed = 99 }
+    local ics = Player.Car:GetICS()
+    local m = ics:GetMatrix()
+    local fwd = m:GetRow(2) * -1.0
+    sources[1] = { key = "you", pos = m:GetRow(3), fwd = fwd, right = m:GetRow(0),
+                   range = cfg.sirenYieldRange, speed = 99, v = math.max(0, dot(ics.Velocity, fwd)) }
   end
   if not cfg.copSirenYield or hookOk == false then return end
   local okP, me = pcall(function() return opts.playerPos and opts.playerPos() or Player.Car:GetICS():GetPosition() end)
@@ -370,19 +383,32 @@ local function findSources(onFoot)
     local fwd = c.m:GetRow(2) * -1.0
     local speed = dot(c.v, fwd)
     sources[#sources + 1] = { key = "cop" .. c.i, cop = c.i, pos = c.p, fwd = fwd, right = c.m:GetRow(0), speed = speed,
+                              v = math.max(0, speed), ics = c.cop.Car:GetICS(),
                               range = math.max(cfg.sirenYieldRange, math.min(cfg.copSirenRangeMax, speed * cfg.copSirenLead)) }
   end
 end
 
 -- traffic car i (matrix am) is in source s's strip ahead: how far ahead, or nil
-local function inStrip(s, am, extra)
+-- (onc: the oncoming strip, onc m long, sirenOncomingWidth wide)
+local function inStrip(s, am, extra, onc)
   local d = am:GetRow(3) - s.pos
   local ahead = dot(d, s.fwd)
-  if ahead > -(extra and cfg.sirenYieldPassed or 0) and ahead < s.range + (extra or 0)
-     and math.abs(dot(d, s.right)) < cfg.sirenYieldWidth + (extra and 3 or 0) and math.abs(d.y) < 6 then
+  local range, width, rise = s.range, cfg.sirenYieldWidth, 6
+  -- (the long oncoming strip climbs with the road: sf's hills rise ~15 %;
+  -- oncoming_yield sf, a limo 80 m ahead on a hill was out of a flat 6 m)
+  if onc then range, width, rise = onc, cfg.sirenOncomingWidth, 6 + 0.15 * math.abs(ahead) end
+  if ahead > -(extra and cfg.sirenYieldPassed or 0) and ahead < range + (extra or 0)
+     and math.abs(dot(d, s.right)) < width + (extra and 3 or 0) and math.abs(d.y) < rise then
     return ahead
   end
   return nil
+end
+
+-- how far ahead of siren s oncoming car amb starts to yield: the closing
+-- speed x sirenOncomingLead, between sirenYieldRange and sirenOncomingRangeMax
+local function oncomingRange(s, amb)
+  return math.max(cfg.sirenYieldRange, math.min(cfg.sirenOncomingRangeMax,
+                  ((s.v or 0) + math.max(0, amb.Speed)) * cfg.sirenOncomingLead))
 end
 
 -- the traffic cars shown now (not yielding): { i, amb, am }, read once per
@@ -406,9 +432,30 @@ local function scanAhead(s, cars)
     local i, amb, am = c.i, c.amb, c.am
     if yielding[i] == nil then
       if cop then stats.copScanChecks = stats.copScanChecks + 1 end
-      local ahead = inStrip(s, am)
-      if ahead and ahead > 0 and not (cop and (noPullUntil[i] or 0) > os.clock()) and not amb.InAccident
-         and dot(am:GetRow(2) * -1.0, s.fwd) > cfg.sirenYieldHeading then
+      local heading = dot(am:GetRow(2) * -1.0, s.fwd)
+      local ahead = heading > cfg.sirenYieldHeading and inStrip(s, am)
+      if cfg.sirenOncoming and heading < -cfg.sirenOncomingHeading and not amb.InAccident
+         and (s.v or 0) >= cfg.sirenOncomingMinSpeed then
+        -- coming the other way
+        local onc = inStrip(s, am, nil, oncomingRange(s, amb))
+        if onc and onc > 0 then
+          local target, k, why, inner = pullTarget(amb, am, cfg.sirenOncomingPullMax)
+          local shiftNow = false
+          if inner and cop and math.abs(inner) >= cfg.copSirenMinPull and laneClear(i, amb, am, inner) then
+            target, shiftNow = inner, true
+          end
+          yielding[i] = { cap = amb.Speed, off = 0, target = target, phase = "over", t = 0, behindFor = 0,
+                          lastPos = am:GetRow(3), speed0 = amb.Speed, kerb = k, why = why, src = s.key,
+                          innerTarget = inner, inner = shiftNow or nil, oncoming = true }
+          if shiftNow then stats.innerShifts = (stats.innerShifts or 0) + 1 end
+          stats.yieldStarted = (stats.yieldStarted or 0) + 1
+          stats.yieldOncoming = (stats.yieldOncoming or 0) + 1
+          if cop then stats.yieldStartedCop = stats.yieldStartedCop + 1 end
+          log("siren: oncoming traffic #%d yields to %s (%.0f m ahead, %.1f m/s, lane %d, pull %.2f m: %s)", i, s.key, onc,
+              amb.Speed, amb.CurrentLane, target, tostring(why))
+        end
+      end
+      if yielding[i] == nil and ahead and ahead > 0 and not (cop and (noPullUntil[i] or 0) > os.clock()) and not amb.InAccident then
         local target, k, why, inner = pullTarget(amb, am)
         local shiftNow = false
         if cop and inner and math.abs(inner) >= cfg.copSirenMinPull and laneClear(i, amb, am, inner) then
@@ -421,6 +468,9 @@ local function scanAhead(s, cars)
           -- again every scan)
           stats.copSkippedNoPull = stats.copSkippedNoPull + 1
           noPullUntil[i] = os.clock() + (cfg.copSirenNoPullRecheck or 1.0)
+          -- (which way its kerb is, along its X row, for steerCops)
+          local kd = k or inner
+          noPullKerb[i] = kd and (kd >= 0 and 1 or -1) or nil
         else
           yielding[i] = { cap = amb.Speed, off = 0, target = target, phase = "over", t = 0, behindFor = 0,
                           lastPos = am:GetRow(3), speed0 = amb.Speed, kerb = k, why = why, src = s.key,
@@ -480,6 +530,94 @@ local function guardShifted(dt)
                 log("siren: traffic #%d brakes behind #%d (moved over into its lane), %.1f m back", j, i, gap)
               end
             end
+          end
+        end
+      end
+    end
+  end
+end
+
+-- A chasing cop doesn't steer round a car stopped at the kerb: its AI keeps
+-- its line and drove into a truck that could pull over only 0.91 m
+-- (cop_yield to=wide London: centres 1.2 m apart across, rear-ended at
+-- 26 m/s). With copSirenSteer, a cop that would pass a yielding car (going
+-- its way) with less than copSirenSteerGap m between the bodies is slid
+-- sideways, away from that car's kerb, by setting the sideways part of its
+-- velocity (its AI's steering can't be reached from Lua), at most
+-- copSirenSteerMax m/s, timed to be clear by the time it gets there.
+local steerLoggedAt = {}  -- (per cop key: only for the log; stale keys are harmless)
+local function steerCops()
+  if not cfg.copSirenSteer then return end
+  for _, s in ipairs(sources) do
+    if s.cop and s.ics and s.v > 5 then
+      local want, why, carV, tight = nil, nil, 0, false
+      -- kerbDir: +1 / -1, the car's kerb along its X row (nil: unknown)
+      local function around(i, kerbDir)
+        local amb = AIMAP:Vehicle(i)
+        if not (amb and amb.Instance.Flags ~= 0) then return end
+        local am = amb:GetMatrix()
+        local d = am:GetRow(3) - s.pos
+        local ahead = dot(d, s.fwd)
+        local back, front = amb.BackBumperDistance, amb.FrontBumperDistance
+        if ahead > -(front + 2.5) and ahead < cfg.copSirenSteerAhead and math.abs(d.y) < 4 then
+          local lat = dot(d, s.right)  -- the car's centre, to the cop's right (+)
+          local half = math.max(amb.LSideDistance, amb.RSideDistance)
+          local need = half + cfg.copSirenSteerHalf + cfg.copSirenSteerGap
+          if math.abs(lat) < need then
+            -- its kerb, in the cop's frame: the cop passes on the other side
+            -- (unknown: the side the cop is on already)
+            local kerb = kerbDir and dot(am:GetRow(0), s.right) * kerbDir or lat
+            local sgn = kerb >= 0 and 1 or -1
+            -- the cop must get to lat = sgn * need: move by lat - sgn * need,
+            -- in the time it takes to close up (a moving car: closing speed)
+            local move = lat - sgn * need
+            local closing = s.v - math.max(0, amb.Speed * dot(am:GetRow(2) * -1.0, s.fwd))
+            local t = math.max(0.25, (ahead - back - 2.5) / math.max(closing, 1))
+            local w = math.max(-cfg.copSirenSteerMax, math.min(cfg.copSirenSteerMax, move / t))
+            if not want or math.abs(w) > math.abs(want) then want, why, carV = w, i, s.v - closing end
+            -- (still less than 0.2 m between the bodies: slow down too)
+            if math.abs(lat) < half + cfg.copSirenSteerHalf + 0.2 then tight = true end
+          end
+        end
+      end
+      for i, e in pairs(yielding) do
+        if not e.oncoming then
+          local pull = e.target ~= 0 and e.target or e.off
+          around(i, pull ~= 0 and (pull > 0 and 1 or -1) or nil)
+        end
+      end
+      -- and cars that had no room to pull over for a cop (cop_yield to=wide
+      -- sf: a van in a one-lane street, rear-ended at 3.6 s)
+      local now = os.clock()
+      for i, untilT in pairs(noPullUntil) do
+        if untilT < now - 2 then noPullUntil[i], noPullKerb[i] = nil, nil
+        elseif yielding[i] == nil then around(i, noPullKerb[i]) end
+      end
+      if want then
+        local ok = pcall(function()
+          local vel = s.ics.Velocity
+          local vl = dot(vel, s.right)
+          if (want > 0 and vl < want) or (want < 0 and vl > want) then
+            s.ics.Velocity = vel + s.right * (want - vl)
+          end
+        end)
+        -- and, while still that tight, no faster than copSirenSteerPassSpeed
+        -- past the car (cop_yield to=wide sf: steered 2.4 m over, it still
+        -- swiped a van at 35 m/s); a lower cap set by the mod's own cop
+        -- braking stays
+        local cap = carV + (cfg.copSirenSteerPassSpeed or 1e9)
+        if tight and s.v > cap then
+          pcall(function()
+            local cop = AIMAP:Police(s.cop)
+            local has = cop.SpeedCap
+            if not has or has < 0 or has > cap then cop:SetSpeedCap(cap) end
+          end)
+        end
+        if ok then
+          stats.copSteered = (stats.copSteered or 0) + 1
+          if (steerLoggedAt[s.key] or 0) < os.clock() - 1 then
+            steerLoggedAt[s.key] = os.clock()
+            log("siren: %s steers %.1f m/s sideways round traffic #%d", s.key, want, why)
           end
         end
       end
@@ -547,7 +685,10 @@ function S.update(onFoot)
       -- any siren still behind it keeps it over (the next cop of a chase)
       local behind = false
       for _, s in ipairs(sources) do
-        if inStrip(s, am, 10) then behind = true; break end
+        -- (an oncoming car: the siren still coming at it, in the long strip,
+        -- and moving: traffic gets by a siren that has stopped)
+        if (not e.oncoming or (s.v or 0) >= cfg.sirenOncomingMinSpeed)
+           and inStrip(s, am, 10, e.oncoming and cfg.sirenOncomingRangeMax or nil) then behind = true; break end
       end
       e.behindFor = behind and 0 or e.behindFor + dt
       if e.phase == "over" and e.behindFor > (sirenOn and cfg.sirenYieldHold or 0.3) then
@@ -580,7 +721,7 @@ function S.update(onFoot)
               if wNow == "inner" and innerNow then
                 e.innerTarget = math.max(-cfg.sirenInnerMax, math.min(cfg.sirenInnerMax, innerNow))
               elseif kNow then
-                local tk, _, why2 = pullTarget(amb, am)
+                local tk, _, why2 = pullTarget(amb, am, e.oncoming and cfg.sirenOncomingPullMax or nil)
                 e.innerTarget, e.target, e.why = nil, tk, "now in the kerb lane: " .. tostring(why2)
                 log("siren: traffic #%d is in the kerb lane now: pulls %.2f m", i, tk)
               else
@@ -639,6 +780,7 @@ function S.update(onFoot)
       end
     end
   end
+  steerCops()
   guardShifted(dt)
 end
 

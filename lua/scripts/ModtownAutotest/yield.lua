@@ -558,6 +558,8 @@ local function copYieldTick(T, f)
         -- the cop's spot on the road too
         local cs = p - fwd * C.copBack
         if not PHYS:Collide(cs + v(0, 3, 0), cs - v(0, 5, 0)) then return false, "cop ground" end
+        -- to=wide...: a wide car (truck, bus, van) for the first 40 s
+        if C.mode:find("wide") and now - C.t0 < 40 and amb.LSideDistance + amb.RSideDistance < 2.15 then return false, "narrow" end
         return true
       end })
     if t then
@@ -569,6 +571,9 @@ local function copYieldTick(T, f)
       C.target = ahead or (t.amb:GetMatrix():GetRow(3) + t.fwd * (need - 10))
       C.lat0 = lineOffsetSigned(t.lane.line, t.amb:GetMatrix():GetRow(3), t.fwd)
       C.v0 = t.amb.Speed
+      -- (where it was picked: a car recycled at once counts as recycled;
+      -- cop_yield to=wide sf, the van was 293 m off from the first sample)
+      C.lastP = t.amb:GetMatrix():GetRow(3)
       T.nodeTick = function()
         local c = AIMAP:Police(C.copI)
         if C.target and c and C.phase == "run" then pcall(function() c:SetChaseTarget(C.target) end) end
@@ -601,8 +606,35 @@ local function copYieldTick(T, f)
     if e and not C.yieldAt then
       C.yieldAt, C.yieldSrc, C.aim, C.yieldGap = s, tostring(e.src), e.target, -along
     end
+    -- the cop's point moves on with a car that keeps driving (to=wide sf: a
+    -- van that couldn't pull over drove on at 17 m/s and the cop stopped at
+    -- the fixed point 9 m behind it)
+    -- (and stays 40 m+ ahead of the cop once past it: a cop that reached
+    -- its point stopped in front of the van, which ran into it)
+    if amb.Speed > 3 then
+      local ahead = p + t.fwd * 50
+      if dot(cp - p, t.fwd) > 10 then ahead = p + t.fwd * (dot(cp - p, t.fwd) + 40) end
+      if dot(ahead - C.target, t.fwd) > 0 then C.target = ahead end
+    end
     if along > -30 and along < 0 then C.vMin = math.min(C.vMin or 99, amb.Speed) end
     C.slidMax = math.max(C.slidMax or 0, math.abs(lat - C.lat0))
+    -- side by side: the gap between the bodies (centres across less both
+    -- half widths; the cop's from its CarSim.Size)
+    C.half = C.half or math.max(amb.LSideDistance, amb.RSideDistance)
+    if not C.copHalf then
+      local okZ, sz = pcall(function() return cop.Car.CarSim.Size end)
+      C.copHalf = (okZ and sz and sz.x > 1 and sz.x < 3) and sz.x / 2 or 1.0
+    end
+    local len = math.max(amb.FrontBumperDistance, amb.BackBumperDistance)
+    if math.abs(along) < len + 2.6 then
+      local gap = math.abs(side) - C.half - C.copHalf
+      if not C.gapMin or gap < C.gapMin then C.gapMin, C.sideMin = gap, side end
+    end
+    -- knocked about: an accident state, or shoved sideways past where the
+    -- mod put it
+    if amb.InAccident and not C.crash then C.crash = s; T.log("cop_yield: traffic #%d in an accident (state %s) %.1f s in", t.i, tostring(amb.State), s) end
+    local want = e and e.off or 0
+    C.shoveMax = math.max(C.shoveMax or 0, math.abs((lat - C.lat0) - want))
     -- watched from the side and above
     local look = p + t.fwd * -6
     H.aimFreecam(look + right * 14 + v(0, 16, 0), look)
@@ -647,7 +679,12 @@ local function copYieldTick(T, f)
             C.inLaneAt and string.format("%.1f", C.inLaneAt) or "never",
             st.yieldStarted or 0, st.yieldStartedCop or 0, st.yieldStopped or 0, st.yieldDone or 0, st.copSkippedNoPull or 0,
             st.copScans or 0, st.copScanChecks or 0, avg, (st.copScanMax or 0) * 1000)
+      T.log("RESULT cop_yield pass (%s): car %.2f m half width, cop %.2f m; closest body gap %.2f m (centres %.2f m apart across); accident %s; most off where the mod put it %.2f m; copSirenMinPull %.2f, copSirenSteer %s (cop steered %d frames)",
+            city(), C.half or 0, C.copHalf or 0, C.gapMin or -99, math.abs(C.sideMin or 0),
+            C.crash and string.format("%.1f s in", C.crash) or "none", C.shoveMax or 0, H.modCfg.copSirenMinPull,
+            tostring(H.modCfg.copSirenSteer), st.copSteered or 0)
       local why = {}
+      if C.crash then why[#why + 1] = "clipped (accident)" end
       if not C.yieldAt then why[#why + 1] = "never yielded"
       elseif not tostring(C.yieldSrc):find("^cop") then why[#why + 1] = "yielded to " .. tostring(C.yieldSrc) .. ", not a cop" end
       if not C.passAt then why[#why + 1] = "the cop never passed it" end
@@ -884,12 +921,270 @@ local function redHold()
   }
 end
 
+-------------------------------------------------------------------------------
+-- oncoming_yield
+-------------------------------------------------------------------------------
+local O  -- run state
+
+-- The lane line across the centre from the car's lane, `dist` m ahead of
+-- it: the other side's lane of the same path nearest to that point. Returns
+-- the point on it, or nil and why.
+local function oppositeSpot(hit, fwd, dist)
+  local q = H.aheadInLane(hit, fwd, dist, dist + 25)
+  if not q then return nil, "straight" end
+  local path = AIMAP:Path(hit.line.path)
+  local other = 1 - hit.line.side
+  local lanes = path:GetLaneCount(other)
+  if lanes < 1 then return nil, "one-way" end
+  local best, bd = nil, math.huge
+  for l = 0, lanes - 1 do
+    for s = 0, path.NumVerts - 2 do
+      local a, b = path:GetLaneVertex(s, l, other), path:GetLaneVertex(s + 1, l, other)
+      local dx, dz = b.x - a.x, b.z - a.z
+      local len2 = dx * dx + dz * dz
+      local k = len2 > 0 and math.max(0, math.min(1, ((q.x - a.x) * dx + (q.z - a.z) * dz) / len2)) or 0
+      local p = v(a.x + dx * k, a.y + (b.y - a.y) * k, a.z + dz * k)
+      local d = flatDist(p, q)
+      if d < bd then best, bd = p, d end
+    end
+  end
+  if not best or bd > 12 or bd < 2 then return nil, "no lane across" end
+  return best
+end
+
+local function oncomingTick(T, f)
+  local now = os.clock()
+  local api = H.onfootApi()
+  local copMode = O.mode:find("^cop") ~= nil
+  if O.phase == "wanted" then
+    local best
+    local here = Player.Car:GetICS():GetPosition()
+    for i = 0, AIMAP.NumPolice - 1 do
+      local cop = AIMAP:Police(i)
+      if cop and cop.Car and cop.InPursuit and not cop.IsDamagedOut then
+        local d = cop.Car:GetICS():GetPosition():Dist(here)
+        if not best or d < best.d then best = { i = i, d = d } end
+      end
+    end
+    if best then
+      O.copI, O.phase, O.t0 = best.i, "find", now
+      T.log("oncoming_yield: cop #%d chases you, %.0f m off", best.i, best.d)
+    elseif now - O.t0 > 30 then
+      T.log("RESULT FAIL oncoming_yield: no cop chasing 30 s after the wanted level")
+      O.phase, O.tEnd = "end", now
+    end
+    return
+  end
+  if O.phase == "find" then
+    if f % 10 ~= 0 then return end
+    O.spots, O.dists = {}, {}
+    local early = now - O.t0 < 20
+    local t = findCar(T, O, { back = 0.5, need = 20, minSpeed = 5,
+      accept = function(amb, hit, fwd, p, i)
+        local spot, why = oppositeSpot(hit, fwd, early and O.dist or O.dist2)
+        if not spot then return false, why end
+        if not PHYS:Collide(spot + v(0, 3, 0), spot - v(0, 5, 0)) then return false, "ground across" end
+        if PHYS:Collide(p + v(0, 1.0, 0), spot + v(0, 1.0, 0)) then return false, "wall across" end
+        for j = 0, AIMAP.NumAmbientVehicles - 1 do
+          local o = AIMAP:Vehicle(j)
+          if j ~= i and o and o.Instance.Flags ~= 0 and o:GetMatrix():GetRow(3):Dist(spot) < 12 then return false, "traffic across" end
+        end
+        -- (the first 20 s: a kerb-lane car only, the mod's own idea of it)
+        if early and api.siren.laneRole and api.siren.laneRole(amb) ~= "kerb" then return false, "not kerb lane" end
+        O.spots[i], O.dists[i] = spot, early and O.dist or O.dist2
+        return true
+      end })
+    if t then
+      O.t, O.phase, O.tRun = t, "run", now
+      local spot = O.spots[t.i]
+      O.spot = spot
+      O.distUsed = O.dists[t.i]
+      O.fwd = t.fwd
+      O.right = v(-t.fwd.z, 0, t.fwd.x)
+      O.lat0 = lineOffsetSigned(t.lane.line, t.amb:GetMatrix():GetRow(3), t.fwd)
+      O.v0 = t.amb.Speed
+      O.lastP = t.amb:GetMatrix():GetRow(3)
+      O.half = math.max(t.amb.LSideDistance, t.amb.RSideDistance)
+      O.len = math.max(t.amb.FrontBumperDistance, t.amb.BackBumperDistance)
+      O.sideOff = dot(spot - t.amb:GetMatrix():GetRow(3), O.right)
+      if copMode then
+        local cop = AIMAP:Police(O.copI)
+        O.sirenCar = cop.Car
+        O.start = placeCar(cop.Car, spot, t.fwd * -1, O.speed)
+        -- sent along its lane, past the car, 60 m beyond it
+        O.target = spot - t.fwd * (O.distUsed + 60)
+        -- you: out of the way, well behind the cop
+        placePlayerCar(spot + t.fwd * 40, t.fwd * -1)
+        T.nodeTick = function()
+          local c = AIMAP:Police(O.copI)
+          if O.target and c and O.phase == "run" then pcall(function() c:SetChaseTarget(O.target) end) end
+        end
+      else
+        O.sirenCar = Player.Car
+        placePlayerCar(spot, t.fwd * -1)
+        Player.Car:GetICS().Velocity = t.fwd * -O.speed
+      end
+      T.log("oncoming_yield: traffic #%d '%s' doing %.1f m/s (path %d side %d lane %d of %d, %s, %.2f m half width); %s put %.0f m ahead of it across the centre line (%.1f m to its side), facing it at %.0f m/s",
+            t.i, tostring(t.amb.Instance:GetName()), t.amb.Speed, t.lane.line.path, t.lane.line.side, t.lane.line.lane,
+            t.lane.line.lanes, city(), O.half, copMode and ("cop #" .. O.copI) or "your siren car", O.distUsed, O.sideOff, O.speed)
+    elseif now - O.t0 > 50 then
+      local w = {}; for k, n in pairs(O.why or {}) do w[#w + 1] = k .. " " .. n end
+      T.log("RESULT FAIL oncoming_yield: no traffic car with a lane across found in 50 s (rejected: %s)", table.concat(w, ", "))
+      O.phase, O.tEnd = "end", now
+    end
+    return
+  end
+  if O.phase == "run" then
+    local t = O.t
+    local amb = AIMAP:Vehicle(t.i)
+    local m = amb:GetMatrix()
+    local p = m:GetRow(3)
+    local sm = O.sirenCar:GetICS():GetMatrix()
+    local sp = sm:GetRow(3)
+    local along = dot(sp - p, O.fwd)       -- the siren's centre ahead (+) / behind (-) of the car's
+    local side = dot(sp - p, O.right)
+    local sv = T.carSpeed(O.sirenCar)
+    local lat = lineOffsetSigned(t.lane.line, p, O.fwd)
+    local e = api.siren.yielding()[t.i]
+    local s = now - O.tRun
+    if not copMode then
+      -- your car: siren on at once, UP pulses to hold O.speed, no steering
+      if s > 0.3 and not O.gOn then O.gOn = true; T.log("KEYS tap G") end
+      if not O.passAt then
+        keyState(T, "UP", sv < O.speed - 1); keyState(T, "DOWN", false)
+      else
+        keyState(T, "UP", false); keyState(T, "DOWN", sv > 3)
+      end
+      -- and LEFT / RIGHT pulses to keep to its lane (sf: a hill crest threw
+      -- an unsteered car across the road)
+      local rl = O.right * -1  -- the right of your way (you drive along -fwd)
+      local myF = flatFwd(sm)
+      local u = -(0.2 * dot(sp - O.spot, rl) + 1.5 * dot(myF, rl))
+      keyState(T, "RIGHT", not O.passAt and u > 0.08)
+      keyState(T, "LEFT", not O.passAt and u < -0.08)
+    end
+    if e and not O.yieldAt then
+      O.yieldAt, O.yieldSrc, O.aim, O.yieldGap, O.yieldOnc = s, tostring(e.src), e.target, along, e.oncoming
+    end
+    if not O.passAt and along > 0 then O.vMin = math.min(O.vMin or 99, amb.Speed) end
+    local shift = lat - O.lat0
+    O.slidMax = math.max(O.slidMax or 0, math.abs(shift))
+    -- side by side: the gap between the two bodies (centres across, less
+    -- both half widths; 1.0 m for the siren car)
+    if math.abs(along) < O.len + 2.6 then
+      local gap = math.abs(side) - O.half - 1.0
+      if not O.gapMin or gap < O.gapMin then O.gapMin, O.sideMin = gap, side end
+    end
+    if amb.InAccident and not O.crash then O.crash = s; T.log("oncoming_yield: traffic #%d in an accident (state %s) %.1f s in", t.i, tostring(amb.State), s) end
+    -- (from high above the middle of the road: a side view had buildings in it)
+    local look = p + O.fwd * 6 + O.right * (O.sideOff * 0.5)
+    H.aimFreecam(look - O.fwd * 10 + v(0, 26, 0), look)
+    if f % 15 == 0 then
+      local so = 0
+      pcall(function() so = amb.SideOffset or 0 end)
+      T.log("ONCOMING %5.2fs car #%d %.1f m/s, %.2f m off its lane line (SideOffset %.2f, mod %s), siren %.1f m %s, %.1f m to the side, %.1f m higher, %.1f m/s, cap %s",
+            s, t.i, amb.Speed, lat, so, e and string.format("%s from %s off %.2f aim %.2f%s", e.phase, tostring(e.src), e.off, e.target, e.oncoming and " oncoming" or "") or "-",
+            math.abs(along), along > 0 and "ahead" or "behind", side, sp.y - p.y, sv, tostring(amb.SpeedCap))
+    end
+    if amb.Instance.Flags == 0 or p:Dist(O.lastP or p) > 15 then
+      T.log("RESULT FAIL oncoming_yield: the car was recycled / hidden mid-test")
+      O.phase, O.tEnd = "end", now
+      return
+    end
+    O.lastP = p
+    if s > 0.4 and not O.shotStart then O.shotStart = true; T.log("SHOT oy_start") end
+    if e and not O.shotYield and s - (O.yieldAt or s) > 1.2 then O.shotYield = true; T.log("SHOT oy_yield") end
+    if not O.passAt and along <= 0 then
+      O.passAt, O.vPass, O.shiftPass, O.svPass = s, amb.Speed, shift, sv
+      T.log("SHOT oy_pass")
+    end
+    if O.passAt then
+      local after = s - O.passAt
+      if not O.goAt and amb.Speed > 4 then O.goAt = after end
+      if not O.inLaneAt and math.abs(shift) < 0.25 and amb.Speed > 1 then O.inLaneAt = after end
+      if after > 3 and not O.shotAfter then O.shotAfter = true; T.log("SHOT oy_after") end
+    end
+    local done = (O.passAt and (s - O.passAt >= 10 or (O.goAt and O.inLaneAt and O.shotAfter
+                   and s - O.passAt > math.max(O.goAt, O.inLaneAt) + 1.5)))
+                 or s > 30
+    if done then
+      keyState(T, "UP", false); keyState(T, "DOWN", false); keyState(T, "LEFT", false); keyState(T, "RIGHT", false)
+      local st = api.siren.stats()
+      T.log("RESULT oncoming_yield %s (%s): traffic %.1f m/s at the start, %.2f m half width; yielded %s (to %s, siren %s m ahead, aim %.2f m%s); slowest %.1f m/s before the pass; siren passed %s s in at %.1f m/s: traffic then %.1f m/s, %.2f m off its line (most %.2f m); closest body gap %.2f m (centres %.2f m apart across); accident %s; after the pass: over 4 m/s %s s, back in lane %s s; siren stats: started %d (oncoming %d), stopped %d, done %d",
+            O.mode == "" and "default" or O.mode, city(), O.v0 or -1, O.half or 0,
+            O.yieldAt and string.format("%.2f s in", O.yieldAt) or "never", tostring(O.yieldSrc),
+            O.yieldGap and string.format("%.0f", O.yieldGap) or "-", O.aim or 0, O.yieldOnc and ", oncoming" or "",
+            O.vMin or -1, O.passAt and string.format("%.1f", O.passAt) or "never", O.svPass or -1, O.vPass or -1,
+            O.shiftPass or 0, O.slidMax or 0, O.gapMin or -99, math.abs(O.sideMin or 0),
+            O.crash and string.format("%.1f s in", O.crash) or "none",
+            O.goAt and string.format("%.1f", O.goAt) or "never", O.inLaneAt and string.format("%.1f", O.inLaneAt) or "never",
+            st.yieldStarted or 0, st.yieldOncoming or 0, st.yieldStopped or 0, st.yieldDone or 0)
+      local why = {}
+      if not O.yieldAt then why[#why + 1] = "never yielded"
+      elseif not O.yieldOnc then why[#why + 1] = "yielded, but not as oncoming" end
+      if not O.passAt then why[#why + 1] = "the siren never passed it" end
+      if O.passAt and O.vPass > math.max(3.0, 0.5 * (O.v0 or 0)) then why[#why + 1] = string.format("still %.1f m/s as the siren passed", O.vPass) end
+      local keep = city() == "london" and -1 or 1
+      if O.aim and math.abs(O.aim) >= 0.4 and (O.shiftPass or 0) * keep < 0.3 then
+        why[#why + 1] = string.format("didn't move over (%.2f m as the siren passed, aimed %.2f)", O.shiftPass or 0, O.aim)
+      end
+      if O.passAt and not O.goAt then why[#why + 1] = "didn't drive on" end
+      if #why > 0 then T.log("RESULT FAIL oncoming_yield: %s", table.concat(why, ", "))
+      else T.log("RESULT ok oncoming_yield: slowed to %.1f m/s and moved %.2f m over as the siren passed, drove on %.1f s after", O.vPass, O.shiftPass, O.goAt) end
+      O.phase, O.tEnd = "end", now
+      Player.CamView:SetCam(Player.NearCam)
+    end
+    return
+  end
+  if O.phase == "end" then
+    if now - O.tEnd > 1.2 then O.phase = "done"; T.nodeTick = nil; T.log("KEYS release"); T.quit() end
+  end
+end
+
+local function oncomingYield()
+  local sc = {
+    { at = 30, run = function(T)
+        H.placeOnOpenRoad(T)
+        O = { mode = to(), phase = "wait", keys = {}, dist = 110.0, dist2 = 80.0, speed = 14.0 }
+        Y = O  -- (keyState keeps its keys in Y.keys)
+        local c = H.modCfg
+        if O.mode:find("off$") then c.sirenOncoming = false end
+        local copMode = O.mode:find("^cop") ~= nil
+        if copMode then
+          O.speed = 20.0
+          c.bustTime, c.copStallTime, c.carSight, c.copsBrake, c.copsBlock = 999, 999, false, false, false
+        else
+          c.wantedStars = false
+          T.reinit("vpcop", true)
+        end
+        T.log("oncoming_yield: mode '%s', sirenOncoming %s", O.mode, tostring(c.sirenOncoming))
+      end },
+    { at = 60, run = function(T)
+        if O.mode:find("^cop") then
+          H.onfootApi().raiseWanted("test")
+          O.phase, O.t0 = "wanted", os.clock()
+        end
+      end },
+    { at = 90, run = function(T)
+        if not O.mode:find("^cop") then
+          T.log("oncoming_yield: car '%s', has siren %s", tostring(Player.Car.CarDamage.Name), tostring(H.onfootApi().siren.hasSiren()))
+          O.phase, O.t0 = "find", os.clock()
+        end
+      end },
+    { from = 61, to = 1e9, each = function(T, f) if O.phase ~= "wait" then oncomingTick(T, f) end end },
+    { at = 60 * 150, done = true },
+  }
+  sc.node = true
+  return sc
+end
+
 function F.register(scenarios, t, helpers)
   T, H = t, helpers
   scenarios.car_size = carSize()
   scenarios.siren_yield = sirenYield()
   scenarios.cop_yield = copYield()
   scenarios.red_hold = redHold()
+  scenarios.oncoming_yield = oncomingYield()
 end
 
 return F

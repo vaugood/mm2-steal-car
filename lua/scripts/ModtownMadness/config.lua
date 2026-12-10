@@ -228,6 +228,29 @@ return {
   copSirenLead = 2.5,     -- s: a cop's strip reaches its speed x this ahead (at least sirenYieldRange)
   copSirenRangeMax = 80.0, -- m: ... and at most this far
   copSirenMinPull = 0.8,  -- m sideways a car must be able to pull over to yield to a cop
+  -- a chasing cop about to pass a car that pulled over for a siren with too
+  -- little room between them (a wide truck by a near kerb) is slid sideways
+  -- round it, away from its kerb (siren.lua steerCops; the cop's AI keeps
+  -- its line and rear-ended such a truck). false = the control
+  copSirenSteer = true,
+  copSirenSteerAhead = 35.0, -- m ahead of the cop a yielding car is looked at
+  copSirenSteerHalf = 1.0,   -- m: half the cop car's width (vpcop 0.96)
+  copSirenSteerGap = 0.8,    -- m wanted between the bodies as it passes (its AI steers back: 0.5 gave 0.31 m)
+  copSirenSteerMax = 4.0,    -- m/s sideways at most
+  copSirenSteerPassSpeed = 10.0, -- m/s faster than the car at most, while steered round it (its speed cap; nil: no cap)
+  -- oncoming traffic yields to a siren too (yours or a chasing cop's;
+  -- siren.lua, oncoming-yield): a car heading against the siren within
+  -- sirenOncomingWidth of its line slows, moves over to its own kerb (at
+  -- most sirenOncomingPullMax) and stops until the siren is past; one that
+  -- can't pull over just stops. The strip ahead of the siren is the closing
+  -- speed (siren + car) x sirenOncomingLead long. false = the control
+  sirenOncoming = true,
+  sirenOncomingHeading = 0.7,  -- cos: its heading within ~45 deg of straight against the siren's
+  sirenOncomingWidth = 10.0,   -- m to either side of the siren's line (the lanes across the centre line)
+  sirenOncomingLead = 3.5,     -- s of closing speed
+  sirenOncomingRangeMax = 120.0, -- m ahead at most (and how far off a siren still holds it)
+  sirenOncomingPullMax = 2.5,  -- m sideways at most
+  sirenOncomingMinSpeed = 3.0, -- m/s: a slower siren (stopped, boxing you in) holds no oncoming traffic
   -- a traffic car the mod held (siren, on-foot yield, carjack) and let go
   -- short of a red light waits there for green (modtown hook, cop-siren-yield:
   -- aiVehicleSpline.SetRedLightHold); false = the game's own kick: it rolls
