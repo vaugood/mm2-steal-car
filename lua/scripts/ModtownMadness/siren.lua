@@ -668,7 +668,15 @@ local function steerByOffset(s, cop, i, move, carV, tight)
   -- hook eases the offset at copSirenSteerRate.
   local okL, line = pcall(function() return cop.SteerLine end)
   line = (okL and type(line) == "number") and line or 0
-  st.off = math.max(-cfg.copSirenSteerOffsetMax, math.min(cfg.copSirenSteerOffsetMax, line + move))
+  -- the AI's line jumps when its target does (near point to the far route
+  -- end: 0 -> -7.3 -> +3.8 m in 0.5 s, cop_yield sf): the hook's eased
+  -- offset then aims metres off where the cop is and spun it. Snap the
+  -- offset on such a jump, and never clamp it back past where the cop is.
+  local jumped = st.line ~= nil and math.abs(line - st.line) > 1.0
+  st.line = line
+  local lo = math.min(-cfg.copSirenSteerOffsetMax, line)
+  local hi = math.max(cfg.copSirenSteerOffsetMax, line)
+  st.off = math.max(lo, math.min(hi, line + move))
   local sgn = move >= 0 and 1 or -1
   st.probeIn = st.probeIn - (now - (st.at or now))
   st.at = now
@@ -694,7 +702,7 @@ local function steerByOffset(s, cop, i, move, carV, tight)
     end
   end
   st.eff = eff
-  local ok = pcall(function() cop:SetSteerOffset(st.eff, cfg.copSirenSteerRate) end)
+  local ok = pcall(function() cop:SetSteerOffset(st.eff, jumped and 1000 or cfg.copSirenSteerRate) end)
   if st.blocked then
     stats.copSteerBlockedFrames = (stats.copSteerBlockedFrames or 0) + 1
     local cap = carV + (cfg.copSirenSteerBlockedSpeed or 4)
@@ -742,7 +750,9 @@ local function steerCops()
             -- it passes on the side away from the car's kerb (unknown: the
             -- side it's on already); move: to the cop's right (+)
             local side = kerbDir and -kerbDir or (latC >= 0 and 1 or -1)
-            local move = (side * need - latC) * (dot(cr, s.right) >= 0 and 1 or -1)
+            -- already further out than that on its side: hold, never pull in
+            -- (cop_yield sf: kept, it was drawn from 2.0 m to 0.76 m apart)
+            local move = side * latC >= need and 0 or (side * need - latC) * (dot(cr, s.right) >= 0 and 1 or -1)
             local closing = s.v - math.max(0, amb.Speed * dot(am:GetRow(2) * -1.0, s.fwd))
             if not pick or keep or ahead < pick.ahead then
               pick, pickMove, pickV = { i = i, ahead = ahead }, move, s.v - closing

@@ -932,7 +932,14 @@ see a difference). Checked with `hook_probe` and `traffic_yield`.
   braking branch, 4 at the target, 5 measuring; (AI steer, ours, m to the
   target)). Measure the needed move across the yielding car's own heading,
   not the cop's: 40 m back a 2 deg heading error reads 1.4 m (the second
-  build steered too little for that reason).
+  build steered too little for that reason). **`.SteerLine` jumps when the
+  AI's target does** (a near point to the far route end and back: 0.01,
+  -7.25, +3.80 m in 0.5 s, cop_yield sf). The eased offset then lags metres
+  behind the new line, and the cop yanked to full lock at 20 m/s and spun
+  (crab 84 deg). siren.lua passes a rate of 1000 (snap) on such a jump, and
+  never clamps the offset back past where the cop is. A target a metre ahead
+  with an offset still gives a sharp steer (the aim moves sideways); not
+  fixed.
 - **`PHYS:CollideMask(from, to, instFlags, excludeFlags)`** (cop-steer):
   `PHYS:Collide` with the instance flags given (`Collide` passes 0x20,
   wheel collision). Parked cars (`giz_pcarNN_l`, flags 0x253 / 0x273) are
