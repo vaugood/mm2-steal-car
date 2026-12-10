@@ -37,6 +37,10 @@ local carjack = require("scripts/ModtownMadness/carjack")
 local siren = require("scripts/ModtownMadness/siren")
 local world = require("scripts/ModtownMadness/world")
 local jobs = require("scripts/ModtownMadness/jobs") -- car-theft orders (car-jobs)
+-- progress kept between game sessions, and paying the cops off with it
+-- (save-progress; fields of M, not locals: main.lua is at Lua's 200-local limit)
+M.persist = require("scripts/ModtownMadness/persist")
+M.payoff = require("scripts/ModtownMadness/payoff")
 
 -------------------------------------------------------------------------------
 -- state
@@ -1864,6 +1868,7 @@ local function takeOverTrafficCar(target, jacked)
   log("took over traffic car '%s' (paint %s)", target.basename, tostring(variant))
   -- (where the car was: the rebuilt car's instance matrix isn't updated yet)
   crime(jacked and "carjack" or "car_steal", where:GetRow(3))
+  M.persist.count("carsStolen")
   return true
 end
 
@@ -2154,6 +2159,7 @@ function takeOverPoliceCar(target)
   copStolen[i].basename = target.basename
   log("took police car #%d '%s' (paint %s)", i, tostring(target.basename), tostring(variant))
   crime("cop_car_steal", where:GetRow(3))
+  M.persist.count("carsStolen")
   return true
 end
 
@@ -2488,6 +2494,9 @@ local function onUpdate()
   -- drivers you threw out of their cars (carjack.lua)
   carjack.update(dt, playerPosition())
   updateStolenCops()
+  -- career stats and the stats key; paying the cops off at a garage (persist.lua, payoff.lua)
+  M.persist.update(dt)
+  M.payoff.update(dt)
   if respawn then
     jobs.respawning(respawn.kind)  -- (a getaway fails: jobs.update doesn't run until the respawn is done)
     if jack then
@@ -2633,6 +2642,17 @@ local function onStateBegin()
     setWanted = function(n, why, label) setStars(math.min(n, maxStars()), why, label) end,
     lostBy = function() return wantedStats.lostBy end,
   })
+  -- saved progress and the pay-off (persist.lua, payoff.lua)
+  M.persist.init(cfg, log, {
+    hud = hudMessage, wanted = function() return wanted end, lostBy = function() return wantedStats.lostBy end,
+    respawnKind = function() return respawn and respawn.kind or nil end, onFoot = function() return onFoot end,
+    playerPos = playerPosition,
+  })
+  M.payoff.init(cfg, log, {
+    hud = hudMessage, wanted = function() return wanted end, respawning = function() return respawn ~= nil end,
+    onFoot = function() return onFoot end, playerPos = playerPosition, carSpeed = function() return carSpeed(Player.Car) end,
+    payOff = function(message) if wanted > 0 then wantedStats.lostBy = "pay-off"; clearWanted(message) end end,
+  })
   -- per-city config values (cfg.cityTuning; no new local here: main.lua is
   -- at Lua's 200-local limit)
   require("scripts/ModtownMadness/citytune").apply(cfg, cityName(), log)
@@ -2642,6 +2662,7 @@ end
 -- so the level doesn't hold instances that Lua owns.
 local function onStateEnd()
   jobs.stop()
+  M.persist.stop()  -- (saves)
   for _, e in ipairs(parked) do pcall(hideStandIn, e) end
   parked = {}
 end
@@ -2752,6 +2773,10 @@ M.api = {
   setUnsafeCameraTarget = function(on) unsafeCamTarget = on end,
   -- car-theft orders (jobs.lua; tests: order(), state(), session(), postOrder(model), setGarage(pos))
   jobs = jobs,
+  -- saved progress (persist.lua; tests: data(), useFile(path), stats(), state(), cashText(), statsPages())
+  -- and the pay-off at a garage (payoff.lua; tests: stats(), state(), price(stars))
+  persist = M.persist,
+  payoff = M.payoff,
   -- tests: call the cops off as losing them does
   clearWanted = function(message) if wanted > 0 then clearWanted(message or "test") end end,
   -- tests: cars you changed into (takeovers and respawns)
@@ -2766,8 +2791,16 @@ M.onReset = onReset
 -- and the session's total across the Lua reload at each level end (the
 -- hook keeps it in memory for the game's lifetime)
 M.onRenderHudmap = function() jobs.renderMap() end
-M.serialize = function() return jobs.saveSession() end
-M.deserialize = function(data) jobs.loadSession(data) end
+-- (and the career: persist.lua reads its file again, this is the fallback)
+M.serialize = function()
+  local d = jobs.saveSession()
+  d.career = M.persist.snapshot()
+  return d
+end
+M.deserialize = function(data)
+  jobs.loadSession(data)
+  if type(data) == "table" then M.persist.restore(data.career) end
+end
 
 -- game modes (modes.lua): off in multiplayer and in the modes config.lua
 -- turns off; wraps the hooks above and adds onModLoaded and api.modeInfo

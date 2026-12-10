@@ -6,12 +6,23 @@
   backed up (e.g. NuHook's own dinput.dll), removes the folders it created
   if they're empty, then removes modtown-madness.install itself.
 
+  The player's progress (modtown_save.txt in the game folder, with its
+  .bak) isn't one of the installer's files: it is kept, so a reinstall or
+  an update (which uninstalls first) carries on with it. -RemoveSave
+  deletes it too.
+
 .EXAMPLE
   uninstall.cmd
   powershell -ExecutionPolicy Bypass -File uninstall.ps1 -GameDir "D:\Games\Midtown Madness 2"
   <game>\modtown-madness.install\uninstall.ps1      # (finds the game folder itself)
+  uninstall.ps1 -GameDir <mm2> -RemoveSave           # also delete your saved progress
 #>
-param([string]$GameDir)
+param(
+  [string]$GameDir,
+  # Also delete the saved progress (modtown_save.txt and its .bak / .tmp /
+  # .corrupt). Without it the save stays for a later install.
+  [switch]$RemoveSave
+)
 
 $ErrorActionPreference = 'Stop'
 $stateName = 'modtown-madness.install'
@@ -58,6 +69,17 @@ foreach ($d in ($dirs | Sort-Object { $_.Length } -Descending)) {
   if (Get-ChildItem $p -Force) { $kept += $d } else { Remove-Item $p }
 }
 Remove-Item $state -Recurse -Force
+
+# the saved progress (the mod writes it; never in the manifest)
+$saves = @(Get-ChildItem $GameDir -File -Filter 'modtown_save.txt*' -ErrorAction SilentlyContinue)
+if ($saves) {
+  if ($RemoveSave) {
+    $saves | Remove-Item -Force
+    Write-Host "Deleted your saved progress ($($saves.Name -join ', '))."
+  } else {
+    Write-Host "Kept your saved progress ($($saves.Name -join ', ')); delete it by hand or run uninstall.ps1 -RemoveSave."
+  }
+}
 
 Write-Host "Removed $removed files, restored $restored backed-up files."
 if ($changed) { Write-Host "(changed since install, removed anyway: $($changed -join ', '))" }

@@ -43,8 +43,8 @@ the car-theft line covers the race's lap timer.)
   from the camera on foot), and as a yellow triangle on the game's map
   when the map is on. Steal one, drive it to the garage and stop there:
   you are paid (less for a damaged car), get out, and the next order
-  comes. Not while you are wanted ("Lose the cops first"). Your total
-  lasts until you quit the game. Off with `carJobs = false` in the config.
+  comes. Not while you are wanted ("Lose the cops first"). Off with
+  `carJobs = false` in the config.
 - **Hot orders** (about one order in three, "Hot order: ..."): the cops
   are tipped off as soon as you drive the ordered car (1-2 stars). Lose
   them, then deliver it for half as much again. Off with
@@ -56,6 +56,17 @@ the car-theft line covers the race's lap timer.)
   and stop there: they get out and walk off, and you are paid by the
   distance, less for damage and for taking too long. Getting out of the
   taxi or getting wanted cancels the fare. Off with `taxiFares = false`.
+- **Your cash and career are saved** between game sessions: in
+  `modtown_save.txt` in the game folder (plain text), written whenever
+  you're paid or spend, when you're busted or lose the cops, and when you
+  leave a Cruise game. The cash shows on the HUD between orders ("Cash
+  $12400 (14 jobs)") and when a Cruise game starts; P shows your stats
+  (jobs of each kind, cars stolen, best escape time, busts, distance on
+  foot). Delete the file to start over; off with `saveProgress = false`.
+- **Pay the cops off**: wanted, at one of the car-order garages (stopped,
+  or on foot), press B and the garage squares it with the police for $500
+  a star: all your stars go. Not with a chasing cop within about 40 m. Off
+  with `payoff = false`.
 
 ## Controls
 
@@ -72,6 +83,8 @@ game's options.
 | Dive (left; steer right for right) | Left Ctrl | |
 | First / third person | Change view (C) | |
 | Siren and lights (police car) | | G (the game's horn key does it too) |
+| Your stats (saved progress) | P | P |
+| Pay the cops off (at a garage, wanted) | B | B (stopped) |
 
 Keys, speeds and nearly everything else can be changed in
 `lua\scripts\ModtownMadness\config.lua` (in your game folder, after
@@ -120,7 +133,10 @@ Run `uninstall.cmd` from this zip, or
 `modtown-madness.install\uninstall.ps1` in the game folder. It deletes
 exactly the files the installer added and puts NuHook's `dinput.dll` (and
 anything else it replaced) back. NuHook itself stays installed. Your saves
-and settings in `players\` are never touched.
+and settings in `players\` are never touched, and neither is the mod's
+own `modtown_save.txt` (so a reinstall or an update carries on with your
+cash): delete it yourself, or uninstall with
+`modtown-madness.install\uninstall.ps1 -RemoveSave`.
 
 ## Known issues
 

@@ -3348,6 +3348,10 @@ require("scripts/ModtownAutotest/pedlife").register(scenarios, T, {
 })
 -- hook-cleanup (hookstate.lua): state_clear, traffic_bound
 require("scripts/ModtownAutotest/hookstate").register(scenarios, T, {})
+-- save-progress (career.lua): save_progress (to=write, then to=read), save_corrupt
+require("scripts/ModtownAutotest/career").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg, CJ = require("scripts/ModtownAutotest/carjobs").h,
+})
 
 -- horn_probe: which step of playing a wave through AudSoundBase crashes?
 -- (traffic_yield froze right when the horn first played)

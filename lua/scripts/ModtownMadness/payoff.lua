@@ -1,0 +1,136 @@
+-- Modtown Madness 2: something to spend the cash on (save-progress
+-- branch): paying the cops off at a garage.
+--
+-- While you're wanted, at any of the car-order garages (cfg.carJobGarages,
+-- within payoffRadius of its kerb, in a car going slower than
+-- payoffMaxSpeed or on foot), press payoffKey (B): the garage's people
+-- square it with the cops for payoffPerStar x your stars, and all the
+-- stars go (main.lua's clearWanted: the cops are called off as when you
+-- lose them; wantedStats.lostBy = "pay-off", so it isn't counted as an
+-- escape). Arriving there shows the price; refused with a chasing cop
+-- within payoffCopRange ("Not with the cops this close") or without the
+-- cash ("Pay-off $1000: you have $300").
+--
+-- Chosen over a bail fee on BUSTED (losing a share of the cash): that is
+-- a penalty, not a use, and it would make every bust scenario's result
+-- depend on the cash. A pay-off is a choice the player makes, reuses the
+-- garages that are already on the map and the wanted level's own "lost
+-- them" path, and is one key. Switch: cfg.payoff. Hot orders and getaways
+-- accept a pay-off as losing the cops (the garage takes a hot car once the
+-- stars are gone, a getaway pays at its drop-off when you arrive clean).
+--
+-- main.lua: init (level start, with hooks), update (every frame).
+
+local Y = {}
+local persist = require("scripts/ModtownMadness/persist")
+
+local cfg, log, H
+local S = nil
+local stats = { hints = 0, paid = 0, refusedCash = 0, refusedCops = 0, refusedSpeed = 0, notHere = 0, last = nil }
+
+local function money(n) return string.format("$%d", math.floor((n or 0) + 0.5)) end
+local function flat(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.z - b.z) ^ 2) end
+local function on() return cfg and cfg.payoff and true or false end
+
+local function hud(text, seconds)
+  if H and H.hud then H.hud(text, seconds or 3.0) end
+  if S then S.lastText = text end
+end
+
+-- the nearest garage within payoffRadius, or nil (and the nearest distance)
+local function garageHere(here)
+  local ok, list = pcall(function() return require("scripts/ModtownMadness/jobs").garages() end)
+  if not ok or type(list) ~= "table" then return nil end
+  local best, bd = nil, math.huge
+  for _, g in ipairs(list) do
+    local d = flat(here, g.pos)
+    if d < bd then best, bd = g, d end
+  end
+  if best and bd <= (cfg.payoffRadius or 15) then return best, bd end
+  return nil, bd
+end
+
+-- a chasing cop within payoffCopRange of `here`: its distance, or nil
+local function copClose(here)
+  local r = cfg.payoffCopRange or 40
+  local near = nil
+  pcall(function()
+    for i = 0, AIMAP.NumPolice - 1 do
+      local cop = AIMAP:Police(i)
+      if cop and cop.InPursuit then
+        local d = cop.Car:GetICS():GetPosition():Dist(here)
+        if d < r and (not near or d < near) then near = d end
+      end
+    end
+  end)
+  return near
+end
+
+local function price(stars) return stars * (cfg.payoffPerStar or 500) end
+
+function Y.init(config, logger, hooks)
+  cfg, log, H = config, logger, hooks
+  S = { t = 0, at = nil, hintIn = 0, lastText = nil }
+end
+
+function Y.update(dt)
+  if not S then return end
+  S.t = S.t + dt
+  local key = persist.pressed(cfg.payoffKey)
+  if not on() then return end
+  local stars = H.wanted()
+  if stars <= 0 or H.respawning() then S.at = nil; return end
+  local here = H.playerPos()
+  if not here then return end
+  local g, d = garageHere(here)
+  if not g then
+    if S.at then S.at = nil end
+    if key then
+      stats.notHere = stats.notHere + 1
+      hud(cfg.payoffNotHereText or "Pay-offs only at a garage", 2.5)
+    end
+    return
+  end
+  local cost = price(stars)
+  -- arriving (and every payoffHintEvery s while you stay): the price
+  S.hintIn = S.hintIn - dt
+  if S.at ~= g.name or S.hintIn <= 0 then
+    S.at, S.hintIn = g.name, cfg.payoffHintEvery or 8.0
+    stats.hints = stats.hints + 1
+    hud(string.format(cfg.payoffHintText or "B: pay off the cops (%s)", money(cost)), 3.0)
+    log("pay-off: at the %s garage (%.1f m), %d star(s): %s; cash %s", g.name, d, stars, money(cost), money(persist.cash()))
+  end
+  if not key then return end
+  local speed = H.onFoot() and 0 or H.carSpeed()
+  if speed > (cfg.payoffMaxSpeed or 2.0) then
+    stats.refusedSpeed = stats.refusedSpeed + 1
+    hud("Stop at the garage first", 2.5)
+    return
+  end
+  local cop = copClose(here)
+  if cop then
+    stats.refusedCops = stats.refusedCops + 1
+    log("pay-off refused: a chasing cop %.0f m away", cop)
+    hud(cfg.payoffCopsText or "Not with the cops this close", 2.5)
+    return
+  end
+  if not persist.spend("payoff", cost) then
+    stats.refusedCash = stats.refusedCash + 1
+    log("pay-off refused: %s needed, %s in hand", money(cost), money(persist.cash()))
+    hud(string.format("Pay-off %s: you have %s", money(cost), money(persist.cash())), 3.0)
+    return
+  end
+  stats.paid = stats.paid + 1
+  stats.last = { garage = g.name, stars = stars, cost = cost, cash = persist.cash(), t = S.t }
+  log("pay-off: %d star(s) for %s at the %s garage; cash %s", stars, money(cost), g.name, money(persist.cash()))
+  H.payOff(string.format("Paid off the cops: -%s", money(cost)))
+  S.at = nil
+  if S then S.lastText = string.format("Paid off the cops: -%s", money(cost)) end
+end
+
+-- tests and other mods
+function Y.stats() return stats end
+function Y.state() return S end
+function Y.price(stars) return price(stars) end
+
+return Y

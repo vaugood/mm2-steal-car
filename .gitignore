@@ -83,3 +83,7 @@ desktop.ini
 
 # Release packages (tools/make-release.ps1)
 /dist/
+
+# Saved progress (persist.lua): the player's save and its .bak / .tmp /
+# .corrupt, the test save and the save scenarios' own files
+/modtown_save*.txt*

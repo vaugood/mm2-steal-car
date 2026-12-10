@@ -1438,7 +1438,8 @@ Open / next:
 - (done in more-jobs: three garages per city, taxi fares, hot orders,
   direction from the car's heading.)
 - No time limit, no reward beyond the session total; no save between
-  game sessions.
+  game sessions. (Saved since save-progress: "Saved progress and the
+  pay-off".)
 - The direction is relative to the camera, not the car (fine on foot and
   with the chase camera).
 - Ideas for next job types: taxi fares (pick up a ped, drop them off),
@@ -2084,6 +2085,144 @@ Open:
   then anyway) and on a level restart through the state machine; a
   restart that doesn't end the state (`Game:Reset`) keeps them, as
   before (they expire after 4 updates).
+
+### Saved progress and the pay-off (save-progress branch, 2026-12-10)
+
+Lua only (new `persist.lua`, `payoff.lua`; `jobs.lua`: one `require`, the
+between-orders line from `persist.cashText()`, one `earn` call in
+`deliver`; `taxi.lua`, `delivery.lua`, `getaway.lua`: one `earn` line each
+after the session total; main.lua: no new top-level local, the two modules
+are fields of `M` (`M.persist`, `M.payoff`), init / update / stop calls,
+`count("carsStolen")` at the two thefts, and the career in serialize /
+deserialize). Switches `saveProgress`, `payoff`; tunables in config.lua
+under "progress kept between game sessions".
+
+- **What the hook's Lua can do with files**: the standard `io` and `os`
+  libraries and `lfs`; relative paths are the game's working folder (the
+  folder of midtown2.exe; the autotest's log and flags already live
+  there). The hook's own `serializationMode = "file"` writes a mod's
+  `serialize()` JSON to `players\scriptdata\` but only when the Lua
+  unloads (level end), and would replace the in-memory store the session
+  total uses: not used (lua-api-notes "Files from Lua").
+- **The save** (decision): `modtown_save.txt` in the game folder, plain
+  `key=value` text with a `version=1` line: `cash` (what you have),
+  `earned`, `spent`, `jobs_car` / `jobs_fare` / `jobs_delivery` /
+  `jobs_getaway`, `cars_stolen` (carjacks, takeovers, police cars),
+  `escapes`, `best_escape` (s from the first star to losing them),
+  `busted`, `wasted`, `payoffs`, `foot_m`. Read once per Lua load (every
+  level start). Written at each payout, each spend, a bust / wasted /
+  escape, and the level's end (Cruise to the menu); never per frame
+  (walking and theft counts ride along with the next of those). A write
+  goes to `.tmp`, the old file becomes `.bak`, the new one takes the name.
+  A missing file is a fresh career; a file without its version line is
+  moved to `.corrupt` and the `.bak` is used (else fresh); bad values are
+  skipped (0), negative ones clamp to 0, unknown keys are written back
+  unchanged; a write that fails is logged (3 times at most) and play goes
+  on in memory. Quitting with Alt-F4 or a crash loses only the walking /
+  theft counts since the last event.
+  The game folder, not `mods\` (the hook's override folder for game data)
+  or `players\` (the game's own profiles): it is in no install manifest,
+  so uninstall / update keeps it (`uninstall.ps1 -RemoveSave` deletes it;
+  README, docs/release.md), and `make-release.ps1` refuses a
+  `modtown_save*` file in the package. Git-ignored (`/modtown_save*.txt*`).
+- **Cash**: the jobs' session total (`jobs.session().cash`, what the job
+  tests read) is unchanged; the career's `cash` is the wallet the HUD
+  shows and pay-offs spend. With `saveProgress = false` nothing is read
+  or written and the wallet starts at 0 each game session (it still lasts
+  across levels: serialize). Test runs (`MODTOWN_TEST`) are memory only
+  unless a scenario calls `persist.useFile()` (`saveFileTest`), so no
+  regression depends on what earlier runs earned.
+- **On screen**: HUD line 2 between car orders (and before the first)
+  reads "Cash $1545 (2 jobs)": the wallet and all jobs ever done (was the
+  session total and session jobs). At a level start with anything saved:
+  "Cash $1545, 2 jobs (P: stats)" on line 1 for 2 s (0.5 s in, before the
+  first order at 3 s). **P** (`statsKey`; K and J are NuHook's siren
+  keys, L / , / . / / its light keys, the game uses T R A Z TAB F Q E C W H
+  I D) shows four pages, 2.5 s each (P again stops them): "Cash $1545, 2
+  jobs done", "Orders 1  fares 1  cargo 0  getaways 0", "Cars stolen 0
+  best escape 2.5 s", "Busted 1  wasted 0  on foot 0.0 km". The second
+  page is about the widest the HUD line takes.
+- **Something to spend it on (decision: pay the cops off at a garage)**:
+  wanted, within `payoffRadius` (15 m) of any car-order garage's kerb,
+  stopped (`payoffMaxSpeed` 2 m/s) or on foot, **B** (`payoffKey`) pays
+  `payoffPerStar` ($500) x your stars and all the stars go, through
+  main.lua's `clearWanted` (cops called off and cooling down as when you
+  lose them), with `wantedStats.lostBy = "pay-off"` (not counted as an
+  escape). Arriving shows "B: pay off the cops ($1000)" (again every 8 s
+  there). Refused away from a garage ("Pay-offs only at a garage"), with a
+  chasing cop within `payoffCopRange` (40 m, "Not with the cops this
+  close"), without the cash ("Pay-off $10000: you have $1545"). Chosen over
+  a bail fee on BUSTED: a bail fee is a penalty rather than a use, and it
+  would make every bust scenario's outcome depend on the cash; the pay-off
+  is the player's choice, reuses the garages already on the map and the
+  wanted level's own "lost them" path, and is one key. A hot order or a
+  getaway takes a pay-off as losing the cops (the garage takes the hot car
+  once the stars are gone; a getaway pays at its drop-off when you arrive
+  clean): paying $500-1500 for a hot order's 1.5x is a fair trade.
+
+Tests (`career.lua`; docs/testing.md): `save_progress to=write` then
+`to=read` in one batch (two game launches; `write` also ends its level
+with `Game:BeDone()` and checks the reloaded mod reads the file back),
+`to=read,nopay` the control, `save_corrupt` (file handling). Real P and B
+keys (GameKeys.ps1 has P and B now).
+
+Results (test bed, real P / B keys, screenshots read):
+- `save_progress to=write` then `to=read`: sf 2 pairs, London 1 pair,
+  all PASS, every RESULT ok. write: missing file -> fresh; file cash=1545
+  right after the two payouts; escape counted and saved (2.5 s, lostBy
+  distance); 5.2-7.3 m walked; a taxi / traffic car taken (cars stolen
+  +1); bust saved at once; line 2 "Cash $1545 (2 jobs)" (`sp_line2`); the
+  level restart (Game:BeDone -> menu -> Cruise) read all 14 values back
+  from the file ("file: version 1, 14 value(s)"), equal to the state end.
+  read (next launch): every value equal; "Cash $1545, 2 jobs (P: stats)"
+  on screen with "Cash $1545 (2 jobs)" under it (`sp_start`); real P:
+  page 1 "Cash $1545, 2 jobs done", page 2 "Orders 1  fares 1  cargo 0
+  getaways 0" (`sp_stats1/2`); real B: refused away from a garage, "B:
+  pay off the cops ($1000)" at the docks / Mall garage (`sp_hint`), "Pay-off
+  $10000: you have $1545" (`sp_nocash`), "Paid off the cops: -$1000" with
+  WANTED gone and "Cash $545 (2 jobs)" under it (`sp_paid`), file cash=545,
+  payoffs=1, escapes unchanged, lostBy pay-off. Control `to=read,nopay`:
+  FAIL as it must (no refusal, no price, still 2 stars). The first write
+  run FAILed on the test's own timing (it read the escape count in the
+  frame before the mod's update; now 3 frames later) and its exit (the
+  car still rolling: now brakes until stopped).
+- `save_corrupt` sf and London PASS: (a) backup used, `.corrupt` kept;
+  (b) fresh; (c) good values in, `cash=abc` / `busted=-5` / `foot_m=1e400`
+  -> 0, `future_key=xyz` written back; (d) a path in a missing folder:
+  1 save error, cash kept in memory; (e) memory only writes nothing. The
+  player's `modtown_save.txt` untouched in every run (the test bed has
+  none).
+- Real payouts reach the wallet (memory mode, mm2.log `career: +$`):
+  car_job +$490 (car), hot_order +$1500, taxi_fare +$782 (fare),
+  getaway_job +$1688, delivery_job +$1126 (delivery), each equal to the
+  job's own RESULT pay. (mm2.log is cut short in most runs, the game
+  buffers it, so not every line is there.)
+- Regression (smoke, onfoot, onfoot_keys, onfoot_traffic, onfoot_hit,
+  onfoot_jump, ped_variety, wanted_busted, wanted_escape, wanted_many
+  London, car_job, hot_order, taxi_fare, getaway_job, race_mode): all
+  PASS, no `RESULT FAIL`. The hook owner installed four DLL builds in the
+  test bed during the batch (b411cbb7, b1840c4b, 28d80e5c, 4b166987); on
+  the first three, onfoot, onfoot_hit, onfoot_jump and wanted_escape were
+  killed 10 s after "finished; quitting" (the game didn't exit). Rerun on
+  4b166987 (with delivery_job): all PASS and exited normally, as did every
+  run before (db452c08) and after on that DLL. `tools\make-release.ps1
+  -Version 0.0.0-savetest` built a package with persist.lua and payoff.lua
+  and no save; `uninstall.ps1` on a stand-in folder kept
+  `modtown_save.txt` / `.bak` and deleted them with `-RemoveSave`.
+
+Open / next:
+- One save for everyone on the machine (not per game profile in
+  `players\`); the hook's "playerfile" path is there if wanted.
+- Only one thing to spend on; ideas: a bail fee, buying a car at a garage
+  (spawning one is the risky part), repairs.
+- The pay-off hint and the garage's "Lose the cops first" take turns on
+  line 1 while you wait at a garage with an order.
+- The level-end save needs the state to end (back to the menu); a
+  crash or Alt-F4 loses the walking / theft counts since the last event
+  (cash never: it's saved at once). Not checked: whether quitting from
+  the pause menu straight to Windows ends the state first.
+- The job payout calls into persist are checked by the job scenarios'
+  `career: +$...` log lines, not by a RESULT line of their own.
 
 After the first release, keep iterating on any area above, or add new ones
 (combat-free interactions, more actions, mission ideas, multiplayer
