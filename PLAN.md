@@ -1,4 +1,4 @@
-﻿# Modtown Madness 2 â€” Plan
+# Modtown Madness 2 — Plan
 
 A gameplay mod for Midtown Madness 2 that lets the player get out of their car,
 free-roam on foot, and take other cars. Think "watered-down GTA" built on top of
@@ -302,7 +302,7 @@ Working:
 - Cops box you in instead of ramming, and chase you on foot (modtown hook:
   `aiPoliceOfficer` `SetSpeedCap` / `SetChaseTarget`, config `copsBrake`,
   `copsChaseOnFoot`, `copBrake*`, `copStop*`). While you're on foot or
-  your car is under 8 m/s, chasing cops brake along a 5 m/sÂ² curve and
+  your car is under 8 m/s, chasing cops brake along a 5 m/s² curve and
   stop ~10 m (car) / ~6 m (on foot) off; on foot they drive to you, not
   to the car you left, and the usual bust rule applies. `cops_box`: first
   cop within 10 m at 1.4-4.7 m/s, car shoved 0-1.7 m, no damage (4 runs,
@@ -1172,7 +1172,7 @@ was 213518b494ef54ee4290bf122044a1d7, backup
   0x551C70, `CurrentRoadId` 0x551BF0, `aiVehicleInstance::GetEntity` 0x552F50.
 - A car the speed cap held at a stop now sets off again when the cap goes
   (`RestartAfterCap`). Before, a car stopped mid-block in a junction's
-  approach stood there for good (its AI brakes with -vÂ²/2d, 0 at v = 0):
+  approach stood there for good (its AI brakes with -v²/2d, 0 at v = 0):
   `siren_yield` sf van (path 152) and London diesel (path 344) still at
   0 m/s 10 s after G off with the light green, every run; with the fix the
   same cars drive on 0.9 s and 2.9 s after G off.
