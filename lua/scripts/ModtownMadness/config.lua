@@ -631,11 +631,22 @@ return {
   -- and the next order comes. Refused while you're wanted.
   carJobs = true,
   -- per city (level name): points {x, z, name}, each snapped to the
-  -- nearest kerb (where a parked car goes); one is picked per order
+  -- nearest kerb (where a parked car goes); spots from job_spots (a clear
+  -- straight lane before them, no cop near, on the top surface)
   carJobGarages = {
-    sf     = { { -167.3, -624.2, "garage" } },  -- the waterfront boulevard (job_spots)
-    london = { { -13.3, 13.4, "garage" } },   -- the Mall, by the park (job_spots)
+    sf = {
+      { -167.3, -624.2, "docks" },     -- the waterfront boulevard
+      { -357.9, 7.8, "downtown" },     -- the wide street by the towers
+      { -180.0, 704.1, "north" },      -- the warehouse road
+    },
+    london = {
+      { -13.3, 13.4, "Mall" },         -- by the park
+      { 103.8, 261.8, "parkside" },    -- the road along the square
+      { 343.9, -450.5, "backstreet" }, -- the narrow street
+    },
   },
+  carJobGarageChoices = 2,  -- each order comes from one of this many garages nearest to you (not the last one, if there's a choice)
+  carJobSeed = nil,         -- a number fixes the order picks (tests); nil: seeded from the clock each level
   carJobRadius = 6.0,       -- m from the kerb spot (flat; within 4 m of its height)
   carJobStopSpeed = 0.6,    -- m/s; slower than this counts as stopped...
   carJobStopTime = 1.0,     -- s ...for this long in the zone
@@ -667,6 +678,52 @@ return {
   carJobLineRefresh = 0.5,  -- s between updates of that line
   carJobMapIcon = true,     -- the garage as a triangle on the HUD map (when the map is shown)
   carJobMapIconIndex = 3,   -- which of the map's icon colours (the hook's HudmapIconColors)
+  carJobDirFromCar = true,  -- "ahead left" from the car's heading when you drive (false: from the camera, as on foot)
+
+  -- hot orders (more-jobs): the cops are tipped off once you drive the
+  -- ordered car; the garage takes it only after you've lost them
+  carJobHot = true,
+  carJobHotChance = 0.3,    -- share of orders that are hot
+  carJobHotStars = { 1, 2 }, -- stars when you get in (random in this range)
+  carJobHotBonus = 1.5,     -- pay x this
+  carJobHotText = "Hot car! Lose the cops",
+
+  -- taxi fares (taxi.lua, more-jobs; needs carJobs): driving a taxi, a
+  -- pedestrian waits at a kerb ahead; stop beside them, drive them to the
+  -- drop-off and stop there. Leaving the taxi or getting wanted cancels it.
+  taxiFares = true,
+  -- (London's traffic has no black cabs, va_cab_l: there, pick the London Cab, vpcab, in the car menu)
+  taxiModels = { va_taxi_f = true, va_cab_l = true, vpcab = true },
+  taxiFirstDelay = 3.0,     -- s in a taxi before the first offer
+  taxiNextDelay = 5.0,      -- s after a fare ends before the next offer
+  taxiOfferAhead = 120.0,   -- m ahead of the taxi the waiting spot is looked for
+  taxiOfferMin = 40.0,      -- m from the taxi at least...
+  taxiOfferMax = 250.0,     -- ...and at most
+  taxiOfferTime = 120.0,    -- s they wait before giving up
+  taxiOfferDrop = 400.0,    -- m; they give up once the taxi is this far off
+  taxiPickupRadius = 10.0,  -- m from them the taxi must stop
+  taxiDropRadius = 12.0,    -- m from the drop-off kerb
+  taxiStopSpeed = 0.8,      -- m/s; slower than this counts as stopped...
+  taxiStopTime = 0.6,       -- s ...for this long
+  taxiBoardTime = 8.0,      -- s they take at most to walk to the car (then they're in)
+  taxiDoorGap = 1.4,        -- m from the car's centre line to where they get in / out
+  taxiOutSpeed = 3.0,       -- m/s; a cancelled passenger only gets out below this (else gone)
+  taxiFareMin = 300.0,      -- m pick-up to drop-off (straight line)...
+  taxiFareMax = 1200.0,     -- ...at most
+  taxiDestTries = 8,
+  taxiFareBase = 100,       -- $ per fare...
+  taxiFarePerKm = 600,      -- ...plus this per km (straight line)
+  taxiFareDamageCut = 2.0,  -- share of the fare lost per unit of damage done since the pick-up
+  taxiRouteFactor = 1.5,    -- expected time: distance x this / taxiFareSpeed + taxiFareGrace
+  taxiFareSpeed = 10.0,     -- m/s
+  taxiFareGrace = 20.0,     -- s
+  taxiFareLatePerSec = 4,   -- $ lost per second over the expected time
+  taxiFareMaxCut = 0.8,     -- the cuts take at most this share of the fare
+  taxiWalkOffTime = 12.0,   -- s a dropped-off passenger walks before being put away...
+  taxiWalkOffFar = 60.0,    -- ...or once this far from you
+  taxiPedPool = 4,          -- scripted peds for fares per level
+  taxiMapIconIndex = 2,     -- map icon colour for the fare / drop-off
+  taxiOfferText = "Fare waiting: pick them up",
 
   -- third-person camera
   camDistance = 4.5,      -- m behind the pedestrian

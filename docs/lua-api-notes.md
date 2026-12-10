@@ -1508,7 +1508,11 @@ Tested with `job_probe` (sf) and `car_job`:
   under ~40 characters.
 - The camera's facing for "ahead / left" texts:
   `Player.CamView.CurrentCamera:GetMatrix()` works for the car cameras and
-  the on-foot orbit camera (row 2 points backwards).
+  the on-foot orbit camera (row 2 points backwards). Since more-jobs the
+  texts use the car's own matrix (`Player.Car.Instance:GetMatrix()`) while
+  you drive (`carJobDirFromCar`): with the camera looking back or a free
+  camera the camera-based word was wrong (`job_probe` turns a free camera
+  90 degrees right and checks the word stays "ahead").
 - Damage: `Player.Car.CarDamage.DamageAmount` / `.MaxDamage`;
   `CarDamage:AddDamage(x)` adds damage the game's way (used by the test).
 - **Keeping a value for the game session:** a mod's `M.serialize()` is
@@ -1527,6 +1531,41 @@ Tested with `job_probe` (sf) and `car_job`:
   finder's AI-map points carry the height; a 9 m probe at the kerb) the
   same scan and all eight placements ran. Same family as the 100 m+ probe
   crash under "Ped ground snap": keep probes short.
+
+### More jobs: random numbers, passengers, map colours (more-jobs branch)
+
+- **`math.random` is seeded, but only with `os.time()`.** The hook's own
+  `lua/main.lua` calls `math.randomseed(os.time())` in `init()`, i.e. at
+  every Lua (re)load (each level). The hook's Lua is 5.3 with 64-bit
+  integers and `math.random` on the C runtime's `rand()` (`lmathlib.c`,
+  `l_rand` = `rand`): an LCG whose state the hook DLL's CRT shares with any
+  other C code on that thread, and whose first outputs for seeds a few
+  seconds apart are correlated. In practice the car-jobs runs' first
+  orders did differ between sessions (sf: two-seater, sedan, compact,
+  sedan, compact, van, taxi, taxi in 8 runs; two runs 61 s apart both
+  started with a taxi), so picks did not repeat one fixed sequence, but
+  `jobs.lua` now uses its own 64-bit LCG (Lua 5.3 integer arithmetic wraps)
+  seeded per level from `os.time()`, `os.clock()` and a fresh table's
+  address (`carJobSeed` fixes it for tests; the seed is logged and in
+  `jobs.state().seed`). It doesn't touch the global generator, so test
+  scenarios that seed `math.random` for repeatability are unaffected.
+- **A passenger is a hidden `pedScriptedPed`.** There is no way to seat a
+  ped in a car from Lua; `taxi.lua` walks a scripted ped (`TravelTo` 2 m
+  ahead each frame, `Update`, the hook's ground snap) to a point
+  `taxiDoorGap` beside the car, then moves it to a far-off spot under the
+  map (as carjack.lua puts drivers away), and puts it back at the kerb-side
+  door at the drop-off. A standing ped is `Stop()` + `Update()` each frame;
+  `SetMatrix(faceMatrix(...))` turns it to the taxi.
+- **Kerb spots from the AI map** (main.lua's respawn finder,
+  `H.kerbSpot(anchor, avoid, minDist)`) serve as fare and drop-off spots:
+  the nearest pavement segment to any point, on the top surface, away from
+  junctions. One search is a few ms; the taxi does one per offer and up to
+  `taxiDestTries` per drop-off.
+- **Map icon colours** (`Map:DrawIcon(i, m)`, the hook's
+  `HudmapIconColors`): 2 draws blue, 3 yellow (seen in `tf_map`).
+- **HUD line length**: a hot order's line ("Hot big SUV: backstreet 1230 m
+  behind right") can pass the ~40 characters where line 2 wraps; rare (long
+  label + long name + two-word direction).
 
 ## Game modes (race-modes branch)
 

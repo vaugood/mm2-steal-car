@@ -203,8 +203,12 @@ local function carJobTick(T, frame)
     local o = jobs().order()
     if o then
       C.order1 = o
-      T.log("RESULT ok order posted after %.1f s: #%d a %s ('%s', %d in traffic) to the %s at %s, pays $%d", dt, o.n, o.label,
-            o.model, o.inTraffic, o.garage.name, vs(o.garage.pos), o.pay)
+      T.log("RESULT ok order posted after %.1f s: #%d a %s ('%s', %d in traffic) to the %s at %s (nearest-%s of %d garages), pays $%d; seed %s",
+            dt, o.n, o.label, o.model, o.inTraffic, o.garage.name, vs(o.garage.pos), tostring(jobs().state().garageRank),
+            #jobs().garages(), o.pay, tostring(jobs().state().seed))
+      if (jobs().state().garageRank or 99) > (H.modCfg.carJobGarageChoices or 2) then
+        return fail("the order's garage is not one of the %d nearest", H.modCfg.carJobGarageChoices or 2)
+      end
       jobState("order")
       go("order_shot")
     elseif dt > 15 then
@@ -219,7 +223,8 @@ local function carJobTick(T, frame)
   elseif C.phase == "find" then
     local model = wantModel()
     -- (60 m+ from the garage: the delivered car there is put away once you're 40 m off)
-    local gp = C.garage and C.garage.pos
+    local o = jobs().order()
+    local gp = (not C.off and o and o.garage.pos) or (C.garage and C.garage.pos)
     local best = findCar(model, a.getPosition(), C.bad, gp, 60)
     if not best and dt > 15 and not C.off then
       -- the ordered model has no car we can walk up to: order one that has
@@ -391,6 +396,8 @@ local function carJobTick(T, frame)
       C.delivered = (C.delivered or 0) + 1
       C.lastOrder = L.n
       C.shotAt = now
+      C.gDone = C.gDone or {}
+      C.gDone[C.round] = C.g
       go("delivered_shot")
     elseif dt > 4 then
       return fail("not delivered within 4 s of %s (in zone %s, wanted %d)", C.refusedAt and "the cops being called off" or "stopping",
@@ -401,7 +408,9 @@ local function carJobTick(T, frame)
   elseif C.phase == "next_wait" then
     local o = jobs().order()
     if o and o.n > C.lastOrder then
-      T.log("RESULT ok next order #%d %.1f s after the delivery: a %s ('%s'), pays $%d", o.n, dt + 0.5, o.label, o.model, o.pay)
+      T.log("RESULT ok next order #%d %.1f s after the delivery: a %s ('%s') to the %s (nearest-%s, the last was the %s), pays $%d",
+            o.n, dt + 0.5, o.label, o.model, o.garage.name, tostring(jobs().state().garageRank), C.g and C.g.name or "-", o.pay)
+      if #jobs().garages() > 1 and o.garage == C.g then return fail("the next order came from the same garage") end
       jobState("next")
       go("next_shot")
     elseif dt > (H.modCfg.carJobNextDelay or 4) + 4 then
@@ -446,7 +455,7 @@ local function carJobTick(T, frame)
   -- the delivered car put away (second round, once you're in another car)
   if C.round >= 2 and C.putAway0 and not C.putAwaySeen and jobs().state().stats.putAway > C.putAway0 then
     C.putAwaySeen = true
-    T.log("RESULT ok the first delivered car was put away (you're %.0f m from the garage)", flat(a.getPosition(), C.garage.pos))
+    T.log("RESULT ok the first delivered car was put away (you're %.0f m from the %s)", flat(a.getPosition(), C.gDone[1].pos), C.gDone[1].name)
   end
 end
 
@@ -460,6 +469,9 @@ local function carJob()
         -- the carjacks add no heat (the wanted step is the test's own)
         H.modCfg.crimes.carjack = { heat = 0, witness = "cop", label = "Carjacking!" }
         if C.off then H.modCfg.carJobs = false end
+        -- (hot orders and taxi fares have their own scenarios: hot_order, taxi_fare)
+        H.modCfg.carJobHot = false
+        H.modCfg.taxiFares = false
         local g = jobs().garages()[1]
         C.garage = g
         C.cash0 = jobs().session().cash
@@ -494,6 +506,29 @@ local function probe()
         jobState("ahead")
       end },
     { at = 160, run = function(T) jobState("in car"); T.log("SHOT jp_car") end },
+    -- the camera turned 90 degrees to the right of the car: the garage is
+    -- still "ahead" of the car (carJobDirFromCar), "left" of the camera
+    { at = 200, run = function(T)
+        local m = Player.Car:GetICS():GetMatrix()
+        local c = m:GetRow(3)
+        local right = m:GetRow(0)
+        api().setCameraOverride(true)
+        H.aimFreecam(c + v(0, 3, 0) - right * 6.0, c + right * 40.0 + v(0, 1, 0))
+      end },
+    { at = 250, run = function(T)
+        local st = jobs().state()
+        local line = tostring(st and st.line)
+        jobState("camera turned right")
+        T.log("SHOT jp_cam_side")
+        local fromCar = H.modCfg.carJobDirFromCar ~= false
+        local ahead = line:find("ahead$") ~= nil
+        if fromCar == ahead then
+          T.log("RESULT ok direction with the camera turned 90 degrees right: '%s' (from the %s)", line, fromCar and "car" or "camera")
+        else
+          T.log("RESULT FAIL direction with the camera turned 90 degrees right: '%s' (carJobDirFromCar %s)", line, tostring(fromCar))
+        end
+      end },
+    { at = 280, run = function(T) Player.CamView:SetCam(Player.NearCam); api().setCameraOverride(false) end },
     { at = 300, run = function(T) jobState("in car later"); T.log("SHOT jp_car_line") end },
     { at = 320, run = function(T) setMap(1) end },
     { at = 360, run = function(T) T.log("SHOT jp_map") end },
@@ -534,6 +569,29 @@ local function spots()
         H.placeOnOpenRoad(T)
         H.modCfg.carJobs = false
         local saved = H.modCfg.carJobGarages
+        if to() == "config" then
+          -- the configured garages (as snapped), each with its approach checks
+          local found = {}
+          local cops = {}
+          for i = 0, AIMAP.NumPolice - 1 do
+            local cop = AIMAP:Police(i)
+            if cop and cop.Car then cops[#cops + 1] = cop.Car.Instance:GetMatrix():GetRow(3) end
+          end
+          for k, g in ipairs(jobs().garages()) do
+            local lane, d = approachLine(g)
+            local copD = math.huge
+            for _, p in ipairs(cops) do copD = math.min(copD, flat(p, g.pos)) end
+            local e = { pos = g.pos, lane = lane, dir = d, anchor = g.anchor, back = clearAlong(lane, d * -1.0, 60),
+                        ahead = clearAlong(lane, d, 30), copD = copD, name = g.name }
+            T.log("GARAGE %d '%s': kerb %s (config %s, %.1f m off), clear %.0f m before / %.0f m after on the lane, nearest cop %.0f m, top surface %s",
+                  k, g.name, vs(g.pos), vs(g.anchor), flat(g.pos, g.anchor), e.back, e.ahead, copD,
+                  tostring(api().onTopSurface(g.walk or g.pos)))
+            if e.back < 40 then T.log("RESULT FAIL garage '%s': only %.0f m of clear lane before it", g.name, e.back) end
+            found[#found + 1] = e
+          end
+          SP = { list = found, k = 0 }
+          return
+        end
         local cops = {}
         for i = 0, AIMAP.NumPolice - 1 do
           local cop = AIMAP:Police(i)
@@ -575,6 +633,7 @@ local function spots()
         local idx = math.floor((f - 60) / 90) + 1
         local e = SP.list[idx]
         if not e or idx > (tonumber(to()) or 8) then SP.done = true; T.quit(); return end
+        if e.name then T.log("shot js_%d: the '%s' garage, the car 25 m before it", idx, e.name) end
         api().setCameraOverride(false)
         placeCar(e.lane - e.dir * 25, e.dir)
         Player.CamView:SetCam(Player.NearCam)
@@ -587,6 +646,12 @@ local function spots()
     { at = 60 * 120, done = true },
   }
 end
+
+-- for taxijobs.lua
+F.h = { findCar = function(...) return findCar(...) end, approach = function(...) return approach(...) end,
+        approachLine = function(g) return approachLine(g) end, placeCar = function(p, d) return placeCar(p, d) end,
+        bodyDist = function(p, amb) return bodyDist(p, amb) end, jobState = function(l) return jobState(l) end,
+        setMap = function(m) return setMap(m) end, driverSide = function() return driverSide() end }
 
 function F.register(scenarios, t, helpers)
   T, H = t, helpers

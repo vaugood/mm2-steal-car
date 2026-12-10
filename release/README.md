@@ -36,14 +36,26 @@ the car-theft line covers the race's lap timer.)
   tougher cops. Lose them by getting out of sight for long enough, on wheels
   or on foot. If they stop you, you are BUSTED.
 - Traffic gets out of the way of cops chasing you with their sirens on.
-- **Car-theft orders**: a garage (San Francisco: the waterfront boulevard;
-  London: the Mall) wants a certain kind of car, shown on the HUD ("New
-  order: a taxi") with the distance and direction to the garage underneath,
-  and as a yellow triangle on the game's map when the map is on. Steal one,
-  drive it to the garage and stop there: you are paid (less for a damaged
-  car), get out, and the next order comes. Not while you are wanted ("Lose
-  the cops first"). Your total lasts until you quit the game. Off with
-  `carJobs = false` in the config.
+- **Car-theft orders**: one of three garages in each city (one of the two
+  nearest to you) wants a certain kind of car, shown on the HUD ("New
+  order: a taxi") with the garage's name, distance and direction
+  underneath ("ahead left" is from your car's heading when you drive,
+  from the camera on foot), and as a yellow triangle on the game's map
+  when the map is on. Steal one, drive it to the garage and stop there:
+  you are paid (less for a damaged car), get out, and the next order
+  comes. Not while you are wanted ("Lose the cops first"). Your total
+  lasts until you quit the game. Off with `carJobs = false` in the config.
+- **Hot orders** (about one order in three, "Hot order: ..."): the cops
+  are tipped off as soon as you drive the ordered car (1-2 stars). Lose
+  them, then deliver it for half as much again. Off with
+  `carJobHot = false`.
+- **Taxi fares**: drive a taxi (San Francisco's yellow cab, London's black
+  cab) and a fare waits at the kerb ahead ("Fare waiting 120 m ahead
+  left"; a blue triangle on the map). Stop beside them: they walk over and
+  get in. Drive to the drop-off ("Drop-off 640 m right", 300-1200 m away)
+  and stop there: they get out and walk off, and you are paid by the
+  distance, less for damage and for taking too long. Getting out of the
+  taxi or getting wanted cancels the fare. Off with `taxiFares = false`.
 
 ## Controls
 

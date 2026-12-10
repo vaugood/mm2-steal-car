@@ -1432,8 +1432,8 @@ Found on the way: long vertical `PHYS:Collide` probes (y 200 to -100) for
 from the AI map (lua-api-notes).
 
 Open / next:
-- One garage per city; more (`carJobGarages` takes a list, the order
-  picks one at random) want spots checked with `job_spots` first.
+- (done in more-jobs: three garages per city, taxi fares, hot orders,
+  direction from the car's heading.)
 - No time limit, no reward beyond the session total; no save between
   game sessions.
 - The direction is relative to the camera, not the car (fine on foot and
@@ -1442,6 +1442,100 @@ Open / next:
   deliveries with the delivery truck (fragile: damage-limited),
   "lose the tail" jobs (start wanted, reach the garage), a getaway timer,
   police-car orders (needs the stolen-cop flow).
+
+### More jobs: garages, taxi fares, hot orders (more-jobs branch, 2026-12-09)
+
+Lua only (`jobs.lua`, new `taxi.lua`; main.lua got one entry in the hooks
+table it hands to `jobs.init`, `setWanted`, and no new top-level local).
+Switches: `carJobs` (all of it), `carJobHot`, `taxiFares`; tunables
+`carJob*` / `taxi*` in config.lua.
+
+- **Three garages per city**, picked with `job_spots` (60 m of clear lane
+  before each, no cop within ~200 m, on the top surface; checked again
+  with `job_spots to=config`, shots `js_1..3`): sf docks (-167.3, -624.2),
+  downtown (-357.9, 7.8), north (-180.0, 704.1); London Mall (-13.3, 13.4),
+  parkside (103.8, 261.8), backstreet (343.9, -450.5). Each order comes
+  from one of the `carJobGarageChoices` (2) nearest to you, not the one
+  you last delivered to; HUD line 2 names it ("Taxi: downtown 420 m ahead
+  left").
+- **Direction from the car**: while you drive, "ahead left" is relative to
+  the car's heading (`carJobDirFromCar`), on foot to the camera.
+- **Random picks**: the hook seeds `math.random` with `os.time()` at each
+  Lua load, so earlier sessions did vary (8 car-jobs runs, 7 different
+  first orders); jobs.lua now has its own generator seeded from the
+  clock and an address per level (`carJobSeed` fixes it; lua-api-notes).
+- **Hot orders** (`carJobHot`, 30 % of orders): "Hot order: a limo
+  ($3750)". Once you drive the ordered model you get 1-2 stars ("Hot car!
+  Lose the cops"; again after each change of car, e.g. a bust); the
+  garage refuses while you're wanted; pays x1.5. Line 2 reads "Hot limo:
+  docks ..." (hidden while wanted: the stars use it; the map icon stays).
+- **Taxi fares** (`taxiFares`, `taxi.lua`): in a taxi (`taxiModels`: sf's
+  traffic taxi va_taxi_f, London's black cab va_cab_l, and the London Cab
+  you can pick in the car menu, vpcab; London's traffic has no black cabs
+  at all (`taxi_fare city=london` found none in 45 s twice; the models in
+  its traffic are logged), so there you start in the vpcab), 3 s later a fare waits at a kerb 40-250 m
+  ahead (a scripted stock ped on the pavement, turned to face the taxi;
+  "Fare waiting 117 m ahead", blue map triangle). Stop within 10 m: they
+  walk to the car (2-5 s; also when you stop at the kerb spot in front of
+  them, as London's wide pavements keep them up to 9 m from the lane) and
+  vanish into it ("Fare getting in...").
+  Drop-off: a kerb 300-1200 m off (AI-map pavement, random direction);
+  "Drop-off 586 m right". Stop within 12 m: paid $100 + $600/km (straight
+  line), minus 2 x the damage share since the pick-up and $4 per second
+  over (distance x 1.5 / 10 m/s + 20 s), at most 80 % off; they get out
+  on the kerb side and walk off along the pavement. Leaving the taxi or
+  getting wanted cancels (a passenger gets out if the taxi is slow); an
+  offer is dropped after 120 s or 400 m. A car order isn't delivered
+  while a fare is aboard ("Drop your fare off first"). The session total
+  and "Cash $X (N jobs)" include fares.
+
+Tests: see "Results" below and docs/testing.md (`taxi_fare`, `hot_order`,
+`car_job`, `job_probe`, `job_spots to=config`).
+
+Results (hook DLL md5 e651eb2c in every run, no focus losses; real E /
+UP / DOWN, screenshots read):
+- `taxi_fare` (offer, pick-up, drop-off paid, wanted cancel, E cancel):
+  sf carjacking a va_taxi_f 5 PASS + 1 FAIL (the test's own bug: the mod
+  counted the stop first; fixed), sf in a vpcab 1 PASS; London in a vpcab
+  6 PASS + 1 FAIL (a wide pavement: the taxi stopped 6.5 m from the kerb
+  spot, 10+ m from the ped: pick-up now also counts the kerb spot; and
+  the test's stop margin). Fares paid $201-618 for 252-1120 m with 10 %
+  damage ($52-154 cut); passengers aboard 1.9-4.8 s after the stop, out
+  and 4.8-6.4 m along the pavement 3 s after the drop-off; cancels 0.07-
+  0.32 s after getting wanted. Controls `to=off`: no fare in 12 s in a
+  taxi (sf, London). The car's-heading direction word matched in every
+  offer / drop-off line checked (6 per run).
+- `hot_order`: sf 3 PASS, London 4 PASS: hot, 1-2 stars 0.07-0.08 s after
+  getting in, refused, delivered at 1.5x ($1050-3000). Controls `to=off`
+  (sf, London): not hot, no stars, base pay.
+- `car_job` (now with 3 garages): sf 4 PASS, London 3 PASS + 1 FAIL (the
+  delivered car never put away: a re-posted order went back to its
+  garage; "not the last garage" now means the last one delivered to);
+  every next order from the other of the two nearest garages. Control
+  `to=off` PASS.
+- Seen in a London `tf_boarding` shot: the fare happened to wait at the
+  parkside garage's kerb and "Drop your fare off first" showed in the
+  wrong car. Fixed: no garage messages in a car that isn't the ordered
+  model while a fare is offered or aboard (re-run: London taxi_fare, sf
+  car_job and hot_order PASS, the message gone from tf_boarding_1).
+- `job_probe`: the free camera turned 90 degrees right, line 2 still says
+  "garage 80 m ahead"; with `carJobDirFromCar:false` it says "left".
+- `job_spots to=config` sf and London: all six garages 0.0 m from their
+  kerb, 60 m clear lane before, nearest cop 199-307 m, top surface.
+- Regression after merging master (smoke, onfoot, onfoot_keys,
+  onfoot_traffic, onfoot_hit, onfoot_jump, ped_variety, wanted_busted,
+  wanted_escape, wanted_many london, carjack_light): all PASS.
+
+Open / next:
+- Hot orders are "lost" by the test calling the cops off, not by a real
+  escape (the escape itself is covered by the chase scenarios).
+- The fare's drop-off distance is a straight line; a route along the road
+  graph (and a route arrow) would be fairer, and a long detour isn't
+  penalised beyond the time cut.
+- The passenger walks to a point beside the car and disappears; there's no
+  door animation. Waiting peds are scripted peds: they don't dodge traffic
+  or react to crimes while waiting.
+- Line 2 can wrap for the longest hot-order texts.
 
 ### Jacked drivers become city peds, startled peds turn round (ped-handoff branch, 2026-12-09)
 
