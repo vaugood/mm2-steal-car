@@ -40,10 +40,24 @@ Not shipped, on purpose:
   from `lua\scripts\ModtownMadness\*.lua` only, and `make-release.ps1`
   refuses a `modtown_save*` file in the package).
 
+`-OutDir <folder>` puts the staging folder and zip elsewhere (relative to
+the checkout), e.g. `-AllowDirty -OutDir dist\scratch` for a trial package
+from a feature branch; delete it afterwards.
+
 `make-release.ps1` refuses a DLL without the modtown bindings (NuHook's own
 build), refuses uncommitted changes in shipped files (`-AllowDirty` for a
 test build), and fails if any game-type file (`.ar`, `.pkg`, `.bnd`,
 `.veh*`, `.cam*`, ...) ends up in the package.
+
+## Versions
+
+`release\VERSION` holds the version the next package gets. 0.1.0
+(release-package branch) was the first; 0.2.0 (polish-release, 2026-12-10)
+adds the jobs, route guidance, saved progress and the pay-off (README "New
+in 0.2.0"). Its zip is built by the main session after the branches of
+that round are merged, from the main folder's hook DLL of that time
+(`build-info.txt` records its MD5): the README's controls and known issues
+were checked against the mod, not against that DLL.
 
 ## Install and uninstall
 

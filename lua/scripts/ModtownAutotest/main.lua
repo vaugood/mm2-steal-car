@@ -2081,6 +2081,12 @@ require("scripts/ModtownAutotest/routes").register(scenarios, T, {
   chase = require("scripts/ModtownAutotest/chase"),
 })
 
+-- the player README's controls with real keys (controls.lua): readme_keys
+require("scripts/ModtownAutotest/controls").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg,
+  CJ = require("scripts/ModtownAutotest/carjobs").h,
+})
+
 -------------------------------------------------------------------------------
 -- chaos: a long random play session with real keys, to find crashes, hangs
 -- and broken states nobody scripted. Runs for MODTOWN_TEST_TO minutes

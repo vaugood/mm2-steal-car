@@ -23,6 +23,14 @@
 -- turned is "Sharp", the least "Slight"; a junction of just two roads is
 -- a bend (not said).
 --
+-- polish-release: in a junction (past your road's stop line) the way on
+-- is said from the way you face, not from which road R.from guessed you
+-- were on ("Left now", "Turn round" only when the way on is behind you);
+-- a new instruction waits jobRouteHold s before it
+-- replaces the one shown (no flicker standing in a junction), and "in 80
+-- m" runs to the junction's entry, where your road ends (jobRouteStopLine),
+-- not its centre.
+--
 -- The next turn is also drawn on the HUD map (jobRouteMapIcon), a triangle
 -- pointing the way to go, from jobs.renderMap.
 
@@ -97,10 +105,24 @@ end
 -- turned, if over 100 degrees, is "Sharp right", the least, if under 75,
 -- "Slight right", else "Right" (the one nearest 90 degrees); a single one
 -- "Right" ("Sharp right" past jobRouteSharp).
-local function turnWord(node, eIn, o)
-  local ind = inDir(eIn, node)
+--
+-- ind: the way you face instead of eIn's own end (you're in the junction
+-- already, R.from's road is a toss-up there): no "U-turn" then, but "Turn
+-- round" past jobRouteBehind degrees, and the roads behind you don't count.
+local function turnWord(node, eIn, o, ind)
+  local inJ = ind ~= nil
+  ind = ind or inDir(eIn, node)
   local ang = turnAngle(ind, outDir(o))
-  if o.e == eIn then return "U-turn", ang end
+  local behind = math.rad(cfg.jobRouteBehind or 150)
+  if inJ then
+    if math.abs(ang) > behind then return "Turn round", ang end
+  elseif o.e == eIn then return "U-turn", ang end
+  -- (another road there to compare with: not the one you came by, not behind you)
+  local function other(x)
+    if x == o then return false end
+    if inJ then return math.abs(turnAngle(ind, outDir(x))) <= behind end
+    return x.e ~= eIn
+  end
   -- just this road going on: a bend
   if #node.out <= 2 then return nil, ang end
   local straight = math.rad(cfg.jobRouteStraight or 30)
@@ -108,7 +130,7 @@ local function turnWord(node, eIn, o)
   if a < straight then
     -- another road there nearly as straight: say which one
     for _, x in ipairs(node.out) do
-      if x ~= o and x.e ~= eIn then
+      if other(x) then
         local ax = turnAngle(ind, outDir(x))
         if math.abs(ax) < straight + math.rad(10) then
           return ang < ax and "Keep left" or "Keep right", ang
@@ -121,7 +143,7 @@ local function turnWord(node, eIn, o)
   -- the other roads off to that side: more / less turned than ours
   local more, less = 0, 0
   for _, x in ipairs(node.out) do
-    if x ~= o and x.e ~= eIn then
+    if other(x) then
       local ax = turnAngle(ind, outDir(x))
       if (ax > 0) == (ang > 0) and math.abs(ax) >= straight then
         if math.abs(ax) > a then more = more + 1 else less = less + 1 end
@@ -131,6 +153,27 @@ local function turnWord(node, eIn, o)
   if more == 0 and (a > math.rad(cfg.jobRouteSharp or 130) or (less > 0 and a > math.rad(100))) then return "Sharp " .. side, ang end
   if less == 0 and more > 0 and a < math.rad(75) then return "Slight " .. side, ang end
   return side == "right" and "Right" or "Left", ang
+end
+
+-- In a junction: past the end of the road R.from put you on, between its
+-- stop line and the junction's centre (or a few metres round it). Standing
+-- there the road you're "on" and which way it runs are a toss-up, and the
+-- line took turns between "Turn round" and "Left now" (job-routes' open
+-- item): the junction's node, or nil.
+local function inJunction(at, here)
+  local e, slack = at.e, cfg.jobRouteInJunction
+  if slack == false then return nil end
+  slack = tonumber(slack) or 3
+  local best, bd = nil, nil
+  if at.s <= 1.0 then
+    local d = flat(here, e.a.c)
+    if d <= e.ea + slack then best, bd = e.a, d end
+  end
+  if at.s >= e.len - 1.0 then
+    local d = flat(here, e.b.c)
+    if d <= e.eb + slack and (not bd or d < bd) then best = e.b end
+  end
+  return best
 end
 
 -- the out entry from `node` along edge e
@@ -158,16 +201,40 @@ local function compute(target, here)
   if not r then return nil end
   S.lastEdge = r.at.e
   if r.at.off > (cfg.jobRouteOffRoad or 40) then return nil end
+  -- in a junction: the way on from it, said from the way you face
+  local jn = fwd and inJunction(r.at, here) or nil
+  local jInd, usedJ = nil, false
+  if jn and Tr.D[jn.id] then
+    usedJ = true
+    local steps, node, guard = {}, jn, 0
+    while guard < 200 do
+      guard = guard + 1
+      local st = Tr.nxt[node.id]
+      if st == nil or st == "goal" then break end
+      steps[#steps + 1] = st
+      node = st.to
+    end
+    r = { at = r.at, total = Tr.D[jn.id] + flat(here, jn.c), back = false, wrong = false, steps = steps,
+          first = { node = jn, dist = 0 } }
+    jInd = fwd
+    S.stats.inJunction = S.stats.inJunction + 1
+  end
   local g = { total = r.total, back = r.back, wrong = r.wrong, nodes = {}, junctions = {}, edge = r.at.e.id, off = r.at.off,
               key = key(target) }
   if r.first then
     local node, eIn, d = r.first.node, r.at.e, r.first.dist
+    local stopLine = cfg.jobRouteStopLine ~= false
     local function at(o)
-      local w, ang = turnWord(node, eIn, o)
+      local w, ang = turnWord(node, eIn, o, jInd)
+      jInd = nil
+      -- (d runs to the junction's centre; its entry, where the road you're
+      -- on ends, is the hop from there to the centre short of it: 15-80 m)
+      local entry = math.max(0, d - (node == eIn.b and eIn.eb or eIn.ea))
       g.nodes[#g.nodes + 1] = node.id
-      g.junctions[#g.junctions + 1] = { node = node.id, word = w, dist = d, ang = ang, out = o.e.id }
+      g.junctions[#g.junctions + 1] = { node = node.id, word = w, dist = d, entry = entry, ang = ang, out = o.e.id }
       if w and not g.word then
-        g.word, g.turnDist, g.turnAt, g.turnOut = w, d, node.c, outDir(o)
+        g.word, g.turnDist, g.turnAt, g.turnOut, g.turnNode = w, stopLine and entry or d, node.c, outDir(o), node.id
+        if w == "Turn round" then g.back = true end
       end
     end
     for _, s in ipairs(r.steps) do
@@ -180,6 +247,7 @@ local function compute(target, here)
     if o then at(o) else g.nodes[#g.nodes + 1] = node.id end
   end
   if g.back then g.word, g.turnDist, g.turnAt, g.turnOut = "Turn round", 0, nil, nil end
+  g.inJunction = usedJ
   local ms = (os.clock() - t0) * 1000
   if ms > 20 and S.stats.slow < 5 then
     -- (a slow one: where the time went; a Lua GC step lands in any of them)
@@ -193,6 +261,58 @@ local function compute(target, here)
   return g
 end
 
+-- An instruction is "side@junction" ("left@40", "round@-", "none": off the roads).
+-- A new one replaces the one shown only once it has been the answer for
+-- jobRouteHold s: standing in a junction, which road you're on and which
+-- way you face are a toss-up, and the line flickered between "Turn round"
+-- and "Left now" at a job's start. At once, though, when you've passed the
+-- junction the shown one named (it's no longer on the way and you've moved
+-- jobRouteHoldMove m since it was shown), or jumped (a respawn, a test's
+-- teleport: jobRouteHoldJump m between two guides).
+-- (by side: "Right" and "Sharp right" at the same junction are one; in a
+-- junction the word follows your heading and swung between them)
+local function sideKey(w)
+  if not w then return "on" end
+  local l = w:lower()
+  if l:find("round") or l:find("u%-turn") then return "round" end
+  return l:find("left") and "left" or (l:find("right") and "right" or l)
+end
+local function sigOf(g) return g and (sideKey(g.word) .. "@" .. tostring(g.turnNode or "-")) or "none" end
+local function onWay(g, node)
+  for _, id in ipairs(g.nodes) do if id == node then return true end end
+  return false
+end
+local function steady(k, g, here)
+  local hold = cfg.jobRouteHold or 2.0
+  local sig = sigOf(g)
+  local st = S.steady[k]
+  if not st or hold <= 0 or flat(here, st.here) > (cfg.jobRouteHoldJump or 20) then
+    S.steady[k] = { sig = sig, g = g, here = here, shownAt = here }
+    return g
+  end
+  st.here = here
+  if sig == st.sig then
+    -- (the same turn: keep the word it was given)
+    if g and st.g and g.word ~= st.g.word then g.word = st.g.word end
+    st.g, st.cand = g, nil
+    return g
+  end
+  local passed = st.g and st.g.turnNode and g and not g.back and not onWay(g, st.g.turnNode)
+                 and flat(here, st.shownAt) > (cfg.jobRouteHoldMove or 8)
+  if st.cand ~= sig then st.cand, st.candAt = sig, S.t end
+  if passed or S.t - st.candAt >= hold then
+    if not passed then S.stats.waited = S.stats.waited + 1 end
+    S.steady[k] = { sig = sig, g = g, here = here, shownAt = here }
+    return g
+  end
+  if not st.counted or st.counted ~= sig then
+    st.counted = sig
+    S.stats.held = S.stats.held + 1
+    if S.stats.held <= 20 then log("route: held '%s' over '%s' (%.1f m moved)", st.sig, sig, flat(here, st.shownAt)) end
+  end
+  return st.g
+end
+
 -- cached per destination for jobRouteRefresh s (the stars' line asks
 -- every frame while you're wanted)
 local function guide(target, here)
@@ -204,6 +324,7 @@ local function guide(target, here)
     if not S.err then S.err = tostring(g); log("route: error: %s", S.err) end
     g = nil
   end
+  g = steady(k, g, here)
   S.guides[k] = { g = g, at = S.t }
   return g
 end
@@ -319,8 +440,8 @@ end
 function Rt.init(config, logger, hooks)
   cfg, log, H = config, logger, hooks
   roads.configure({ oneWay = cfg.roadOneWay ~= false })
-  S = { t = 0, trees = {}, guides = {}, byText = {}, history = {}, statsAt = 0, ways = {},
-        stats = { calls = 0, ms = 0, maxMs = 0, trees = 0, reroutes = 0, mapDraws = 0, slow = 0 } }
+  S = { t = 0, trees = {}, guides = {}, byText = {}, history = {}, statsAt = 0, ways = {}, steady = {},
+        stats = { calls = 0, ms = 0, maxMs = 0, trees = 0, reroutes = 0, mapDraws = 0, slow = 0, held = 0, waited = 0, inJunction = 0 } }
 end
 function Rt.update(dt) if S then S.t = S.t + dt end end
 function Rt.stop()
@@ -341,6 +462,7 @@ end
 function Rt.guideNow(target)
   if not S then return nil end
   S.guides[key(target)] = nil
+  S.steady[key(target)] = nil
   return guide(target, H.playerPos())
 end
 

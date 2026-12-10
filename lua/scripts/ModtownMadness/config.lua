@@ -733,6 +733,12 @@ return {
   jobRouteStraight = 30,    -- degrees: a smaller change of heading at a junction is straight on (not said)
   jobRouteSharp = 130,      -- degrees: a bigger one is "Sharp left / right"
   jobRouteNow = 25,         -- m: closer than this the turn is "Left now"
+  jobRouteInJunction = 3,   -- m round a junction (past your road's end): the way on is said from the way you face (false: off)
+  jobRouteBehind = 150,     -- degrees: in a junction, a way on turned more than this from your heading is "Turn round"
+  jobRouteStopLine = true,  -- "in 80 m" to the junction's entry (where your road ends); false: to its centre
+  jobRouteHold = 2.0,       -- s a new instruction must last before it replaces the one shown (0: at once)
+  jobRouteHoldMove = 8,     -- m: ...but at once once you've passed the junction it named and moved this far
+  jobRouteHoldJump = 20,    -- m between two guides (0.25 s): a teleport / respawn, no hold
   jobRouteUturn = 60,       -- m added to a way that starts behind you (or the wrong way up a one-way street)
   jobRouteKeep = 4,         -- m: the road you're on is kept while it's within this of the nearest (no flicker at junctions)
   jobRouteOffRoad = 40,     -- m from the nearest road beyond which the old text is shown
@@ -880,6 +886,10 @@ return {
   payoffMaxSpeed = 2.0,       -- m/s; in a car, slower than this
   payoffCopRange = 40.0,      -- m; refused with a chasing cop this close
   payoffHintEvery = 8.0,      -- s; the price again while you wait there
+  -- at a garage that won't take your car order while you're wanted: one
+  -- message with the offer (false: "Lose the cops first" and the hint above
+  -- take turns, the old way)
+  payoffRefuseText = "Lose the cops or B: pay off %s",
 
   -- third-person camera
   camDistance = 4.5,      -- m behind the pedestrian

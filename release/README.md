@@ -6,6 +6,14 @@ pedestrian, take other cars, and get chased by the police.
 
 Version and build details are in `build-info.txt`.
 
+New in 0.2.0 (since 0.1.0): jobs (car-theft orders, hot orders, taxi
+fares, fragile deliveries, getaways), turn-by-turn route guidance to every
+job's destination, cash and career stats saved between game sessions (P
+shows them), paying the cops off at a garage (B); the mod switches itself
+off in races and multiplayer; carjacked drivers walk on as city
+pedestrians; traffic, oncoming cars included, makes way for chasing cops,
+and cops steer round cars that can't.
+
 ## What it does
 
 Everything happens in single-player **Cruise**. In Blitz, Checkpoint,
@@ -38,35 +46,59 @@ the car-theft line covers the race's lap timer.)
 - Traffic gets out of the way of cops chasing you with their sirens on.
 - **Car-theft orders**: one of three garages in each city (one of the two
   nearest to you) wants a certain kind of car, shown on the HUD ("New
-  order: a taxi") with the garage's name, distance and direction
-  underneath ("ahead left" is from your car's heading when you drive,
-  from the camera on foot), and as a yellow triangle on the game's map
-  when the map is on. Steal one, drive it to the garage and stop there:
-  you are paid (less for a damaged car), get out, and the next order
-  comes. Not while you are wanted ("Lose the cops first"). Off with
-  `carJobs = false` in the config.
+  order: a taxi") with the way to the garage underneath, and as a green
+  triangle on the game's map when the map is on. Steal one, drive it to
+  the garage and stop there: you are paid (less for a damaged car), get
+  out, and the next order comes. Not while you are wanted: the garage
+  says "Lose the cops first", or, when you could pay them off there,
+  "Lose the cops or B: pay off $500". Off with `carJobs = false` in the
+  config (that turns every job off).
 - **Hot orders** (about one order in three, "Hot order: ..."): the cops
   are tipped off as soon as you drive the ordered car (1-2 stars). Lose
-  them, then deliver it for half as much again. Off with
-  `carJobHot = false`.
+  them (or pay them off), then deliver it for half as much again. Off
+  with `carJobHot = false`.
 - **Taxi fares**: drive a taxi (San Francisco's yellow cab, London's black
-  cab) and a fare waits at the kerb ahead ("Fare waiting 120 m ahead
-  left"; a blue triangle on the map). Stop beside them: they walk over and
-  get in. Drive to the drop-off ("Drop-off 640 m right", 300-1200 m away)
-  and stop there: they get out and walk off, and you are paid by the
-  distance, less for damage and for taking too long. Getting out of the
-  taxi or getting wanted cancels the fare. Off with `taxiFares = false`.
-- **Your cash and career are saved** between game sessions: in
-  `modtown_save.txt` in the game folder (plain text), written whenever
-  you're paid or spend, when you're busted or lose the cops, and when you
-  leave a Cruise game. The cash shows on the HUD between orders ("Cash
-  $12400 (14 jobs)") and when a Cruise game starts; P shows your stats
-  (jobs of each kind, cars stolen, best escape time, busts, distance on
-  foot). Delete the file to start over; off with `saveProgress = false`.
+  cab) and a fare waits at the kerb ahead (a blue triangle on the map).
+  Stop beside them: they walk over and get in. Drive to the drop-off
+  (300-1200 m away) and stop there: they get out and walk off, and you
+  are paid by the distance along the roads, less for damage and for
+  taking too long. Getting out of the taxi or getting wanted cancels the
+  fare. Off with `taxiFares = false`.
+- **Fragile deliveries**: drive a delivery van or truck (steal one from
+  traffic: San Francisco's van and delivery truck, the box truck,
+  London's lorry) and cargo waits at a kerb ahead (an orange triangle).
+  Stop there while it's loaded, then take it to the drop-off. Every knock
+  costs some of the cargo ("Careful! Cargo 70%") and of the pay; hit
+  things too hard and it's smashed. Getting out loses it. Off with
+  `deliveries = false`.
+- **Getaways**: in any car, now and then a contact waits at a kerb ahead
+  ("Getaway job", a cyan triangle). Stop there and you get 2-3 wanted
+  stars at once and a drop-off 600-1500 m away: you are paid only if you
+  get there with no stars (lose them on the way, or at the drop-off),
+  within 5 minutes. Busted or wasted ends it. Off with `getaways = false`.
+- **Route guidance** for every job: the HUD line under the messages gives
+  the next turn on the shortest legal way there, one-way streets
+  included, and the distance along it ("Taxi: left in 80 m - downtown
+  640 m", "Left now", "Turn round" when the way starts behind you), and
+  the next turn is a pink triangle on the map pointing the way to go.
+  Once no turn is left it says where the place is ("Drop-off 80 m ahead
+  right"). While you are wanted the same line follows the stars. Off with
+  `jobRoutes = false` (back to the distance and a direction).
+- **Your cash and career are saved** between game sessions, in
+  `modtown_save.txt` in the game folder (the one with `midtown2.exe`;
+  plain text, with the previous copy kept as `modtown_save.txt.bak`). It
+  is written whenever you're paid or spend, when you're busted, wasted or
+  lose the cops, and when you leave a Cruise game for the menu. The cash
+  shows on the HUD between orders ("Cash $12400 (14 jobs)") and when a
+  Cruise game starts; P shows your stats, four pages (cash and jobs, jobs
+  of each kind, cars stolen and best escape, busts, times wasted and
+  distance on foot). Delete the file to start over; off with `saveProgress =
+  false` (the cash then lasts only until you quit the game).
 - **Pay the cops off**: wanted, at one of the car-order garages (stopped,
   or on foot), press B and the garage squares it with the police for $500
-  a star: all your stars go. Not with a chasing cop within about 40 m. Off
-  with `payoff = false`.
+  a star: all your stars go. The garage shows the price when you arrive.
+  Not with a chasing cop within about 40 m, and not without the cash.
+  Off with `payoff = false`.
 
 ## Controls
 
@@ -140,7 +172,7 @@ cash): delete it yourself, or uninstall with
 
 ## Known issues
 
-This is a first release, tested by automated runs more than by people.
+This is an early release, tested by automated runs more than by people.
 
 - There is no jump animation (the jump uses a "brace" pose); you can't
   stand on or climb cars.
@@ -164,6 +196,18 @@ This is a first release, tested by automated runs more than by people.
   is meant to switch itself off as soon as you are in a network game.
 - The mod's traffic tuning files (installed in `mods\`) give traffic cars
   a slightly higher collision bottom in every mode, races included.
+- Route guidance: London's big junctions (up to 8 roads, some 30 m apart)
+  may make "Right" and "Sharp right" hard to tell apart; there is no lane
+  advice; on foot you get the same driving route (one-way streets
+  included).
+- Jobs: cargo has no time limit and nothing to see in the back; the taxi
+  fare is a real pedestrian, but a getaway's contact and a cargo pick-up
+  are just a spot at the kerb.
+- One saved career for everyone on the computer (not one per game
+  profile). Quitting with Alt-F4, or a crash, loses the walking distance
+  and cars stolen since the last save (never the cash: that is saved at
+  once).
+- The pay-off is the only thing to spend your cash on so far.
 
 ## Credits and licences
 

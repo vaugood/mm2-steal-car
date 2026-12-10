@@ -72,6 +72,7 @@ local roads = require("scripts/ModtownMadness/roads")
 local route = require("scripts/ModtownMadness/route")
 local kit = require("scripts/ModtownMadness/jobkit")
 local career = require("scripts/ModtownMadness/persist") -- cash kept between sessions (save-progress)
+local payoff = require("scripts/ModtownMadness/payoff")   -- one message with its offer at a refusing garage
 
 local cfg, log, H
 -- for the whole game session: the running total (main.lua serializes it
@@ -433,7 +434,8 @@ local function updateZone(dt, here, onFoot)
       session.refused = session.refused + 1
       S.stats.refused = S.stats.refused + 1
       log("car jobs: refused, wanted %d", H.wanted())
-      hud(cfg.carJobRefuseText or "Lose the cops first", 3.0)
+      -- (with the pay-off on offer here: "Lose the cops or B: pay off $500")
+      hud(payoff.refuseText() or cfg.carJobRefuseText or "Lose the cops first", 3.0)
     end
   else
     deliver()
@@ -632,6 +634,13 @@ function J.setGarage(pos, name, snap)
   return g
 end
 function J.garages() return garagesHere() end
+-- payoff.lua: are you in the ordered car at its garage `g` (which refuses
+-- it while you're wanted)?
+function J.orderCarAt(g)
+  local o = S and S.order
+  if not o or not g or o.garage.name ~= g.name or H.onFoot() then return false end
+  return string.lower(tostring(H.carModel())) == o.model
+end
 function J.modelsInTraffic() return modelsInTraffic() end
 J.taxi = taxi
 J.delivery = delivery
