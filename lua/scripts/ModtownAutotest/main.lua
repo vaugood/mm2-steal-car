@@ -2727,6 +2727,117 @@ scenarios.route_spawn_word = {
 }
 
 -------------------------------------------------------------------------------
+-- water_reset [to=bust] (play-test 2026-12-10, sf): driven off the
+-- waterfront into the bay at (-586, -825) with 3 stars, after a BUSTED
+-- respawn, the game's water reset put the car at the world origin
+-- (0, 0.11, 0.15), on top of a stack of 4 traffic cars standing there
+-- ("crash into traffic #0 ... damage +4363"); ~40 s later, as cop #2
+-- spotted the player again, the game crashed in aiVehicleSpline::
+-- CurrentRoadId (read from Lua; siren.lua's kerbOffset reads it for
+-- traffic near a chasing cop, pcall can't catch an access violation).
+-- Here: to=bust first takes the mod's busted respawn and gets back in;
+-- then the car is put above the bay (a HasWater room checked) and
+-- dropped in; where the game's reset puts it is measured (RESULT FAIL
+-- when within 5 m of the origin), ambient cars standing within 10 m of
+-- the origin are counted before and after; then 3 stars and 45 s parked
+-- there (a crash shows as CRASH in run-batch). Shots wr_water, wr_reset,
+-- wr_end.
+-------------------------------------------------------------------------------
+local WR
+local function wrNearOrigin()
+  local n, list = 0, {}
+  for i = 0, AIMAP.NumAmbientVehicles - 1 do
+    local amb = AIMAP:Vehicle(i)
+    if amb ~= nil and amb.Instance.Flags ~= 0 then
+      local p = amb:GetMatrix():GetRow(3)
+      if math.sqrt(p.x * p.x + p.z * p.z) < 10 then
+        n = n + 1
+        list[#list + 1] = string.format("#%d %s flags 0x%X at %s", i, amb.Instance:GetName(), amb.Instance.Flags, vecStr(p))
+      end
+    end
+  end
+  return n, table.concat(list, "; ")
+end
+scenarios.water_reset = {
+  { at = 30, run = function(T)
+      placeOnOpenRoad(T)
+      -- (the ambient cars aren't read this early: doing so at frame 30 froze the game once)
+      WR = { phase = (os.getenv("MODTOWN_TEST_TO") or ""):find("bust") and "bust" or "water", at = os.clock() + 3, last = nil }
+      T.log("water_reset (%s first)", WR.phase)
+    end },
+  { from = 40, to = 1e9, each = function(T, f)
+      if not WR then return end
+      local api = onfootApi()
+      local now = os.clock()
+      if now < WR.at then return end
+      if WR.phase == "bust" then
+        api.forceRespawn("busted")
+        WR.phase, WR.at = "bustwait", now
+      elseif WR.phase == "bustwait" and now - WR.at > 6 then
+        T.log("after the busted respawn: on foot %s at %s, car at %s", tostring(api.isOnFoot()), vecStr(api.getPosition()), vecStr(T.carPos()))
+        if api.isOnFoot() then T.log("KEYS tap E") end
+        WR.phase, WR.at = "getin", now
+      elseif WR.phase == "getin" and now - WR.at > 2.5 then
+        if api.isOnFoot() then api.enterCar() end
+        WR.phase, WR.at = "water", now
+      elseif WR.phase == "water" and now - WR.at > 1.0 then
+        if api.isOnFoot() then T.log("RESULT FAIL still on foot, can't drive into the water"); WR.phase = "end"; return end
+        local p = Vector3(-575, 1.0, -835)
+        local room = Level:FindRoomId(p, -1)
+        local info = room and room > 0 and Level:GetRoomInfo(room)
+        local wet = info and (info.Flags & 4) ~= 0
+        T.log("dropping the car into the bay at %s: room %s, HasWater %s, water level %s", vecStr(p), tostring(room), tostring(wet),
+              tostring(wet and Level:GetWaterLevel(room)))
+        local m = Matrix34(1, 0, 0, 0, 1, 0, 0, 0, 1, p.x, p.y, p.z)
+        Player.Car:GetICS():SetMatrix(m)
+        WR.phase, WR.at, WR.last = "sink", now, T.carPos()
+        local n0, l0 = wrNearOrigin()
+        WR.n0 = n0
+        T.log("ambient cars within 10 m of the origin before the drop: %d %s", n0, l0)
+      elseif WR.phase == "sink" then
+        local c = T.carPos()
+        if now - WR.at > 1.0 and not WR.shotWater then WR.shotWater = true; T.log("car in the water at %s", vecStr(c)); T.log("SHOT wr_water") end
+        if WR.last and c:Dist(WR.last) > 50 then
+          local n, l = wrNearOrigin()
+          local d0 = math.sqrt(c.x * c.x + c.z * c.z)
+          T.log("the game reset the car after %.1f s: from %s to %s (%.1f m from the origin)", now - WR.at, vecStr(WR.last), vecStr(c), d0)
+          T.log("ambient cars within 10 m of the origin: before the drop %d, now %d %s", WR.n0 or -1, n, l)
+          T.log("RESULT %s water reset puts the car at %s (%.1f m from the world origin)", d0 < 5 and "FAIL" or "ok", vecStr(c), d0)
+          WR.phase, WR.at = "reset", now
+          return
+        end
+        WR.last = c
+        if now - WR.at > 15 then T.log("RESULT FAIL no reset within 15 s (car at %s)", vecStr(c)); WR.phase, WR.at = "reset", now end
+      elseif WR.phase == "reset" and now - WR.at > 1.5 then
+        T.log("SHOT wr_reset")
+        api.raiseWanted("test"); api.raiseWanted("test"); api.raiseWanted("test")
+        T.log("3 stars; parked for 45 s")
+        WR.phase, WR.at, WR.beat = "parked", now, now
+      elseif WR.phase == "parked" then
+        if now - WR.beat > 5 then
+          WR.beat = now
+          local wi = api.wantedInfo()
+          local nc, chasing = 1e9, 0
+          for i = 0, AIMAP.NumPolice - 1 do
+            local cop = AIMAP:Police(i)
+            if cop and cop.Car and cop.InPursuit then chasing = chasing + 1; nc = math.min(nc, cop.Car.Instance:GetMatrix():GetRow(3):Dist(T.carPos())) end
+          end
+          T.log("parked %.0f s: wanted %d, %d chasing, nearest %.0f m, car %s, near origin %d", now - WR.at, api.getWanted(), chasing, nc, vecStr(T.carPos()), (wrNearOrigin()))
+        end
+        if now - WR.at > 45 then
+          T.log("SHOT wr_end")
+          T.log("RESULT ok still running 45 s after the reset with 3 stars")
+          WR.phase, WR.at = "end", now
+        end
+      elseif WR.phase == "end" and now - WR.at > 1.0 then
+        T.quit()
+        WR.phase = "done"
+      end
+    end },
+  { at = 60 * 150, done = true },
+}
+
+-------------------------------------------------------------------------------
 -- Repros from the 2026-12-05 play-test (docs/playtest-2026-12-05.md)
 -------------------------------------------------------------------------------
 
