@@ -2303,6 +2303,8 @@ scenarios.chaos = {
 --   tap <KEY> [seconds]        tap a key, then run (default 0.5 s)
 --   look                       state + screenshot, game stays paused
 --   api <exitCar|enterCar|raiseWanted>
+--   map <0|1|2>                the HUD map off / small / big (the map key)
+--   garage [name]              the car put on the approach to that car-order garage
 --   quit
 -- Keys are GameKeys.ps1 names (UP DOWN LEFT RIGHT SPACE LSHIFT LCTRL E C ...).
 -- Quits after 10 minutes without a command.
@@ -2375,6 +2377,45 @@ local function playState()
       wi.bustTime or -1, tostring(wi.ram), tostring(wi.hud))
   local car = Player.Car.Instance:GetMatrix()
   add("carUp %.2f carY %.1f", car:GetRow(1).y, car:GetRow(3).y)
+  -- play-test: job line, order, cash (what the HUD should be showing)
+  pcall(function()
+    local js = api.jobs and api.jobs.state()
+    local o = js and js.order
+    add("JOB line2 '%s' | order %s | cash %s (file %s)", tostring(js and js.line),
+        o and string.format("%s%s $%d to %s at %s", o.hot and "HOT " or "", tostring(o.label), o.pay or 0, tostring(o.garage and o.garage.name), o.garage and vecStr(o.garage.pos) or "?") or "none",
+        tostring(api.persist and api.persist.cash()), tostring(api.persist and api.persist.file()))
+    local g = api.jobs.garages()
+    local gl = {}
+    for _, gg in ipairs(g or {}) do gl[#gl + 1] = string.format("%s %.0f m", tostring(gg.name), gg.pos:Dist(here)) end
+    add("garages: %s", table.concat(gl, ", "))
+    -- the other jobs: phase, where the pick-up / drop-off is (straight line, from your heading)
+    local parts = {}
+    local function jobPart(name, st, j)
+      if not j then return end
+      local spot = j.spot and (j.spot.kerb or j.spot.pos)
+      local dest = j.dest and (j.dest.kerb or j.dest.pos)
+      parts[#parts + 1] = string.format("%s %s: pick-up %s, drop-off %s", name, tostring(j.phase),
+        spot and bearing(spot) or "-", dest and bearing(dest) or "-")
+    end
+    local ts = api.jobs.taxi.state(); if ts then jobPart("taxi", ts, ts.fare) end
+    local ds = api.jobs.delivery.state(); if ds then jobPart("cargo", ds, ds.job) end
+    local gs = api.jobs.getaway.state(); if gs then jobPart("getaway", gs, gs.job) end
+    if #parts > 0 then add("JOBS %s", table.concat(parts, " | ")) end
+    -- the shown route: the word, and where the map's pink turn icon is and points (from your heading)
+    local rs = api.jobs.route.state()
+    local g = rs and rs.shown
+    if g then
+      local turnDir = "-"
+      if g.turnOut then
+        local o = g.turnOut
+        local a = math.deg(math.atan(o.x * fwd.z - o.z * fwd.x, o.x * fwd.x + o.z * fwd.z))
+        turnDir = string.format("%s %.0f deg", a >= 0 and "left" or "right", math.abs(a))
+      end
+      add("ROUTE word %s in %.0f m, total %.0f, back %s, edge %s off %.1f m | turn at %s, pink points %s | %s",
+          tostring(g.word), g.turnDist or -1, g.total or -1, tostring(g.back), tostring(g.edge), g.off or -1,
+          g.turnAt and bearing(g.turnAt) or "-", turnDir, api.jobs.route.junctionText(g, 4))
+    end
+  end)
   log("PLAYINFO %s | %s", lines[#lines-1], lines[#lines])
   return lines
 end
@@ -2433,6 +2474,28 @@ local function playCommand(id, cmd)
     local ok, res = pcall(fn, words[3])
     log("api %s -> %s %s", words[2], tostring(ok), tostring(res))
     play.busy = { releaseAt = os.clock() + 0.3, endAt = os.clock() + 0.5 }
+  elseif verb == "garage" then
+    -- play-test shortcut: the car put on the approach to a car-order garage
+    -- (as the save_progress test does), to try the pay-off there
+    local CJ = require("scripts/ModtownAutotest/carjobs").h
+    local found
+    for _, g in ipairs(onfootApi().jobs.garages() or {}) do
+      if not found or (words[2] and tostring(g.name):lower() == words[2]:lower()) then found = g end
+    end
+    if found then
+      local lane, dir = CJ.approachLine(found)
+      pcall(CJ.placeCar, lane, dir)
+      log("play: car put at the '%s' garage", tostring(found.name))
+    end
+    ROOT.Paused = false
+    play.busy = { endAt = os.clock() + 0.5 }
+  elseif verb == "map" then
+    -- the HUD map as the player's map key shows it: 0 off, 1 small, 2 big
+    local mode = tonumber(words[2]) or 1
+    pcall(function() Player.HUD.Map:SetMapMode(mode) end)
+    -- (run a few frames: a paused game doesn't redraw, the shot would be stale)
+    ROOT.Paused = false
+    play.busy = { endAt = os.clock() + 0.3 }
   elseif verb == "quit" then
     play.pendingReply, play.replyAt = { "bye" }, os.clock()
     play.quitting = true
@@ -2493,12 +2556,174 @@ local function playTick(T)
 end
 T.playTick = playTick
 
+-- play to=<words>: "here" keeps the spawn spot; "save" uses the test save
+-- file (cfg.saveFileTest, modtown_save_test.txt in the test bed) so the
+-- career lasts across play sessions, as the real save does for a player
+local function playOpt(w) return ((os.getenv("MODTOWN_TEST_TO") or "") .. ","):find(w .. ",", 1, true) ~= nil end
 scenarios.play = {
   { at = 30, run = function(T)
-      if os.getenv("MODTOWN_TEST_TO") ~= "here" then placeOnOpenRoad(T) end
+      if not playOpt("here") then placeOnOpenRoad(T) end
     end },
   { from = 60, to = 1e9, each = function(T) playTick(T) end },
   { at = 1e9, done = true },
+}
+scenarios.play.gameBegins = function(T)
+  if playOpt("save") then
+    local p = onfootApi().persist
+    local d = p.useFile()
+    T.log("play: test save '%s' picked: %s, cash %s", tostring(p.file()), tostring(p.stats().lastLoad), tostring(d and d.cash))
+  end
+  return false
+end
+
+-------------------------------------------------------------------------------
+-- route_spawn_word (play-test 2026-12-10): sf's Cruise spawn (OPEN_ROAD) is
+-- in the junction of the TOWER boulevard, facing -Z. An order to the
+-- downtown garage (+Z, behind you) was announced "Left now" in the car,
+-- "Right now" after E out and E back in, and following either word gave
+-- "Turn round": the way starts behind you, and the side word flips with
+-- where in the junction you stand. Part 1 (Lua placement, no time
+-- passes between): the car put at 15 spots within 4 m of the spawn,
+-- facing -Z; each spot's guide (route.guideNow): the word and where the
+-- turn leads (turnOut) from the car's heading. RESULT FAIL when a side
+-- word (Left / Right / Sharp / Slight / Keep) is given for a turn that
+-- leads more than 135 degrees from your heading (the way is behind you),
+-- or when both "left" and "right" words come up. Part 2 (real keys): back
+-- at the spawn, the HUD line (rsw_car), E out (rsw_foot), E in
+-- (rsw_back), then the word followed (UP + that side for 1.6 s, rsw_followed);
+-- RESULT FAIL if the guidance then says "Turn round".
+-------------------------------------------------------------------------------
+local RSW
+local function rswGuide()
+  local api = onfootApi()
+  local g = api.jobs.route.guideNow(RSW.target)
+  local m = Player.Car.Instance:GetMatrix()
+  local f = m:GetRow(2) * -1.0
+  local a
+  if g and g.turnOut then
+    local o = g.turnOut
+    -- + right (as route.lua's turnAngle)
+    a = math.deg(math.atan(o.x * -f.z + o.z * f.x, f.x * o.x + f.z * o.z))
+  end
+  return g, a
+end
+local function rswPlace(x, z, headingDeg)
+  local down = PHYS:Collide(Vector3(x, 100, z), Vector3(x, -50, z))
+  local y = down and (down.Point.y + 0.6) or 20.5
+  local r = math.rad(headingDeg)
+  local c, s = math.cos(r), math.sin(r)
+  Player.Car:GetICS():SetMatrix(Matrix34(c, 0, -s,  0, 1, 0,  s, 0, c,  x, y, z))
+end
+scenarios.route_spawn_word = {
+  { at = 30, run = function(T)
+      placeOnOpenRoad(T)
+      local c = modCfg
+      c.carJobHot, c.taxiFares, c.deliveries, c.getaways = false, false, false, false
+      c.carJobFirstDelay = 999
+      local jobs = onfootApi().jobs
+      local g
+      for _, gg in ipairs(jobs.garages()) do if gg.name == "downtown" then g = gg end end
+      if not g then T.log("RESULT FAIL no downtown garage (city %s)", tostring(MMSTATE.CityName)); return end
+      g = jobs.setGarage(g.pos, g.name, false)
+      jobs.postOrder(nil, { hot = false })
+      RSW = { target = g.pos, samples = {}, phase = "samples", k = 0, spot = T.carPos() }
+      T.log("route_spawn_word: garage %s at %s, spawn %s", g.name, vecStr(g.pos), vecStr(RSW.spot))
+    end },
+  { from = 40, to = 1e9, each = function(T, f)
+      if not RSW then return end
+      local now = os.clock()
+      if RSW.phase == "samples" then
+        -- one placement every 4 frames: place, then read on the next tick
+        local spots = {}
+        for _, dx in ipairs({ -4, -2, 0, 2, 4 }) do
+          for _, dz in ipairs({ -3, 0, 3 }) do spots[#spots + 1] = { dx, dz } end
+        end
+        if RSW.pending then
+          RSW.wait = (RSW.wait or 0) + 1
+          if RSW.wait < 4 then return end
+          local g, a = rswGuide()
+          local sp = RSW.pending
+          local word = g and g.word or "none"
+          T.log("SAMPLE spawn%+d,%+d: word '%s' in %.0f m, turn leads %s, back %s, edge %s, total %.0f m, line '%s'",
+                sp[1], sp[2], word, g and g.turnDist or -1, a and string.format("%+.0f deg (+ right)", a) or "-",
+                tostring(g and g.back), tostring(g and g.edge), g and g.total or -1, tostring(onfootApi().jobs.state().line))
+          RSW.samples[#RSW.samples + 1] = { word = word, a = a }
+          RSW.pending, RSW.wait = nil, 0
+          return
+        end
+        RSW.k = RSW.k + 1
+        local sp = spots[RSW.k]
+        if not sp then
+          local behind, lefts, rights = 0, 0, 0
+          for _, s in ipairs(RSW.samples) do
+            local w = s.word:lower()
+            local side = w:find("left") and "left" or (w:find("right") and "right") or nil
+            if side == "left" then lefts = lefts + 1 elseif side == "right" then rights = rights + 1 end
+            if side and s.a and math.abs(s.a) > 135 then behind = behind + 1 end
+          end
+          T.log("RESULT %s side words for a way behind you: %d of %d spots (a turn leading over 135 deg from the heading)",
+                behind == 0 and "ok" or "FAIL", behind, #RSW.samples)
+          T.log("RESULT %s left and right at the same junction, same heading: %d left, %d right of %d spots",
+                (lefts == 0 or rights == 0) and "ok" or "FAIL", lefts, rights, #RSW.samples)
+          rswPlace(RSW.spot.x, RSW.spot.z, 0)
+          RSW.phase, RSW.at = "car", now
+          return
+        end
+        rswPlace(RSW.spot.x + sp[1], RSW.spot.z + sp[2], 0)
+        RSW.pending, RSW.wait = sp, 0
+      elseif RSW.phase == "car" and now - RSW.at > 2.0 then
+        local g = rswGuide()
+        RSW.wordCar = g and g.word
+        T.log("real keys: in the car at the spawn: line '%s'", tostring(onfootApi().jobs.state().line))
+        T.log("SHOT rsw_car")
+        RSW.phase, RSW.at = "out", now
+      elseif RSW.phase == "out" and now - RSW.at > 0.8 then
+        T.log("KEYS tap E")
+        RSW.phase, RSW.at = "foot", now
+      elseif RSW.phase == "foot" and now - RSW.at > 2.0 then
+        T.log("real keys: on foot: %s, line '%s'", tostring(onfootApi().isOnFoot()), tostring(onfootApi().jobs.state().line))
+        T.log("SHOT rsw_foot")
+        RSW.phase, RSW.at = "in", now
+      elseif RSW.phase == "in" and now - RSW.at > 0.8 then
+        T.log("KEYS tap E")
+        RSW.phase, RSW.at = "back", now
+      elseif RSW.phase == "back" and now - RSW.at > 2.5 then
+        local g = rswGuide()
+        RSW.wordBack = g and g.word
+        T.log("real keys: back in the car (%s): line '%s'", tostring(not onfootApi().isOnFoot()), tostring(onfootApi().jobs.state().line))
+        T.log("SHOT rsw_back")
+        local w = (RSW.wordBack or RSW.wordCar or ""):lower()
+        RSW.side = w:find("left") and "LEFT" or (w:find("right") and "RIGHT") or nil
+        if not RSW.side then
+          T.log("RESULT ok the guidance at the spawn gave no side turn ('%s')", tostring(RSW.wordBack))
+          RSW.phase, RSW.at = "end", now
+          return
+        end
+        T.log("following '%s': UP + %s", tostring(RSW.wordBack), RSW.side)
+        T.log("KEYS down UP"); T.log("KEYS down %s", RSW.side)
+        RSW.phase, RSW.at = "follow", now
+      elseif RSW.phase == "follow" and now - RSW.at > 1.6 then
+        T.log("KEYS release")
+        RSW.phase, RSW.at = "brake", now
+        T.log("KEYS down DOWN")
+      elseif RSW.phase == "brake" and now - RSW.at > 0.8 then
+        T.log("KEYS release")
+        RSW.phase, RSW.at = "read", now
+      elseif RSW.phase == "read" and now - RSW.at > 1.0 then
+        local g = rswGuide()
+        T.log("after following: car at %s heading (%.2f, %.2f), word '%s', back %s, line '%s'", vecStr(T.carPos()),
+              -Player.Car.Instance:GetMatrix():GetRow(2).x, -Player.Car.Instance:GetMatrix():GetRow(2).z,
+              tostring(g and g.word), tostring(g and g.back), tostring(onfootApi().jobs.state().line))
+        T.log("SHOT rsw_followed")
+        T.log("RESULT %s followed '%s now' from the spawn: the guidance then says '%s'", (g and g.back) and "FAIL" or "ok",
+              tostring(RSW.wordBack), tostring(g and g.word))
+        RSW.phase, RSW.at = "end", now
+      elseif RSW.phase == "end" and now - RSW.at > 1.0 then
+        T.quit()
+        RSW.phase = "done"
+      end
+    end },
+  { at = 60 * 120, done = true },
 }
 
 -------------------------------------------------------------------------------
