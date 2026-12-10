@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Run several autotest scenarios one after another and print a one-line
   result for each.
@@ -7,9 +7,11 @@
   powershell -ExecutionPolicy Bypass -File tools\run-batch.ps1 -Runs 'swap_same', 'swap_same city=london', 'swap_other -noaudio'
 
   Each run is "<scenario> [city=<name>] [car=<name>] [to=<mode>]
-  [cfg=<key>:<value>[,...]] [game options...]". cfg= overrides the mod's
-  config.lua for that run (true/false/numbers/strings), e.g.
-  'onfoot cfg=ownGroundSnap:true'.
+  [mode=<game mode>] [race=<n>] [cfg=<key>:<value>[,...]] [game options...]".
+  cfg= overrides the mod's config.lua for that run (true/false/numbers/
+  strings), e.g. 'onfoot cfg=ownGroundSnap:true'. mode= starts another game
+  mode instead of Cruise (blitz, checkpoint, circuit, crashcourse) and
+  race= picks the race in it (default 0), e.g. 'race_mode mode=blitz race=2'.
 #>
 param(
   [Parameter(Mandatory = $true)][string[]]$Runs,
@@ -22,10 +24,13 @@ foreach ($run in $Runs) {
   $parts = @($run -split '\s+' | Where-Object { $_ })
   $scenario = $parts[0]
   $city = 'sf'; $car = 'vpbullet'; $gameArgs = @()
-  Remove-Item Env:MODTOWN_TEST_TO, Env:MODTOWN_TEST_CFG -ErrorAction SilentlyContinue
+  Remove-Item Env:MODTOWN_TEST_TO, Env:MODTOWN_TEST_CFG, Env:MODTOWN_TEST_MODE, Env:MODTOWN_TEST_RACE, Env:MODTOWN_TEST_MODES -ErrorAction SilentlyContinue
   $cfgOverrides = @()
   foreach ($p in $parts | Select-Object -Skip 1) {
     if ($p -like 'city=*') { $city = $p.Substring(5) }
+    elseif ($p -like 'mode=*') { $env:MODTOWN_TEST_MODE = $p.Substring(5) }  # game mode (default cruise)
+    elseif ($p -like 'race=*') { $env:MODTOWN_TEST_RACE = $p.Substring(5) }  # race number in that mode
+    elseif ($p -like 'modes=*') { $env:MODTOWN_TEST_MODES = $p.Substring(6) }  # mod's modesEnabled: <mode>:<bool>,... (fakemp:true)
     elseif ($p -like 'car=*') { $car = $p.Substring(4) }
     elseif ($p -like 'to=*') { $env:MODTOWN_TEST_TO = $p.Substring(3) }  # scenario-specific target car
     elseif ($p -like 'cfg=*') { $cfgOverrides += $p.Substring(4) }  # mod config: cfg=<key>:<value>[,...]
@@ -80,5 +85,6 @@ foreach ($run in $Runs) {
   $results += [pscustomobject]@{ Run = $run; Level = $level; Result = $outcome; Folder = $dir.Name; Detail = $detail }
   Write-Host "    $outcome  (level $level)  $detail"
 }
+Remove-Item Env:MODTOWN_TEST_TO, Env:MODTOWN_TEST_CFG, Env:MODTOWN_TEST_MODE, Env:MODTOWN_TEST_RACE, Env:MODTOWN_TEST_MODES -ErrorAction SilentlyContinue
 Write-Host ''
 $results | Format-Table -AutoSize -Wrap

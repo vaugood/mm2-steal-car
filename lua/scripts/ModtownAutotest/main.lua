@@ -10,18 +10,33 @@
 -- Optional environment variables:
 --   MODTOWN_TEST_CITY  city basename (default "sf")
 --   MODTOWN_TEST_CAR   player car basename (default "vpbullet")
+--   MODTOWN_TEST_MODE  game mode: cruise (default), blitz, checkpoint,
+--                      circuit, crashcourse (run-batch mode=...)
+--   MODTOWN_TEST_RACE  race number within that mode (default 0; race=...)
 
 local M = {}
 
+-- The autotest runs in every single-player mode (race scenarios: see
+-- "game modes" below); the mod decides for itself where it runs.
 M.info = {
   name = "Modtown Madness 2 : autotest",
   author = "Modtown Madness 2",
-  context = {"menu", "cruise"},
+  context = {"menu", "cruise", "blitz", "checkpoint", "circuit", "crashcourse"},
 }
 
 local scenarioName = os.getenv("MODTOWN_TEST")
 local CITY = os.getenv("MODTOWN_TEST_CITY") or "sf"
 local CAR = os.getenv("MODTOWN_TEST_CAR") or "vpbullet"
+-- the game mode to start (one table: this file is near Lua's 200-local limit)
+local GM = {
+  mode = string.lower(os.getenv("MODTOWN_TEST_MODE") or "cruise"),
+  race = tonumber(os.getenv("MODTOWN_TEST_RACE") or "0") or 0,
+  ids = { cruise = GAMEMODE_CRUISE, blitz = GAMEMODE_BLITZ, checkpoint = GAMEMODE_CHECKPOINT,
+          circuit = GAMEMODE_CIRCUIT, crashcourse = GAMEMODE_CRASHCOURSE },
+  FLAG = "modtown_race_flag.txt", -- race_mode: the game began (see onModLoaded)
+  blitzTime = 180,                -- s; blitz time limit when the menu is skipped
+  circuitLaps = 2,                -- a circuit's laps when the menu is skipped
+}
 -- parked_menu: "quit when the menu comes back" (the hook reloads Lua on the
 -- way to the menu, so this survives in a file)
 local MENU_FLAG = "modtown_menu_flag.txt"
@@ -4931,7 +4946,7 @@ local function cjLightScenario(kind)
           modCfg.crimes.carjack = { heat = 0, witness = "cop", label = "Carjacking!" }
           require("scripts/ModtownAutotest/carjackflee").reset()
           -- each jack is watched 30 s (to=..short: 12 s, the old length)
-          cj.watchEnd = to:find("short") and 12 or 30
+          cj.watchEnd = to:find("short") and 12 or (to:find("long") and 75 or 30)
           T.log("carjack_flee: %d jacks, kerb flee %s, startle %s, driver stays %s, startled peds run %s, watched %d s",
                 cj.reps, tostring(modCfg.carjackFleeKerb), tostring(modCfg.carjackStartle), tostring(modCfg.carjackDriverStay),
                 tostring(modCfg.pedStartleRun), cj.watchEnd)
@@ -5106,7 +5121,7 @@ local function cjLightScenario(kind)
                   cj.doorSide.keeps > 0 and "right" or (cj.doorSide.keeps < 0 and "left" or "?"))
             local ds = api.peddodge.stats()
             cj.startle0 = { startled = ds.startled or 0, dives = ds.startleDives or 0, braces = ds.startleBraces or 0,
-                            runs = ds.startleRuns or 0 }
+                            runs = ds.startleRuns or 0, turns = ds.startleTurns or 0 }
           end
           T.log("tap E at '%s' (#%d, %.2f m/s, %s), ped %.2f m from its body", cj.want, t.i, speed,
                 t.held and "held by the test" or "stopped by its AI", d)
@@ -5190,6 +5205,42 @@ local function cjLightScenario(kind)
             end
             local alive = false
             if d then for _, x in ipairs(api.carjack.drivers()) do if x == d then alive = true end end end
+            -- (handed to the city's ped AI: followed by carjack.lua until the game recycles that ped)
+            if d and not alive and d.ambient and not d.ambient.gone and api.carjack.handed then
+              for _, x in ipairs(api.carjack.handed()) do if x == d then alive = true end end
+            end
+            -- the hand-off: a shot just before it (held back 0.5 s by the gate) and 0.6 s after, close up
+            if api.carjack.handoffGate == nil or cj.hoGateFor ~= cj.rep then
+              cj.hoGateFor = cj.rep
+              api.carjack.handoffGate = function(dd)
+                if dd ~= cj.driver then return true end
+                if not cj.hoGateAt then
+                  cj.hoGateAt = os.clock()
+                  cj.hoCam = true
+                  return false
+                end
+                if not cj.hoBefore then
+                  if os.clock() - cj.hoGateAt > 0.25 then cj.hoBefore = true; shot("cjf_ho_before") end
+                  return false
+                end
+                return os.clock() - cj.hoGateAt > 0.6
+              end
+            end
+            if d and d.ambient and not cj.hoAt then
+              cj.hoAt = now
+              local a = d.ambient
+              T.log("HANDOFF %d at %.1f s: city ped #%d (%s, was %.0f m from you), %.2f m from the driver, heading . its way %.2f",
+                    cj.rep, since, a.i, a.free and "free" or "off another path", a.fromYou or -1, a.err, a.dot or 0)
+            end
+            if cj.hoAt and not cj.hoAfter and now - cj.hoAt > 0.6 then cj.hoAfter = true; shot("cjf_ho_after") end
+            if cj.hoAt and cj.hoAfter and now - cj.hoAt > 1.2 then cj.hoCam = false end
+            if d and d.ambient and alive then
+              local ped = AIMAP:Pedestrian(d.ambient.i)
+              if ped then
+                fl.subs = fl.subs or {}
+                fl.subs[ped.SubState] = (fl.subs[ped.SubState] or 0) + 1
+              end
+            end
             -- the peds near the car, for 8 s; the driver, at 5, 10, .. 30 s
             if since <= 8.5 then PL.trackPeds(fl.peds, since, cj.carAtTap) end
             for _, mark in ipairs({ 5, 10, 15, 20, 25, 30 }) do
@@ -5198,6 +5249,9 @@ local function cjLightScenario(kind)
                 if L.present then
                   L.dist, L.door, L.phase = cjFlat(d.pos, cj.carAtTap), cjFlat(d.pos, cj.door), tostring(d.phase)
                   L.road = R.roadInfo(d.pos).onRoad
+                  L.ambient = d.phase == "ambient"
+                  if L.ambient then L.phase = string.format("ambient (city ped #%d, walk state %d)", d.ambient.i,
+                                                            AIMAP:Pedestrian(d.ambient.i).SubState) end
                 end
                 fl.late[mark] = L
                 T.log("LATER %d t=%d: driver %s", cj.rep, mark, L.present and string.format("there, %s, phase %s, %.1f m from the car (%.1f from the door), %s",
@@ -5208,7 +5262,8 @@ local function cjLightScenario(kind)
             end
             local step = since - fl.lastT
             fl.lastT = since
-            if d and alive and since >= modCfg.carjackDriverShock and since <= 12 then
+            -- (until the hand-off: from then on the game walks it, crossings included)
+            if d and alive and since >= modCfg.carjackDriverShock and since <= 12 and d.phase ~= "ambient" then
               local info = R.roadInfo(d.pos)
               fl.watched = fl.watched + step
               if info.onRoad then
@@ -5264,6 +5319,18 @@ local function cjLightScenario(kind)
                 aimFreecam(d.pos - Vector3(back.x / bl * 9, -13, back.z / bl * 9), d.pos)
               else
                 aimFreecam(c + Vector3(4, 25, 4), c)
+              end
+            end
+            if cj.hoCam and d and not api.isOnFoot() then
+              -- close up on the driver for the hand-off shots: behind and above it, looking along its way
+              local w = (d.line and d.idx and d.line.pts[d.idx] or d.pos) - d.pos
+              local wl = math.sqrt(w.x * w.x + w.z * w.z)
+              if wl < 0.1 then w, wl = Vector3(0, 0, 1), 1 end
+              cj.hoDir = cj.hoDir or Vector3(w.x / wl, 0, w.z / wl)
+              aimFreecam(d.pos - cj.hoDir * 6 + Vector3(0, 4, 0) + Vector3(-cj.hoDir.z, 0, cj.hoDir.x) * 2, d.pos + Vector3(0, 0.9, 0))
+              if not cj.hoCamLogged then
+                cj.hoCamLogged = true
+                T.log("hand-off camera on the driver at %s (phase %s)", T.vecStr(d.pos), tostring(d.phase))
               end
             end
             -- to=..dodge: at 15 s get out (E) and sprint (UP + SPACE) at the
@@ -5331,10 +5398,11 @@ local function cjLightScenario(kind)
                     d.firstRoute.cross and " across" or "") or "straight", d and d.crossWait or 0, d and d.crossWaits or 0,
                     d and d.hops or 0, fl.goneAt and string.format("put away at %.1f s (%s)", fl.goneAt, tostring(d and d.hiddenWhy or "far"))
                     or ("still there, phase " .. tostring(d and d.phase)), fl.minCar, fl.minCarAt or "-", res.ok and "ok: pavement by 5 s, under 3.5 s on the road" or "NOT ok (want: pavement by 5 s, under 3.5 s on the road, off it at the end)")
-              T.log("RESULT startle %d: %d peds within %.0f m, %d reacted (%d dive, %d brace only, %d ran off)", cj.rep, fl.near,
+              T.log("RESULT startle %d: %d peds within %.0f m, %d reacted (%d dive, %d brace only, %d ran off, %d of them turned round first)", cj.rep, fl.near,
                     modCfg.carjackStartleRadius, res.startled, res.dives, res.braces,
-                    (ds.startleRuns or 0) - (s0.runs or 0))
+                    (ds.startleRuns or 0) - (s0.runs or 0), (ds.startleTurns or 0) - (s0.turns or 0))
               res.runs = (ds.startleRuns or 0) - (s0.runs or 0)
+              res.turns = (ds.startleTurns or 0) - (s0.turns or 0)
             end
             if cj.judged and since > cj.watchEnd and not cj.lateDone then
               cj.lateDone = true
@@ -5354,6 +5422,15 @@ local function cjLightScenario(kind)
                     tostring(d and d.hiddenWhy)) or string.format("still there at %d s (phase %s, dodges %d)", cj.watchEnd,
                     tostring(d and d.phase), d and d.dodges or 0), table.concat(parts, ", "))
               res.late, res.goneAt = fl.late, fl.goneAt
+              local subs = {}
+              for k, n in pairs(fl.subs or {}) do subs[#subs + 1] = string.format("%d: %d", k, n) end
+              table.sort(subs)
+              res.ho = d and d.ambient and { at = d.ambient.at, err = d.ambient.err, free = d.ambient.free, gone = d.ambient.gone,
+                                             crossed = fl.subs and ((fl.subs[1] or 0) + (fl.subs[2] or 0) + (fl.subs[3] or 0)) or 0 }
+              T.log("RESULT handoff %d: %s", cj.rep, res.ho and string.format("city ped #%d from %.1f s (%s), %.2f m from the driver; walk states seen (frames) %s%s",
+                    d.ambient.i, d.ambient.at, d.ambient.free and "free" or "off another path", d.ambient.err, table.concat(subs, ", "),
+                    d.ambient.gone and string.format("; recycled by the game at %.1f s", d.ambient.gone) or "")
+                    or string.format("none (%s; tries %d)", tostring(d and d.handoffWhy or "-"), d and d.hoTries or 0))
               if cj.rep < cj.reps then
                 cj = { kind = cj.kind, to = cj.to, reps = cj.reps, rep = cj.rep + 1, results = cj.results, bad = cj.bad,
                        stopped = {}, tries = 0, taps = 0, phase = "exit", t = now, nextTap = f + 60, watchEnd = cj.watchEnd }
@@ -5398,6 +5475,14 @@ local function cjLightScenario(kind)
                 end
                 T.log("RESULT later summary: drivers still about %s; dodges %d, dead-end turn-backs %d, put away far off %d, recycled in sight %d",
                       table.concat(lp, ", "), cs.dodges or 0, cs.turnBacks or 0, cs.farHidden or 0, cs.recycledSeen or 0)
+                local hn, hat, herr, hcross, tturn = 0, 0, 0, 0, 0
+                for _, r in ipairs(cj.results) do
+                  if r.ho then hn, hat, herr, hcross = hn + 1, hat + r.ho.at, herr + r.ho.err, hcross + ((r.ho.crossed or 0) > 0 and 1 or 0) end
+                  tturn = tturn + (r.turns or 0)
+                end
+                T.log("RESULT handoff summary: %d of %d drivers handed to city peds (at %.1f s after the jack on average, %.2f m from the driver on average, %.2f max), %d of them seen at a crossing; donors free %d, off another path %d (in sight but far %d); tries with no ped to be had %d, refused %d; recycled by the game later %d; startled peds turned round %d",
+                      hn, n, hn > 0 and hat / hn or -1, hn > 0 and herr / hn or -1, cs.handoffMaxErr or -1, hcross, cs.handoffFree or 0, cs.handoffFar or 0, cs.handoffFarSeen or 0,
+                      cs.handoffNoDonor or 0, cs.handoffRefused or 0, cs.handoffGone or 0, tturn)
                 local pn, pr, pd, pb, pa, m0, m6, mc = 0, 0, 0, 0, 0, 0, 0, 0
                 for _, r in ipairs(cj.results) do
                   local ps = r.peds
@@ -5578,6 +5663,241 @@ scenarios.fix_other       = swapScenario({ to = OTHER_CAR, fix = true })
 scenarios.fix_manual      = swapScenario({ to = OTHER_CAR, at = 3600, ped = true, hide = true, fix = true })
 
 -------------------------------------------------------------------------------
+-- game modes: race_mode (run-batch mode=blitz|checkpoint|circuit|crashcourse
+-- [race=<n>]; mode=cruise is the control). Real keys: wait out the start,
+-- drive 3 s (UP), brake to a stop (DOWN), E, G, drive again 1.5 s. Then the
+-- race's checkpoints: the first is driven through (the car put 15 m short
+-- of it, UP held), the rest by putting the car on each in turn until the
+-- race stops counting them (finished). Verdicts: the mod must be loaded
+-- only where config.lua modesEnabled has it on (only Cruise); E must get
+-- you out in Cruise and leave you in a drivable car elsewhere; in a race
+-- at least one checkpoint must count and the race timer must run. Shots
+-- race_<mode>_start / _driving / _after_e / _after_g / _end / _late.
+-- (State lives in GM: this file is near Lua's 200-local limit.)
+-------------------------------------------------------------------------------
+-- The mod's table (main.lua is required even where its context keeps it
+-- unloaded) and what came of loading it.
+function GM.modState()
+  local m
+  for k, v in pairs(package.loaded) do
+    if type(k) == "string" and string.lower(k):find("modtownmadness[\\/]main$") and type(v) == "table" then m = v end
+  end
+  if not m then return { required = false, loaded = false, checked = 0 } end
+  local info = (type(m.api) == "table" and m.api.modeInfo) and m.api.modeInfo() or {}
+  return { required = true, loaded = m._modInternalName ~= nil and m.onUpdate ~= nil,
+           context = table.concat(m.info and m.info.context or {}, ","), on = info.on, why = info.why,
+           checked = info.checked or 0, api = m.api }
+end
+
+function GM.timers()
+  local t, c = -1, -1
+  pcall(function() t = Player.HUD.Timer.Time end)
+  pcall(function() c = Player.HUD.CountdownTimer.Time end)
+  return t, c
+end
+
+function GM.wps()
+  local ok, w = pcall(function() return Game.Waypoints end)
+  if ok and w ~= nil then return w end
+end
+
+function GM.wpStr()
+  local w = GM.wps()
+  if not w then return "no waypoints object" end
+  local ok, s = pcall(function()
+    return string.format("waypoints %d, cleared %d, goal %d, lap %d/%d, distance %.1f",
+      w.NumWaypoints, w.NumCleared, w.CurrentGoal, w.CurrentLap, w.NumLaps, w:GetCurrentDistance())
+  end)
+  return ok and s or ("waypoints unreadable: " .. tostring(s))
+end
+
+-- The car `back` m short of `wp` on the line from where it is, facing it.
+function GM.placeBefore(T, wp, back)
+  local here = T.carPos()
+  local dx, dz = wp.x - here.x, wp.z - here.z
+  local len = math.sqrt(dx * dx + dz * dz)
+  if len < 1 then dx, dz, len = 0, -1, 1 end
+  dx, dz = dx / len, dz / len
+  local x, z = wp.x - dx * back, wp.z - dz * back
+  local down = PHYS:Collide(Vector3(x, wp.y + 6, z), Vector3(x, wp.y - 30, z))
+  local y = down and (down.Point.y + 0.6) or (wp.y + 0.6)
+  local a = math.atan(-dx, -dz)
+  local c, s = math.cos(a), math.sin(a)
+  Player.Car:GetICS():SetMatrix(Matrix34(c, 0, -s, 0, 1, 0, s, 0, c, x, y, z))
+  pcall(function() Player.Car:GetICS().Velocity = Vector3(dx * 5, 0, dz * 5) end)
+end
+
+function GM.verdict(T, ok, fmt, ...)
+  T.log("RESULT %s " .. fmt, ok and "ok" or "FAIL", ...)
+end
+
+function GM.tick(T, frame)
+  local r = GM.r
+  local m = GM.mode
+  if r == nil then
+    -- expected: on only in Cruise, unless run-batch modes=... says otherwise
+    -- (fakemp:true: counts as multiplayer, off unless multiplayer:true)
+    local want = { cruise = true }
+    for k, val in string.gmatch(os.getenv("MODTOWN_TEST_MODES") or "", "([%w_]+):(%a+)") do want[k] = (val == "true") end
+    r = { phase = "start", at = frame, fails = 0, steps = 0,
+          expectOn = (want[m] == true) and not (want.fakemp and not want.multiplayer) }
+    GM.r = r
+    local s = GM.modState()
+    local mp, single, state = "?", "?", "?"
+    pcall(function() mp = tostring(NETMGR.InSession) end)
+    pcall(function() single = tostring(type(Game.GetOpponentFinishPosition) == "function") end)
+    pcall(function() state = tostring(Game.State) end)
+    T.log("MODE GameMode %s, RaceId %s, InCrashCourse %s, TimeLimit %s | NETMGR.InSession %s, single-player game object %s, Game.State %s",
+      tostring(MMSTATE.GameMode), tostring(MMSTATE.RaceId), tostring(MMSTATE.InCrashCourse), tostring(MMSTATE.TimeLimit),
+      mp, single, state)
+    T.log("MODE mod: required %s, loaded %s, context {%s}, its mode check: on %s (%s), %d check(s)",
+      tostring(s.required), tostring(s.loaded), tostring(s.context), tostring(s.on), tostring(s.why), s.checked)
+    T.log("MODE %s; timer %.2f, countdown %.2f", GM.wpStr(), GM.timers())
+    T.log("SHOT race_%s_start", m)
+    -- Cruise spawns vary (sometimes against a wall): start on the open road
+    if m == "cruise" then placeOnOpenRoad(T) end
+    GM.verdict(T, s.loaded == r.expectOn, "mod loaded: %s in %s (expected %s)", tostring(s.loaded), m, tostring(r.expectOn))
+    return
+  end
+  local dt = frame - r.at
+  local function go(phase) r.phase, r.at = phase, frame end
+  if r.phase == "start" then
+    -- the race's start countdown (the car is held until it ends)
+    if dt < 270 then return end
+    T.carState("before driving")
+    r.p0, r.t0, r.c0 = T.carPos(), GM.timers()
+    T.log("KEYS down UP")
+    go("drive")
+  elseif r.phase == "drive" then
+    if dt < 180 then return end
+    T.log("drove %.1f m in 3 s, speed %.1f m/s; timer %.2f, countdown %.2f", T.carPos():Dist(r.p0), T.carSpeed(), GM.timers())
+    T.log("SHOT race_%s_driving", m)
+    T.log("KEYS up UP"); T.log("KEYS down DOWN")
+    go("brake")
+  elseif r.phase == "brake" then
+    if T.carSpeed() > 0.7 and dt < 300 then return end
+    T.log("KEYS release")
+    T.carState("stopped")
+    T.log("KEYS tap E")
+    go("afterE")
+  elseif r.phase == "afterE" then
+    if dt < 60 then return end
+    local s = GM.modState()
+    local onFoot = s.loaded and s.api.isOnFoot() or false
+    T.log("after E: on foot %s, car speed %.2f", tostring(onFoot), T.carSpeed())
+    T.log("SHOT race_%s_after_e", m)
+    GM.verdict(T, onFoot == r.expectOn, "E in %s: on foot %s (expected %s)", m, tostring(onFoot), tostring(r.expectOn))
+    r.onFoot = onFoot
+    T.log("KEYS tap G")
+    go("afterG")
+  elseif r.phase == "afterG" then
+    if dt < 60 then return end
+    local s = GM.modState()
+    local siren = "mod not loaded"
+    if s.loaded then
+      pcall(function()
+        local st = s.api.siren.state()
+        siren = string.format("lights %s, active %s, toggles %s, refused %s",
+          tostring(st.hasLights), tostring(st.active), tostring(st.toggles), tostring(st.refused))
+      end)
+    end
+    T.log("after G: siren %s", siren)
+    T.log("SHOT race_%s_after_g", m)
+    if r.onFoot then
+      T.log("KEYS tap E")  -- back in (Cruise)
+      go("backIn")
+    else
+      r.p1 = T.carPos()
+      T.log("KEYS down UP")
+      go("drive2")
+    end
+  elseif r.phase == "backIn" then
+    if dt < 60 then return end
+    local s = GM.modState()
+    T.log("back in: on foot %s", tostring(s.loaded and s.api.isOnFoot()))
+    r.p1 = T.carPos()
+    T.log("KEYS down UP")
+    go("drive2")
+  elseif r.phase == "drive2" then
+    if dt < 90 then return end
+    T.log("KEYS release")
+    local moved = T.carPos():Dist(r.p1)
+    GM.verdict(T, moved > 2.0, "car drivable after E and G: moved %.1f m in 1.5 s", moved)
+    local w = GM.wps()
+    local n = 0
+    pcall(function() n = w.NumWaypoints end)
+    T.log("MODE %s; timer %.2f, countdown %.2f", GM.wpStr(), GM.timers())
+    if n > 0 then go("cp") else go("end") end
+  elseif r.phase == "cp" then
+    local w = GM.wps()
+    r.cleared0 = w.NumCleared
+    local goal = w.CurrentGoal
+    local wp = w:GetWaypoint(goal)
+    T.log("checkpoint %d at %s: placed 15 m short, driving through", goal, T.vecStr(wp))
+    GM.placeBefore(T, wp, 15)
+    T.log("KEYS down UP")
+    go("cpDrive")
+  elseif r.phase == "cpDrive" then
+    local w = GM.wps()
+    if w.NumCleared > r.cleared0 then
+      T.log("KEYS release")
+      GM.verdict(T, true, "checkpoint driven through: %s; timer %.2f, countdown %.2f", GM.wpStr(), GM.timers())
+      r.drove = true
+      go("next")
+    elseif dt >= 300 then
+      T.log("KEYS release")
+      T.log("RESULT driving didn't clear the checkpoint in 5 s (%s); placing the car on it instead", GM.wpStr())
+      go("next")
+    end
+  elseif r.phase == "next" then
+    if dt < 10 then return end
+    local w = GM.wps()
+    r.cleared0, r.goal0 = w.NumCleared, w.CurrentGoal
+    r.steps = r.steps + 1
+    GM.placeBefore(T, w:GetWaypoint(w.CurrentGoal), 1)
+    go("nextWait")
+  elseif r.phase == "nextWait" then
+    local w = GM.wps()
+    if w.NumCleared ~= r.cleared0 or w.CurrentGoal ~= r.goal0 then
+      T.log("progress: %s; timer %.2f, countdown %.2f", GM.wpStr(), GM.timers())
+      r.fails = 0
+      if r.steps >= 120 then go("end") else go("next") end
+    elseif dt >= 120 then
+      r.fails = r.fails + 1
+      T.log("no progress in 2 s on goal %d (%s)", r.goal0, GM.wpStr())
+      if r.fails >= 2 then go("end") else go("next") end
+    end
+  elseif r.phase == "end" then
+    local state = "?"
+    pcall(function() state = tostring(Game.State) end)
+    local t, c = GM.timers()
+    T.log("MODE end: %s; Game.State %s; timer %.2f, countdown %.2f", GM.wpStr(), state, t, c)
+    T.log("SHOT race_%s_end", m)
+    if m ~= "cruise" then
+      local cleared = 0
+      pcall(function() cleared = GM.wps().NumCleared end)
+      GM.verdict(T, cleared >= 1, "race counted %d checkpoint(s)", cleared)
+      GM.verdict(T, t ~= (r.t0 or -1) or c ~= (r.c0 or -1),
+        "race timer ran: timer %.2f -> %.2f s, countdown %.2f -> %.2f s since the first drive", r.t0 or -1, t, r.c0 or -1, c)
+    end
+    go("late")
+  elseif r.phase == "late" then
+    if dt < 240 then return end
+    T.log("MODE late: %s; timer %.2f, countdown %.2f", GM.wpStr(), GM.timers())
+    T.log("SHOT race_%s_late", m)
+    go("quit")
+  elseif r.phase == "quit" then
+    if dt >= 30 then T.quit() end
+  end
+end
+
+-- (runs while the game is paused too: the end of a race may pause it)
+scenarios.race_mode = {
+  paused = true,
+  { from = 1, to = 1000000, each = function(T, frame) if frame >= 30 then GM.tick(T, frame) end end },
+}
+
+-------------------------------------------------------------------------------
 -- runner
 -------------------------------------------------------------------------------
 local frame = 0
@@ -5585,6 +5905,7 @@ local nextStep = 1
 local started = false
 
 local function quitGame()
+  os.remove(GM.FLAG)
   log("scenario '%s' finished; quitting", tostring(scenarioName))
   if logFile then logFile:close(); logFile = nil end
   os.exit(0)
@@ -5614,7 +5935,12 @@ local function cityDiag(phase)
 end
 
 local function applyGameSettings()
-  MMSTATE.GameMode = GAMEMODE_CRUISE
+  MMSTATE.GameMode = GM.ids[GM.mode] or GAMEMODE_CRUISE
+  if GM.mode ~= "cruise" then MMSTATE.RaceId = GM.race end
+  -- (the menu sets a blitz's time limit; skipping it left 0: "Time's up!" at the finish)
+  if GM.mode == "blitz" and (MMSTATE.TimeLimit or 0) <= 0 then MMSTATE.TimeLimit = GM.blitzTime end
+  -- (and a circuit's laps: 0 never ended, "Lap 1/0")
+  if GM.mode == "circuit" and (MMSTATE.NumLaps or 0) <= 0 then MMSTATE.NumLaps = GM.circuitLaps end
   MMSTATE.CityName = CITY
   -- The level to load comes from the city list's current city, not CityName.
   -- The list doesn't exist yet while we skip the menu (CityList is nil until
@@ -5638,7 +5964,7 @@ local function onUpdateMenu()
   frame = frame + 1
   if frame < 30 or Interface == nil then return end
   started = true
-  log("menu: starting Cruise (city %s, car %s) for scenario '%s'", CITY, CAR, scenarioName)
+  log("menu: starting %s (race %d; city %s, car %s) for scenario '%s'", GM.mode, GM.race, CITY, CAR, scenarioName)
   applyGameSettings()
   Interface:BeDone()
 end
@@ -5698,6 +6024,17 @@ local function onModLoaded()
       quitGame()
     end
   end
+  -- race_mode: a race that ends goes back to the menu, which would start it
+  -- again; the flag (written when the game began, < 10 min old) says we've been
+  if Game == nil and scenarios[scenarioName] and scenarios[scenarioName].paused then
+    local f = io.open(GM.FLAG, "r")
+    local t = f and tonumber(f:read("*l") or "")
+    if f then f:close(); os.remove(GM.FLAG) end
+    if t and os.time() - t < 600 then
+      log("back in the menu after the race ended")
+      quitGame()
+    end
+  end
   if Game == nil then
     applyGameSettings()
     log("mod loaded in menu: set city %s, car %s early", CITY, CAR)
@@ -5723,7 +6060,10 @@ end
 -- While the game is paused only onUpdatePaused runs; the play scenario
 -- keeps reading commands then.
 local function onUpdatePaused()
-  if not active() or Game == nil or scenarioName ~= "play" then return end
+  if not active() or Game == nil then return end
+  -- scenarios marked `paused` (race_mode: a race's end can pause the game) go on
+  if scenarios[scenarioName] and scenarios[scenarioName].paused then onUpdateGame(); return end
+  if scenarioName ~= "play" then return end
   local ok, err = pcall(T.playTick, T)
   if not ok then log("play (paused) error: %s", tostring(err)) end
 end
@@ -5761,9 +6101,16 @@ local function onStateBegin()
   if Game ~= nil then
     T.nodeTick = nil
     if scenarios[scenarioName] and scenarios[scenarioName].node then attachTestNode() end
+    if scenarios[scenarioName] and scenarios[scenarioName].paused then
+      local f = io.open(GM.FLAG, "w")
+      if f then f:write(tostring(os.time()), "\n"); f:close() end
+    end
     frame, nextStep, testPed = 0, 1, nil
-    log("======== Cruise started: scenario '%s', city %s, car %s",
-        tostring(scenarioName), tostring(MMSTATE.CityName), tostring(MMSTATE.VehicleName))
+    -- (run.ps1 starts its freeze watch at "Cruise started" / "Race started")
+    log("======== %s started: scenario '%s', city %s, car %s, GameMode %s, RaceId %s",
+        MMSTATE.GameMode == GAMEMODE_CRUISE and "Cruise" or "Race",
+        tostring(scenarioName), tostring(MMSTATE.CityName), tostring(MMSTATE.VehicleName),
+        tostring(MMSTATE.GameMode), tostring(MMSTATE.RaceId))
     -- run-batch cfg=<key>:<value>[,<key>:<value>...]: mod config overrides
     -- for this run (A/B tests of a tunable without a scenario of its own)
     for k, val in string.gmatch(os.getenv("MODTOWN_TEST_CFG") or "", "([%w_]+):([^,]+)") do

@@ -127,7 +127,7 @@ if ($CaptureOnly) {
   while (-not $p.WaitForExit($pollMs)) {
     if ($Test) {
       foreach ($line in @(Read-NewLogLines $autoLogPath $logRead)) {
-        if (-not $cruiseSeen -and $line -match 'Cruise started') { $cruiseSeen = $true }
+        if (-not $cruiseSeen -and $line -match '(Cruise|Race) started') { $cruiseSeen = $true }
         $r = Invoke-GameKeyLine $line $p $game
         if ($r) { Note $r }
       }
@@ -206,7 +206,7 @@ if ($CaptureOnly) {
 try {
 # Capture folder
 $stamp = if ($CaptureOnly) { $end.ToString('yyyyMMdd-HHmmss') + '-capture' }
-         elseif ($Test) { $start.ToString('yyyyMMdd-HHmmss') + "-$Test" + $(if ($allArgs -contains '-noaudio') { '-noaudio' } else { '' }) }
+         elseif ($Test) { $start.ToString('yyyyMMdd-HHmmss') + "-$Test" + $(if ($env:MODTOWN_TEST_MODE -and $env:MODTOWN_TEST_MODE -ne 'cruise') { "-$($env:MODTOWN_TEST_MODE)" } else { '' }) + $(if ($allArgs -contains '-noaudio') { '-noaudio' } else { '' }) }
          else { $start.ToString('yyyyMMdd-HHmmss') }
 $dest = Join-Path $root "logs\$stamp"
 New-Item -ItemType Directory -Force $dest | Out-Null

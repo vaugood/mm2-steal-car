@@ -24,7 +24,8 @@ These are notes from reading code, not yet tested in game unless marked.
   ```
 
 - `context` values: `game`, `menu`, `roam`/`cruise`, `race`/`checkpoint`,
-  `circuit`, `blitz`, `cnr`, `crash`/`crashcourse`.
+  `circuit`, `blitz`, `cnr`, `crash`/`crashcourse` (from `MMSTATE.GameMode`
+  in modsystem.lua `getContexts`; see "Game modes" below).
 - Hooks: `onModLoaded`, `onStartup`, `onShutdown`, `onStateBegin`,
   `onStateEnd`, `onReset`, `onUpdate`, `onUpdatePaused`, `onCull`,
   `onRenderUi`, `onRenderPersistentUi`, `drawMenuBar`, `onChatMessage`,
@@ -34,7 +35,10 @@ These are notes from reading code, not yet tested in game unless marked.
   This fits the plan's "every feature is an open loop" principle: one
   submodule per feature (on-foot movement, camera, vehicle entry, ...).
 - F10 in game toggles mm2hook's ImGui menu bar, useful for debug panels.
-- Lua is always disabled in multiplayer.
+- ~~Lua is always disabled in multiplayer.~~ Wrong (2026-12-09, race-modes):
+  modsystem.lua has `allowMp = true` in NuHook Gold 2026-08-29 and in the
+  hook source, and nothing in the C++ turns Lua off in a network session,
+  so a mod whose context matches loads in multiplayer too. See "Game modes".
 
 ## Useful globals
 
@@ -938,37 +942,69 @@ see a difference). Checked with `hook_probe` and `traffic_yield`.
     not moving, for the whole 8 s (2 of 2 in sf and London). The stock
     avoid logic must drive its frames itself. Don't use it.
   - So a startled ped can only run the way it already walks; one walking
-    towards the danger can't be turned round from Lua (heading is
-    read-only). `peddodge.startle` runs only the ones heading away
-    (`pedStartleRun`).
-- **Handing a scripted ped to the stock ped AI isn't possible from Lua**
-  (ped-life branch). `aiPedestrian` exposes Position / Heading / State
-  read-only; Lua 5.3 has no FFI. What the game does: `aiMap::AdjustPedestrians`
-  (0x539A20, bound as `AIMAP:AdjustPedestrians(prevRoom, nextRoom, player)`)
-  takes the paths of the rooms you left that aren't in the new ones, puts
-  their peds back into the free list (+0x88, linked by +0x98) and deals
-  free peds round-robin onto the newly entered paths with
-  `aiPedestrian::Reset(aiPath*, side)` (0x54B5C0: path +0xA0, side +0x4,
-  random distance along it +0x2C (`frand`), then position +0x60, heading
-  +0x1C, `aiPath::AddPedestrian`). Paths near you are already active and
-  the free list is normally empty, so calling it can't put a ped where a
-  driver stands, and it would strip peds off other paths. C++ that would
-  make "the jacked driver becomes a city ped" work:
-  1. `aiPedestrian:PlaceOn(path, side, distance)`: `aiPath::RemovePedestrian`
-     (0x549910) from its old path, `Reset(path, side)`, then overwrite the
-     distance (+0x2C) and redo the part of Reset that derives the section
-     (+0xC), target and position from it (or a `SetPosition` that solves the
-     nearest section itself). Pick the ped to move: one far from you and out
-     of sight.
-  2. Its look: `aiPedestrian::Init(name, ...)` (0x54B0D0) loads the model;
-     a binding reading the model name and outfit (`pedAnimationInstance`
-     variant, as `pedScriptedPed.Variant` reads +0x68 of the animation) so
-     the mod can dress the scripted driver as the ped it will become (or a
-     setter to dress the ambient ped as the driver).
-  3. Then the mod swaps at the kerb: the scripted driver is put away the
-     frame the ambient one appears at its spot, heading along the pavement.
-  Until then the driver stays a scripted ped walking the pavements
-  (`carjackDriverStay`, PLAN.md).
+    towards the danger couldn't be turned round from Lua (heading is
+    read-only). Since ped-handoff the hook's `TurnAround` (below) does it
+    (`pedStartleTurn`).
+- **Handing a scripted ped to the stock ped AI** (ped-life found it
+  impossible from Lua; the modtown hook adds it since ped-handoff, DLL
+  e651eb2c4b63c127d6aa50e7834be6a6, backup `..\mm2hook-backup\dinput.modtown-pedhandoff-v1.dll`; the one before, 8481747f, is `dinput.modtown-copsiren-v2.dll`). What the game does: `aiMap::AdjustPedestrians`
+  (0x539A20) takes the paths of the rooms you left, puts their peds on the
+  free list (aiMap +0x88, linked by +0x98, filed in room 0: not drawn) and
+  deals free peds onto newly entered paths with `aiPedestrian::Reset(aiPath*,
+  side)` (0x54B5C0). Reset, disassembled: path +0xA0/+0xA4, side +0x4/+0x6,
+  distance along the sidewalk +0x2C = `frand() * SidewalkSubSectionLength(0,
+  n-1, side)` (0x544290), lateral offset +0x24 = `sin(2pi frand) * (half
+  the sidewalk's width - 0.5)` (widths at path +0x4C/+0x50 + lane*8, right
+  side +0xB0/+0xB4; lane = the side's lane count, path +0x38 / +0x9C),
+  section +0xC = `aiPath::Index(dist, lane, side)` (0x547740), direction
+  +0x0 (= +0x2) = +-1 at random, heading +0x1C = `aiPath::GetHeading(dist,
+  lane, dir)` (0x5473A0), position +0x60 interpolated between
+  `SidewalkVertice(sec-1)` and `(sec)` (0x544300), `CalcCurve(sec-1, sec,
+  lat)` (0x5504A0; the curve is offset by -lat x the section's X row, path
+  +0x108) and `SolvePosition` (0x550BA0, x/z only), a ground probe for y,
+  `aiPath::AddPedestrian` (0x5498D0), matrix from the heading, WALK at a
+  random frame, `MoveToRoom` to the path's room, `SolveTargetPoint(dir*6 +
+  dist)` (0x550400), audio reset. It does not unlink the ped from the list
+  it was in (AdjustPedestrians calls `aiMap::RemovePedestrian` 0x539D70
+  first); `aiPath::RemovePedestrian` (0x549910) only prints "Can't ID
+  Pedestrian" (Displayf) for a ped not in its list.
+  - **`aiPedestrian:PlaceOnPath(path, side, pos, facing)`** -> bool: unlinks
+    the ped from its path's list or the free list (refuses one in neither,
+    a ragdoll, a path side with no sidewalk), calls the game's Reset, then
+    overwrites distance (nearest point of that sidewalk to `pos`), lateral
+    offset (towards `pos`, clamped as Reset's), direction (the one whose
+    heading is nearest `facing`), section, heading, position (y = `pos.y`;
+    `Update` re-probes the ground every frame), matrix and target point.
+  - Readers: `.PathId` (-1 none), `.Side`, `.Direction`, `.Distance`,
+    `.Section`, `.SubState` (+0x14 under State 0: 0 Wander, 1
+    PreCrossStreet, 2 WaitCrossStreet, 3 CrossStreet; the jump table at
+    0x54BF84), `.ListState` (1 in its path's list, 2 on the free list, 0
+    neither).
+  - **Model**: `aiPedestrian::Init(name)` loads `pedAnimationInstance::Init
+    (name)` (0x57ADB0), which looks the name up in the pedAnimation hash
+    table (0x6B4708) and loads it once: every ped of one model shares one
+    `pedAnimation`. `pedAnimationInstance.ModelId` and
+    `pedScriptedPed.ModelId` give that pointer as a number, so a scripted
+    driver and a city ped of the same model compare equal. The outfit is
+    `pedAnimationInstance.Variant` (writable since hook-bindings; a city
+    ped's is `frand * (count - 1)` at Init). Init also sets the voice
+    (woman/man, +0x1A) and the instance's GeomIndex (+0xA = the model's
+    hash index) from the model, so the mod picks a ped of the same model
+    rather than re-dressing one.
+  - What the mod does with it: carjack.lua `carjackHandoff`, PLAN.md
+    "Ambient hand-off".
+- **Turning a city ped round**: in Wander (0x54CDB0) the ped's distance is
+  re-read from its position every frame (`RoadDistance` 0x54EAE0, which
+  steps the section +0xC up or down by +0x0), its target is
+  `SolveTargetPoint(dir * 6 + dist)` and its heading turns towards it by at
+  most 0.15 rad per update (0x5D8158); `SolveRoadSegment` (0x54F1D0) picks
+  the next path past the end in its direction. Sections 0 and n are the
+  junction connectors (they read the previous path +0xA4, +0x2, +0x6).
+  **`aiPedestrian:TurnAround(instant)`** -> bool flips +0x0 / +0x2 and
+  re-solves the target (instant: also the heading and matrix at once);
+  only for State 0, sub-state 0 (wandering), on its path's list, a section
+  1..n-1 and no ragdoll; else false and nothing changes. Its own turn rate
+  then brings it round in about 20 updates.
 - **Renderer crash that looks like a freeze: switching to
   `Player.FreeCam`** (not the mod's gameplay; our test scripts caused it):
   `c0000005` at `vglBegin+0x45` (0x4A5545) from
@@ -1530,6 +1566,51 @@ Tested with `job_probe` (sf) and `car_job`:
 - **HUD line length**: a hot order's line ("Hot big SUV: backstreet 1230 m
   behind right") can pass the ~40 characters where line 2 wraps; rare (long
   label + long name + two-word direction).
+
+## Game modes (race-modes branch)
+
+- **Lua is rebuilt for every level.** The hook calls `MM2Lua::Initialize`
+  at each `BeginPhase` (menu or game) and closes the state at `EndPhase`
+  (`dispatcher.cpp`), so `main.lua`, modsystem and every mod are loaded
+  afresh, and the mod's context is decided per level.
+- **Contexts** (modsystem.lua `getContexts`): `game` when
+  `MMSTATE.NextState == STATE_GAME` or `Game` exists, else `menu`; then
+  from `MMSTATE.GameMode`: 0 `roam`+`cruise`, 1 `race`+`checkpoint`, 2
+  `cnr`, 3 `circuit`, 4 `blitz`, 6 `crash`+`crashcourse`; 5 (`CROAM`) adds
+  nothing. A mod whose `info.context` shares no entry is not processed
+  ("not specified to run in this context"; its main.lua has still been
+  `require`d). Confirmed in game for 0, 1, 3, 4, 6 (`race_mode`): GameMode
+  0/4/1/3/6 logged, the mod unloaded in all but Cruise.
+- **Multiplayer isn't a context.** `getContexts` returns nothing only when
+  `NETMGR.InSession and not allowMp`, and `allowMp = true`. Signals left:
+  `NETMGR.InSession` (false in every single-player run so far), and the
+  `Game` global's class: `luaSetGlobals` sets it as `mmGameSingle` or
+  `mmGameMulti`; only `mmGameSingle` binds `GetOpponentFinishPosition`,
+  which was a function in all single-player modes tested. Neither is
+  checked in a real network game (untested). `Game` can be nil when
+  `onModLoaded` runs; it is set by `onStateBegin`.
+- **`onModLoaded` returning false**: NuHook's stock modsystem stores the
+  result in a shadowing local and loads the mod anyway (our patch fixes
+  that, but the release doesn't ship the loader). The hooks are cached
+  from the mod table right after `onModLoaded`, so a mod that sets its
+  hook functions to nil there is never called on either loader (modes.lua
+  does).
+- **Starting a race without the menu**: setting `MMSTATE.GameMode` and
+  `MMSTATE.RaceId` with the city before `Interface:BeDone()` starts race
+  `RaceId` of that mode (race 0 of each, sf and London). The menu also sets
+  `MMSTATE.TimeLimit` (Blitz; 0 meant "Time's up!" at the finish) and
+  `MMSTATE.NumLaps` (Circuit; 0 showed "Lap 1/0" and never ended); Crash
+  Course came with its own `TimeLimit` (22 s for sf race 0).
+- **Race state from Lua**: `Game.Waypoints` (`mmWaypoints`): `NumWaypoints`
+  (includes the start), `NumCleared` (starts at 1), `CurrentGoal`,
+  `CurrentLap` / `NumLaps`, `GetWaypoint(i)` (Vector3), `GetCurrentDistance()`.
+  Cruise has no waypoints object (`Game.Waypoints` nil). Putting the car
+  on the current goal with `ICS:SetMatrix` counts it within a few frames;
+  the finish counts as cleared only in Blitz (Checkpoint and Crash Course
+  end one short, e.g. 7 of 8). `Player.HUD.Timer.Time` is the race (or
+  lap, in Circuit) time, `Player.HUD.CountdownTimer.Time` the Blitz /
+  Crash Course time left; both 0 in Cruise. `Game.State` went 0/1 at the
+  start to 5 (finished race) or 6 (Crash Course done).
 
 ## Open questions to test in game
 

@@ -1,4 +1,4 @@
-# Modtown Madness 2 — Plan
+﻿# Modtown Madness 2 â€” Plan
 
 A gameplay mod for Midtown Madness 2 that lets the player get out of their car,
 free-roam on foot, and take other cars. Think "watered-down GTA" built on top of
@@ -96,9 +96,13 @@ Each milestone is a starting point for its area, not a final version.
    `carjack_light`, uninstall back to a matching snapshot. See
    `docs\release.md`. Open: neither mm2hook repository states a licence
    (we credit it and ship our patch, but redistributing a build of it needs
-   the authors' blessing before a public release); not tested in race
-   modes or with other community mods; no person has installed it from
-   the zip yet.
+   the authors' blessing before a public release); not tested with other
+   community mods; no person has installed it from the zip yet.
+
+   Race modes (race-modes branch, 2026-12-09): the mod runs only in
+   Cruise; Blitz, Checkpoint, Circuit, Crash Course and multiplayer are
+   off (config.lua `modesEnabled`), checked with real keys in each mode
+   in sf and London (`race_mode`): see "Game modes" below.
 
 ## MVP status (2026-12-05)
 
@@ -298,7 +302,7 @@ Working:
 - Cops box you in instead of ramming, and chase you on foot (modtown hook:
   `aiPoliceOfficer` `SetSpeedCap` / `SetChaseTarget`, config `copsBrake`,
   `copsChaseOnFoot`, `copBrake*`, `copStop*`). While you're on foot or
-  your car is under 8 m/s, chasing cops brake along a 5 m/s² curve and
+  your car is under 8 m/s, chasing cops brake along a 5 m/sÂ² curve and
   stop ~10 m (car) / ~6 m (on foot) off; on foot they drive to you, not
   to the car you left, and the usual bust rule applies. `cops_box`: first
   cop within 10 m at 1.4-4.7 m/s, car shoved 0-1.7 m, no damage (4 runs,
@@ -1168,7 +1172,7 @@ was 213518b494ef54ee4290bf122044a1d7, backup
   0x551C70, `CurrentRoadId` 0x551BF0, `aiVehicleInstance::GetEntity` 0x552F50.
 - A car the speed cap held at a stop now sets off again when the cap goes
   (`RestartAfterCap`). Before, a car stopped mid-block in a junction's
-  approach stood there for good (its AI brakes with -v²/2d, 0 at v = 0):
+  approach stood there for good (its AI brakes with -vÂ²/2d, 0 at v = 0):
   `siren_yield` sf van (path 152) and London diesel (path 344) still at
   0 m/s 10 s after G off with the light green, every run; with the fix the
   same cars drive on 0.9 s and 2.9 s after G off.
@@ -1496,6 +1500,183 @@ Open / next:
   or react to crimes while waiting.
 - Line 2 can wrap for the longest hot-order texts.
 
+### Jacked drivers become city peds, startled peds turn round (ped-handoff branch, 2026-12-09)
+
+C++ (in `mm2hook/modtown.patch`; DLL md5 e651eb2c4b63c127d6aa50e7834be6a6,
+built with msbuild directly, installed in the test bed and, after the
+regression, the main folder; backup
+`..\mm2hook-backup\dinput.modtown-pedhandoff-v1.dll`; the one before,
+8481747f, is `dinput.modtown-copsiren-v2.dll`, and the main folder's copy
+from before is `dinput.modtown-pre-pedhandoff-main.dll`):
+- `aiPedestrian` readers `PathId`, `Side`, `Direction`, `Distance`,
+  `Section`, `SubState`, `ListState` (0 nowhere, 1 on its path, 2 free).
+- `aiPedestrian:PlaceOnPath(path, side, pos, facing)`: unlinks the ped
+  (its path or the free list), `Reset(path, side)` (0x54B5C0), then puts it
+  at the nearest point of that sidewalk to `pos`, walking the way nearer
+  `facing`, lateral offset inside the walk band; returns false (and leaves
+  the ped alone) if anything doesn't fit. `TurnAround(instant)`: a
+  wandering ped on its path walks the other way (flips +0/+2; instant also
+  sets heading and matrix).
+- `pedAnimationInstance.ModelId` / `pedScripted.ModelId` (the shared
+  pedAnimation pointer: same number, same model).
+
+Mod (`carjack.lua`, `peddodge.lua`, config `carjackHandoff*`,
+`pedStartleTurn*`):
+- Once a jacked driver has walked the pavement `carjackHandoffDelay` s
+  (past `carjackKerbRun`), a city ped of its model (a free one, or one off
+  another path >= 70 m from you and out of sight; a speck >= 150 m in
+  sight after 3 tries) is put on the driver's sidewalk where it stands,
+  facing its way, in its outfit; the scripted ped is hidden. From then on
+  it's an ordinary ambient ped (waits at lights, crosses, is recycled by
+  the game far off). No ped to be had: the scripted walker carries on
+  (retries every 1 s, 30 tries).
+- A startled ped walking towards the car (dot <= -0.2) is turned round
+  and runs away instead of diving / bracing.
+
+Measured (`carjack_flee`, DLL e651eb2c, no focus losses; control
+`cfg=carjackHandoff:false,pedStartleTurn:false`, 3 runs per city):
+- Hand-off: sf 15 of 16 drivers (4 runs), London 15 of 16 (4 runs), at
+  6.5-10 s after the jack, placed 0.00 m from the driver (two at 0.8 m),
+  heading matching; the misses had no ped of that model out of sight (the
+  random pick and far-speck fallback came after them). Before / after
+  shots (`cjf_ho_before_<n>` / `cjf_ho_after_<n>`): same ped, same
+  outfit, same spot.
+- Presence: every driver still about at 30 s in both arms (handed peds
+  counted while on their path). Distance from the car at 30 s: sf 55 m
+  (control 30 m: the scripted walker turns back at dead ends), London 50 m
+  (control 52 m). `to=long` (75 s): all 4 handed peds still walking at
+  60 s+.
+- Crossings: 7 of 34 handed peds seen at / on a crossing (walk sub-state
+  1-3) within 30-75 s; London `to=long` ped #40 crossed (state 3, 5 s).
+- Startled peds: sf 30 of 38 ran (control 8 of 19), 27 of 38 got 5 m+
+  further from the car by 6 s (control 7 of 19), 15 turned round; London
+  34 of 52 ran (control 19 of 50), 34 of 52 got 5 m+ further (control 17
+  of 50), 12 turned round.
+
+Regression on DLL e651eb2c after merging master (release-package), no
+focus losses, all PASS with their RESULT lines read: smoke, onfoot,
+onfoot_keys, onfoot_traffic, onfoot_hit, onfoot_jump (standing 0.80 m,
+running 0.76 m), ped_variety, wanted_busted, wanted_escape, wanted_many
+London, carjack_flee sf (4 of 4 handed, 48 m at 30 s) and London (4 of 4,
+52 m), carjack_light sf and London (London: driver handed, "phase now
+ambient"), ped_dodge (5 of 6), siren_yield, cop_yield, red_hold, car_size
+sf and London (0 stale).
+
+Open:
+- The close-up camera meant for the hand-off shots doesn't take (they're
+  the usual high mid shot, still comparable).
+- One sf run of 4 FAILed `flee summary` (2 of 4 on the pavement by 5 s),
+  which is before any hand-off; the controls passed 3 of 3; spot noise
+  in the scripted flee, not chased.
+- Oncoming-lane yield to sirens (task 3) not done: `scanAhead` only takes
+  cars going the siren's way; oncoming cars would need their own pull
+  target (kerb on the other side) and a separate strip test.
+- The test bed's `MM2Hook.pdb` was replaced by this build's pdb without a
+  backup (it only matches this DLL anyway).
+
+### Game modes (race-modes branch, 2026-12-09)
+
+Until now everything was tested only in Cruise. Decision: **the mod runs
+in single-player Cruise only**; every other mode is the stock game.
+
+How the mode is known: the hook rebuilds Lua at every level start (and on
+the way back to the menu), and its modsystem only loads a mod whose
+`info.context` names the mode being started (`MMSTATE.GameMode`: 0 cruise,
+1 checkpoint, 2 cnr, 3 circuit, 4 blitz, 6 crashcourse). main.lua's context
+is now built from config.lua `modesEnabled` (`modes.lua`), so in a mode
+that's off the mod is never loaded: none of our Lua runs, nothing is
+changed. Multiplayer can't be told apart by context (a network Cruise is
+"cruise" too, and NuHook's modsystem has `allowMp = true`: the old note
+that the hook turns Lua off in multiplayer was wrong), so `onModLoaded`
+checks `NETMGR.InSession` and `onStateBegin` checks again that `Game` is
+an `mmGameSingle` (an `mmGameMulti` lacks `GetOpponentFinishPosition`).
+When that says multiplayer, the mod's hooks are taken out of its table
+before the modsystem caches them (works on NuHook's stock loader too,
+which ignores `onModLoaded` returning false) and it logs
+`[modtown] game mode cruise: off (multiplayer ...)`.
+
+| Feature | Cruise | Blitz / Checkpoint / Circuit / Crash Course | Multiplayer (any mode) |
+| --- | --- | --- | --- |
+| Getting out, on foot, getting back in (E) | on | off: getting out mid-race strands the race car and the checkpoints count only the car | off: other players would see an empty parked car; the ped isn't synced |
+| Carjacking / taking traffic and police cars | on | off: `Player:ReInit` mid-race swaps the race car | off: the car swap isn't synced |
+| Wanted stars, crimes, busts, cop chase and blocking changes | on | off: Blitz / Checkpoint have their own cops; a bust respawn or chase would wreck the run | off: Cops 'n Robbers has its own rules |
+| Stolen police car siren (G) and traffic pulling over | on | off | off |
+| Traffic reactions (held for you on foot, horns) and red-light hold | on | off: changes the traffic race AI drives through | off: traffic is simulated per machine |
+| Pedestrian dodging | on | off (harmless in itself, but it is driven by the mod's update loop, and stock peds already dodge) | off |
+| Car-theft orders (HUD line, map icon) | on | off: its HUD line replaces the race's lap timer line (seen with the opt-in run) | off |
+| Water (drowning) on foot, respawn rules | on | off (on foot only) | off |
+
+Not switchable from Lua, so the same in every mode (all harmless to races
+as far as tested): the modtown hook's C++ (traffic speed cap / side offset
+/ red-light hold and the police chase target act only on cars the mod has
+set, the `vehCarSim` size refresh after `InitBound` is a bug fix for every
+car, the key-press counter only counts) and the generated `mods\` files
+(player tuning and cameras for traffic models are used only when the
+player becomes one; the lifted traffic collision bounds apply to ambient
+traffic in every mode).
+
+`modesEnabled.blitz = true` (etc.) runs the whole mod in that mode,
+untested beyond one run: in Blitz it loaded, E got out with the timer
+running, and the car-job line covered the race's lap timer. Possible
+later: a race subset (pedestrian dodging only), which would need the
+update loop split per feature.
+
+Tests (`race_mode`, new; `run-batch ... mode=<blitz|checkpoint|circuit|crashcourse>`;
+the autotest now loads in every single-player mode, sets `MMSTATE.GameMode`
+/ `RaceId`, and gives Blitz a 180 s limit and Circuit 2 laps, which the
+menu normally sets). Real keys: 3 s of UP after the start, DOWN to a stop,
+E, G, UP again; then the first checkpoint driven through (car put 15 m
+short of it) and the rest by putting the car on each one until the race
+ends; shots at each step. Hook DLL e651eb2c throughout, no focus losses.
+
+| Mode (race 0) | City | Mod | E / G | Checkpoints counted | Race end (shot `race_<mode>_end`) |
+| --- | --- | --- | --- | --- | --- |
+| Blitz (180 s) | sf | not loaded | still in the car, drove 6.3 m after | 6 of 6 (1 driven through) | "You Won!", 2:49 left |
+| Blitz | London | not loaded | in the car, 6.9 m | 5 of 5 | finished (Game.State 5), countdown 169.7 s |
+| Checkpoint | sf | not loaded | in the car, 14.4 m | 7 of 8 (the finish ends it) | "You finished 1st!" |
+| Checkpoint | London | not loaded | in the car, 6.9 m | 6 of 7 | "You finished 1st!" |
+| Circuit (2 laps) | sf | not loaded | in the car, 7.4 m | 19 | "You finished 1st!", lap times listed |
+| Circuit | London | not loaded | in the car, 7.0 m | 13 | finished (Game.State 5) |
+| Crash Course | sf | not loaded | in the car, 6.7 m | 4 of 5 | "Good jumping!" (Game.State 6) |
+| Crash Course | London | not loaded | in the car, 6.6 m | 4 of 5 | done (Game.State 6) |
+| Cruise (control) | sf, London | loaded | E got out, back in, drove on | - | - |
+
+Every race timer ran (race time, and the countdown in Blitz / Crash
+Course), the race HUD (checkpoint count, place, lap, timers, arrow) was
+untouched in the shots, and mm2.log had no `[modtown]` line in any race
+and no Lua errors beyond the hook's own start-up tracebacks that every run
+has (the mod's load line reads "not specified to run in this context"). Logs `logs\20261209-1527*` to `-1541*`.
+
+Controls: `race_mode` in Cruise (mod on: E got out, G with no police car
+did nothing, E back in, drove on); `race_mode modes=fakemp:true` (a test
+switch in modes.lua making the game count as multiplayer: the mod logged
+off and E did nothing); `race_mode mode=blitz modes=blitz:true` (opt-in:
+the mod ran in Blitz, E got out, back in, the race still finished; the
+car-job HUD line replaced the lap timer).
+
+Regression after merging master (ped-handoff), DLL e651eb2c, no focus
+losses, all PASS with RESULT lines read: smoke, onfoot, onfoot_keys,
+onfoot_traffic, onfoot_hit, onfoot_jump (0.79 / 0.73 m), ped_variety,
+wanted_busted, wanted_escape, wanted_many London, carjack_light, car_job
+(2 rounds), race_mode Cruise, Blitz sf, Checkpoint London.
+
+Open:
+- Real multiplayer is untested (needs a DirectPlay session and two
+  machines); the `NETMGR.InSession` / `mmGameMulti` checks are read from
+  the hook source.
+- C++ (for the hook owner, not needed now): the modtown patch's static
+  maps keyed by object pointer (`s_speedCaps`, `s_capReleased`,
+  `s_lightHolds`, `s_sideOffsets`, `s_modtownChase`) aren't cleared at a
+  level end. Entries expire after 4 updates of their own car, but one left
+  by a car destroyed with the Cruise level could be picked up by a race
+  car allocated at the same address (a few frames of speed cap or chase
+  target). Clearing them from a state-end callback would close that. A
+  `MMSTATE.IsMultiplayer` / `Game` class-name binding would make the
+  multiplayer check exact.
+- Lua can't stop the lifted traffic bounds from applying in races (they
+  are files under `mods\`); a hook option to read them only for the
+  player car would.
+
 After the first release, keep iterating on any area above, or add new ones
 (combat-free interactions, more actions, mission ideas, multiplayer
 considerations).
@@ -1510,7 +1691,9 @@ considerations).
   animations.
 - Which default key is MM2's change-view control, and how to read the player's
   current binding for it.
-- How the feature should behave in race modes and multiplayer.
+- ~~How the feature should behave in race modes and multiplayer.~~ Off
+  outside single-player Cruise for now ("Game modes"); a race-friendly
+  subset is possible later.
 
 ## Rules for every release
 
