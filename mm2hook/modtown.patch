@@ -461,19 +461,20 @@ index 6250839..ae4f5bb 100644
      };
  
 diff --git a/src/modules/ai/aiPoliceOfficer.cpp b/src/modules/ai/aiPoliceOfficer.cpp
-index 9b61909..1e4af68 100644
+index 9b61909..7905ca0 100644
 --- a/src/modules/ai/aiPoliceOfficer.cpp
 +++ b/src/modules/ai/aiPoliceOfficer.cpp
-@@ -3,6 +3,8 @@
+@@ -3,6 +3,9 @@
  #include "aiMap.h"
  #include "..\vehicle.h"
  #include "..\rgl.h"
 +#include "..\level.h"
 +#include <unordered_map>
++#include <vector>
  
  
  using namespace MM2;
-@@ -12,6 +14,296 @@ using namespace MM2;
+@@ -12,6 +15,582 @@ using namespace MM2;
  */
  bool aiPoliceOfficer::s_EnableRubberBanding = true;
  
@@ -501,11 +502,162 @@ index 9b61909..1e4af68 100644
 +		// the AI's line (see ModtownApplySteerOffset): its direction, and the cop's distance from it (+ = right)
 +		bool anchored = false;
 +		float anchorX = 0.0f, anchorZ = 0.0f, steerLine = 0.0f;
++		// (cop-steer-2, mode 1 / mode 2 off a road) the target line's own anchor
++		bool tgtAnchored = false;
++		// (cop-steer-2, mode 2) the road line: its path, which way along it
++		// the cop drives (+1 with the vertex order), and the lane's distance
++		// from the centre line (+ = right of the travel direction)
++		int roadPath = -1;
++		float roadDir = 1.0f, roadLat = 0.0f;
++		// the AI's target at the last apply (SteerLineAt on a target line)
++		float tgtX = 0.0f, tgtZ = 0.0f;
++		// (diagnostics) where on its road: m along it (vertex order), its length
++		float roadS = 0.0f, roadLen = 0.0f;
 +	};
 +	std::unordered_map<const aiPoliceOfficer*, ModtownChase> s_modtownChase;
 +	const float MODTOWN_STEER_MAX = 6.0f; // m either way
 +	// pure-pursuit lookahead of the offset line: speed x time, within min..max m
 +	float s_steerLookTime = 0.5f, s_steerLookMin = 6.0f, s_steerLookMax = 15.0f;
++	int s_steerMode = 2;
++
++	// A path's centre line, as a polyline carried on straight past both
++	// ends (duplicate vertices dropped). Normals: each piece's own (+ = right
++	// of the vertex order: a direction u has (-u.z, u.x) on its right), and
++	// at each inner vertex the mitre (the two pieces' normals averaged,
++	// scaled so the offset line stays parallel to both: 1 / cos(half turn),
++	// at most 3). Project: arc length s (< 0 / > length past the ends) and
++	// the distance across the nearest piece (exact: the path's own side
++	// directions are not used; interpolated, they let a held lane drift
++	// 2.6 m on a sf bend). AtOffset: the point at arc length s on the line
++	// D m to the right: the pieces' offset copies joined at the mitres, so it
++	// doesn't jump at a vertex.
++	struct ModtownRoadLine {
++		std::vector<float> vx, vz, len, cum, nx, nz, mx, mz;
++		int n = 0;
++		float total = 0.0f;
++		bool Build(aiPath* path)
++		{
++			int cnt = path->NumVerts();
++			for (int i = 0; i < cnt; i++)
++			{
++				Vector3 v = path->GetCenterVertex(i);
++				if (!vx.empty())
++				{
++					float dx = v.X - vx.back(), dz = v.Z - vz.back();
++					if (dx * dx + dz * dz < 0.0001f) continue;
++				}
++				vx.push_back(v.X); vz.push_back(v.Z);
++			}
++			n = (int)vx.size();
++			if (n < 2) return false;
++			len.resize(n - 1); cum.resize(n); nx.resize(n - 1); nz.resize(n - 1);
++			cum[0] = 0.0f;
++			for (int k = 0; k + 1 < n; k++)
++			{
++				float dx = vx[k + 1] - vx[k], dz = vz[k + 1] - vz[k];
++				len[k] = sqrtf(dx * dx + dz * dz);
++				nx[k] = -dz / len[k]; nz[k] = dx / len[k];
++				cum[k + 1] = cum[k] + len[k];
++			}
++			total = cum[n - 1];
++			mx.resize(n); mz.resize(n);
++			for (int i = 0; i < n; i++)
++			{
++				if (i == 0) { mx[i] = nx[0]; mz[i] = nz[0]; continue; }
++				if (i == n - 1) { mx[i] = nx[n - 2]; mz[i] = nz[n - 2]; continue; }
++				float ax = nx[i - 1] + nx[i], az = nz[i - 1] + nz[i];
++				float al = sqrtf(ax * ax + az * az);
++				if (al < 1e-3f) { mx[i] = nx[i]; mz[i] = nz[i]; continue; }
++				ax /= al; az /= al;
++				float c = ax * nx[i] + az * nz[i];
++				float sc = c > 0.334f ? 1.0f / c : 3.0f;
++				mx[i] = ax * sc; mz[i] = az * sc;
++			}
++			return true;
++		}
++		// s, lat (right of the vertex order), the piece's direction
++		void Project(float x, float z, float& s, float& lat, float& tx, float& tz) const
++		{
++			float best = 1e30f;
++			for (int k = 0; k + 1 < n; k++)
++			{
++				float ux = nz[k], uz = -nx[k]; // (n = (-u.z, u.x))
++				float t = ((x - vx[k]) * ux + (z - vz[k]) * uz) / len[k];
++				float tc = t;
++				if (k != 0 && tc < 0.0f) tc = 0.0f;
++				if (k != n - 2 && tc > 1.0f) tc = 1.0f;
++				float px = vx[k] + ux * len[k] * tc, pz = vz[k] + uz * len[k] * tc;
++				float d = (x - px) * (x - px) + (z - pz) * (z - pz);
++				if (d < best)
++				{
++					best = d;
++					s = cum[k] + tc * len[k];
++					lat = (x - px) * nx[k] + (z - pz) * nz[k];
++					tx = ux; tz = uz;
++				}
++			}
++		}
++		void AtOffset(float s, float D, float& x, float& z) const
++		{
++			int k = 0;
++			while (k < n - 2 && s > cum[k + 1]) k++;
++			float t = (s - cum[k]) / len[k]; // < 0 only on the first piece, > 1 only on the last
++			float ax = vx[k] + mx[k] * D, az = vz[k] + mz[k] * D;
++			float bx = vx[k + 1] + mx[k + 1] * D, bz = vz[k + 1] + mz[k + 1] * D;
++			x = ax + (bx - ax) * t; z = az + (bz - az) * t;
++		}
++	};
++}
++
++// (cop-steer-2) Where `pos` is across the cop's steering line now, in
++// SteerLine's units (+ = right of its travel; what SetSteerOffset would
++// have to be to drive through it). nil-ish 1e9 when it isn't steering on a
++// line.
++float aiPoliceOfficer::GetSteerLineAt(Vector3 pos) const
++{
++	auto it = s_modtownChase.find(this);
++	if (it == s_modtownChase.end() || !it->second.anchored) return 1e9f;
++	const auto& st = it->second;
++	if (st.roadPath >= 0)
++	{
++		auto AIMAP = aiMap::GetInstance();
++		if (!AIMAP || st.roadPath >= AIMAP->GetPathsCount()) return 1e9f;
++		aiPath* p = AIMAP->Path(st.roadPath);
++		ModtownRoadLine rl;
++		if (!p || !rl.Build(p)) return 1e9f;
++		float s, lat, tx, tz;
++		rl.Project(pos.X, pos.Z, s, lat, tx, tz);
++		return lat * st.roadDir - st.roadLat;
++	}
++	if (st.tgtAnchored || s_steerMode == 0)
++	{
++		float rX = -st.anchorZ, rZ = st.anchorX;
++		return (pos.X - st.tgtX) * rX + (pos.Z - st.tgtZ) * rZ;
++	}
++	return 1e9f;
++}
++
++void aiPoliceOfficer::SetSteerMode(int mode)
++{
++	s_steerMode = mode < 0 ? 0 : (mode > 2 ? 2 : mode);
++}
++
++int aiPoliceOfficer::GetSteerMode()
++{
++	return s_steerMode;
++}
++
++Vector3 aiPoliceOfficer::GetSteerRoad() const
++{
++	auto it = s_modtownChase.find(this);
++	if (it == s_modtownChase.end() || it->second.roadPath < 0) return Vector3(0.0f, 0.0f, 0.0f);
++	return Vector3(it->second.roadS * it->second.roadDir, it->second.roadLen, it->second.roadLat);
++}
++
++int aiPoliceOfficer::GetSteerPath() const
++{
++	auto it = s_modtownChase.find(this);
++	return it != s_modtownChase.end() ? it->second.roadPath : -1;
 +}
 +
 +void aiPoliceOfficer::ClearModtownState()
@@ -620,13 +772,19 @@ index 9b61909..1e4af68 100644
 +		st.steerResult = 4;
 +		return;
 +	}
-+	// the AI's line
 +	float dx = tx / dist, dz = tz / dist;
++	if (s_steerMode != 0)
++	{
++		this->ModtownApplySteerLine(offset, dist, dx, dz);
++		return;
++	}
++	// (mode 0, cop-steer v2) the AI's line
 +	if (!st.anchored || st.anchorX * dx + st.anchorZ * dz < 0.966f) // cos 15 deg
 +	{
 +		st.anchorX = dx; st.anchorZ = dz; st.anchored = true;
 +	}
 +	float rX = -st.anchorZ, rZ = st.anchorX; // its right (a car facing -Z has +X on its right)
++	st.tgtX = target.X; st.tgtZ = target.Z;
 +	st.steerLine = (m.m30 - target.X) * rX + (m.m32 - target.Z) * rZ;
 +	if (offset == 0.0f)
 +	{
@@ -652,6 +810,135 @@ index 9b61909..1e4af68 100644
 +		ax = target.X + rX * offset;
 +		az = target.Z + rZ * offset;
 +	}
++	float s = steerTo(ax, az);
++	st.steerResult = 1;
++	st.steerOut = s;
++	*steerIn = s;
++	m_VehiclePhysics.GetCar()->GetCarSim()->SetSteering(s);
++}
++
++// (cop-steer-2, modes 1 and 2) As above, past the checks: the line is
++// - mode 2: the road's centre line (the aiPath the cop drives along, its
++//   curve followed; carried on straight past its ends), at the distance
++//   from it the cop had when the steering started (kept when the road
++//   changes: SteerLine doesn't jump); left alone (result 7) when the cop
++//   heads 40 deg+ off it;
++// - mode 1, and mode 2 off a road: the AI's target line as before, but
++//   pursued at every distance (a target a metre ahead moved sideways gave
++//   a sharp steer) and not re-anchored while the target is under 20 m off
++//   (the direction to a near point swings).
++// (dx, dz): the unit direction to the AI's target, dist m away.
++void aiPoliceOfficer::ModtownApplySteerLine(float offset, float dist, float dx, float dz)
++{
++	auto& st = s_modtownChase[this];
++	auto phys = reinterpret_cast<byte*>(&m_VehiclePhysics);
++	const Vector3& target = *reinterpret_cast<Vector3*>(phys + 0x9668);
++	float* steerIn = reinterpret_cast<float*>(phys + 0x9698);
++	const Matrix34& m = m_VehiclePhysics.GetMatrix();
++	const float k = *reinterpret_cast<const float*>(0x5B5AD4) * *reinterpret_cast<const float*>(0x5B5AD0);
++	auto steerTo = [&](float tx, float tz) {
++		float ex = tx - m.m30, ez = tz - m.m32;
++		float s = atan2f(ez * m.m02 + ex * m.m00, -(ez * m.m22 + ex * m.m20)) * k;
++		return s < -1.0f ? -1.0f : (s > 1.0f ? 1.0f : s);
++	};
++	if (!st.anchored) { st.tgtAnchored = false; st.roadPath = -1; }
++	st.anchored = true;
++	float lk = m_VehiclePhysics.Speed() * s_steerLookTime;
++	lk = lk < s_steerLookMin ? s_steerLookMin : (lk > s_steerLookMax ? s_steerLookMax : lk);
++	float copX = m.m30, copZ = m.m32;
++	float hx = -m.m20, hz = -m.m22; // cars face -Z
++	float hl = sqrtf(hx * hx + hz * hz);
++	if (hl > 1e-3f) { hx /= hl; hz /= hl; }
++
++	if (s_steerMode == 2)
++	{
++		auto AIMAP = aiMap::GetInstance();
++		int numPaths = AIMAP ? AIMAP->GetPathsCount() : 0;
++		ModtownRoadLine rl;
++		float rs = 0, rlat = 0, rtx = 0, rtz = 0;
++		int found = -1;
++		bool headingOff = false;
++		// on it: within its half width + 3 m, heading its way (40 deg)
++		auto tryPath = [&](int id, bool needInside) -> bool {
++			if (id < 0 || id >= numPaths) return false;
++			aiPath* p = AIMAP->Path(id);
++			if (!p) return false;
++			ModtownRoadLine c;
++			if (!c.Build(p)) return false;
++			float s, lat, tx, tz;
++			c.Project(copX, copZ, s, lat, tx, tz);
++			if (needInside && !(s >= 0.0f && s <= c.total)) return false;
++			if (!(s >= -15.0f && s <= c.total + 15.0f)) return false; // (carried on 15 m past its ends at most)
++			if (fabsf(lat) > p->GetWidth() * 0.5f + 3.0f) return false;
++			if (fabsf(tx * hx + tz * hz) < 0.766f) { headingOff = true; return false; }
++			rl = std::move(c); rs = s; rlat = lat; rtx = tx; rtz = tz;
++			found = id;
++			return true;
++		};
++		if (numPaths > 0)
++		{
++			short cid = -1, ctype = -1;
++			int roadId = m_VehiclePhysics.CurrentRoadId();
++			if (!tryPath(st.roadPath, true) && !tryPath(roadId, true))
++			{
++				AIMAP->MapComponent(Vector3(copX, m.m31, copZ), &cid, &ctype, m_VehiclePhysics.GetCar()->GetModel()->GetRoomId());
++				// (which out-parameter is the id isn't certain: both are tried, each checked against the road)
++				if (!tryPath(cid, true) && !tryPath(ctype, true))
++					tryPath(st.roadPath, false);
++			}
++		}
++		if (found >= 0)
++		{
++			// its travel along the vertex order (+1) or against it; the cop's
++			// distance right of the centre line, for its travel
++			float dir = (rtx * hx + rtz * hz) >= 0.0f ? 1.0f : -1.0f;
++			float latR = rlat * dir;
++			if (st.roadPath != found || st.roadDir != dir)
++			{
++				// a new road (or the steering just started: SteerLine 0)
++				st.roadLat = latR - (st.roadPath >= 0 || st.tgtAnchored ? st.steerLine : 0.0f);
++				st.roadPath = found; st.roadDir = dir;
++			}
++			st.steerLine = latR - st.roadLat;
++			st.roadS = rs; st.roadLen = rl.total;
++			if (offset == 0.0f) { st.steerResult = 5; return; }
++			if (fabsf(steerTo(target.X, target.Z) - *steerIn) > 0.01f) { st.steerResult = 3; return; }
++			float ax, az;
++			rl.AtOffset(rs + dir * lk, (st.roadLat + offset) * dir, ax, az);
++			float s = steerTo(ax, az);
++			st.steerResult = 6;
++			st.steerOut = s;
++			*steerIn = s;
++			m_VehiclePhysics.GetCar()->GetCarSim()->SetSteering(s);
++			return;
++		}
++		if (headingOff && st.roadPath >= 0)
++		{
++			// turning off its road (a junction): the AI drives
++			st.steerResult = 7;
++			return;
++		}
++	}
++
++	// the AI's target line
++	if (st.roadPath >= 0)
++	{
++		// off the road it was on: start the target line where the cop is on its line
++		st.tgtAnchored = false;
++		st.roadPath = -1;
++	}
++	if (!st.tgtAnchored || (dist >= 20.0f && st.anchorX * dx + st.anchorZ * dz < 0.966f)) // cos 15 deg
++	{
++		st.anchorX = dx; st.anchorZ = dz; st.tgtAnchored = true;
++	}
++	float rX = -st.anchorZ, rZ = st.anchorX; // its right
++	st.tgtX = target.X; st.tgtZ = target.Z;
++	st.steerLine = (copX - target.X) * rX + (copZ - target.Z) * rZ;
++	if (offset == 0.0f) { st.steerResult = 5; return; }
++	if (fabsf(steerTo(target.X, target.Z) - *steerIn) > 0.01f) { st.steerResult = 3; return; }
++	float along = (copX - target.X) * st.anchorX + (copZ - target.Z) * st.anchorZ + lk;
++	float ax = target.X + rX * offset + st.anchorX * along;
++	float az = target.Z + rZ * offset + st.anchorZ * along;
 +	float s = steerTo(ax, az);
 +	st.steerResult = 1;
 +	st.steerOut = s;
@@ -770,7 +1057,7 @@ index 9b61909..1e4af68 100644
  aiPoliceOfficer::aiPoliceOfficer(void) : m_VehiclePhysics()
  {
  }
-@@ -255,6 +547,7 @@ AGE_API void aiPoliceOfficer::Reset()
+@@ -255,6 +834,7 @@ AGE_API void aiPoliceOfficer::Reset()
  		aiMap::GetInstance()->GetPoliceForce()->UnRegisterCop(m_VehiclePhysics.GetCar(), m_FollowCar);
  	}
  
@@ -778,7 +1065,7 @@ index 9b61909..1e4af68 100644
  	m_LastPoliceState = -1;
  	m_PoliceState = aiPoliceState::Idle;
  	m_ApprehendState = aiPoliceApprehendState::Ram;
-@@ -276,23 +569,58 @@ AGE_API void aiPoliceOfficer::Reset()
+@@ -276,23 +856,58 @@ AGE_API void aiPoliceOfficer::Reset()
  AGE_API void MM2::aiPoliceOfficer::Update()
  {
  	auto AIMAP = aiMap::GetInstance();
@@ -841,7 +1128,7 @@ index 9b61909..1e4af68 100644
  			}
  			else 
  			{
-@@ -305,7 +633,8 @@ AGE_API void MM2::aiPoliceOfficer::Update()
+@@ -305,7 +920,8 @@ AGE_API void MM2::aiPoliceOfficer::Update()
  				return;
  			}
  
@@ -851,7 +1138,7 @@ index 9b61909..1e4af68 100644
  			{
  				auto ics = m_VehiclePhysics.GetCar()->GetICS();
  				ics->SetVelocity(ics->GetVelocity() * 1.03f);
-@@ -346,6 +675,12 @@ AGE_API void MM2::aiPoliceOfficer::Update()
+@@ -346,6 +962,12 @@ AGE_API void MM2::aiPoliceOfficer::Update()
  	else
  	{
  		m_VehiclePhysics.DriveRoute();
@@ -864,7 +1151,7 @@ index 9b61909..1e4af68 100644
  	}
  
  	// simulate physics if close enough to the perp, or if a player is close
-@@ -613,6 +948,22 @@ void aiPoliceOfficer::BindLua(LuaState L) {
+@@ -613,6 +1235,27 @@ void aiPoliceOfficer::BindLua(LuaState L) {
  		.addFunction("DrawRouteThroughTraffic", &DrawRouteThroughTraffic)
  		.addFunction("DrawId", &DrawId)
  
@@ -883,15 +1170,20 @@ index 9b61909..1e4af68 100644
 +		.addStaticFunction("SetSteerLookahead", &SetSteerLookahead)
 +		.addPropertyReadOnly("SteerResult", &GetSteerResult)
 +		.addPropertyReadOnly("SteerDebug", &GetSteerDebug)
++		.addStaticFunction("SetSteerMode", &SetSteerMode)
++		.addStaticFunction("GetSteerMode", &GetSteerMode)
++		.addPropertyReadOnly("SteerPath", &GetSteerPath)
++		.addPropertyReadOnly("SteerRoad", &GetSteerRoad)
++		.addFunction("SteerLineAt", &GetSteerLineAt)
 +
  		.endClass();
  }
  
 diff --git a/src/modules/ai/aiPoliceOfficer.h b/src/modules/ai/aiPoliceOfficer.h
-index 436854f..39ffed9 100644
+index 436854f..1e4a3c4 100644
 --- a/src/modules/ai/aiPoliceOfficer.h
 +++ b/src/modules/ai/aiPoliceOfficer.h
-@@ -67,6 +67,11 @@ namespace MM2
+@@ -67,6 +67,12 @@ namespace MM2
          AGE_API void PerpEscapes(bool playExplosion);
  
          bool IsPerpBreakingTheLaw(vehCar* perpCar);
@@ -900,10 +1192,11 @@ index 436854f..39ffed9 100644
 +        void ModtownFollowPerpetrator(const Vector3& perpPos, bool hasTarget, float speedCap);
 +        void ModtownEnforceSpeedCap(float speedCap);
 +        void ModtownApplySteerOffset(float offset);
++        void ModtownApplySteerLine(float offset, float dist, float dx, float dz);
      public:
          ANGEL_ALLOCATOR
  
-@@ -91,6 +96,29 @@ namespace MM2
+@@ -91,6 +97,39 @@ namespace MM2
          void SetPoliceState(aiPoliceState state);
          bool IsDamagedOut() const;
  
@@ -924,8 +1217,18 @@ index 436854f..39ffed9 100644
 +        float GetSteerOffset() const;          // m applied now (0: none)
 +        static void SetSteerLookahead(float seconds, float minDist, float maxDist); // the offset line's pursuit point: speed x seconds, min..max m (0.5, 6, 15)
 +        float GetSteerLine() const;            // m the cop is beside the AI's own line (+ = right; 0 when not steering)
-+        int GetSteerResult() const;            // last apply: 1 applied, 2 not Forward, 3 Forward's other branch, 4 at its target, 5 measuring only
++        int GetSteerResult() const;            // last apply: 1 applied (target line), 2 not Forward, 3 Forward's other branch, 4 at its target, 5 measuring only, 6 applied (road line), 7 heading too far off the road line (left alone)
 +        Vector3 GetSteerDebug() const;         // (AI's steer, ours, m to its route target) at the last apply
++        // (cop-steer-2) which line the offset is measured from: 0 the
++        // cop-steer v2 one (the AI's target line, re-anchored after 15 deg,
++        // a target under 30 m moved sideways), 1 the target line pursued at
++        // every distance and not re-anchored near the target, 2 (default)
++        // the road's centre line (its curve followed), 1 where no road
++        static void SetSteerMode(int mode);
++        static int GetSteerMode();
++        int GetSteerPath() const;              // the road (aiPath id) the line follows, -1 none
++        Vector3 GetSteerRoad() const;          // (diagnostics) m along its road (+ = with the vertex order, x its travel way), the road's length, the lane's distance right of its centre line
++        float GetSteerLineAt(Vector3 pos) const; // where pos is across that line, in SteerLine units (1e9: not steering on one)
 +        // modtown (hook-cleanup): drop / count every officer's entry (state end)
 +        static void ClearModtownState();
 +        static int GetModtownStateCount();

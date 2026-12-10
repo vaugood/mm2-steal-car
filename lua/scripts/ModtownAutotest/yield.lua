@@ -528,6 +528,114 @@ local function placePlayerCar(pos, f)
   Player.Car:GetICS().Velocity = v(0, 0, 0)
 end
 
+-- (cop-steer-2) Walks a car's lane (hit from H.laneOf) on from where it is,
+-- whatever its shape: the point `dist` m on, the lane's direction there and
+-- how far it has turned (deg, signed sum of the pieces' turns) between
+-- `from` and `dist` m on; nil when the path (road) ends first.
+local function walkLane(hit, dist, from)
+  local pts, dir = hit.line.pts, hit.dir
+  local a, b = pts[hit.k], pts[hit.k + 1]
+  local seg0 = math.sqrt((b.x - a.x) ^ 2 + (b.z - a.z) ^ 2)
+  local pos = a + (b - a) * (hit.along / seg0)
+  local idx = (dir == 1) and hit.k + 1 or hit.k
+  local travelled, turn, prev, step = 0, 0, nil, 0
+  from = from or 0
+  while idx >= 1 and idx <= #pts do
+    local nxt = pts[idx]
+    local dx, dz = nxt.x - pos.x, nxt.z - pos.z
+    local seg = math.sqrt(dx * dx + dz * dz)
+    if seg > 0.3 then
+      local ux, uz = dx / seg, dz / seg
+      if prev and travelled >= from then
+        local d = math.deg(math.atan(prev.x * uz - prev.z * ux, prev.x * ux + prev.z * uz))
+        turn, step = turn + d, math.max(step, math.abs(d))
+      end
+      prev = { x = ux, z = uz }
+      if travelled + seg >= dist then
+        return pos + (nxt - pos) * ((dist - travelled) / seg), v(ux, 0, uz), turn, step
+      end
+      travelled = travelled + seg
+    end
+    pos = nxt
+    idx = idx + dir
+  end
+  return nil
+end
+
+-- (cop-steer-2) staged parked car (cop_yield to=parked...): a level parked
+-- car (giz_pcar banger instance) moved to `pos` facing `f`, checked with a
+-- CollideMask ray; when that doesn't take (or to=..._standin), one of the
+-- mod's own stand-ins (a vehCar, like the cars you leave behind), put in
+-- its parked list so the mod treats it as one. Returns a record or nil.
+local function stagePCar(T, pos, f, standin)
+  local g = PHYS:Collide(pos + v(0, 3, 0), pos - v(0, 5, 0))
+  local p = v(pos.x, g and g.Point.y or pos.y, pos.z)
+  local function check(halfW)
+    -- a level ray across where it stands, at bonnet height
+    local r = v(-f.z, 0, f.x)
+    local from, to = p + v(0, 0.7, 0) - r * (halfW + 3), p + v(0, 0.7, 0) + r * (halfW + 3)
+    local okB, hb = pcall(function() return PHYS:CollideMask(from, to, 2, 8) end)
+    return okB and hb ~= nil
+  end
+  if not standin then
+    local here = Player.Car:GetICS():GetPosition()
+    local best
+    for r = 1, Level.NumRooms - 1 do
+      local okR, info = pcall(function() return Level:GetRoomInfo(r) end)
+      if okR and info then
+        for _, getter in ipairs({ "GetInstances", "GetStaticInstances" }) do
+          pcall(function()
+            for inst in info[getter](info) do
+              local n = tostring(inst:GetName())
+              if n:lower():find("pcar") then
+                local d = flatDist(inst:GetPosition(), here)
+                -- (not one in sight: the nearest beyond 150 m)
+                if d > 150 and (not best or d < best.d) then best = { inst = inst, n = n, d = d } end
+              end
+            end
+          end)
+        end
+      end
+    end
+    if best then
+      local okM, err = pcall(function()
+        local m = best.inst:GetMatrix()
+        local y = m:GetRow(3).y
+        best.from = m:GetRow(3)
+        -- its model sits on the ground at its own height: keep that offset
+        local gy = PHYS:Collide(best.from + v(0, 3, 0), best.from - v(0, 5, 0))
+        local lift = gy and (y - gy.Point.y) or 0
+        best.inst:SetMatrix(Matrix34(-f.z, 0, f.x, 0, 1, 0, -f.x, 0, -f.z, p.x, p.y + lift, p.z))
+        Level:Reparent(best.inst)
+      end)
+      local hit = okM and check(1.0)
+      T.log("cop_yield: staged parked car: level '%s' moved %.0f m (%s), CollideMask sees it there: %s",
+            best.n, best.d, okM and "ok" or tostring(err), tostring(hit))
+      if hit then return { kind = "banger", inst = best.inst, name = best.n, pos = p, half = 1.0, f = f } end
+    else
+      T.log("cop_yield: no level parked car to move")
+    end
+  end
+  local api = H.onfootApi()
+  local basename = tostring(Player.Car.CarDamage.Name)
+  local okC, car = pcall(function()
+    local c = vehCar()
+    c:Init(basename, 0, 0, false, false)
+    c.CarSim.ResetPosition = p + v(0, 0.5, 0)
+    c:Reset()
+    c:GetICS():SetMatrix(carMatrix(p + v(0, 0.5, 0), f))
+    Level:Reparent(c.Instance)
+    return c
+  end)
+  if not okC then T.log("cop_yield: stand-in failed: %s", tostring(car)); return nil end
+  local e = { car = car, basename = basename }
+  table.insert(api.getParkedCars(), e)
+  C.keep = e  -- (kept referenced)
+  local sz = car.CarSim.Size
+  T.log("cop_yield: staged parked car: a stand-in '%s' (%.2f m wide)", basename, sz and sz.x or -1)
+  return { kind = "standin", car = car, name = basename, pos = p, half = (sz and sz.x > 1) and sz.x / 2 or 1.0, f = f }
+end
+
 local function copYieldTick(T, f)
   local now = os.clock()
   local api = H.onfootApi()
@@ -553,13 +661,31 @@ local function copYieldTick(T, f)
   if C.phase == "find" then
     if f % 10 ~= 0 then return end
     local need = (now - C.t0 < 15) and 130.0 or 90.0
+    local curve = C.mode:find("curve") ~= nil
+    if curve then need = 15.0 end  -- (straight only where it's picked)
     local t = findCar(T, C, { back = C.back, need = need, minSpeed = 6,
-      accept = function(amb, hit, fwd, p)
+      accept = function(amb, hit, fwd, p, ci)
         -- the cop's spot on the road too
         local cs = p - fwd * C.copBack
         if not PHYS:Collide(cs + v(0, 3, 0), cs - v(0, 5, 0)) then return false, "cop ground" end
         -- to=wide...: a wide car (truck, bus, van) for the first 40 s
         if C.mode:find("wide") and now - C.t0 < 40 and amb.LSideDistance + amb.RSideDistance < 2.15 then return false, "narrow" end
+        -- (cop-steer-2) to=curve...: the lane bends 20 deg+ between 12 and
+        -- 60 m on (where the car stops and the cop passes it), the road
+        -- going on 80 m+ (no junction; London's roads are short)
+        if curve then
+          -- (London's roads are short: 8-45 m, on 55 m)
+          local ldn = city() == "london"
+          local okW, pt, d, turn, step = pcall(walkLane, hit, ldn and 45.0 or 60.0, ldn and 8.0 or 12.0)
+          if not (okW and pt) then return false, "curve: road ends" end
+          if not walkLane(hit, ldn and 55.0 or 80.0) then return false, "curve: road ends" end
+          if math.abs(turn) < 20 then return false, "curve: too straight" end
+          -- (a bend, not a street corner: no vertex turns 30 deg+; sf path 299,
+          -- a 90 deg corner, was picked every time)
+          if step > 30 then return false, "curve: a corner" end
+          C.curveTurns = C.curveTurns or {}
+          C.curveTurns[ci] = turn
+        end
         return true
       end })
     if t then
@@ -568,6 +694,11 @@ local function copYieldTick(T, f)
       placePlayerCar(t.spot, t.fwd)
       C.copStart = placeCar(cop.Car, t.amb:GetMatrix():GetRow(3) - t.fwd * C.copBack, t.fwd, t.amb.Speed + 6)
       local ahead = H.aheadInLane(t.lane, t.fwd, need - 10, need - 5)
+      if curve then
+        ahead = walkLane(t.lane, 110.0)
+        C.curveTurn = C.curveTurns and C.curveTurns[t.i]
+        T.log("cop_yield: the lane turns %.0f deg between 12 and 60 m ahead of the car", C.curveTurn or 0)
+      end
       C.target = ahead or (t.amb:GetMatrix():GetRow(3) + t.fwd * (need - 10))
       C.lat0 = lineOffsetSigned(t.lane.line, t.amb:GetMatrix():GetRow(3), t.fwd)
       C.v0 = t.amb.Speed
@@ -596,11 +727,14 @@ local function copYieldTick(T, f)
     local cop = AIMAP:Police(C.copI)
     local cm = cop.Car:GetICS():GetMatrix()
     local cp = cm:GetRow(3)
-    local along = dot(cp - p, t.fwd)            -- the cop's centre ahead (+) / behind (-) of the car's
-    local right = v(-t.fwd.z, 0, t.fwd.x)
+    -- (cop-steer-2: across the car's heading now, not where it was picked:
+    -- the same on a straight, right on a bend)
+    local fwdNow = flatFwd(m)
+    local along = dot(cp - p, fwdNow)           -- the cop's centre ahead (+) / behind (-) of the car's
+    local right = v(-fwdNow.z, 0, fwdNow.x)
     local side = dot(cp - p, right)
     local copV = T.carSpeed(cop.Car)
-    local lat = lineOffsetSigned(t.lane.line, p, t.fwd)
+    local lat = lineOffsetSigned(t.lane.line, p, fwdNow)
     local e = api.siren.yielding()[t.i]
     local s = now - C.tRun
     if e and not C.yieldAt then
@@ -611,10 +745,52 @@ local function copYieldTick(T, f)
     -- the fixed point 9 m behind it)
     -- (and stays 40 m+ ahead of the cop once past it: a cop that reached
     -- its point stopped in front of the van, which ran into it)
-    if amb.Speed > 3 then
+    if amb.Speed > 3 and C.mode:find("curve") then
+      -- (on a bend: along its lane, once it's within 60 m of the point)
+      if flatDist(p, C.target) < 60 then
+        local hitNow = H.laneOf(p, fwdNow, 2.5)
+        local pt = hitNow and walkLane(hitNow, math.max(50, along + 40))
+        if pt then C.target = pt end
+      end
+    elseif amb.Speed > 3 then
       local ahead = p + t.fwd * 50
       if dot(cp - p, t.fwd) > 10 then ahead = p + t.fwd * (dot(cp - p, t.fwd) + 40) end
       if dot(ahead - C.target, t.fwd) > 0 then C.target = ahead end
+    end
+    -- (cop-steer-2) to=parked...: once the car has stopped (the cop still
+    -- 20 m+ back), a parked car beside it on the side the cop passes on,
+    -- its inner side 3.0 m (parked_tight: 2.2 m; the cop is ~1.9 m wide)
+    -- from the car's
+    if C.mode:find("parked") and not C.staged and e and amb.Speed < 1.0 then
+      if along > -20 then
+        C.staged = "late"
+        T.log("cop_yield: too late to stage the parked car (cop %.1f m behind)", -along)
+      else
+        local kerb = (e.target ~= 0 and e.target or e.off) >= 0 and 1 or -1
+        local cr = m:GetRow(0)
+        local crf = v(cr.x, 0, cr.z) * (1 / math.max(1e-4, math.sqrt(cr.x * cr.x + cr.z * cr.z)))
+        local clear = C.mode:find("tight") and 2.2 or 3.0
+        local half = math.max(amb.LSideDistance, amb.RSideDistance)
+        local pos = p + crf * (-kerb * (half + clear + 1.0)) + fwdNow * 1.0
+        C.pk = stagePCar(T, pos, fwdNow, C.mode:find("standin") ~= nil)
+        C.staged = C.pk and C.pk.kind or "failed"
+        if C.pk then
+          C.pk.start = C.pk.kind == "banger" and C.pk.inst:GetPosition() or C.pk.car:GetICS():GetPosition()
+          T.log("cop_yield: parked car (%s) %.2f m from the car's side, on its %s (away from its kerb); cop %.1f m behind",
+                C.pk.kind, clear, kerb > 0 and "left" or "right", -along)
+        end
+      end
+    end
+    if C.pk then
+      local pp = C.pk.kind == "banger" and C.pk.inst:GetPosition() or C.pk.car:GetICS():GetPosition()
+      C.pkMoved = math.max(C.pkMoved or 0, flatDist(pp, C.pk.start))
+      local pf = C.pk.f
+      local pr = v(-pf.z, 0, pf.x)
+      local pa, ps = dot(cp - pp, pf), dot(cp - pp, pr)
+      if math.abs(pa) < 2.5 + 2.6 then
+        local g = math.abs(ps) - C.pk.half - (C.copHalf or 1.0)
+        if not C.pkGap or g < C.pkGap then C.pkGap = g end
+      end
     end
     if along > -30 and along < 0 then C.vMin = math.min(C.vMin or 99, amb.Speed) end
     C.slidMax = math.max(C.slidMax or 0, math.abs(lat - C.lat0))
@@ -646,13 +822,28 @@ local function copYieldTick(T, f)
     end
     local okSO, so2 = pcall(function() return cop.SteerOffset end)
     if okSO and type(so2) == "number" then C.steerOffMax = math.max(C.steerOffMax or 0, math.abs(so2)) end
+    -- (cop-steer-2) the cop's steering within 25 m of the car: most, the
+    -- biggest change in a frame, frames over 0.5 (sharp), and what the hook did
+    if math.abs(along) < len + 25 then
+      local okW, sw = pcall(function() return cop.Car.CarSim.Steering end)
+      if okW and type(sw) == "number" then
+        C.steerMax = math.max(C.steerMax or 0, math.abs(sw))
+        if C.steerPrev then C.steerJump = math.max(C.steerJump or 0, math.abs(sw - C.steerPrev)) end
+        if math.abs(sw) > 0.5 then C.steerSharp = (C.steerSharp or 0) + 1 end
+        C.steerPrev = sw
+      end
+      local okR, rs = pcall(function() return cop.SteerResult end)
+      if okR and rs then C.results = C.results or {}; C.results[rs] = (C.results[rs] or 0) + 1 end
+    else
+      C.steerPrev = nil
+    end
     -- knocked about: an accident state, or shoved sideways past where the
     -- mod put it
     if amb.InAccident and not C.crash then C.crash = s; T.log("cop_yield: traffic #%d in an accident (state %s) %.1f s in", t.i, tostring(amb.State), s) end
     local want = e and e.off or 0
     C.shoveMax = math.max(C.shoveMax or 0, math.abs((lat - C.lat0) - want))
     -- watched from the side and above
-    local look = p + t.fwd * -6
+    local look = p + fwdNow * -6
     H.aimFreecam(look + right * 14 + v(0, 16, 0), look)
     if f % 15 == 0 then
       local so = 0
@@ -669,8 +860,10 @@ local function copYieldTick(T, f)
               s, tostring(cop.SteerResult), dbg.x, dbg.y, dbg.z, tostring(cop.State), cop.Car.CarSim.Steering, cop.SteerLine or 0)
         local sst = api.siren.copSteer()["cop" .. C.copI]
         if sst then
-          T.log("COPSTEER %5.2fs mod: car #%s, wants %.2f, sets %.2f (applied %.2f), probe room %s %s, blocked %s",
-                s, tostring(sst.car), sst.off or 0, sst.eff or 0, cop.SteerOffset or 0, tostring(sst.room), tostring(sst.what), tostring(sst.blocked))
+          T.log("COPSTEER %5.2fs mod: car #%s, wants %.2f, sets %.2f (applied %.2f), probe room %s %s, blocked %s; side %s%s, flips %d, follow %s (%.1f s); road %s",
+                s, tostring(sst.car), sst.off or 0, sst.eff or 0, cop.SteerOffset or 0, tostring(sst.room), tostring(sst.what), tostring(sst.blocked),
+                tostring(sst.side), sst.switched and " (switched)" or "", sst.flips or 0, tostring(sst.follow), sst.followT or 0,
+                tostring(select(2, pcall(function() local r = cop.SteerRoad; return string.format("%d at %.1f of %.0f m, lane %.2f", cop.SteerPath, r.x, r.y, r.z) end))))
         end
       end)
     end
@@ -715,6 +908,18 @@ local function copYieldTick(T, f)
             city(), tostring(H.modCfg.copSirenSteerMode), tostring(offHook), C.crabMax or 0,
             (C.crabN or 0) > 0 and C.crabSum / C.crabN or 0, C.crabN or 0, C.steerOffMax or 0,
             st.copSteerEpisodes or 0, st.copSteerLimited or 0, st.copSteerBlockedFrames or 0)
+      local rs = {}
+      for k, n in pairs(C.results or {}) do rs[#rs + 1] = string.format("%s:%d", tostring(k), n) end
+      table.sort(rs)
+      T.log("RESULT cop_yield steer2 (%s): line mode %s, side latch %s; cop steering within 25 m: max %.2f, biggest frame change %.2f, frames over 0.5: %d; hook results %s; side flips %d, side switches %d, follows %d (%d frames)%s",
+            city(), tostring(H.modCfg.copSirenSteerLine), tostring(H.modCfg.copSirenSteerSideLatch), C.steerMax or 0, C.steerJump or 0,
+            C.steerSharp or 0, table.concat(rs, " "), st.copSteerSideFlips or 0, st.copSteerSideSwitches or 0, st.copSteerFollows or 0,
+            st.copSteerFollowFrames or 0, C.curveTurn and string.format("; the lane turns %.0f deg 12-60 m past where the car was picked", C.curveTurn) or "")
+      if C.mode:find("parked") then
+        T.log("RESULT cop_yield parked (%s): staged %s; closest cop body gap to the parked car %s m, parked car moved %.2f m (contact %s)",
+              city(), tostring(C.staged), C.pkGap and string.format("%.2f", C.pkGap) or "-", C.pkMoved or 0,
+              tostring((C.pkMoved or 0) > 0.3))
+      end
       local why = {}
       if C.crash then why[#why + 1] = "clipped (accident)" end
       if not C.yieldAt then why[#why + 1] = "never yielded"
@@ -724,6 +929,8 @@ local function copYieldTick(T, f)
         why[#why + 1] = string.format("in the cop's way as it passed (%.1f m/s, %.2f m over)", C.vPass, C.latPass)
       end
       if C.passAt and not C.goAt then why[#why + 1] = "didn't drive on" end
+      if C.mode:find("parked") and not (C.pk) then why[#why + 1] = "parked car not staged (" .. tostring(C.staged) .. ")" end
+      if (C.pkMoved or 0) > 0.3 then why[#why + 1] = string.format("hit the parked car (moved %.2f m)", C.pkMoved) end
       if #why > 0 then T.log("RESULT FAIL cop_yield: %s", table.concat(why, ", "))
       else T.log("RESULT ok cop_yield: pulled over for the cop (%.1f m/s, %.2f m over as it passed), drove on %.1f s after", C.vPass, C.latPass, C.goAt) end
       C.phase, C.tEnd = "end", now
@@ -746,7 +953,19 @@ local function copYield()
         -- a chase that stays a chase: no busts, no re-sends, the cop not
         -- braked or sent elsewhere by the mod (it's sent along the road)
         c.bustTime, c.copStallTime, c.carSight, c.copsBrake, c.copsBlock = 999, 999, false, false, false
-        T.log("cop_yield: mode '%s', copSirenYield %s", C.mode, tostring(c.copSirenYield))
+        -- (cop-steer-2) controls: legacy = the hook's v2 line (mode 0),
+        -- line1 = the target line (mode 1), nolatch = the side worked out
+        -- each frame and squeezing when blocked (no follow), noprobe = no
+        -- side probe
+        if C.mode:find("legacy") then c.copSirenSteerLine = 0 end
+        if C.mode:find("line1") then c.copSirenSteerLine = 1 end
+        if C.mode:find("nolatch") then c.copSirenSteerSideLatch = false end
+        if C.mode:find("noprobe") then c.copSirenSteerProbe = false end
+        -- staged parked car: the cop starts further back (it's put there
+        -- once the car has stopped)
+        if C.mode:find("parked") then C.copBack, C.back = 80.0, 100.0 end
+        T.log("cop_yield: mode '%s', copSirenYield %s, steer line %s, side latch %s, probe %s", C.mode, tostring(c.copSirenYield),
+              tostring(c.copSirenSteerLine), tostring(c.copSirenSteerSideLatch), tostring(c.copSirenSteerProbe))
       end },
     { at = 60, run = function(T)
         H.onfootApi().raiseWanted("test")

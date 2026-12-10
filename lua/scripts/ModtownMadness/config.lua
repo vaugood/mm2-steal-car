@@ -255,6 +255,25 @@ return {
   copSirenSteerProbeEvery = 0.2,   -- s between probes per cop
   copSirenSteerClear = 0.4,        -- m kept from what the probe finds
   copSirenSteerBlockedSpeed = 4.0, -- m/s faster than the car at most when the probe leaves too little room to pass
+  -- (cop-steer-2) the line the hook's offset is measured from
+  -- (aiPoliceOfficer.SetSteerMode): 2 = the road's centre line (follows
+  -- its curve), 1 = the AI's target line pursued at every distance, 0 =
+  -- the cop-steer v2 line (re-anchored after 15 deg; a target under 30 m
+  -- moved sideways: sharp steers). nil: the hook's default (2)
+  copSirenSteerLine = 2,
+  -- the side a cop passes a car on is picked once per car (false: worked
+  -- out again each frame, as before: it flipped on one-lane streets);
+  -- when the probe finds too little room there, the other side is probed
+  -- and taken once if it's clear; with neither side clear the cop follows
+  -- the car copSirenSteerFollowGap m back (at its speed) instead of
+  -- squeezing past, for copSirenSteerFollowMax s at most (then it creeps
+  -- past at copSirenSteerBlockedSpeed, as before: a car stopped for good
+  -- would hold it for ever). false = squeeze as before (the control)
+  copSirenSteerSideLatch = true,
+  copSirenSteerProbeAlongCar = true, -- the probe's rays start beside the car, across its heading (false: straight ahead of the cop)
+  copSirenSteerFollow = true,
+  copSirenSteerFollowGap = 8.0,  -- m between the bumpers while following
+  copSirenSteerFollowMax = 6.0,  -- s
   -- oncoming traffic yields to a siren too (yours or a chasing cop's;
   -- siren.lua, oncoming-yield): a car heading against the siren within
   -- sirenOncomingWidth of its line slows, moves over to its own kerb (at

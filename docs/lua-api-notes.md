@@ -946,8 +946,41 @@ see a difference). Checked with `hook_probe` and `traffic_yield`.
   behind the new line, and the cop yanked to full lock at 20 m/s and spun
   (crab 84 deg). siren.lua passes a rate of 1000 (snap) on such a jump, and
   never clamps the offset back past where the cop is. A target a metre ahead
-  with an offset still gives a sharp steer (the aim moves sideways); not
-  fixed.
+  with an offset still gives a sharp steer (the aim moves sideways): fixed
+  in cop-steer-2 (below; mode 0 keeps it, as the control).
+- **`aiPoliceOfficer.SetSteerMode(mode)`** (static, cop-steer-2),
+  `GetSteerMode()`, `.SteerPath`: which line `SetSteerOffset` is measured
+  from. 0 = the cop-steer one above. 1 = the AI's target line, pursued
+  along the line at every distance (no sideways-moved near target) and not
+  re-anchored while the target is under 20 m off. **2 (the default) = the
+  road's centre line**: the `aiPath` the cop drives along (tried in turn:
+  the one it used last, `CurrentRoadId()`, both out-parameters of
+  `aiMap::MapComponent`; each only if the cop is within its half width + 3 m
+  and heading within 40 deg of it), its centre vertices as a polyline
+  (duplicates dropped), offset with mitred vertex normals (the two pieces'
+  normals averaged, scaled 1/cos, at most 3x) and carried on straight past
+  the ends (15 m at most, v3). Interpolating `GetSideDirection` between
+  vertices instead (v1) let the line drift 2.6 m on a corner; the line is the centre line at the
+  distance from it the cop had when the steering started, so it follows the
+  road's bends; the pursuit point is the lookahead along the polyline from
+  the cop's projection, shifted by that distance + the offset. `SteerLine`
+  is the cop's distance from that line; on a new road it's kept (the lane
+  distance is re-based), so it doesn't jump when the AI's target swaps.
+  `.SteerPath` = that path's id (-1 none). `SteerResult` 6 = applied on the
+  road line, 7 = left alone (heading 40 deg+ off its road: turning at a
+  junction), 1 = applied on the target line (mode 1, or mode 2 off a road).
+  The modes are static: one setting for every cop until changed (siren.lua
+  sets `copSirenSteerLine` on its first steer).
+- **`cop:SteerLineAt(pos)`** (cop-steer-2): where `pos` is across the cop's
+  current steering line, in `SteerLine` units (+ = right of its travel):
+  the offset that would drive through it. 1e9 when there is no line.
+  siren.lua uses it for the move round a car, because the cop's right
+  vector is wrong on a bend. **`.SteerRoad`** (v3, diagnostics): a Vector3
+  of (m along the road, + with the vertex order times its travel way; the
+  road's length; the lane's distance right of its centre line).
+  v2 (1a9935e2) returned `Project`'s tangent with its sign flipped, which
+  mirrored the road direction, so mode 2 steered to the wrong side. Fixed
+  in v3.
 - **`PHYS:CollideMask(from, to, instFlags, excludeFlags)`** (cop-steer):
   `PHYS:Collide` with the instance flags given (`Collide` passes 0x20,
   wheel collision). Parked cars (`giz_pcarNN_l`, flags 0x253 / 0x273) are

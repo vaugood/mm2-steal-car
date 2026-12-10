@@ -2628,7 +2628,8 @@ local function onStateBegin()
   copblock.reset()
   carjack.init(cfg, log)
   carjack.reset()
-  siren.init(cfg, log, { copOnDuty = function(i) return not copStolen[i] end, playerPos = playerPosition })
+  siren.init(cfg, log, { copOnDuty = function(i) return not copStolen[i] end, playerPos = playerPosition,
+                         parkedCars = function() return parked end })
   siren.reset()
   jack = nil
   copStolen, lastEnterChoice, copPlaced = {}, nil, nil
