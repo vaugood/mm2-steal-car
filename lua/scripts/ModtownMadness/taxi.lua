@@ -403,20 +403,20 @@ function X.update(dt, here, blocked)
   end
 end
 
--- HUD line 2 while a fare is offered or aboard (nil: none)
-function X.lineText(here, direction)
+-- HUD line 2 while a fare is offered or aboard (nil: none); place(target,
+-- pre, label): jobs.lua's text for a target (the next turn, or the direction)
+function X.lineText(here, place)
   local f = S and S.fare
   if not f then return nil end
   if f.phase == "boarding" then return cfg.taxiBoardingText or "Fare getting in..." end
   local target = f.phase == "offer" and f.spot.walk or f.dest.kerb
   local d = flat(here, target)
-  local dir = direction(target)
   if f.phase == "offer" then
     if math.min(d, flat(here, f.spot.kerb)) < (cfg.taxiPickupRadius or 10) then return "Fare: stop beside them" end
-    return string.format("Fare waiting %.0f m%s", d, dir and (" " .. dir) or "")
+    return place(target, "", "Fare waiting")
   end
   if d < (cfg.taxiDropRadius or 12) then return "Drop-off: stop here" end
-  return string.format("Drop-off %.0f m%s", d, dir and (" " .. dir) or "")
+  return place(target, "", "Drop-off")
 end
 
 -- the line changed: jobs.lua refreshes it now (once)

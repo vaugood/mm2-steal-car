@@ -211,20 +211,19 @@ function D.update(dt, here, blocked)
 end
 
 -- HUD line 2 (nil: no job)
-function D.lineText(here, direction)
+function D.lineText(here, place)
   local j = S and S.job
   if not j then return nil end
   if j.phase == "loading" then return cfg.deliveryLoadingText or "Loading cargo..." end
   local target = j.phase == "offer" and j.spot.kerb or j.dest.kerb
   local d = flat(here, target)
-  local dir = direction(target)
   if j.phase == "offer" then
     if d < (cfg.deliveryPickupRadius or 10) then return "Cargo: stop here" end
-    return string.format("Cargo waiting %.0f m%s", d, dir and (" " .. dir) or "")
+    return place(target, "", "Cargo waiting")
   end
   local cond = math.floor(condition(j) * 100 + 0.5)
   if d < (cfg.deliveryDropRadius or 12) then return string.format("Fragile %d%%: stop here", cond) end
-  return string.format("Fragile %d%%: drop-off %.0f m%s", cond, d, dir and (" " .. dir) or "")
+  return place(target, string.format("Fragile %d%%: ", cond), "drop-off")
 end
 
 function D.takeLineRefresh()

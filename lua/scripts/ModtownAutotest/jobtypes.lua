@@ -50,8 +50,8 @@ local function lastText() return tostring(jobs().state().lastText) end
 local function wordCheck(l, p)
   local want, edge, deg = TJ.carSector(p)
   local got = TJ.lineWord(l)
-  return got == want or edge, string.format("'%s': from the car's heading it's %s (%.0f deg)%s", l, want, deg,
-                                            edge and ", near a sector edge" or "")
+  return got == want or edge or got == "route", string.format("'%s': from the car's heading it's %s (%.0f deg)%s", l, want, deg,
+                                            got == "route" and " (route guidance)" or (edge and ", near a sector edge" or ""))
 end
 
 -------------------------------------------------------------------------------
@@ -154,7 +154,7 @@ local function deliveryTick()
       local l = line()
       T.log("SHOT dj_offer_%d", C.round)
       jobState("offer")
-      if not l:find("^Cargo waiting") then return fail("HUD line 2 is '%s', not 'Cargo waiting ...'", l) end
+      if not (l:find("^Cargo waiting") or (TJ.isRouteLine(l) and l:find("cargo waiting"))) then return fail("HUD line 2 is '%s', not 'Cargo waiting ...'", l) end
       local ok, txt = wordCheck(l, C.job.spot.kerb)
       if not ok then return fail("offer line %s", txt) end
       T.log("RESULT ok offer line %s", txt)
@@ -199,7 +199,7 @@ local function deliveryTick()
       local l = line()
       T.log("SHOT dj_loaded_%d", C.round)
       jobState("loaded")
-      if not l:find("^Fragile 100%%: drop%-off") then return fail("HUD line 2 is '%s', not 'Fragile 100%%: drop-off ...'", l) end
+      if not (l:find("^Fragile 100%%: drop%-off") or (TJ.isRouteLine(l) and l:find("^Fragile 100%%: "))) then return fail("HUD line 2 is '%s', not 'Fragile 100%%: drop-off ...'", l) end
       local ok, txt = wordCheck(l, j.dest.kerb)
       if not ok then return fail("loaded line %s", txt) end
       T.log("RESULT ok loaded line %s", txt)
@@ -401,7 +401,7 @@ local function getawayTick()
   elseif G.phase == "offer_lines" then
     -- the offer and the car order take turns on line 2
     local l = line()
-    if l:find("^Getaway job") then
+    if l:find("^Getaway job") or (TJ.isRouteLine(l) and l:find("getaway job")) then
       if not G.seen.offer then
         G.seen.offer = now
         local ok, txt = wordCheck(l, j.spot.kerb)
@@ -462,7 +462,7 @@ local function getawayTick()
       T.log("SHOT gj_started_%d", G.round)
       gState("started")
       local wt = tostring(jobs().wantedText())
-      if not wt:find("^drop%-off") then return gfail("the stars line's job text is '%s', not 'drop-off ...'", wt) end
+      if not (wt:find("^drop%-off") or TJ.isRouteLine(wt)) then return gfail("the stars line's job text is '%s', not 'drop-off ...'", wt) end
       local ok, txt = wordCheck(wt, j.dest.kerb)
       if not ok then return gfail("stars line %s", txt) end
       T.log("RESULT ok stars line job text %s", txt)

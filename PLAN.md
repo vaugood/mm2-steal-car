@@ -1534,12 +1534,12 @@ Open / next:
 - Hot orders are "lost" by the test calling the cops off, not by a real
   escape (the escape itself is covered by the chase scenarios).
 - (done in job-types: fares are paid by the distance along the road
-  graph.) A route arrow would still help, and a long detour isn't
+  graph; job-routes: turn-by-turn guidance.) A long detour isn't
   penalised beyond the time cut.
 - The passenger walks to a point beside the car and disappears; there's no
   door animation. Waiting peds are scripted peds: they don't dodge traffic
   or react to crimes while waiting.
-- Line 2 can wrap for the longest hot-order texts.
+- (done in job-routes: every job line is cut to fit.) Line 2 could wrap for the longest hot-order texts.
 
 ### More job types: deliveries, getaways, road distances (job-types branch, 2026-12-09)
 
@@ -1656,7 +1656,8 @@ Open / next:
 - Getaways are only tested with the escape stood in for; a real escape
   from 2-3 stars is covered by the chase scenarios (`stars_run`), not
   with a drop-off in play.
-- No route arrow; one-way streets count both ways in the road distance.
+- (done in job-routes: route guidance on line 2 and the map; one-way
+  streets counted in the road distance.)
 - Cargo has no time limit and no visible cargo (the vehicle is the
   stock one); the contact is a kerb spot, not a ped (the taxi's scripted
   ped could stand there).
@@ -1665,6 +1666,97 @@ Open / next:
 - The bust shot shows the stars still up for the respawn's beat
   (forceRespawn starts it before the stars are cleared; a real bust
   clears them first).
+
+### Route guidance and one-way streets (job-routes branch, 2026-12-10)
+
+Lua only (new `route.lua`; `roads.lua` reworked; `jobs.lua` builds every
+job line with `place(target, pre, label)` and draws the next turn on the
+map; taxi / delivery / getaway `lineText` call it instead of formatting
+the direction themselves; no payout code touched beyond what `roads.lua`
+returns; main.lua untouched). Switches in config.lua: `jobRoutes` (the
+guidance; off: the old text), `roadOneWay` (one-way streets in routes and
+in the road distances jobs pay by); tunables `jobRoute*`, `jobLineMax`.
+
+How it looks in play: line 2 reads "Taxi: left in 80 m - downtown 640 m",
+"Drop-off" jobs "Right in 120 m - drop-off 640 m", "Fragile 90%: keep left
+in 60 m - 900 m", while wanted "WANTED ***--  Left 80 m - drop-off 640 m";
+"Left now" under 25 m, "Turn round - ..." when the way starts behind you
+(or up a one-way street the wrong way), and the old "Drop-off 80 m ahead
+right" once no turn is left. The distance is along the legal way. The
+next turn is a pink triangle on the HUD map pointing the way to go (the
+player's own arrow is yellow). Words: "Left / Right", "Sharp" (over 130
+degrees, or the most turned of several to that side when over 100),
+"Slight" (the least turned of several, under 75), "Keep left / right"
+(two roads nearly straight on), "U-turn" at a junction; a road that bends
+through a junction of two paths is never announced.
+
+Decisions:
+- **One-way streets are in the AI map** (`route_probe`, traffic cars
+  matched to lane lines by geometry): side 1's lanes run along the centre
+  line's vertex order, side 0's against it, in sf (83 cars) and London (51)
+  with no exception; a path with lanes on one side only is one-way (sf 166
+  of 428, London 322 of 610: divided roads are two one-way paths). So
+  routes and the fare / delivery / getaway pay distances count them
+  (`roadOneWay`); with no legal way (never seen) the distance falls back to
+  ignoring them, logged. Found on the way: side 0's lane vertices are
+  stored backwards against the centre line, and `aiVehicle.CurrentRoadId`
+  crashed the game read for every traffic car (lua-api-notes).
+- **One search per destination, not per refresh**: a backwards Dijkstra
+  from the destination gives every junction's next step, so leaving the
+  route needs no new search: the next refresh routes from where you are
+  (counted as a reroute when the way no longer goes through the junctions
+  planned). Guides are cached 0.25 s (the stars' line asks every frame).
+  Cost: a plan 1-3 ms once per destination; a guide 0.3-0.6 ms in sf, ~1-2
+  ms in London (logged every 60 s and at level end: `route: cost ...`).
+- **Line length**: every job line is cut to `jobLineMax` (40): "in" goes
+  first ("Left 80 m"), then the label ("Box truck: keep left in 230 m -
+  810 m"); this also fixes the old wrap of long hot-order lines.
+- A turn shortly after a junction is said "now" from 25 m; junction
+  centres are 15-80 m from the paths' ends, so "Left in 40 m" is measured
+  to the junction's centre.
+
+Tests (`routes.lua`; docs/testing.md `job_route`, `route_probe`): the
+chase autopilot (real keys) drives to a garage 500-1300 m off by road,
+choosing each junction's exit from the guidance's word there (not the
+planned road); junction headings are measured; `to=detour` misses the
+first turn; `to=off` is the control. The other job scenarios accept route
+lines where they checked the direction word.
+
+Results (2026-12-10, test bed, real keys):
+- route_probe: one-way rule holds with 0 violations, sf 0 of 83 traffic
+  cars, London 0 of 55 (side 1 runs along the centre-line order, side 0
+  against); one-way paths: sf 166 of 428, London 322 of 610.
+- job_route sf: arrived in 54 s (words 3/3, cost 0.27 ms average, 2 ms
+  worst) and in 109 s (words 8/9: the autopilot drove the road beside it
+  once, 1 allowed); detour run rerouted once and arrived in 78 s.
+- job_route London (car=vpcab): arrived in 74 s, words 10/10, 0.58 ms
+  average, 3 ms worst; detour rerouted once, words 4/4, arrived in 60 s.
+  Earlier London runs (before the chooser used the edge's own end
+  direction and before Sharp/Slight got their same-side rules) failed
+  10/12 words or did not arrive; a 440 ms worst guide came from a
+  full-scan locate, now skipped for refreshes.
+- Controls `to=off`: sf 'Delivery truck: downtown 690 m behind', London
+  'Lorry: backstreet 670 m behind right' (the old text).
+- Screens checked: 'Saloon: right 50 m - backstreet 1030 m', 'Saloon: left
+  now - backstreet 910 m' with the pink turn icon on the map next to the
+  yellow player arrow; text fits on one line.
+- Regression all PASS with no RESULT FAIL: smoke, onfoot, onfoot_keys,
+  onfoot_traffic, onfoot_hit, onfoot_jump, ped_variety, wanted_busted,
+  wanted_escape, wanted_many (London), car_job, hot_order, taxi_fare,
+  delivery_job (London), getaway_job, race_mode. Fares are now paid by
+  legal road distance (taxi_fare: 1404 m by road, 1103 m straight).
+
+Open / next:
+- London's junctions of up to 8 roads, some 30 m apart: the words are
+  right by angle, but whether a driver can tell "Right" from "Sharp right"
+  there needs a person to play it. The autopilot itself often takes the
+  road beside the one it chose there, so London runs reroute a lot.
+- "Turn round" right at the start of a job flickers with "Left now" when
+  you stand in a junction (which road you're on is ambiguous there).
+- The route's distance is to the junction centre, not the stop line.
+- On foot the same (driving) route and one-way rules are used.
+- No lane advice ("keep in the right lane") and no spoken / arrow HUD: the
+  race HUD's 3D arrow draws nothing in Cruise (car-jobs).
 
 ### Jacked drivers become city peds, startled peds turn round (ped-handoff branch, 2026-12-09)
 

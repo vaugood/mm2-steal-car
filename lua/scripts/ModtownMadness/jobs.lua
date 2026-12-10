@@ -54,6 +54,12 @@
 --     drop-off or a hot order's garage (main.lua's starsText asks
 --     J.wantedText).
 --
+-- job-routes branch:
+--   * every destination's line gives the next turn on the way along the
+--     roads, "Left in 80 m - drop-off 640 m" (route.lua, jobRoutes; the
+--     texts are built with place(target, pre, label), cut to fit the
+--     line); the next turn is drawn on the HUD map.
+--
 -- main.lua calls init (each level), update (each frame, in the normal
 -- flow), stop (level end), renderMap (hook onRenderHudmap) and
 -- save/loadSession, and hands in what it owns through `H` (onStateBegin).
@@ -63,6 +69,7 @@ local taxi = require("scripts/ModtownMadness/taxi")
 local delivery = require("scripts/ModtownMadness/delivery")
 local getaway = require("scripts/ModtownMadness/getaway")
 local roads = require("scripts/ModtownMadness/roads")
+local route = require("scripts/ModtownMadness/route")
 local kit = require("scripts/ModtownMadness/jobkit")
 
 local cfg, log, H
@@ -181,6 +188,9 @@ local function direction(p)
   return SECTORS[k + 1]
 end
 
+-- HUD line 2 for a target (route.lua: the next turn, or the old direction word)
+local function place(target, pre, label, maxLen) return route.place(target, pre, label, direction, maxLen) end
+
 local function orderText(here)
   local o = S.order
   if not o then
@@ -191,18 +201,17 @@ local function orderText(here)
   local d = flatDist(here, o.garage.pos)
   local what = (o.hot and "Hot " or "") .. (o.hot and o.label or capital(o.label))
   if d < (cfg.carJobRadius or 6) then return string.format("%s: you're at the %s", what, o.garage.name) end
-  local dir = direction(o.garage.pos)
-  return string.format("%s: %s %.0f m%s", what, o.garage.name, d, dir and (" " .. dir) or "")
+  return place(o.garage.pos, what .. ": ", o.garage.name)
 end
 
 -- what line 2 shows: a running job (or a taxi / cargo offer, made only in
 -- that vehicle), else a getaway offer taking turns with the car order
 local function lineText(here)
-  local t = taxi.lineText(here, direction)
+  local t = taxi.lineText(here, place)
   if t then return t end
-  t = delivery.lineText(here, direction)
+  t = delivery.lineText(here, place)
   if t then return t end
-  local g, offer = getaway.lineText(here, direction)
+  local g, offer = getaway.lineText(here, place)
   if g and not offer then return g end
   local o = orderText(here)
   if g and (o == "" or math.floor(S.t / (cfg.carJobLineCycle or 4.0)) % 2 == 0) then return g end
@@ -215,17 +224,18 @@ function J.wantedText()
   if not S or not on() or not cfg.carJobHudLine then return nil end
   local here = H.playerPos()
   if not here then return nil end
+  -- (after "WANTED ***--  ": the room left on the line)
+  local room = (cfg.jobLineMax or 40) - 14
   local ok, t = pcall(function()
-    local g = getaway.wantedText(here, direction)
+    local g = getaway.wantedText(here, place, room)
     if g then return g end
     local o = S.order
     if o and o.hot and not H.onFoot() and string.lower(tostring(H.carModel())) == o.model then
-      local d = flatDist(here, o.garage.pos)
-      local dir = direction(o.garage.pos)
-      return string.format("%s %.0f m%s", o.garage.name, math.floor(d / 10 + 0.5) * 10, dir and (" " .. dir) or "")
+      return place(o.garage.pos, "", o.garage.name, room)
     end
     return nil
   end)
+  if ok and t then route.shown(t) end
   return ok and t or nil
 end
 
@@ -241,6 +251,7 @@ local function updateLine(dt, here)
   S.lineIn = cfg.carJobLineRefresh or 0.5
   if H.wanted() > 0 then S.line = nil return end
   local text = lineText(here)
+  route.shown(text)
   if text == "" and (S.line or "") == "" then return end
   pcall(function() Player.HUD:SetMessage2(text) end)
   S.line = text
@@ -445,6 +456,7 @@ function J.init(config, logger, hooks)
   seedRng(cfg.carJobSeed)
   log("car jobs: random seed %d%s", rngSeed, cfg.carJobSeed and " (carJobSeed)" or "")
   roads.reset()
+  route.init(cfg, log, H)
   -- (fares, cargo and contacts not at a garage: its zone answers a stop
   -- there, "Wrong car", over their messages)
   kit.setAvoid(function(p)
@@ -493,6 +505,7 @@ function J.update(dt)
   end
   S.active = true
   S.t = S.t + dt
+  route.update(dt)
   local here = H.playerPos()
   if not here then return end
   updateSpent(here)
@@ -517,6 +530,7 @@ function J.respawning(kind)
 end
 
 function J.stop()
+  route.stop()
   taxi.stop()
   delivery.stop()
   getaway.stop()
@@ -557,6 +571,18 @@ function J.renderMap()
       mapMtx.m30, mapMtx.m31, mapMtx.m32 = t.x, t.y, t.z
       Player.HUD.Map:DrawIcon(cfg.getawayMapIconIndex or 8, mapMtx)
       getaway.countDraw()
+    end
+    -- the next turn on the way shown on line 2, pointing the way to go
+    local tp, td = route.mapTurn()
+    if tp and td then
+      local r = v(-td.z, 0, td.x)
+      mapMtx.m00, mapMtx.m01, mapMtx.m02 = r.x, 0, r.z
+      mapMtx.m20, mapMtx.m21, mapMtx.m22 = -td.x, 0, -td.z
+      mapMtx.m30, mapMtx.m31, mapMtx.m32 = tp.x, tp.y, tp.z
+      Player.HUD.Map:DrawIcon(cfg.jobRouteMapIconIndex or 9, mapMtx)
+      route.countDraw()
+      mapMtx.m00, mapMtx.m01, mapMtx.m02 = 1, 0, 0
+      mapMtx.m20, mapMtx.m21, mapMtx.m22 = 0, 0, 1
     end
   end)
   if not ok and not S.mapErr then S.mapErr = tostring(err); log("car jobs: HUD map icon: %s", S.mapErr) end
@@ -617,6 +643,7 @@ J.taxi = taxi
 J.delivery = delivery
 J.getaway = getaway
 J.roads = roads
+J.route = route
 -- tests: the direction word for a point, and the module's random numbers
 function J.direction(p) return direction(p) end
 function J.rnd(n) return rnd(n) end

@@ -181,28 +181,27 @@ function G.update(dt, here, blocked)
 end
 
 -- HUD line 2 while not wanted (nil: none); offer = true for an offer
-function G.lineText(here, direction)
+function G.lineText(here, place)
   local j = S and S.job
   if not j then return nil end
   local target = j.phase == "offer" and j.spot.kerb or j.dest.kerb
   local d = flat(here, target)
-  local dir = direction(target)
   if j.phase == "offer" then
     if d < (cfg.getawayPickupRadius or 10) then return "Getaway job: stop here", true end
-    return string.format("Getaway job %.0f m%s", d, dir and (" " .. dir) or ""), true
+    return place(target, "", "Getaway job"), true
   end
   if d < (cfg.getawayDropRadius or 12) then return "Getaway: stop here" end
-  return string.format("Getaway: drop-off %.0f m%s", d, dir and (" " .. dir) or "")
+  return place(target, "Getaway: ", "drop-off")
 end
 
--- after the wanted stars (HUD line 2) while the job runs: "drop-off 640 m ahead"
-function G.wantedText(here, direction)
+-- after the wanted stars (HUD line 2) while the job runs: "drop-off 640 m
+-- ahead" (or "Left in 80 m - 640 m"), at most `room` characters
+function G.wantedText(here, place, room)
   local j = S and S.job
   if not j or j.phase ~= "run" or not here then return nil end
   local d = flat(here, j.dest.kerb)
   if d < (cfg.getawayDropRadius or 12) then return "drop-off here" end
-  local dir = direction(j.dest.kerb)
-  return string.format("drop-off %.0f m%s", math.floor(d / 10 + 0.5) * 10, dir and (" " .. dir) or "")
+  return place(j.dest.kerb, "", "drop-off", room)
 end
 
 function G.takeLineRefresh()

@@ -706,6 +706,25 @@ return {
   jobGarageClear = 30.0,    -- m; fares, cargo and getaway spots are kept this far from the garages
   jobDestSnapMax = 200.0,   -- m; a cargo / getaway drop-off is at most this far from the random point it was looked for at
 
+  -- route guidance (route.lua, job-routes): HUD line 2 gives the next turn
+  -- on the shortest legal way along the roads to every job destination,
+  -- "Left in 80 m - drop-off 640 m"; false: the old "drop-off 640 m ahead
+  -- right" (straight line)
+  jobRoutes = true,
+  roadOneWay = true,        -- one-way streets count, in routes and in the road distances jobs pay by (roads.lua)
+  jobLineMax = 40,          -- characters line 2 holds before it wraps: longer texts drop their label
+  jobRouteStraight = 30,    -- degrees: a smaller change of heading at a junction is straight on (not said)
+  jobRouteSharp = 130,      -- degrees: a bigger one is "Sharp left / right"
+  jobRouteNow = 25,         -- m: closer than this the turn is "Left now"
+  jobRouteUturn = 60,       -- m added to a way that starts behind you (or the wrong way up a one-way street)
+  jobRouteKeep = 4,         -- m: the road you're on is kept while it's within this of the nearest (no flicker at junctions)
+  jobRouteOffRoad = 40,     -- m from the nearest road beyond which the old text is shown
+  jobRouteRefresh = 0.25,   -- s a guide is reused for (the stars' line asks every frame)
+  jobRouteCache = 6,        -- destinations whose ways are kept planned
+  jobRouteLogEvery = 60,    -- s between cost lines in the log
+  jobRouteMapIcon = true,   -- the next turn as a triangle on the HUD map, pointing the way to go
+  jobRouteMapIconIndex = 9, -- its colour (pink: the player's own arrow is yellow; the hook's HudmapIconColors)
+
   -- hot orders (more-jobs): the cops are tipped off once you drive the
   -- ordered car; the garage takes it only after you've lost them
   carJobHot = true,

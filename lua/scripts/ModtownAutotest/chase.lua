@@ -442,6 +442,13 @@ local function optScore(opt, inDir, prevEdge, cops, chased)
   return s + math.random() * 0.4, turn
 end
 
+-- routes.lua (job_route): picks the next leg itself (chooser(node, lastEdge,
+-- inDir) -> an out entry of node, or nil for the autopilot's own pick)
+local chooser = nil
+-- m of route kept planned ahead (routes.lua shortens it: a leg chosen 160 m
+-- ahead was chosen before the guidance covered that junction)
+local lookahead = 160
+
 -- appends the best next leg at the route's end node
 local function extendRoute(cops, chased)
   local last = ap.legs[#ap.legs]
@@ -450,7 +457,14 @@ local function extendRoute(cops, chased)
   local n = #poly
   local inDir = n >= 2 and unit(poly[n] - poly[n - 1]) or ap.startDir
   local best, bestScore, bestTurn
-  for _, opt in ipairs(node.out) do
+  local picked = chooser and chooser(node, last.e, inDir) or nil
+  if picked then
+    local pts = legPts(picked)
+    local k = 2
+    while k < #pts and flat(pts[k], pts[1]) < 10 do k = k + 1 end
+    best, bestScore, bestTurn = picked, 0, math.acos(math.max(-1, math.min(1, fdot(inDir, unit(pts[k] - pts[1])))))
+  end
+  for _, opt in ipairs(picked and {} or node.out) do
     local s, turn = optScore(opt, inDir, last.e, cops, chased)
     -- one more leg ahead, at half weight
     local pts = legPts(opt)
@@ -510,7 +524,7 @@ local function newRoute(T, why, back)
   else for k = at.k, 1, -1 do if ahead(pts[k]) then polyAdd(pts[k], at.e.hw, at.e.med) end end end
   local cops = chasers()
   for _ = 1, 4 do
-    if polyEnd() > 160 then break end
+    if polyEnd() > lookahead then break end
     if not extendRoute(cops, legMode(cops, here)) then break end
   end
   ap.replans = ap.replans + 1
@@ -753,7 +767,7 @@ local function apTick(T, dt, vmax, cops)
   local chased = legMode(cops, here)
   -- keep ~160 m of route ahead; drop what's behind now and then
   local guard = 0
-  while polyEnd() - ap.s < 160 and guard < 4 do
+  while polyEnd() - ap.s < lookahead and guard < 4 do
     guard = guard + 1
     if not extendRoute(cops, chased) then break end
   end
@@ -1425,6 +1439,20 @@ local function starsRun()
     { at = 20000, done = true },
   }
 end
+
+-- the autopilot for other scenarios (routes.lua): start / tick / stop, a
+-- chooser for the legs, the road graph and its state
+F.ap = {
+  start = function(T0) return apStart(T0) end,
+  tick = function(T0, dt, vmax) apTick(T0, dt, vmax, {}) end,
+  stop = function() apStop() end,
+  setChooser = function(fn) chooser = fn end,
+  newRoute = function(T0, why, back) return newRoute(T0, why, back) end,
+  setLookahead = function(m) lookahead = m or 160 end,
+  state = function() return ap end,
+  graph = function() return G end,
+  legPts = function(leg) return legPts(leg) end,
+}
 
 function F.register(scenarios, t, helpers)
   T, H = t, helpers
