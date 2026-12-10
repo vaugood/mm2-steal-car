@@ -898,6 +898,14 @@ see a difference). Checked with `hook_probe` and `traffic_yield`.
 - Both last 4 officer updates unless set again (set them every frame;
   pausing doesn't count down); `Reset` drops them. Kept in a side table,
   not in the class (its size lays out the police array).
+- **A chasing cop doesn't steer round traffic in its lane** (oncoming-yield,
+  `cop_yield to=wide`): it kept its line 1.2-1.4 m off the centre of a
+  truck stopped 0.9 m over at the kerb and rear-ended it at 26 m/s
+  (London), and swiped a van driving a one-lane sf street at 17 m/s.
+  **Setting the sideways part of its `GetICS().Velocity` every frame does
+  move it over** (`siren.lua` steerCops): London 2.6-2.7 m between centres
+  as it passed, no contact, 3 runs of 3; its AI steers back towards its
+  line meanwhile (a 0.5 m target gap gave 0.31 m, so aim higher).
 - `vehCarSim.Speed` in Lua is **mph** (`GetSpeedMPH`, the `SpeedInMph`
   field), not m/s: the cops' "60-90 m/s" above were mph, 27-40 m/s. Use
   `car:GetICS().Velocity` for m/s. The mod and the autotest now read every

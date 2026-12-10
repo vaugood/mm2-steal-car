@@ -1367,10 +1367,13 @@ Open:
 - Its rail stays in its own lane while a car is moved over into the kerb
   lane, so the mod brakes kerb-lane cars behind it (cap), but traffic
   that turns into the kerb lane ahead of it isn't checked.
-- Cops' yields only for traffic going the cop's way; none in oncoming lanes.
-- A car that pulls over only a little (a wide truck by a near kerb, 0.9 m)
+- ~~Cops' yields only for traffic going the cop's way; none in oncoming
+  lanes.~~ oncoming-yield (below).
+- ~~A car that pulls over only a little (a wide truck by a near kerb, 0.9 m)
   can still be clipped by a cop driving its lane (`cop_yield` London);
-  `copSirenMinPull` (0.8 m) could be raised, untested. After a crash the
+  `copSirenMinPull` (0.8 m) could be raised, untested.~~ The cop is steered
+  round it now (oncoming-yield, below); raising `copSirenMinPull` made it
+  worse (rear-ended while driving). After a crash the
   hook's `SideOffset` read-back keeps its last value until the AI solves
   again (harmless so far).
 - One London `siren_yield` run (11:30) had the car stand after the siren
@@ -1605,11 +1608,103 @@ Open:
 - One sf run of 4 FAILed `flee summary` (2 of 4 on the pavement by 5 s),
   which is before any hand-off; the controls passed 3 of 3; spot noise
   in the scripted flee, not chased.
-- Oncoming-lane yield to sirens (task 3) not done: `scanAhead` only takes
-  cars going the siren's way; oncoming cars would need their own pull
-  target (kerb on the other side) and a separate strip test.
+- ~~Oncoming-lane yield to sirens (task 3) not done~~ done in
+  oncoming-yield (below).
 - The test bed's `MM2Hook.pdb` was replaced by this build's pdb without a
   backup (it only matches this DLL anyway).
+
+### Oncoming traffic yields, cops steer round tight cars (oncoming-yield branch, 2026-12-09)
+
+Lua only (`siren.lua`, config `sirenOncoming*`, `copSirenSteer*`; hook DLL
+e651eb2c unchanged).
+
+- **Oncoming traffic yields to a siren** (yours on G, or a chasing cop's;
+  `sirenOncoming`, false = the control). `scanAhead` now also takes cars
+  heading against the siren (cos < -0.7) in a wider strip: 10 m either
+  side of the siren's line (the lanes across the centre line), as long as
+  the closing speed (siren + car) x 3.5 s, 50-120 m. Same pull-over
+  machinery with its own limit (`sirenOncomingPullMax` 2.5 m, to its own
+  kerb; inner-lane cars move over as before), stop once over, released once
+  the siren is 4 m past (or slower than `sirenOncomingMinSpeed` 3 m/s for
+  1.5 s: a stopped siren doesn't hold the other side of the road). An
+  oncoming car isn't in the siren's lane, so it yields even when it can't
+  pull over (stops in its lane; `copSirenMinPull` doesn't apply).
+  The oncoming strip's height window grows with distance (6 m + 15 %):
+  sf's hills put a limo 80 m ahead out of the flat 6 m.
+- **Decision on the clip** (a car that can pull over only ~0.9 m): the cop
+  is steered round it. Measured in `cop_yield to=wide` (new: a 2.15 m+
+  wide car), London Eurocargo by a near kerb (aim 0.91 m):
+  - control (`copSirenSteer` false): rear-ended at 26 m/s, 2.6 / 4.4 s
+    in, body gap -0.91 / -1.25 m, truck shoved 3.8-6.6 m onto the pavement
+    (shot `cy_pass` in 20261209-222902-cop_yield);
+  - `copSirenMinPull` 1.3 (the truck doesn't yield, drives on): rear-ended
+    at 4.2 s, gap -1.93 m (20261209-222754): worse, so 0.8 stays;
+  - steering (the sideways part of the cop's ICS velocity set each frame,
+    at most 4 m/s, aimed at 0.8 m between the bodies, away from the car's
+    kerb, timed by the closing speed): no contact in 6 of 6 London runs,
+    gap 0.31 m (first try, 0.5 m aim), then 0.55 / 0.57 / 0.52 / 0.60 /
+    0.62 m, passing at 10-28 m/s (20261209-222726, -223602, -223732,
+    -224732, -225327, -230445; shot `cy_pass` in -222726: the cop beside
+    the stopped truck).
+  - sf one-lane street, a van (2.3 m wide) that has no room to pull over
+    and keeps driving at 17 m/s: the cop swiped it in both controls (3.6 /
+    3.9 s). Cars skipped for no room are now steered round too (their kerb
+    side remembered), and while still under 0.2 m apart the cop is capped
+    to the car's speed + 10 m/s (`copSirenSteerPassSpeed`; a lower cap the
+    mod's cop braking set stays). Steered without the cap: still swiped
+    (2 runs, at 35 m/s); with it: passed at 28.8 m/s, 0.29 m apart, no
+    contact (1 run, 20261209-230931; another two picks were recycled at
+    once, a test problem).
+  - Having the car stop fully: it already stops; that didn't help.
+- `cop_yield` gets a `RESULT cop_yield pass` line (closest body gap,
+  accident, shove, steering frames) and FAILs "clipped" on an accident; the
+  cop's point moves on with a car that keeps driving (it used to reach its
+  fixed point and stop in front of the van).
+
+`oncoming_yield` (new; siren car put 110 m ahead, 80 m after 20 s, on the
+nearest lane across the centre line, facing the car):
+
+| | car | yielded | at the pass | over | drove on |
+|---|---|---|---|---|---|
+| sf, your siren | limo 17.5 m/s | 96 m ahead | 0.0 m/s | 0.53 m (aim 0.53, wide car by the kerb) | 2.3 s after |
+| sf, `to=off` | limo | never | 21.0 m/s | 0 | - |
+| London, your siren (2 runs) | sedan 15.0 m/s | 71 m ahead | 0.0 m/s | 2.50 m | 4.5 s after |
+| London, `to=off` | sedan | never | 15.0 m/s | 0 | - |
+| sf, cop at 35-36 m/s (2 runs) | sedan 15 m/s | 106-108 m ahead | 0.0 m/s | 1.78 m | 3.1 s after |
+| London, cop at 34 m/s | 16.9 m/s | 109 m ahead | 0.0 m/s | 0.69 m | 2.4 s after |
+| London, `to=cop_off` | 17.0 m/s | never | 17.0 m/s | 0 | - |
+
+Run dirs: sf 20261209-223057, London -221958 / -224256, cops sf -222152 /
+-224934, London -222352, controls -221410 / -223255 / -224107. Shots
+`oy_pass` (from above): London -221958, the sedan stopped at its left
+kerb with the siren passing on the right; sf -223057, the limo at its
+kerb. The first sf try (-221922) didn't yield: the test's unsteered car
+crossed the road on a hill crest, and the hill put the limo over the old
+6 m height window; the test now steers with LEFT / RIGHT pulses.
+
+Regression on DLL e651eb2c (logs 20261209-231232 .. -233115, no focus
+losses), all PASS with their RESULT ok lines read: smoke, onfoot,
+onfoot_keys, onfoot_traffic, onfoot_hit, onfoot_jump (standing / running
+0.79 m), ped_variety, wanted_busted, wanted_escape, wanted_many London,
+siren_yield sf / London, cop_yield sf (gap 1.97 m, steered 3 frames) /
+London (the Eurocargo again: gap 0.58 m, no contact), red_hold London
+(moved 0.00 m on red), stars_run to=2_pin_close (lost them in 34 s, 0 cop
+contacts), oncoming_yield sf, oncoming_yield to=cop London (shot `oy_pass`
+in -232729: the truck at its kerb, the cop going by).
+
+Tools: `run-batch.ps1 -HangSec` (default 15) passes the hang limit on;
+while another session builds the hook, level loads took 15 s+ unresponsive
+and every run was killed (raise it to 45 then).
+
+Open:
+- The cop is slid, not steered: at 4 m/s sideways it shows as a slight
+  crab. A C++ steering offset for `aiPoliceOfficer` (like the traffic
+  cars' `SetSideOffset`, on its route target) would look better.
+- The moving-van case has one clean run; the narrowest gap was 0.29 m.
+- Steering ignores what's on the side the cop is pushed to (oncoming cars
+  stop for it now, but parked cars or a wall aren't checked).
+- `cop_yield to=wide` sf picks a van on path 152 every other run that is
+  recycled the moment you're placed (FAIL "recycled"; rerun).
 
 ### Game modes (race-modes branch, 2026-12-09)
 
