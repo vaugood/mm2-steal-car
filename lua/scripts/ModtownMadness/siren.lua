@@ -56,6 +56,9 @@ local lightHoldSet = nil  -- what we last told the hook (SetRedLightHold)
 local sources = {}   -- this frame's sirens: { key, pos, fwd, right, range, speed, cop }
 local noPullUntil = {} -- traffic car -> os.clock() until which cops' scans skip it (it had no room to pull over)
 local noPullKerb = {}  -- traffic car -> +1 / -1: its kerb's side along its X row (nil: unknown), for those
+local steerState = {}  -- per cop key, steering by offset: { car, off (latched), sgn, eff, probeIn, room, what, blocked }
+local offsetHook = nil -- aiPoliceOfficer has SetSteerOffset (modtown hook, cop-steer)
+local maskHook = nil   -- PHYS.CollideMask (same hook)
 
 local function newStats()
   return { toggles = 0, refused = 0, capped = 0, offOnExit = 0, offOnSwitch = 0, last = nil,
@@ -74,6 +77,7 @@ function S.reset()
   capped = {}
   yielding, hookOk, lastClock, copScanIn, sources, lightHoldSet, noPullUntil = {}, nil, nil, 0, {}, nil, {}
   noPullKerb = {}
+  steerState, offsetHook, maskHook = {}, nil, nil
 end
 
 local function dot(a, b) return a.x * b.x + a.y * b.y + a.z * b.z end
@@ -541,15 +545,251 @@ end
 -- its line and drove into a truck that could pull over only 0.91 m
 -- (cop_yield to=wide London: centres 1.2 m apart across, rear-ended at
 -- 26 m/s). With copSirenSteer, a cop that would pass a yielding car (going
--- its way) with less than copSirenSteerGap m between the bodies is slid
--- sideways, away from that car's kerb, by setting the sideways part of its
--- velocity (its AI's steering can't be reached from Lua), at most
--- copSirenSteerMax m/s, timed to be clear by the time it gets there.
+-- its way) with less than copSirenSteerGap m between the bodies is steered
+-- round it, away from that car's kerb:
+-- - "offset" (cop-steer; modtown hook aiPoliceOfficer:SetSteerOffset): its
+--   AI drives a line beside its route, so far over that the gap is
+--   copSirenSteerGap, worked out once per car (the route line doesn't move
+--   with the cop) and kept while the car is beside or ahead of it; first
+--   the side it goes to is probed (probeSide) and the offset kept short of
+--   what's there;
+-- - "slide" (oncoming-yield; an older hook): the sideways part of its
+--   velocity set (its AI's steering can't be reached from Lua otherwise), at
+--   most copSirenSteerMax m/s, timed to be clear by the time it gets there.
+--   It shows as a slight crab, and the AI steers back meanwhile.
 local steerLoggedAt = {}  -- (per cop key: only for the log; stale keys are harmless)
+
+local function steerMode(cop)
+  if cfg.copSirenSteerMode ~= "offset" then return "slide" end
+  if offsetHook == nil then
+    local ok, f = pcall(function() return cop.SetSteerOffset end)
+    offsetHook = ok and f ~= nil
+    local okM, fm = pcall(function() return PHYS.CollideMask end)
+    maskHook = okM and fm ~= nil
+    if offsetHook and cfg.copSirenSteerLook then
+      local l = cfg.copSirenSteerLook
+      pcall(function() aiPoliceOfficer.SetSteerLookahead(l[1], l[2], l[3]) end)
+    end
+    log("siren: cops steer round traffic by %s%s", offsetHook and "the hook's steering offset" or "sliding (no SetSteerOffset: older hook)",
+        offsetHook and (maskHook and ", probing parked cars too" or ", no CollideMask: world rays only") or "")
+  end
+  return offsetHook and "offset" or "slide"
+end
+
+local function flat(vec)
+  local l = math.sqrt(vec.x * vec.x + vec.z * vec.z)
+  if l < 1e-4 then return Vector3(0, 0, 0) end
+  return Vector3(vec.x / l, 0, vec.z / l)
+end
+
+-- How far (m) cop source s can move sideways along dir (flat unit vector)
+-- before its side is copSirenSteerClear m from something, looking up to
+-- `reach` m, along its next `span` m: level rays out of its centre line
+-- at 0, span / 2 and span m ahead, at kerb height (0.08 m over the ground:
+-- a kerb face, a wall) and at 0.7 m (walls; with CollideMask also banger
+-- instances: parked cars, street furniture); traffic cars (but `skip`) and
+-- other cops in that strip. Returns room (reach when nothing) and what.
+local function probeSide(s, dir, reach, span, skip)
+  local half, clear = cfg.copSirenSteerHalf, cfg.copSirenSteerClear
+  local room, what = reach, nil
+  local len = reach + half + clear
+  local function limit(dist, name)
+    local r = dist - half - clear
+    if r < room then room, what = r, name end
+  end
+  for _, a in ipairs({ 0, span * 0.5, span }) do
+    local c = s.pos + s.fwd * a
+    local g = PHYS:Collide(c + Vector3(0, 3, 0), c - Vector3(0, 4, 0))
+    local gy = g and g.Point.y or (c.y - 0.5)
+    for _, h in ipairs({ 0.08, 0.7 }) do
+      local from = Vector3(c.x, gy + h, c.z)
+      local to = from + dir * len
+      local hit = PHYS:Collide(from, to)
+      -- (not the road itself: a rise or camber under a level ray, cop_yield
+      -- London: "kerb" 0.00 m off 30 m ahead; a kerb face or wall stands up)
+      if hit and hit.Normal.y < 0.7 and hit.NormalizedDistance * len > 0.3 then
+        limit(hit.NormalizedDistance * len, string.format("%s %.0f m ahead", h < 0.5 and "kerb/wall" or "wall", a))
+      end
+      if maskHook and h > 0.5 then
+        -- 2 = INST_BANGER (parked cars are bangers); 8 = INST_VEHICLE skipped
+        local okB, hb = pcall(function() return PHYS:CollideMask(from, to, 2, 8) end)
+        if okB and hb and hb.Normal.y < 0.7 then limit(hb.NormalizedDistance * len, string.format("banger %.0f m ahead", a)) end
+      end
+    end
+  end
+  local function body(p, halfO, lenO, name)
+    local d = p - s.pos
+    if math.abs(d.y) > 4 then return end
+    local along = dot(d, s.fwd)
+    if along < -(lenO + 3) or along > span + lenO + 3 then return end
+    local lat = d.x * dir.x + d.z * dir.z
+    if lat > 0.5 then limit(lat - halfO, name) end
+  end
+  for j = 0, AIMAP.NumAmbientVehicles - 1 do
+    if j ~= skip then
+      local o = AIMAP:Vehicle(j)
+      if o and o.Instance.Flags ~= 0 then
+        body(o:GetMatrix():GetRow(3), math.max(o.LSideDistance, o.RSideDistance),
+             math.max(o.FrontBumperDistance, o.BackBumperDistance), "traffic #" .. j)
+      end
+    end
+  end
+  for c = 0, AIMAP.NumPolice - 1 do
+    if c ~= s.cop then
+      local cop = AIMAP:Police(c)
+      if cop and cop.Car then body(cop.Car:GetICS():GetPosition(), 1.0, 2.6, "cop #" .. c) end
+    end
+  end
+  pcall(function() body(Player.Car:GetICS():GetPosition(), 1.0, 2.6, "your car") end)
+  return math.max(0, room), what
+end
+
+-- "offset" mode for cop source s: steer round car i (nil: none). m = the
+-- needed move (to the cop's right, +) as measured now, carV its speed
+-- along the cop, tight = still under 0.2 m apart. Sets the hook's offset.
+local function steerByOffset(s, cop, i, move, carV, tight)
+  local st = steerState[s.key]
+  local now = os.clock()
+  if i == nil then
+    if st then
+      steerState[s.key] = nil
+      pcall(function() cop:ClearSteerOffset() end)
+    end
+    return false
+  end
+  if not st or st.car ~= i then
+    st = { car = i, probeIn = 0, room = nil }
+    steerState[s.key] = st
+    stats.copSteerEpisodes = (stats.copSteerEpisodes or 0) + 1
+  end
+  -- the line it should drive, measured from the AI's own line: where it is
+  -- (the hook's SteerLine; 0 until its steering has started, when it's on
+  -- its line by definition) + the move still needed. Not latched: the
+  -- hook eases the offset at copSirenSteerRate.
+  local okL, line = pcall(function() return cop.SteerLine end)
+  line = (okL and type(line) == "number") and line or 0
+  -- the AI's line jumps when its target does (near point to the far route
+  -- end: 0 -> -7.3 -> +3.8 m in 0.5 s, cop_yield sf): the hook's eased
+  -- offset then aims metres off where the cop is and spun it. Snap the
+  -- offset on such a jump, and never clamp it back past where the cop is.
+  local jumped = st.line ~= nil and math.abs(line - st.line) > 1.0
+  st.line = line
+  local lo = math.min(-cfg.copSirenSteerOffsetMax, line)
+  local hi = math.max(cfg.copSirenSteerOffsetMax, line)
+  st.off = math.max(lo, math.min(hi, line + move))
+  local sgn = move >= 0 and 1 or -1
+  st.probeIn = st.probeIn - (now - (st.at or now))
+  st.at = now
+  if cfg.copSirenSteerProbe and st.probeIn <= 0 then
+    st.probeIn = cfg.copSirenSteerProbeEvery
+    st.room, st.what, st.sgn = nil, nil, sgn
+    if math.abs(move) > 0.05 then
+      local okP, room, what = pcall(probeSide, s, flat(s.right) * sgn, math.abs(move), cfg.copSirenSteerOffsetAhead * 0.6, i)
+      if okP and what then st.room, st.what = room, what end  -- (nothing found: no limit)
+    end
+  end
+  -- kept short of what the probe found that way (room from where it is now)
+  local eff = st.off
+  st.blocked = false
+  if st.room and st.sgn == sgn then
+    eff = math.min(st.off * sgn, line * sgn + st.room) * sgn
+    st.blocked = (st.off - eff) * sgn > cfg.copSirenSteerGap - 0.2
+    if math.abs(eff - st.off) > 0.05 and not st.limitLogged then
+      st.limitLogged = true
+      stats.copSteerLimited = (stats.copSteerLimited or 0) + 1
+      log("siren: %s steering round traffic #%d kept to %.2f m (wanted %.2f): %s %.2f m off%s", s.key, i, eff, st.off,
+          tostring(st.what), st.room, st.blocked and "; too little room: slows" or "")
+    end
+  end
+  st.eff = eff
+  local ok = pcall(function() cop:SetSteerOffset(st.eff, jumped and 1000 or cfg.copSirenSteerRate) end)
+  if st.blocked then
+    stats.copSteerBlockedFrames = (stats.copSteerBlockedFrames or 0) + 1
+    local cap = carV + (cfg.copSirenSteerBlockedSpeed or 4)
+    if s.v > cap then
+      pcall(function()
+        local has = cop.SpeedCap
+        if not has or has < 0 or has > cap then cop:SetSpeedCap(cap) end
+      end)
+    end
+  end
+  if ok and (steerLoggedAt[s.key] or 0) < now - 1 then
+    steerLoggedAt[s.key] = now
+    log("siren: %s steers %.2f m beside its route round traffic #%d (now %.2f m; probe room %s%s)", s.key, st.eff, i,
+        move, st.room and string.format("%.2f m", st.room) or "-", st.what and (": " .. st.what) or "")
+  end
+  return ok
+end
+
 local function steerCops()
   if not cfg.copSirenSteer then return end
   for _, s in ipairs(sources) do
-    if s.cop and s.ics and s.v > 5 then
+    local copObj = s.cop and AIMAP:Police(s.cop)
+    local mode = copObj and steerMode(copObj)
+    if s.cop and s.ics and mode == "offset" then
+      -- path-relative: a car stays the one it steers round while it's
+      -- ahead or beside it, however far over the cop is by now
+      local st = steerState[s.key]
+      local pick, pickMove, pickV, tight = nil, 0, 0, false
+      local function look(i, kerbDir, keep)
+        local amb = AIMAP:Vehicle(i)
+        if not (amb and amb.Instance.Flags ~= 0) then return end
+        local am = amb:GetMatrix()
+        local d = am:GetRow(3) - s.pos
+        local ahead = dot(d, s.fwd)
+        local back, front = amb.BackBumperDistance, amb.FrontBumperDistance
+        if ahead > -(front + 2.5) and ahead < cfg.copSirenSteerOffsetAhead and math.abs(d.y) < 4 then
+          -- across the car's own heading (it's on its lane): measured across
+          -- the cop's, a cop 40 m back and 2 degrees off read the car 1.4 m
+          -- off where it was and steered too little (cop_yield London)
+          local cr = am:GetRow(0)
+          local latC = -dot(d, cr)  -- the cop, to the car's right (+)
+          local half = math.max(amb.LSideDistance, amb.RSideDistance)
+          local need = half + cfg.copSirenSteerHalf + cfg.copSirenSteerGap
+          if keep or math.abs(latC) < need then
+            -- it passes on the side away from the car's kerb (unknown: the
+            -- side it's on already); move: to the cop's right (+)
+            local side = kerbDir and -kerbDir or (latC >= 0 and 1 or -1)
+            -- already further out than that on its side: hold, never pull in
+            -- (cop_yield sf: kept, it was drawn from 2.0 m to 0.76 m apart)
+            local move = side * latC >= need and 0 or (side * need - latC) * (dot(cr, s.right) >= 0 and 1 or -1)
+            local closing = s.v - math.max(0, amb.Speed * dot(am:GetRow(2) * -1.0, s.fwd))
+            if not pick or keep or ahead < pick.ahead then
+              pick, pickMove, pickV = { i = i, ahead = ahead }, move, s.v - closing
+            end
+            if math.abs(latC) < half + cfg.copSirenSteerHalf + 0.2 then tight = true end
+          end
+        end
+      end
+      if st and s.v > 2 then
+        look(st.car, nil, true)
+        if not pick then st = nil end
+      end
+      if not pick and s.v > 5 then
+        for i, e in pairs(yielding) do
+          if not e.oncoming then
+            local pull = e.target ~= 0 and e.target or e.off
+            look(i, pull ~= 0 and (pull > 0 and 1 or -1) or nil)
+          end
+        end
+        local now = os.clock()
+        for i, untilT in pairs(noPullUntil) do
+          if untilT < now - 2 then noPullUntil[i], noPullKerb[i] = nil, nil
+          elseif yielding[i] == nil then look(i, noPullKerb[i]) end
+        end
+      end
+      local ok = steerByOffset(s, copObj, pick and pick.i, pickMove, pickV, tight)
+      if pick then
+        local cap = pickV + (cfg.copSirenSteerPassSpeed or 1e9)
+        if tight and s.v > cap then
+          pcall(function()
+            local has = copObj.SpeedCap
+            if not has or has < 0 or has > cap then copObj:SetSpeedCap(cap) end
+          end)
+        end
+        if ok then stats.copSteered = (stats.copSteered or 0) + 1 end
+      end
+    elseif s.cop and s.ics and s.v > 5 then
       local want, why, carV, tight = nil, nil, 0, false
       -- kerbDir: +1 / -1, the car's kerb along its X row (nil: unknown)
       local function around(i, kerbDir)
@@ -786,6 +1026,8 @@ end
 
 -- tests: the cars yielding now
 function S.yielding() return yielding end
+-- tests: cops steering by offset now (per cop key), and whether the hook can
+function S.copSteer() return steerState, offsetHook end
 
 -- tests: "kerb", "inner" (next to the kerb lane) or nil, as the pull-over sees
 -- traffic car amb's lane

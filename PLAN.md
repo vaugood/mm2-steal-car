@@ -1916,12 +1916,15 @@ while another session builds the hook, level loads took 15 s+ unresponsive
 and every run was killed (raise it to 45 then).
 
 Open:
-- The cop is slid, not steered: at 4 m/s sideways it shows as a slight
+- ~~The cop is slid, not steered: at 4 m/s sideways it shows as a slight
   crab. A C++ steering offset for `aiPoliceOfficer` (like the traffic
-  cars' `SetSideOffset`, on its route target) would look better.
-- The moving-van case has one clean run; the narrowest gap was 0.29 m.
-- Steering ignores what's on the side the cop is pushed to (oncoming cars
-  stop for it now, but parked cars or a wall aren't checked).
+  cars' `SetSideOffset`, on its route target) would look better.~~
+  cop-steer (below): steered by the hook, crab 0.4 deg (slide 5.8-8.0).
+- ~~The moving-van case has one clean run; the narrowest gap was 0.29 m.~~
+  cop-steer: sf eurovan in a one-lane street, 1.02 m, no contact.
+- ~~Steering ignores what's on the side the cop is pushed to (oncoming cars
+  stop for it now, but parked cars or a wall aren't checked).~~ cop-steer:
+  probed (kerb / wall rays, parked cars, traffic, cops).
 - `cop_yield to=wide` sf picks a van on path 152 every other run that is
   recycled the moment you're placed (FAIL "recycled"; rerun).
 
@@ -2223,6 +2226,98 @@ Open / next:
   the pause menu straight to Windows ends the state first.
 - The job payout calls into persist are checked by the job scenarios'
   `career: +$...` log lines, not by a RESULT line of their own.
+
+### Cop steering by hook offset (cop-steer branch, 2026-12-10)
+
+Replaces siren.lua's velocity slide (`copSirenSteer`), which crabbed the cop
+sideways and didn't look at what was on the side it pushed to.
+
+Hook (C++, in `mm2hook/modtown.patch`):
+- `aiPoliceOfficer:SetSteerOffset(offset, rate)` (clamped ±6 m, lasts 4
+  updates, eased in and out at `rate` m/s), `:ClearSteerOffset()`,
+  `.SteerOffset`, `.SteerLine`, static `SetSteerLookahead(s, min, max)`, plus
+  `.SteerResult` / `.SteerDebug` for diagnostics. After `DriveRoute` (Forward
+  state only, chasing only) the hook re-solves the steering for a point on a
+  line beside the AI's own (see lua-api-notes).
+- `PHYS:CollideMask(from, to, instFlags, excludeFlags)`. Parked cars are
+  bangers (flag 2), which `Collide` (0x20) never hits.
+- DLL: test bed and main folder were db452c08…, now
+  **4B1669874E6F5C4DB398FCC5544A515E** (pdb FECCCA19…). Backups in
+  `mm2hook-backup`:
+  - `dinput/MM2Hook.modtown-pre-copsteer` (test bed, db452c08)
+  - `.modtown-pre-copsteer-main` (main folder, db452c08)
+  - `.modtown-copsteer-v1` (b411cbb7, the first build)
+  - `.modtown-copsteer-v2` (the installed one)
+
+Decisions:
+- **Line-anchored pursuit, not a shifted target.** A chasing cop's target
+  is its route end, 95–160 m ahead. Moving that point sideways did nothing
+  (first build: the cop hit the truck). The line runs through the target
+  along the anchored direction, and the cop pursues a point on it
+  speed×0.5 s (6–15 m) ahead.
+- **The lateral move is measured across the car's heading**, not the
+  cop's. A 2 deg error 40 m back reads 1.4 m, which made the gap 0.18–0.33 m.
+- **Probe the side it steers to**:
+  - rays at 0.08 m and 0.7 m for kerbs and walls;
+  - `CollideMask(.., 2, 8)` for parked cars;
+  - the bodies of traffic, cops and the player.
+  - Hits with `Normal.y ≥ 0.7` or under 0.3 m are ignored, because a rise
+    reads as a kerb.
+  - Room short of the gap: the cop is capped to the car's speed +
+    `copSirenSteerBlockedSpeed`.
+- **Hold, never pull in.** A kept car whose cop is already further out
+  than needed gets move 0. Without this the cop was drawn from 2.0 m to
+  0.76 m (sf).
+- **Snap on a line jump.** When the AI target swaps, `SteerLine` jumps by
+  metres. The eased offset lagged, and a regression run (`-012637`) spun
+  the cop (crab 84 deg). Now the rate is 1000 on a jump of 1 m+, and the
+  clamp never pulls back past where the cop is. Offset max in the RESULT
+  line now reads up to 6 m (it holds the cop where it is).
+- The slide stays as the fallback (older hook, or
+  `copSirenSteerMode = "slide"`). Tunables are `copSirenSteer*` in
+  config.lua. The diagnostics (`COPSTEER` lines) are kept in the autotest.
+
+Numbers (cop_yield; gap = closest body gap; crab = cop heading vs velocity
+within 25 m of the car, max / avg):
+
+| case | slide | steer |
+|---|---|---|
+| London to=wide (Eurocargo; control without steering was rear-ended) | old DLL `-001706`: 0.63 m, crab 5.8 / 2.1; new DLL `-011526`: 0.60 m, 8.0 / 2.2 | `-011132`, `-013405` (to=wide), `-012700`, `-013347` (default, same truck): 0.78–0.79 m, crab ≤ 0.5 / 0.0, no contact |
+| sf to=wide (one-lane, no room to pull over) | `-011616`: 0.60 m, 7.6 / 2.4; earlier rounds swiped twice | `-011435` (van): 1.02 m, 2.3 / 0.2; `-011228` (truck): 0.77 m; `-013424`: 1.10 m, 0.5 / 0.1; no contact |
+| sf default | `-013108`: 2.02 m, 0.1 / 0.0 (4 frames steered) | `-013244`, `-013305`, `-013326`: 1.43–2.18 m, crab ≤ 0.3 / 0.1 |
+
+Screenshots `modtown_shot_cy_pass.png`:
+- `-011132` and `-013405`: the cop runs straight beside the stopped brown truck.
+- `-011435`: the cop passes the blue van over the centre line.
+- `-013244`: the cop is on the centre line past the pulled-over taxi.
+
+Chases (on the new DLL):
+- `stars_run to=2_pin_close`: lost them in 35.3 s (`-011743`) and 34.1 s
+  (`-013751`), 0 cop contacts, 0 walls hit. The previous round was 34 s,
+  0 contacts.
+- `wanted_many` London: 4 cops chasing, alive after 4.5 s.
+
+Regression on 4B166987 (test bed), all PASS, RESULT lines read (logs
+`-012015` to `-012856`): smoke, onfoot, onfoot_keys, onfoot_traffic,
+onfoot_hit, onfoot_jump, ped_variety, wanted_busted, wanted_escape,
+wanted_many London, siren_yield, cop_yield sf / London, oncoming_yield
+London to=cop, red_hold London, state_clear, race_mode Blitz,
+carjack_light. After the hold/snap fix, the siren and chase runs were run
+again, all PASS (`-013244` to `-013751`). Logs are in the cop-steer worktree.
+
+Open:
+- sf to=wide still FAILs the test's own yield criteria ("never yielded" /
+  "in the cop's way"): the one-lane car has nowhere to go. The cop now
+  passes it on the centre line without contact.
+- A target about a metre ahead with an offset still gives a sharp steer.
+  Under 30 m the aim point is the target moved sideways; a fix (fade the
+  offset or pursue along the line) needs C++.
+- On one-lane streets the probe sees kerbs and walls on both sides, so the
+  wanted offset's sign can flip between probes.
+- No cop_yield run had a real parked car on the steer side; the probe was
+  checked against parked cars only in `steer_probe`.
+- Anchoring on curves is untested (re-anchors after 15 deg).
+- Real multiplayer is untested.
 
 After the first release, keep iterating on any area above, or add new ones
 (combat-free interactions, more actions, mission ideas, multiplayer

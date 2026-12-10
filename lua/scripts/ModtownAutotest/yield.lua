@@ -630,6 +630,22 @@ local function copYieldTick(T, f)
       local gap = math.abs(side) - C.half - C.copHalf
       if not C.gapMin or gap < C.gapMin then C.gapMin, C.sideMin = gap, side end
     end
+    -- (cop-steer) crab: the angle between the cop's heading and where it's
+    -- going, while it's within 25 m of the car (along) at over 5 m/s
+    local cvel = cop.Car:GetICS().Velocity
+    local hx, hz = -cm.m20, -cm.m22
+    local hl, vl = math.sqrt(hx * hx + hz * hz), math.sqrt(cvel.x * cvel.x + cvel.z * cvel.z)
+    local crab = 0
+    if hl > 0.1 and vl > 5 and hx * cvel.x + hz * cvel.z > 0 then  -- (forward only: not backing up)
+      local c = math.max(-1, math.min(1, (hx * cvel.x + hz * cvel.z) / (hl * vl)))
+      crab = math.deg(math.acos(c))
+      if math.abs(along) < len + 25 then
+        C.crabMax = math.max(C.crabMax or 0, crab)
+        C.crabSum, C.crabN = (C.crabSum or 0) + crab, (C.crabN or 0) + 1
+      end
+    end
+    local okSO, so2 = pcall(function() return cop.SteerOffset end)
+    if okSO and type(so2) == "number" then C.steerOffMax = math.max(C.steerOffMax or 0, math.abs(so2)) end
     -- knocked about: an accident state, or shoved sideways past where the
     -- mod put it
     if amb.InAccident and not C.crash then C.crash = s; T.log("cop_yield: traffic #%d in an accident (state %s) %.1f s in", t.i, tostring(amb.State), s) end
@@ -642,10 +658,21 @@ local function copYieldTick(T, f)
       local so = 0
       pcall(function() so = amb.SideOffset or 0 end)
       local okS, sirenOn = pcall(function() return cop.Car.Siren.Active end)
-      T.log("COPYIELD %5.2fs car #%d %.1f m/s, %.2f m off its lane line (SideOffset %.2f, mod %s), cop #%d %.1f m %s, %.1f m to the side, %.1f m/s, pursuit %s, siren %s, cap %s",
+      T.log("COPYIELD %5.2fs car #%d %.1f m/s, %.2f m off its lane line (SideOffset %.2f, mod %s), cop #%d %.1f m %s, %.1f m to the side, %.1f m/s, pursuit %s, siren %s, cap %s; cop crab %.1f deg, steer offset %s, cop cap %s",
             s, t.i, amb.Speed, lat, so, e and string.format("%s from %s off %.2f aim %.2f", e.phase, tostring(e.src), e.off, e.target) or "-",
             C.copI, math.abs(along), along < 0 and "behind" or "ahead", side, copV, tostring(cop.InPursuit),
-            okS and tostring(sirenOn) or "?", tostring(amb.SpeedCap))
+            okS and tostring(sirenOn) or "?", tostring(amb.SpeedCap), crab,
+            okSO and string.format("%.2f", so2 or 0) or "-", tostring(cop.SpeedCap))
+      pcall(function()
+        local dbg = cop.SteerDebug
+        T.log("COPSTEER %5.2fs result %s, AI steer %.3f, ours %.3f, target %.1f m ahead, state %s, car steering %.3f, off its line %.2f m",
+              s, tostring(cop.SteerResult), dbg.x, dbg.y, dbg.z, tostring(cop.State), cop.Car.CarSim.Steering, cop.SteerLine or 0)
+        local sst = api.siren.copSteer()["cop" .. C.copI]
+        if sst then
+          T.log("COPSTEER %5.2fs mod: car #%s, wants %.2f, sets %.2f (applied %.2f), probe room %s %s, blocked %s",
+                s, tostring(sst.car), sst.off or 0, sst.eff or 0, cop.SteerOffset or 0, tostring(sst.room), tostring(sst.what), tostring(sst.blocked))
+        end
+      end)
     end
     if amb.Instance.Flags == 0 or p:Dist(C.lastP or p) > 15 then
       T.log("RESULT FAIL cop_yield: the car was recycled / hidden mid-test")
@@ -683,6 +710,11 @@ local function copYieldTick(T, f)
             city(), C.half or 0, C.copHalf or 0, C.gapMin or -99, math.abs(C.sideMin or 0),
             C.crash and string.format("%.1f s in", C.crash) or "none", C.shoveMax or 0, H.modCfg.copSirenMinPull,
             tostring(H.modCfg.copSirenSteer), st.copSteered or 0)
+      local _, offHook = api.siren.copSteer()
+      T.log("RESULT cop_yield steer (%s): mode %s (hook offset %s); cop crab angle within 25 m of the car: max %.1f deg, avg %.1f deg (%d samples); steer offset max %.2f m; episodes %d, probe-limited %d, blocked frames %d",
+            city(), tostring(H.modCfg.copSirenSteerMode), tostring(offHook), C.crabMax or 0,
+            (C.crabN or 0) > 0 and C.crabSum / C.crabN or 0, C.crabN or 0, C.steerOffMax or 0,
+            st.copSteerEpisodes or 0, st.copSteerLimited or 0, st.copSteerBlockedFrames or 0)
       local why = {}
       if C.crash then why[#why + 1] = "clipped (accident)" end
       if not C.yieldAt then why[#why + 1] = "never yielded"
@@ -1178,7 +1210,121 @@ local function oncomingYield()
   return sc
 end
 
+-------------------------------------------------------------------------------
+-- steer_probe (cop-steer): what the steering probe's rays see. The parked
+-- cars (giz_pcar instances, bangers) and a traffic car nearest you: rays
+-- at 0.08 and 0.7 m over the ground from 6 m off in 8 directions at each,
+-- with PHYS:Collide and PHYS:CollideMask (bangers 2, skip vehicles 8; 2;
+-- vehicles 8; all). RESULT: how many parked cars each kind of ray found.
+-------------------------------------------------------------------------------
+local function steerProbe()
+  local P = {}
+  local function rays(T, label, c)
+    local g = PHYS:Collide(c + v(0, 3, 0), c - v(0, 4, 0))
+    local gy = g and g.Point.y or c.y
+    local found = {}
+    for k = 0, 7 do
+      local a = k * math.pi / 4
+      local dir = v(math.cos(a), 0, math.sin(a))
+      for _, h in ipairs({ 0.08, 0.7 }) do
+        local to = v(c.x, gy + h, c.z)
+        local from = to - dir * 6
+        local function d(hit) return hit and string.format("%.2f", hit.NormalizedDistance * 6) or "-" end
+        local w = PHYS:Collide(from, to)
+        local okM = pcall(function() return PHYS.CollideMask end)
+        local m28, m2, m8, mall = nil, nil, nil, nil
+        if okM and PHYS.CollideMask then
+          m28 = PHYS:CollideMask(from, to, 2, 8)
+          m2 = PHYS:CollideMask(from, to, 2, 0)
+          m8 = PHYS:CollideMask(from, to, 8, 0)
+          mall = PHYS:CollideMask(from, to, 0xFFFF, 0)
+        end
+        T.log("PROBE %s dir %d h %.2f: world %s, banger-not-vehicle %s, banger %s, vehicle %s, all %s", label, k, h,
+              d(w), d(m28), d(m2), d(m8), d(mall))
+        if m28 and m28.NormalizedDistance * 6 < 5.5 and not (w and w.NormalizedDistance <= m28.NormalizedDistance + 0.01) then found.b28 = true end
+        if m2 and m2.NormalizedDistance * 6 < 5.5 then found.b2 = true end
+        if m8 and m8.NormalizedDistance * 6 < 5.5 then found.v8 = true end
+        if w and w.NormalizedDistance * 6 < 5.5 then found.w = true end
+      end
+    end
+    return found
+  end
+  local sc = {
+    { at = 30, run = function(T) H.placeOnOpenRoad(T) end },
+    { at = 90, run = function(T)
+        local here = Player.Car:GetICS():GetPosition()
+        local list = {}
+        for r = 1, Level.NumRooms - 1 do
+          local okR, info = pcall(function() return Level:GetRoomInfo(r) end)
+          if okR and info then
+            for _, getter in ipairs({ "GetInstances", "GetStaticInstances" }) do
+              pcall(function()
+                for inst in info[getter](info) do
+                  local n = tostring(inst:GetName())
+                  if n:lower():find("pcar") then
+                    local p = inst:GetPosition()
+                    list[#list + 1] = { n = n, p = p, d = flatDist(p, here), flags = inst.Flags, room = r }
+                  end
+                end
+              end)
+            end
+          end
+        end
+        table.sort(list, function(a, b) return a.d < b.d end)
+        T.log("steer_probe: %d parked-car instances in the level; nearest %s", #list,
+              list[1] and string.format("'%s' %.0f m off (flags 0x%x, room %d)", list[1].n, list[1].d, list[1].flags, list[1].room) or "none")
+        P.list = list
+      end },
+    { at = 100, run = function(T)
+        -- next to the nearest one, if it's far (rooms around you are the
+        -- ones loaded)
+        local e = P.list[1]
+        if e and e.d > 60 then
+          local sim = Player.Car.CarSim
+          local r = sim.ResetPosition
+          local keep = v(r.x, r.y, r.z)
+          sim.ResetPosition = e.p + v(0, 3, 0)
+          Player.Car:Reset()
+          sim.ResetPosition = keep
+          T.log("steer_probe: moved next to '%s'", e.n)
+        end
+      end },
+    { at = 220, run = function(T)
+        local n, nb28, nb2, nw = 0, 0, 0, 0
+        local here = Player.Car:GetICS():GetPosition()
+        table.sort(P.list, function(a, b) return flatDist(a.p, here) < flatDist(b.p, here) end)
+        for k = 1, math.min(4, #P.list) do
+          local e = P.list[k]
+          local f = rays(T, string.format("parked '%s' (flags 0x%x, %.0f m off)", e.n, e.flags, flatDist(e.p, here)), e.p)
+          n = n + 1
+          if f.b28 then nb28 = nb28 + 1 end
+          if f.b2 then nb2 = nb2 + 1 end
+          if f.w then nw = nw + 1 end
+        end
+        P.n, P.nb28, P.nb2, P.nw = n, nb28, nb2, nw
+      end },
+    { at = 240, run = function(T)
+        local here = Player.Car:GetICS():GetPosition()
+        local best, bd
+        for j = 0, AIMAP.NumAmbientVehicles - 1 do
+          local o = AIMAP:Vehicle(j)
+          if o and o.Instance.Flags ~= 0 then
+            local d = flatDist(o:GetMatrix():GetRow(3), here)
+            if d > 15 and (not bd or d < bd) then best, bd = o, d end
+          end
+        end
+        local tv = best and rays(T, string.format("traffic (flags 0x%x)", best.Instance.Flags), best:GetMatrix():GetRow(3)) or {}
+        T.log("RESULT steer_probe (%s): %d parked cars probed: world rays hit %d, CollideMask bangers (not vehicles) %d, bangers %d; a traffic car %s: world %s, vehicle mask %s, banger mask %s",
+              city(), P.n or 0, P.nw or 0, P.nb28 or 0, P.nb2 or 0, bd and string.format("%.0f m off", bd) or "none",
+              tostring(tv.w or false), tostring(tv.v8 or false), tostring(tv.b2 or false))
+      end },
+    { at = 300, done = true },
+  }
+  return sc
+end
+
 function F.register(scenarios, t, helpers)
+  scenarios.steer_probe = steerProbe()
   T, H = t, helpers
   scenarios.car_size = carSize()
   scenarios.siren_yield = sirenYield()
