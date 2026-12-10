@@ -228,7 +228,13 @@ local function carSector(p)
   local edge = math.abs((x + 0.5) - math.floor(x + 0.5) - 0.5) > 0.38 -- within ~5 degrees of a boundary
   return SECTORS[k + 1], edge, math.deg(ang)
 end
+-- a route guidance line (job-routes: "Left in 80 m - drop-off 640 m"):
+-- the direction word is replaced by the next turn (checked by job_route)
+local function isRouteLine(line)
+  return line:find("%a %d+ m %- ") ~= nil or line:find("now %- ") ~= nil or line:find("[Tt]urn round %- ") ~= nil
+end
 local function lineWord(line)
+  if isRouteLine(line) then return "route" end
   for _, w in ipairs({ "ahead right", "ahead left", "behind right", "behind left", "ahead", "behind", "right", "left" }) do
     if line:sub(-#w) == w then return w end
   end
@@ -332,11 +338,11 @@ local function fareTick()
       local line = tostring(jobs().state().line)
       T.log("SHOT tf_offer_%d", C.round)
       fareState("offer")
-      if not line:find("^Fare waiting") then return fail("HUD line 2 is '%s', not 'Fare waiting ...'", line) end
+      if not (line:find("^Fare waiting") or (isRouteLine(line) and line:find("fare waiting"))) then return fail("HUD line 2 is '%s', not 'Fare waiting ...'", line) end
       local want, edge, deg = carSector(C.fare.spot.walk)
       local got = lineWord(line)
-      T.log("RESULT %s offer line '%s': from the car's heading the ped is %s (%.0f deg)%s", (got == want or edge) and "ok" or "FAIL",
-            line, want, deg, edge and ", near a sector edge" or "")
+      T.log("RESULT %s offer line '%s': from the car's heading the ped is %s (%.0f deg)%s", (got == want or edge or got == "route") and "ok" or "FAIL",
+            line, want, deg, got == "route" and " (route guidance)" or (edge and ", near a sector edge" or ""))
       C.D = driveStart(C.fare.spot.kerb, C.fare.spot.fwd, C.fare.spot.walk, "waiting fare")
       C.D.shot = "tf_approach_" .. C.round
       go("to_pickup")
@@ -374,11 +380,12 @@ local function fareTick()
       local line = tostring(jobs().state().line)
       T.log("SHOT tf_aboard_%d", C.round)
       fareState("aboard")
-      if not line:find("^Drop%-off") then return fail("HUD line 2 is '%s', not 'Drop-off ...'", line) end
+      if not (line:find("^Drop%-off") or (isRouteLine(line) and line:find("drop%-off"))) then return fail("HUD line 2 is '%s', not 'Drop-off ...'", line) end
       local want, edge, deg = carSector(f.dest.kerb)
       local got = lineWord(line)
-      if got == want or edge then
-        T.log("RESULT ok drop-off line '%s': from the car's heading it's %s (%.0f deg)%s", line, want, deg, edge and ", near a sector edge" or "")
+      if got == want or edge or got == "route" then
+        T.log("RESULT ok drop-off line '%s': from the car's heading it's %s (%.0f deg)%s", line, want, deg,
+              got == "route" and " (route guidance)" or (edge and ", near a sector edge" or ""))
       else
         return fail("drop-off line '%s' says '%s', from the car's heading it's %s (%.0f deg)", line, tostring(got), want, deg)
       end
@@ -665,7 +672,8 @@ end
 -- for jobtypes.lua (delivery_job, getaway_job)
 X.h = { stealTick = function(St) return stealTick(St) end, keys = function(k) return keys(k) end,
         driveStart = function(...) return driveStart(...) end, driveTick = function(D, w) return driveTick(D, w) end,
-        carSector = function(p) return carSector(p) end, lineWord = function(l) return lineWord(l) end }
+        carSector = function(p) return carSector(p) end, lineWord = function(l) return lineWord(l) end,
+        isRouteLine = function(l) return isRouteLine(l) end }
 
 function X.register(scenarios, t, helpers)
   T, H = t, helpers

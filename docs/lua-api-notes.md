@@ -514,6 +514,14 @@ Limits found in the C++ source:
   sidewalk row is the line pedestrians walk, a safe spot off the road; the
   kerb is between it and the outermost lane (`lanes - 1`). Paths can have 0
   lanes on one side (one-way); 379 of 428 sf paths have sidewalks.
+  **Side 0's rows run backwards** (job-routes `route_probe`):
+  `GetLaneVertex(k, lane, 0)` lies beside `GetCenterVertex(n - 1 - k)`, not
+  `GetCenterVertex(k)` (267 of 271 sf path sides with side-0 lanes, 280 of
+  288 London; side 1's rows run with the centre line, 370 / 540 of 370 /
+  540). The middle section matches either way, which is why the median
+  check below and earlier mid-path probes never noticed. 49 sf / 70 London
+  path sides have lane vertices that are garbage (hundreds of metres off
+  the road; e.g. sf paths 396-427, 5 m wide, no sidewalks).
   `AIMAP.NumIntersections` / `AIMAP:Intersection(i).Center` give the
   junctions (sf: x -2147..158, z -2380..1482).
 - **Medians** (low-star-balance): a path's centre line (`GetCenterVertex`)
@@ -1609,8 +1617,7 @@ Tested with `job_probe` (sf) and `car_job`:
   projected onto their nearest paths. sf: 1886 m by road for 1416 m
   straight (x1.33), London 799 / 643 m (x1.24); one search scans every
   path segment to place the points, a few ms. One-way streets aren't told
-  apart (the lane counts per side say a path is one-way, but not which way
-  side 0 runs). A random point in the bay snaps to the nearest pavement,
+  apart (corrected in job-routes: they are, see "One-way streets" below). A random point in the bay snaps to the nearest pavement,
   which in sf is often the Golden Gate bridge: drop-offs skip spots more
   than `jobDestSnapMax` from their point.
 - **`jobs.update` doesn't run during a busted / wasted respawn** (main.lua
@@ -1623,7 +1630,41 @@ Tested with `job_probe` (sf) and `car_job`:
   time 0.4 s later (`taxijobs.lua` driveTick) puts it on the deck.
 - **HUD line length**: a hot order's line ("Hot big SUV: backstreet 1230 m
   behind right") can pass the ~40 characters where line 2 wraps; rare (long
-  label + long name + two-word direction).
+  label + long name + two-word direction). (job-routes: every job line is
+  cut to `jobLineMax`, dropping the label first.)
+
+### Route guidance and one-way streets (job-routes branch)
+
+- **One-way streets are in the AI map.** Traffic on a path's side 1 lanes
+  drives along the centre line's vertex order (`GetCenterVertex(0)` to
+  `(n - 1)`), traffic on side 0 against it: `route_probe` matched every
+  traffic car it saw to its nearest lane line by geometry (within 1.5 m,
+  heading within 30 degrees of it) in sf (83 cars, 44 of them on one-way
+  paths) and London (51, 27 one-way), none the other way. Two-way paths'
+  side 0 lies left of the vertex order in sf and right of it in London
+  (driving on the right / left), so the rule is the same in both cities. A
+  path with lanes on one side only is one-way: sf 166 of 428 paths (157
+  side 1 only, 9 side 0 only), London 322 of 610 (all side 1). Many are
+  the two carriageways of a divided road, each its own path (4 lanes from
+  7.5 m off its centre line, 30 m wide), the rest one-lane streets (lane
+  0 on the centre line). `roads.lua` routes and pays by this
+  (`roadOneWay`).
+- **`aiVehicle.CurrentRoadId` can crash the game**: reading it for
+  `AIMAP:Vehicle(0)` (Instance.Flags non-zero) one second into Cruise was a
+  Guru Meditation in sf and London (no Lua error, no address in
+  mm2.log). yield.lua reads it only for cars it has already found in a
+  lane mid-run, which has worked; don't read it for every car.
+- **A route needs one search per destination**: a backwards Dijkstra from
+  the destination (binary heap, sf 214 / London 328 junctions) takes 1-3 ms
+  and gives every junction's distance and next step, so any position is
+  routed by placing it on its road (a 40 m grid of centre-line segments:
+  0.2-0.3 ms) and following the steps: 0.4-0.5 ms per guide in `job_route`.
+- **Turns from the AI map**: each path's direction leaving each end
+  (its first ~12 m of centre line) gives the change of heading at a
+  junction; intersections with two paths are bends of one road. Junction
+  centres can be 15-80 m from the paths' ends (the crossing).
+- The HUD map draws icons in colour 5 yellow like the player's own arrow:
+  the next-turn icon uses 9 (pink).
 
 ## Game modes (race-modes branch)
 
