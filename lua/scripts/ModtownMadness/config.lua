@@ -818,6 +818,33 @@ return {
   getawayWastedText = "Getaway failed: wasted",
   getawaySlowText = "Getaway failed: too slow",
 
+  -- progress kept between game sessions (persist.lua; PLAN.md "Saved
+  -- progress"): cash and career stats in a plain key=value file in the
+  -- game folder, written at payouts, spends, busts / escapes and the
+  -- level's end. false: nothing is read or written (the cash still lasts
+  -- the game session). Test runs use memory only unless the scenario asks
+  -- for saveFileTest.
+  saveProgress = true,
+  saveFile = "modtown_save.txt",       -- relative to the game folder (its working folder)
+  saveFileTest = "modtown_save_test.txt",
+  statsKey = DIK_P,           -- career stats ("progress"), four HUD pages (nil: no key; K and J are the hook's siren keys)
+  statsHint = " (P: stats)",  -- after the start line
+  statsPageTime = 2.5,        -- s per page
+  careerStartLine = true,     -- "Cash $X, N jobs" on the first line at the level start (when there's anything saved)
+  careerStartDelay = 0.5,     -- s after the start (the first car order comes at carJobFirstDelay)
+  careerStartTime = 2.0,      -- s on screen
+  footStepMax = 3.0,          -- m; a bigger jump in one frame (teleport) isn't counted as walked
+
+  -- spending it: pay the cops off at a car-order garage (payoff.lua)
+  payoff = true,
+  payoffKey = DIK_B,
+  payoffHintText = "B: pay off the cops (%s)",
+  payoffPerStar = 500,        -- $ per star you have
+  payoffRadius = 15.0,        -- m from a garage's kerb spot
+  payoffMaxSpeed = 2.0,       -- m/s; in a car, slower than this
+  payoffCopRange = 40.0,      -- m; refused with a chasing cop this close
+  payoffHintEvery = 8.0,      -- s; the price again while you wait there
+
   -- third-person camera
   camDistance = 4.5,      -- m behind the pedestrian
   camHeight = 2.0,        -- m above the feet

@@ -88,6 +88,7 @@ local function pay(j)
   local p = math.floor((cfg.getawayBase or 300) + (cfg.getawayPerKm or 500) * dist / 1000
                        + (cfg.getawayPerStar or 250) * j.stars + 0.5)
   session.cash = session.cash + p
+  require("scripts/ModtownMadness/persist").earn("getaway", p)  -- (kept between sessions)
   session.getaways = (session.getaways or 0) + 1
   S.stats.paid = S.stats.paid + 1
   S.paid = { n = j.n, dist = dist, straight = straight, by = j.routeBy, stars = j.stars, pay = p, total = session.cash,

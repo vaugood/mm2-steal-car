@@ -35,6 +35,10 @@ Not shipped, on purpose:
   shipping only our build of the DLL keeps the redistribution to the
   minimum the mod needs.
 - `midtown2.map`, `MM2Hook.pdb`, `dinput.stock.dll`, `vendor\`, logs.
+- Saved progress (`modtown_save.txt*`, `persist.lua`): the mod writes it in
+  the player's game folder; the package never holds one (the scripts come
+  from `lua\scripts\ModtownMadness\*.lua` only, and `make-release.ps1`
+  refuses a `modtown_save*` file in the package).
 
 `make-release.ps1` refuses a DLL without the modtown bindings (NuHook's own
 build), refuses uncommitted changes in shipped files (`-AllowDirty` for a
@@ -49,6 +53,14 @@ file it would overwrite into `<mm2>\modtown-madness.install\backup\`, writes
 of `uninstall.ps1` there. `uninstall.ps1` deletes exactly the manifest's
 files, restores the backups, removes the folders it created if empty, then
 the state folder. Installing over an install uninstalls it first.
+
+The player's saved progress (`modtown_save.txt` and its `.bak` in the game
+folder) is written by the mod, not the installer, so it is in no manifest:
+uninstalling (and so updating) keeps it and says so;
+`uninstall.ps1 -RemoveSave` deletes it too. Test runs never write it (the
+career stays in memory unless a scenario picks `modtown_save_test.txt`),
+so step 5 below still compares clean. (Checked on a stand-in folder with a
+manifest and a save: kept without the switch, deleted with it.)
 
 ## Testing a release on a clean install
 

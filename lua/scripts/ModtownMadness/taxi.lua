@@ -250,6 +250,7 @@ local function payFare()
   local cut = math.min(math.floor(base * (cfg.taxiFareMaxCut or 0.8) + 0.5), dmgCut + lateCut)
   local pay = math.max(0, math.floor(base + 0.5) - cut)
   session.cash = session.cash + pay
+  require("scripts/ModtownMadness/persist").earn("fare", pay)  -- (kept between sessions)
   session.fares = (session.fares or 0) + 1
   S.stats.paid = S.stats.paid + 1
   S.paid = { n = f.n, dist = dist, straight = straight, by = f.routeBy or "straight", base = math.floor(base + 0.5), damage = dmg, dmgCut = dmgCut, elapsed = elapsed,

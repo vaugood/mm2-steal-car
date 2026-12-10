@@ -80,6 +80,7 @@ local function pay(j)
   local cut = math.floor(base * (1 - cond) + 0.5)
   local p = base - cut
   session.cash = session.cash + p
+  require("scripts/ModtownMadness/persist").earn("delivery", p)  -- (kept between sessions)
   session.deliveries = (session.deliveries or 0) + 1
   S.stats.paid = S.stats.paid + 1
   S.paid = { n = j.n, dist = dist, straight = straight, by = j.routeBy, base = base, damage = dmg, condition = cond, cut = cut,

@@ -1555,8 +1555,26 @@ Tested with `job_probe` (sf) and `car_job`:
   `M.deserialize(data)` when it's loaded again; with the default
   `info.serializationMode` ("temporary") the hook keeps the JSON in memory
   (`PersistentDataStore`) for the game's lifetime. The job total uses it
-  (from reading `modsystem.lua` / `modserializer.lua`; not checked across a
-  level change in game).
+  (from reading `modsystem.lua` / `modserializer.lua`). Checked across a
+  level change in game since save-progress: `save_progress to=write` ends
+  the level with `Game:BeDone()`, and the reloaded mod's `deserialize` got
+  the career back (persist.lua prefers its file, the carried copy is the
+  fallback).
+- **Files from Lua (save-progress):** the hook's Lua state has the
+  standard `io` and `os` libraries (`io.open`, `os.remove`, `os.rename`,
+  `os.getenv`, `os.date`) and `lfs` (LuaFileSystem: `lfs.currentdir()`,
+  `lfs.mkdir`, `lfs.attributes`, used by the hook's own
+  `modserializer.lua`). Relative paths are the game's working folder, the
+  folder of midtown2.exe when started from it (the autotest's log and the
+  test flags already live there). `os.rename` won't replace an existing
+  file on Windows: remove the target first. Opening a file in a folder
+  that doesn't exist returns nil and an error string (no crash; the
+  `save_corrupt` scenario). The hook can also write a mod's `serialize()`
+  data to a file itself: `M.info.serializationMode = "file"`
+  (`players\scriptdata\<mod>`) or `"playerfile"` (per player profile), as
+  JSON, but only when the Lua unloads (a level end), so a payout before a
+  crash or Alt-F4 would be lost, and it replaces the in-memory store the job
+  totals use: persist.lua writes its own text file instead.
 - **Long vertical `PHYS:Collide` probes crash sf again.** The first
   `jobs.lua` took each garage's height from a 300 m probe (y 200 to -100).
   One garage at level start was fine, but `job_spots` (about 60 of them,

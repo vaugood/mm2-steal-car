@@ -64,16 +64,13 @@ local delivery = require("scripts/ModtownMadness/delivery")
 local getaway = require("scripts/ModtownMadness/getaway")
 local roads = require("scripts/ModtownMadness/roads")
 local kit = require("scripts/ModtownMadness/jobkit")
+local career = require("scripts/ModtownMadness/persist") -- cash kept between sessions (save-progress)
 
 local cfg, log, H
 -- for the whole game session: the running total (main.lua serializes it
 -- across the Lua reload at each level end)
 local session = { cash = 0, delivered = 0, refused = 0, wrongCar = 0, hot = 0, fares = 0, faresCancelled = 0, last = nil,
                   deliveries = 0, deliveriesFailed = 0, getaways = 0, getawaysFailed = 0 }
--- jobs done this session (car orders, fares, deliveries, getaways)
-local function jobsDone()
-  return session.delivered + (session.fares or 0) + (session.deliveries or 0) + (session.getaways or 0)
-end
 -- this level
 local S = nil
 
@@ -183,11 +180,7 @@ end
 
 local function orderText(here)
   local o = S.order
-  if not o then
-    local n = jobsDone()
-    if n == 0 then return "" end
-    return string.format("Cash %s (%d job%s)", money(session.cash), n, n == 1 and "" or "s")
-  end
+  if not o then return career.cashText() end  -- (the cash you have, all sessions: persist.lua)
   local d = flatDist(here, o.garage.pos)
   local what = (o.hot and "Hot " or "") .. (o.hot and o.label or capital(o.label))
   if d < (cfg.carJobRadius or 6) then return string.format("%s: you're at the %s", what, o.garage.name) end
@@ -339,6 +332,7 @@ local function deliver()
   local pay = o.pay - cut
   session.cash = session.cash + pay
   session.delivered = session.delivered + 1
+  career.earn("car", pay)
   if o.hot then session.hot = (session.hot or 0) + 1 end
   session.last = { n = o.n, model = o.model, label = o.label, base = o.pay, damage = dmg, cut = cut, pay = pay,
                    total = session.cash, garage = o.garage.name, city = cityName(), hot = o.hot, unhot = o.base }

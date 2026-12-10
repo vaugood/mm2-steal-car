@@ -90,6 +90,9 @@ Add-File (Join-Path $repo 'mm2hook\modtown.patch') 'source\modtown.patch'
 $gameExt = '\.(ar|exe|icd|pkg|bnd|tex|veh\w*|cam\w*|asnode|csv|mtx|avi|hlp|map|pdb)$'
 $bad = Get-ChildItem $stage -Recurse -File | Where-Object { $_.Name -match $gameExt }
 if ($bad) { throw "game-type files in the package: $($bad.FullName -join ', ')" }
+# ...nor anyone's saved progress (persist.lua writes modtown_save*.txt in the game folder)
+$saves = Get-ChildItem $stage -Recurse -File | Where-Object { $_.Name -like 'modtown_save*' }
+if ($saves) { throw "saved progress in the package: $($saves.FullName -join ', ')" }
 
 $zip = Join-Path $dist "$name.zip"
 Remove-Item $zip -ErrorAction SilentlyContinue
