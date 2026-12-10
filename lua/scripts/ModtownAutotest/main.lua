@@ -2069,6 +2069,11 @@ require("scripts/ModtownAutotest/taxijobs").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, aimFreecam = aimFreecam, modCfg = modCfg,
   CJ = require("scripts/ModtownAutotest/carjobs").h,
 })
+-- fragile deliveries and getaway jobs (jobtypes.lua, with carjobs.lua's and taxijobs.lua's helpers): delivery_job, getaway_job
+require("scripts/ModtownAutotest/jobtypes").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, aimFreecam = aimFreecam, modCfg = modCfg,
+  CJ = require("scripts/ModtownAutotest/carjobs").h, TJ = require("scripts/ModtownAutotest/taxijobs").h,
+})
 
 -------------------------------------------------------------------------------
 -- chaos: a long random play session with real keys, to find crashes, hangs

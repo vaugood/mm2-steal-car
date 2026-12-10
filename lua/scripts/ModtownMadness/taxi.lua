@@ -8,7 +8,8 @@
 -- ped in a car). The drop-off is a kerb on the AI map's road graph 300-1200
 -- m from the pick-up ("Drop-off 640 m ahead right"); stop there and they
 -- get out at the kerb side and walk off along the pavement. The fare is
--- paid by the straight-line distance (taxiFareBase + taxiFarePerKm), less
+-- paid by the distance along the roads (roads.lua, taxiFareRoad; the
+-- straight line when off), taxiFareBase + taxiFarePerKm, less
 -- the damage done since the pick-up and a cut for every second over the
 -- expected time. Leaving the taxi or getting wanted cancels the fare (a
 -- passenger aboard gets out and walks off).
@@ -21,6 +22,8 @@
 -- shares its session total and HUD line 2. Tunables: taxi* in config.lua.
 
 local X = {}
+local roads = require("scripts/ModtownMadness/roads")
+local K = require("scripts/ModtownMadness/jobkit")  -- (K.avoided: not at a garage)
 
 local cfg, log, H, session, rnd, hud
 local S = nil
@@ -182,12 +185,8 @@ local function setLine0() S.lineDirty = true end
 local function makeOffer()
   local m = carMatrix()
   local c = m:GetRow(3)
-  local fwd = flatUnit(m:GetRow(2)) * -1.0
-  local spot = nil
-  for _, ahead in ipairs({ cfg.taxiOfferAhead or 120, (cfg.taxiOfferAhead or 120) * 0.6, (cfg.taxiOfferAhead or 120) * 1.5 }) do
-    local s = H.kerbSpot and H.kerbSpot(c + fwd * ahead, c, cfg.taxiOfferMin or 40)
-    if s and flat(s.walk, c) <= (cfg.taxiOfferMax or 250) then spot = s break end
-  end
+  -- (ahead, then to the sides; not at a garage: jobkit.lua)
+  local spot = K.spotAhead(H, cfg.taxiOfferAhead or 120, cfg.taxiOfferMin or 40, cfg.taxiOfferMax or 250)
   if not spot then return false end
   local entry = takePed()
   if not entry then return false end
@@ -208,22 +207,10 @@ local function makeOffer()
 end
 
 -- the drop-off: a kerb taxiFareMin..taxiFareMax from the pick-up
+-- (jobkit.lua: not at a garage, not snapped from far off)
 local function pickDestination(from)
-  local lo, hi = cfg.taxiFareMin or 300, cfg.taxiFareMax or 1200
-  local best = nil
-  for k = 1, cfg.taxiDestTries or 8 do
-    local a = rnd() * 2 * math.pi
-    local d = lo + rnd() * (hi - lo)
-    local anchor = v(from.x + math.cos(a) * d, from.y, from.z + math.sin(a) * d)
-    local s = H.kerbSpot and H.kerbSpot(anchor, from, lo * 0.8)
-    if s then
-      local got = flat(s.kerb, from)
-      s.tries = k
-      if got >= lo * 0.8 and got <= hi * 1.15 then return s end
-      if not best or math.abs(got - d) < math.abs(flat(best.kerb, from) - d) then best = s end
-    end
-  end
-  return best
+  return K.destination(H, rnd, from, cfg.taxiFareMin or 300, cfg.taxiFareMax or 1200, cfg.taxiDestTries or 8,
+                       cfg.jobDestSnapMax or 200)
 end
 
 local function endFare(why, text, paidOut)
@@ -252,7 +239,8 @@ end
 
 local function payFare()
   local f = S.fare
-  local dist = flat(f.pickup, f.dest.kerb)
+  local straight = flat(f.pickup, f.dest.kerb)
+  local dist = f.route or straight
   local base = (cfg.taxiFareBase or 100) + (cfg.taxiFarePerKm or 600) * dist / 1000
   local dmg = math.max(0, carDamage() - f.dmg0)
   local dmgCut = math.floor(base * dmg * (cfg.taxiFareDamageCut or 2.0) + 0.5)
@@ -264,11 +252,11 @@ local function payFare()
   session.cash = session.cash + pay
   session.fares = (session.fares or 0) + 1
   S.stats.paid = S.stats.paid + 1
-  S.paid = { n = f.n, dist = dist, base = math.floor(base + 0.5), damage = dmg, dmgCut = dmgCut, elapsed = elapsed,
+  S.paid = { n = f.n, dist = dist, straight = straight, by = f.routeBy or "straight", base = math.floor(base + 0.5), damage = dmg, dmgCut = dmgCut, elapsed = elapsed,
              expected = f.expected, late = late, lateCut = lateCut, cut = cut, pay = pay, total = session.cash }
   session.lastFare = S.paid
-  log("taxi: fare #%d paid: %.0f m, base %s, damage %.0f %% (-%s), %.0f s (expected %.0f: -%s), cut %s, paid %s; total %s",
-      f.n, dist, money(S.paid.base), dmg * 100, money(dmgCut), elapsed, f.expected, money(lateCut), money(cut), money(pay),
+  log("taxi: fare #%d paid: %.0f m (%s; straight %.0f m), base %s, damage %.0f %% (-%s), %.0f s (expected %.0f: -%s), cut %s, paid %s; total %s",
+      f.n, dist, S.paid.by, straight, money(S.paid.base), dmg * 100, money(dmgCut), elapsed, f.expected, money(lateCut), money(cut), money(pay),
       money(session.cash))
   local text = cut > 0 and string.format("Fare paid %s (-%s)", money(pay), money(cut)) or string.format("Fare paid %s", money(pay))
   endFare("paid", text, true)
@@ -338,12 +326,23 @@ local function updateFare(dt, here, inTaxi)
       end
       f.phase, f.pickedAt, f.pickup, f.dmg0 = "aboard", S.t, here, carDamage()
       local dist = flat(here, f.dest.kerb)
-      f.expected = dist * (cfg.taxiRouteFactor or 1.5) / (cfg.taxiFareSpeed or 10) + (cfg.taxiFareGrace or 20)
+      -- paid by the way along the roads (taxiFareRoad), expected time from it
+      f.route, f.routeBy = nil, "straight"
+      if cfg.taxiFareRoad ~= false then
+        local rd, info = roads.distance(here, f.dest.kerb)
+        if rd then f.route, f.routeBy = rd, "road"
+        else log("taxi: no road distance (%s): paid by the straight line", tostring(info and info.why)) end
+      end
+      if f.route then
+        f.expected = f.route / (cfg.taxiFareSpeed or 10) + (cfg.taxiFareGrace or 20)
+      else
+        f.expected = dist * (cfg.taxiRouteFactor or 1.5) / (cfg.taxiFareSpeed or 10) + (cfg.taxiFareGrace or 20)
+      end
       S.stats.pickedUp = S.stats.pickedUp + 1
-      log("taxi: fare #%d aboard (%s, walked %.1f m in %.1f s); drop-off at %.1f, %.1f, %.1f, %.0f m (try %d), expected %.0f s",
+      log("taxi: fare #%d aboard (%s, walked %.1f m in %.1f s); drop-off at %.1f, %.1f, %.1f, %.0f m (try %d; by road %s), expected %.0f s",
           f.n, there and "reached the door" or "timed out", f.walkedIn, S.t - f.boardAt, f.dest.kerb.x, f.dest.kerb.y, f.dest.kerb.z,
-          dist, f.dest.tries or 0, f.expected)
-      hud(string.format("Fare aboard: drop-off %.0f m", dist), 3.0)
+          dist, f.dest.tries or 0, f.route and string.format("%.0f m", f.route) or "-", f.expected)
+      hud(string.format("Fare aboard: drop-off %.0f m", f.route or dist), 3.0)
       setLine0()
     end
   elseif f.phase == "aboard" then
@@ -371,7 +370,8 @@ function X.init(config, logger, hooks, sessionTable, rndFn, hudFn)
         stats = { offers = 0, boarded = 0, pickedUp = 0, paid = 0, cancelled = 0, walkedOff = 0, mapDraws = 0 }, active = false }
 end
 
-function X.update(dt, here)
+-- blocked: another job is running (no new offer)
+function X.update(dt, here, blocked)
   if not S then return end
   S.t = S.t + dt
   if #S.walkers > 0 then updateWalkers(dt, here) end
@@ -391,7 +391,7 @@ function X.update(dt, here)
     end
     return
   end
-  if not inTaxi or H.wanted() > 0 then
+  if not inTaxi or H.wanted() > 0 or blocked then
     S.nextIn = math.max(S.nextIn, cfg.taxiFirstDelay or 3.0)
     return
   end

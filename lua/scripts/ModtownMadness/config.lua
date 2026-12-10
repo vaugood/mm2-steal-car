@@ -702,6 +702,9 @@ return {
   carJobMapIcon = true,     -- the garage as a triangle on the HUD map (when the map is shown)
   carJobMapIconIndex = 3,   -- which of the map's icon colours (the hook's HudmapIconColors)
   carJobDirFromCar = true,  -- "ahead left" from the car's heading when you drive (false: from the camera, as on foot)
+  carJobLineCycle = 4.0,    -- s; a getaway offer and the car order take turns on line 2
+  jobGarageClear = 30.0,    -- m; fares, cargo and getaway spots are kept this far from the garages
+  jobDestSnapMax = 200.0,   -- m; a cargo / getaway drop-off is at most this far from the random point it was looked for at
 
   -- hot orders (more-jobs): the cops are tipped off once you drive the
   -- ordered car; the garage takes it only after you've lost them
@@ -731,13 +734,14 @@ return {
   taxiBoardTime = 8.0,      -- s they take at most to walk to the car (then they're in)
   taxiDoorGap = 1.4,        -- m from the car's centre line to where they get in / out
   taxiOutSpeed = 3.0,       -- m/s; a cancelled passenger only gets out below this (else gone)
+  taxiFareRoad = true,      -- pay by the distance along the roads (roads.lua; false: the straight line)
   taxiFareMin = 300.0,      -- m pick-up to drop-off (straight line)...
   taxiFareMax = 1200.0,     -- ...at most
   taxiDestTries = 8,
   taxiFareBase = 100,       -- $ per fare...
-  taxiFarePerKm = 600,      -- ...plus this per km (straight line)
+  taxiFarePerKm = 600,      -- ...plus this per km (along the roads, or the straight line: taxiFareRoad)
   taxiFareDamageCut = 2.0,  -- share of the fare lost per unit of damage done since the pick-up
-  taxiRouteFactor = 1.5,    -- expected time: distance x this / taxiFareSpeed + taxiFareGrace
+  taxiRouteFactor = 1.5,    -- expected time: road distance / taxiFareSpeed + taxiFareGrace (straight line: x this)
   taxiFareSpeed = 10.0,     -- m/s
   taxiFareGrace = 20.0,     -- s
   taxiFareLatePerSec = 4,   -- $ lost per second over the expected time
@@ -747,6 +751,72 @@ return {
   taxiPedPool = 4,          -- scripted peds for fares per level
   taxiMapIconIndex = 2,     -- map icon colour for the fare / drop-off
   taxiOfferText = "Fare waiting: pick them up",
+
+  -- fragile deliveries (delivery.lua, job-types; needs carJobs): in a
+  -- delivery-type vehicle, cargo waits at a kerb ahead; stop there to load
+  -- it, drive it to the drop-off and stop. The cargo's condition falls with
+  -- the damage taken after loading (0 % at deliveryDamageLimit: smashed,
+  -- failed); the pay falls with it. Leaving the vehicle loses it.
+  deliveries = true,
+  deliveryModels = { va_wedelivertruck_f = true, va_eurovan_f = true, va_diesels_s = true, va_eurocargo_l = true },
+  deliveryFirstDelay = 3.0, -- s in such a vehicle before the first offer
+  deliveryNextDelay = 5.0,  -- s after a job ends before the next offer
+  deliveryOfferAhead = 120.0, -- m ahead the pick-up kerb is looked for...
+  deliveryOfferMin = 40.0,  -- ...at least this far...
+  deliveryOfferMax = 250.0, -- ...and at most this far
+  deliveryOfferTime = 120.0, -- s the cargo waits
+  deliveryOfferDrop = 400.0, -- m; withdrawn once you're this far off
+  deliveryPickupRadius = 10.0, -- m from the pick-up kerb
+  deliveryDropRadius = 12.0, -- m from the drop-off kerb
+  deliveryStopSpeed = 0.8,  -- m/s; slower than this counts as stopped...
+  deliveryStopTime = 0.6,   -- s ...for this long
+  deliveryLoadTime = 2.5,   -- s stopped at the pick-up to load
+  deliveryMin = 400.0,      -- m pick-up to drop-off (straight line)...
+  deliveryMax = 1400.0,     -- ...at most
+  deliveryDestTries = 8,
+  deliveryRoad = true,      -- pay by the distance along the roads (false: the straight line)
+  deliveryBase = 200,       -- $ per job...
+  deliveryPerKm = 800,      -- ...plus this per km
+  deliveryDamageLimit = 0.2, -- damage share (DamageAmount / MaxDamage) after loading that smashes the cargo; pay x (1 - damage / this)
+  deliveryWarnStep = 0.1,   -- "Careful! Cargo 80%" each time the condition drops this much
+  deliveryMapIconIndex = 6, -- map icon colour (orange)
+  deliveryOfferText = "Fragile cargo to deliver: pick it up",
+  deliveryLostText = "Delivery lost: you left the vehicle",
+  deliverySmashedText = "Cargo smashed! Delivery failed",
+  deliveryLoadingText = "Loading cargo...",
+
+  -- getaway jobs (getaway.lua, job-types; needs carJobs): in any car, not
+  -- wanted, on no other job, a contact waits at a kerb ahead; stop there:
+  -- you get getawayStars at once and a drop-off. Paid only if you stop at
+  -- the drop-off with no stars (lose them first; it refuses while you're
+  -- wanted). Busted, wasted or over getawayTime: failed.
+  getaways = true,
+  getawayFirstDelay = 20.0, -- s in a car (not wanted, no other job) before the first offer
+  getawayNextDelay = 45.0,  -- s after one ends before the next offer
+  getawayOfferAhead = 150.0, -- m ahead the contact's kerb is looked for...
+  getawayOfferMin = 60.0,   -- ...at least this far...
+  getawayOfferMax = 250.0,  -- ...and at most this far
+  getawayOfferTime = 90.0,  -- s the contact waits
+  getawayOfferDrop = 400.0, -- m; withdrawn once you're this far off
+  getawayPickupRadius = 10.0, -- m from the contact's kerb
+  getawayDropRadius = 12.0, -- m from the drop-off kerb
+  getawayStopSpeed = 0.8,   -- m/s; slower than this counts as stopped...
+  getawayStopTime = 0.6,    -- s ...for this long
+  getawayStars = { 2, 3 },  -- stars when it starts (random in this range)
+  getawayMin = 600.0,       -- m start to drop-off (straight line)...
+  getawayMax = 1500.0,      -- ...at most
+  getawayDestTries = 8,
+  getawayTime = 300.0,      -- s to get there clean
+  getawayRoad = true,       -- pay by the distance along the roads (false: the straight line)
+  getawayBase = 300,        -- $ per job...
+  getawayPerKm = 500,       -- ...plus this per km...
+  getawayPerStar = 250,     -- ...plus this per star it started with
+  getawayMapIconIndex = 8,  -- map icon colour (cyan)
+  getawayOfferText = "Getaway job: meet the contact",
+  getawayStartText = "Getaway! Lose the cops, then the drop-off",
+  getawayBustedText = "Getaway failed: busted",
+  getawayWastedText = "Getaway failed: wasted",
+  getawaySlowText = "Getaway failed: too slow",
 
   -- third-person camera
   camDistance = 4.5,      -- m behind the pedestrian
