@@ -1,0 +1,432 @@
+-- Modtown Madness 2: more to spend the saved cash on at the car-order
+-- garages (garage-shop branch). Same garages and radius as the pay-off
+-- (payoff.lua); everything is paid from persist.lua's wallet (saved at
+-- once) and counted in the career (repairs, cars_bought, resprays).
+--
+--   * Repair (shopRepair): stopped at a garage in a damaged car, U
+--     (shopKey) pays shopRepairPerPoint per damage point (1 % of the car's
+--     MaxDamage; the game's units are huge, vpbullet's max is 343750; at least
+--     shopRepairMin) and vehCar:ClearDamage() fixes it all: the damage
+--     amount (engine smoke, the wreck threshold), the texel / 3D body
+--     damage and broken lights / parts (docs/lua-api-notes.md "Car damage").
+--   * Buy a car (shopBuy): on foot at a garage, not wanted, the HUD shows a
+--     car for sale ("Mustang GT $4500: U buy, N next"); N (shopNextKey)
+--     shows the next of shopCars, U buys it. The player car is rebuilt as
+--     that model at a clear spot on the garage's kerb (main.lua's
+--     switchPlayerCar, the takeover path: the car you had is left parked
+--     where it stood) and stays parked until you get in with E. Not a theft:
+--     no crime, no cars_stolen.
+--   * Respray (shopRespray): wanted, stopped at a garage in a car, and no
+--     cop has seen you for shopResprayUnseen s (copsight's unseen time; no
+--     chasing cop near when that isn't running), N pays shopResprayPrice:
+--     the car gets the model's next paint and the wanted level drops one
+--     star (the last one: the cops are called off as when you lose them,
+--     lostBy "respray", not counted as an escape).
+--
+-- Refused with a HUD line: no cash ("Mustang GT $4500: you have $1200"),
+-- wanted (buying), moving ("Stop at the garage first"), a chasing cop
+-- within shopCopRange (repair, respray), seen too lately (respray), no
+-- clear kerb spot (buying), nothing to repair.
+--
+-- main.lua: init (level start, with hooks), update (every frame, after
+-- payoff.update).
+
+local Sh = {}
+local persist = require("scripts/ModtownMadness/persist")
+
+local cfg, log, H
+local S = nil
+local stats = { hints = 0, repairs = 0, bought = 0, resprays = 0, offers = 0, notHere = 0,
+                refusedCash = 0, refusedWanted = 0, refusedSpeed = 0, refusedCops = 0, refusedSeen = 0,
+                refusedRoom = 0, refusedNoDamage = 0, refusedNotWanted = 0, lastRepair = nil, lastBuy = nil,
+                lastRespray = nil, lastRefusal = nil }
+
+local function v(x, y, z) return Vector3(x, y, z) end
+local function money(n) return string.format("$%d", math.floor((n or 0) + 0.5)) end
+local function flat(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.z - b.z) ^ 2) end
+local function unit(a)
+  local l = math.sqrt(a.x * a.x + a.z * a.z)
+  if l < 1e-6 then return v(0, 0, 1) end
+  return v(a.x / l, 0, a.z / l)
+end
+local function on() return cfg and cfg.shop and true or false end
+
+local function hud(text, seconds)
+  if H and H.hud then H.hud(text, seconds or 3.0) end
+  if S then S.lastText, S.lastTextAt = text, S.t end
+end
+
+local function refuse(kind, text, seconds)
+  stats[kind] = (stats[kind] or 0) + 1
+  stats.lastRefusal = { kind = kind, text = text }
+  log("shop: refused (%s): %s", kind, text)
+  hud(text, seconds or 2.5)
+end
+
+-- the nearest garage within shopRadius, or nil (and the distance)
+local function garageHere(here)
+  local ok, list = pcall(function() return require("scripts/ModtownMadness/jobs").garages() end)
+  if not ok or type(list) ~= "table" then return nil end
+  local best, bd = nil, math.huge
+  for _, g in ipairs(list) do
+    local d = flat(here, g.pos)
+    if d < bd then best, bd = g, d end
+  end
+  if best and bd <= (cfg.shopRadius or 15) then return best, bd end
+  return nil, bd
+end
+
+local function copClose(here)
+  local r = cfg.shopCopRange or 40
+  local near = nil
+  pcall(function()
+    for i = 0, AIMAP.NumPolice - 1 do
+      local cop = AIMAP:Police(i)
+      if cop and cop.InPursuit then
+        local d = cop.Car:GetICS():GetPosition():Dist(here)
+        if d < r and (not near or d < near) then near = d end
+      end
+    end
+  end)
+  return near
+end
+
+-------------------------------------------------------------------------------
+-- repair
+-------------------------------------------------------------------------------
+-- the car's damage in points (1 % of MaxDamage each), and the game's raw
+-- DamageAmount / MaxDamage
+local function damage()
+  local ok, amount, max = pcall(function()
+    local d = Player.Car.CarDamage
+    return d.DamageAmount, d.MaxDamage
+  end)
+  if not ok or not amount or not max or max <= 0 then return 0, 0, 0 end
+  return 100 * amount / max, amount, max
+end
+
+local function repairPrice(points)
+  return math.max(cfg.shopRepairMin or 0, math.ceil(points * (cfg.shopRepairPerPoint or 25) - 1e-6))
+end
+
+local function needsRepair()
+  return cfg.shopRepair and damage() >= (cfg.shopRepairFrom or 0.5)
+end
+
+local function repair(g, here)
+  if not cfg.shopRepair then return end
+  local amount, raw, max = damage()
+  if amount < (cfg.shopRepairFrom or 0.5) then
+    return refuse("refusedNoDamage", cfg.shopNoDamageText or "Nothing to repair")
+  end
+  if H.carSpeed() > (cfg.shopMaxSpeed or 2.0) then
+    return refuse("refusedSpeed", "Stop at the garage first")
+  end
+  if H.wanted() > 0 and copClose(here) then
+    return refuse("refusedCops", "Not with the cops this close")
+  end
+  local cost = repairPrice(amount)
+  if not persist.spend("repair", cost) then
+    return refuse("refusedCash", string.format("Repair %s: you have %s", money(cost), money(persist.cash())), 3.0)
+  end
+  local ok, err = pcall(function() Player.Car:ClearDamage() end)
+  local after = damage()
+  if after > 0.01 then
+    -- (fallback: the damage node alone)
+    pcall(function() Player.Car.CarDamage:Reset() end)
+    after = damage()
+  end
+  stats.repairs = stats.repairs + 1
+  stats.lastRepair = { garage = g.name, damage = amount, raw = raw, max = max, cost = cost, after = after, ok = ok,
+                       err = not ok and tostring(err) or nil, cash = persist.cash(), t = S.t }
+  log("shop: repaired at the %s garage: damage %.1f %% (%.0f of %.0f) -> %.2f %% for %s (ClearDamage %s); cash %s",
+      g.name, amount, raw, max, after, money(cost), ok and "ok" or tostring(err), money(persist.cash()))
+  hud(string.format("Repaired: -%s", money(cost)), 3.0)
+  S.hintIn = cfg.shopHintEvery or 8.0
+end
+
+-------------------------------------------------------------------------------
+-- buying a car
+-------------------------------------------------------------------------------
+local function carList()
+  return cfg.shopCars or {}
+end
+
+local function offer(i)
+  local list = carList()
+  if #list == 0 then return nil end
+  i = ((i - 1) % #list) + 1
+  local c = list[i]
+  local basename, label, class = c[1] or c.basename, c[2] or c.label, c[3] or c.class
+  local prices = cfg.shopClassPrice or {}
+  local price = c.price or prices[class or ""] or prices.default or 3000
+  if not label then
+    pcall(function() label = VehicleList:GetVehicleInfo(basename).Description end)
+  end
+  return { index = i, basename = basename, label = label or basename, class = class, price = price }
+end
+
+local function offerText(o)
+  return string.format(cfg.shopOfferText or "%s %s: U buy, N next", o.label, money(o.price))
+end
+
+-- the number of paints a stock player car has (VehicleList Colors, one name
+-- per "|"); nil when it isn't in the list (traffic models)
+local function paints(basename)
+  local n = nil
+  pcall(function()
+    local info = VehicleList:GetVehicleInfo(basename)
+    local c = info and info.Colors
+    if type(c) == "string" and c ~= "" then
+      n = 0
+      for part in (c .. "|"):gmatch("([^|]*)|") do
+        if part:match("%S") then n = n + 1 end
+      end
+    end
+  end)
+  return (n and n > 0) and n or nil
+end
+
+local function driverSide()
+  local s = cfg.carjackDriverSide or {}
+  return s[H.city and H.city() or ""] or s.default or -1
+end
+
+-- cars near p (the player car, cars left parked, traffic, cops): the
+-- nearest one's distance
+local function nearestCar(p)
+  local best = math.huge
+  local function see(q) if q then local d = flat(p, q); if d < best then best = d end end end
+  pcall(function() see(Player.Car:GetICS():GetPosition()) end)
+  pcall(function()
+    for _, e in ipairs(H.parked and H.parked() or {}) do see(e.car:GetICS():GetPosition()) end
+  end)
+  pcall(function()
+    for i = 0, AIMAP.NumAmbientVehicles - 1 do
+      local amb = AIMAP:Vehicle(i)
+      if amb and amb.Instance.Flags ~= 0 then see(amb:GetMatrix():GetRow(3)) end
+    end
+  end)
+  pcall(function()
+    for i = 0, AIMAP.NumPolice - 1 do
+      local cop = AIMAP:Police(i)
+      if cop then see(cop.Car:GetICS():GetPosition()) end
+    end
+  end)
+  return best
+end
+
+-- a clear spot on the garage's kerb, facing the way traffic drives on
+-- that side: the car's matrix, or nil
+local function kerbSpot(g, here)
+  if not g.fwd or not g.walk then return nil end
+  local u = unit(g.walk - g.pos)                 -- road -> pavement
+  local d = unit(g.fwd)
+  local right = v(-d.z, 0, d.x)
+  local want = driverSide() < 0 and 1 or -1      -- sf: the kerb on your right; London: left
+  if (right.x * u.x + right.z * u.z) * want < 0 then d = d * -1.0 end
+  local world = require("scripts/ModtownMadness/world")
+  local tried = {}
+  for _, s in ipairs(cfg.shopKerbAhead or { 10 }) do
+    local p = g.pos + d * s
+    local hit = PHYS:Collide(p + v(0, 3, 0), p - v(0, 6, 0))
+    local why = nil
+    if not hit then why = "no ground"
+    else
+      p = v(p.x, hit.Point.y, p.z)
+      local top = true
+      pcall(function() top = world.onTopSurface(p) end)
+      local near = nearestCar(p)
+      if not top then why = "not the top surface"
+      elseif near < (cfg.shopKerbClear or 6.5) then why = string.format("a car %.1f m off", near)
+      elseif here and flat(p, here) < 3.0 then why = "you're standing there" end
+    end
+    tried[#tried + 1] = string.format("%+.0f m: %s", s, why or "clear")
+    if not why then
+      local r = v(-d.z, 0, d.x)
+      local m = Matrix34(r.x, 0, r.z, 0, 1, 0, -d.x, 0, -d.z, p.x, p.y + 0.6, p.z)
+      return m, s, table.concat(tried, "; ")
+    end
+  end
+  return nil, nil, table.concat(tried, "; ")
+end
+
+local function showOffer(why)
+  local o = offer(S.offer or 1)
+  if not o then return end
+  stats.offers = stats.offers + 1
+  S.shown = o
+  log("shop: offer (%s) %d: %s '%s' (%s) %s", why, o.index, o.label, o.basename, tostring(o.class), money(o.price))
+  hud(offerText(o), 4.0)
+end
+
+local function nextCar()
+  if not cfg.shopBuy then return end
+  if H.wanted() > 0 then return refuse("refusedWanted", cfg.shopWantedText or "Lose the cops first") end
+  S.offer = (S.offer or 0) % math.max(1, #carList()) + 1
+  showOffer("next")
+  S.hintIn = cfg.shopHintEvery or 8.0
+end
+
+local function buy(g, here)
+  if not cfg.shopBuy then return end
+  if H.wanted() > 0 then return refuse("refusedWanted", cfg.shopWantedText or "Lose the cops first") end
+  local o = offer(S.offer or 1)
+  if not o then return end
+  if persist.cash() + 1e-6 < o.price then
+    return refuse("refusedCash", string.format("%s %s: you have %s", o.label, money(o.price), money(persist.cash())), 3.0)
+  end
+  if H.canDrive and not H.canDrive(o.basename) then
+    return refuse("refusedRoom", string.format("No %s here today", o.label))
+  end
+  local m, along, tried = kerbSpot(g, here)
+  if not m then
+    log("shop: no clear kerb spot at the %s garage (%s)", g.name, tostring(tried))
+    return refuse("refusedRoom", cfg.shopNoRoomText or "No room at the kerb: try again")
+  end
+  if not persist.spend("car", o.price) then
+    return refuse("refusedCash", string.format("%s %s: you have %s", o.label, money(o.price), money(persist.cash())), 3.0)
+  end
+  local n = paints(o.basename)
+  local variant = n and (math.random(n) - 1) or 0
+  local ok, err = pcall(H.buyCar, o.basename, variant, m)
+  stats.bought = stats.bought + 1
+  stats.lastBuy = { garage = g.name, basename = o.basename, label = o.label, price = o.price, variant = variant,
+                    paints = n, along = along, pos = m:GetRow(3), ok = ok, err = not ok and tostring(err) or nil,
+                    cash = persist.cash(), t = S.t }
+  log("shop: bought '%s' (%s) for %s at the %s garage: at the kerb %+.0f m along (%s), paint %d of %s%s; cash %s",
+      o.basename, o.label, money(o.price), g.name, along, tried, variant, tostring(n),
+      ok and "" or (", ERROR " .. tostring(err)), money(persist.cash()))
+  hud(string.format("Bought the %s: -%s", o.label, money(o.price)), 3.5)
+  S.hintIn = cfg.shopHintEvery or 8.0
+end
+
+-------------------------------------------------------------------------------
+-- respray
+-------------------------------------------------------------------------------
+local function unseen()
+  return H.unseenFor and H.unseenFor() or 0
+end
+
+local function respray(g, here)
+  if not cfg.shopRespray then return end
+  local stars = H.wanted()
+  if stars <= 0 then return refuse("refusedNotWanted", cfg.shopNoHeatText or "No heat on this car") end
+  if H.carSpeed() > (cfg.shopMaxSpeed or 2.0) then return refuse("refusedSpeed", "Stop at the garage first") end
+  if copClose(here) then return refuse("refusedCops", "Not with the cops this close") end
+  local need, have = cfg.shopResprayUnseen or 10, unseen()
+  if have < need then
+    return refuse("refusedSeen", string.format("They saw you: wait %.0f s", math.max(1, math.ceil(need - have))))
+  end
+  local cost = cfg.shopResprayPrice or 750
+  if not persist.spend("respray", cost) then
+    return refuse("refusedCash", string.format("Respray %s: you have %s", money(cost), money(persist.cash())), 3.0)
+  end
+  local model = H.carModel and H.carModel() or ""
+  local n = paints(model)
+  local before, after = nil, nil
+  pcall(function() before = Player.Car.Instance.Variant end)
+  if n and n > 1 and before then
+    pcall(function() Player.Car.Instance.Variant = (before + 1) % n end)
+    pcall(function() after = Player.Car.Instance.Variant end)
+  end
+  local left = H.lowerStars(string.format(stars > 1 and "Resprayed: -%s, one star less" or "Resprayed: -%s, they lost you", money(cost)))
+  stats.resprays = stats.resprays + 1
+  stats.lastRespray = { garage = g.name, stars = stars, left = left, cost = cost, unseen = have, model = model,
+                        paints = n, before = before, after = after, cash = persist.cash(), t = S.t }
+  log("shop: respray at the %s garage: %d -> %d star(s) after %.1f s unseen, paint %s -> %s of %s, %s; cash %s",
+      g.name, stars, left or -1, have, tostring(before), tostring(after), tostring(n), money(cost), money(persist.cash()))
+  if S then S.lastText, S.lastTextAt = "respray", S.t end
+  S.hintIn = cfg.shopHintEvery or 8.0
+end
+
+-------------------------------------------------------------------------------
+-- hints
+-------------------------------------------------------------------------------
+local function hint(g)
+  local stars = H.wanted()
+  if H.onFoot() then
+    if cfg.shopBuy and stars <= 0 then
+      showOffer("arrived")
+      stats.hints = stats.hints + 1
+      return true
+    end
+    return false
+  end
+  if H.carSpeed() > (cfg.shopMaxSpeed or 2.0) then return nil end  -- (when you've stopped)
+  if stars > 0 then
+    if cfg.shopRespray then
+      stats.hints = stats.hints + 1
+      hud(string.format(cfg.shopResprayHintText or "N: respray %s, one star less", money(cfg.shopResprayPrice or 750)), 3.0)
+      log("shop: at the %s garage, wanted %d: respray hint (unseen %.1f s)", g.name, stars, unseen())
+      return true
+    end
+    return false
+  end
+  if needsRepair() then
+    local amount = damage()
+    stats.hints = stats.hints + 1
+    hud(string.format(cfg.shopRepairHintText or "U: repair %s", money(repairPrice(amount))), 3.0)
+    log("shop: at the %s garage: damage %.1f %%, repair hint %s", g.name, amount, money(repairPrice(amount)))
+    return true
+  end
+  return false
+end
+
+-------------------------------------------------------------------------------
+-- module interface
+-------------------------------------------------------------------------------
+function Sh.init(config, logger, hooks)
+  cfg, log, H = config, logger, hooks
+  S = { t = 0, at = nil, ctx = nil, hintIn = 0, offer = 1, shown = nil, lastText = nil, lastTextAt = nil }
+end
+
+function Sh.update(dt)
+  if not S then return end
+  S.t = S.t + dt
+  local keyPay = persist.pressed(cfg.shopKey)
+  local keyNext = persist.pressed(cfg.shopNextKey)
+  if not on() then return end
+  if H.respawning() or (H.busy and H.busy()) then S.at = nil; return end
+  local here = H.playerPos()
+  if not here then return end
+  local g, d = garageHere(here)
+  if not g then
+    S.at = nil
+    if keyPay or keyNext then
+      stats.notHere = stats.notHere + 1
+      hud(cfg.shopNotHereText or "Only at a garage", 2.0)
+    end
+    return
+  end
+  local foot = H.onFoot()
+  local ctx = (foot and "foot" or "car") .. (H.wanted() > 0 and "+wanted" or "")
+  if S.at ~= g.name or S.ctx ~= ctx then
+    -- arriving (or getting out / in, or wanted / not): the hint after a
+    -- moment; while wanted after the pay-off's own (3 s)
+    S.at, S.ctx = g.name, ctx
+    S.hintIn = (cfg.shopHintDelay or 1.0) + (H.wanted() > 0 and 2.5 or 0)
+    log("shop: at the %s garage (%.1f m), %s", g.name, d, ctx)
+  end
+  S.hintIn = S.hintIn - dt
+  if S.hintIn <= 0 and not keyPay and not keyNext then
+    local shown = hint(g)
+    S.hintIn = (shown == nil) and 0.5 or (cfg.shopHintEvery or 8.0)
+  end
+  if keyNext then
+    if foot then nextCar() else respray(g, here) end
+  end
+  if keyPay then
+    if foot then buy(g, here) else repair(g, here) end
+  end
+end
+
+-- tests and other mods
+function Sh.stats() return stats end
+function Sh.state() return S end
+function Sh.offer(i) return offer(i or (S and S.offer) or 1) end
+function Sh.repairPrice(amount) return repairPrice(amount or damage()) end
+function Sh.paints(basename) return paints(basename) end
+function Sh.kerbSpot(g, here) return kerbSpot(g, here) end
+
+return Sh

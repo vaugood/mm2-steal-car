@@ -41,6 +41,7 @@ local jobs = require("scripts/ModtownMadness/jobs") -- car-theft orders (car-job
 -- (save-progress; fields of M, not locals: main.lua is at Lua's 200-local limit)
 M.persist = require("scripts/ModtownMadness/persist")
 M.payoff = require("scripts/ModtownMadness/payoff")
+M.shop = require("scripts/ModtownMadness/shop") -- repairs, cars for sale, resprays at the garages (garage-shop)
 
 -------------------------------------------------------------------------------
 -- state
@@ -2497,6 +2498,7 @@ local function onUpdate()
   -- career stats and the stats key; paying the cops off at a garage (persist.lua, payoff.lua)
   M.persist.update(dt)
   M.payoff.update(dt)
+  M.shop.update(dt)
   if respawn then
     jobs.respawning(respawn.kind)  -- (a getaway fails: jobs.update doesn't run until the respawn is done)
     if jack then
@@ -2653,6 +2655,41 @@ local function onStateBegin()
     onFoot = function() return onFoot end, playerPos = playerPosition, carSpeed = function() return carSpeed(Player.Car) end,
     payOff = function(message) if wanted > 0 then wantedStats.lostBy = "pay-off"; clearWanted(message) end end,
   })
+  -- the garage's shop (shop.lua): repairs, cars for sale, resprays
+  M.shop.init(cfg, log, {
+    hud = hudMessage, wanted = function() return wanted end, respawning = function() return respawn ~= nil end,
+    busy = function() return jack ~= nil or action ~= nil or air ~= nil end,
+    onFoot = function() return onFoot end, playerPos = playerPosition, carSpeed = function() return carSpeed(Player.Car) end,
+    carModel = currentBasename, canDrive = canDriveModel, parked = function() return parked end, city = cityName,
+    -- a bought car: the player car rebuilt as it at the kerb (the takeover
+    -- path; the car you had is left parked), parked while you're on foot.
+    -- Not a theft: no crime, no cars_stolen.
+    buyCar = function(basename, variant, mtx)
+      switchPlayerCar(basename, variant, mtx)
+      local ics = Player.Car:GetICS()
+      ics.Velocity, ics.AngVelocity = v(0, 0, 0), v(0, 0, 0)
+      if onFoot then parkCar(true) end
+    end,
+    -- s since a cop last saw you (cop sight), else with no chasing cop near
+    unseenFor = function()
+      if copsight.isActive() then return copsight.state().unseenFor or 0 end
+      return calmFor
+    end,
+    -- one star less (a respray); the last one calls the cops off as losing them does
+    lowerStars = function(message)
+      if wanted <= 1 then
+        if wanted > 0 then wantedStats.lostBy = "respray"; clearWanted(message) end
+        return 0
+      end
+      wanted = wanted - 1
+      heat = math.min(heat, cfg.starHeat[wanted] or heat)
+      chaseTime, recruitIn = 0, 0
+      log("wanted %d (respray), heat %.0f", wanted, heat)
+      hudMessage(message, 3.0)
+      showStars(true)
+      return wanted
+    end,
+  })
   -- per-city config values (cfg.cityTuning; no new local here: main.lua is
   -- at Lua's 200-local limit)
   require("scripts/ModtownMadness/citytune").apply(cfg, cityName(), log)
@@ -2777,6 +2814,9 @@ M.api = {
   -- and the pay-off at a garage (payoff.lua; tests: stats(), state(), price(stars))
   persist = M.persist,
   payoff = M.payoff,
+  -- the garage's shop (shop.lua; tests: stats(), state(), offer(i), repairPrice(dmg), paints(name), kerbSpot(g, here))
+  shop = M.shop,
+
   -- tests: call the cops off as losing them does
   clearWanted = function(message) if wanted > 0 then clearWanted(message or "test") end end,
   -- tests: cars you changed into (takeovers and respawns)

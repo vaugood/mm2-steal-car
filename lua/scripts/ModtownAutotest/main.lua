@@ -3352,6 +3352,11 @@ require("scripts/ModtownAutotest/hookstate").register(scenarios, T, {})
 require("scripts/ModtownAutotest/career").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg, CJ = require("scripts/ModtownAutotest/carjobs").h,
 })
+-- garage-shop (shop.lua): garage_shop [to=off]
+require("scripts/ModtownAutotest/shop").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg, aimFreecam = aimFreecam, CJ = require("scripts/ModtownAutotest/carjobs").h,
+})
+
 
 -- horn_probe: which step of playing a wave through AudSoundBase crashes?
 -- (traffic_yield froze right when the horn first played)

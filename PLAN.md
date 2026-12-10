@@ -2216,7 +2216,8 @@ Results (test bed, real P / B keys, screenshots read):
 Open / next:
 - One save for everyone on the machine (not per game profile in
   `players\`); the hook's "playerfile" path is there if wanted.
-- Only one thing to spend on; ideas: a bail fee, buying a car at a garage
+- (garage-shop: repairs, cars for sale and resprays at the same garages;
+  "The garage's shop" below.) Only one thing to spend on; ideas: a bail fee, buying a car at a garage
   (spawning one is the risky part), repairs.
 - The pay-off hint and the garage's "Lose the cops first" take turns on
   line 1 while you wait at a garage with an order.
@@ -2227,7 +2228,95 @@ Open / next:
 - The job payout calls into persist are checked by the job scenarios'
   `career: +$...` log lines, not by a RESULT line of their own.
 
+### The garage's shop: repairs, cars for sale, resprays (garage-shop branch, 2026-12-10)
+
+Lua only (new `shop.lua`; `persist.lua`: three career counters, a spend kind
+per counter, a fifth stats page, a respray isn't an escape; main.lua: no new
+top-level local, `M.shop` a field like `M.payoff`, init with its hooks,
+update after the pay-off's, `api.shop`; payoff.lua / jobs.lua / route.lua
+untouched). Switches and prices in config.lua under "more to spend it on"
+(`shop`, `shopRepair`, `shopBuy`, `shopRespray`). All of it at the three
+car-order garages per city, within `shopRadius` (15 m) of the kerb spot,
+like the pay-off; paid from persist's wallet (`spend`, saved at once).
+
+Keys (decision): **U** (`shopKey`, "use / pay") and **N** (`shopNextKey`,
+"next / new paint"), by context. Neither is used by the game (T R A Z TAB F
+Q E C W H I D, arrows, space) nor NuHook (K J for the siren, L , . / for
+lights, ` console, F10); the mod already has E, Ctrl, Shift, G, P, B. B
+(the pay-off) wasn't reused: while wanted it pays the cops, so "B to buy"
+would pay them instead of refusing. GameKeys.ps1 has U and N now.
+
+- **Repair**: stopped (under `shopMaxSpeed` 2 m/s) at a garage in a car
+  with damage, the hint "U: repair $2250" (1 s after you stop, again every
+  8 s), U pays `shopRepairPerPoint` ($25) per damage point, a point being
+  1 % of the car's MaxDamage (the game's units are huge: vpbullet's
+  MaxDamage is 343750; a wreck is $2500), at least $50. `Player.Car:
+  ClearDamage()` is the whole repair: damage 0, the engine smoke stops,
+  and the model's breakables, texel and 3D damage are reset (lua-api-notes
+  "Car damage and repair"). Allowed while wanted unless a chasing cop is
+  within `shopCopRange` (40 m). Refused: "Nothing to repair", "Stop at the
+  garage first", "Repair $2250: you have $0".
+- **Buying a car**: on foot at a garage and not wanted, the offer shows
+  ("New Beetle $2000: U buy, N next"); N steps through `shopCars`, U buys
+  the one shown. Six stock player cars (their own tuning, audio and paints:
+  nothing to generate), priced by class (`shopClassPrice`): New Beetle and
+  Mini Cooper (compact $2000), London Cab ($2500; a cab takes taxi fares),
+  Mustang GT and Audi TT (sports $4500), Aston DB7 (exotic $8000); a random
+  stock paint. The player car is rebuilt as it (main.lua's
+  `switchPlayerCar`, the stealing path: audio fix, ReInit, physics reset at
+  the spot, `eStats.switches`; the car you had is left parked where it
+  stood, as when you steal one) at the first clear spot on the garage's
+  kerb, 10 / -10 / 17 / -17 / 24 m along it (`shopKerbAhead`; no car within
+  6.5 m, ground under it, on the top surface, not where you stand), facing
+  the traffic on that side, parked (`SetDrivable(false)`) until you get in
+  with E. Not a theft: no crime, no `cars_stolen`, no stars. Refused: "Lose
+  the cops first", "Mustang GT $4500: you have $1000", "No room at the
+  kerb: try again".
+  Decision: a bought car is the player car like any other: a bust or a
+  wasted respawn rebuilds your home car, and leaving it parked keeps it
+  only while it's one of the `maxParkedCars` stand-ins. No garage storage
+  across levels (the save would need a car slot and a spawn at level start).
+- **Respray** (the optional part; cheap enough): wanted, stopped at a
+  garage in a car, no chasing cop within 40 m, and unseen for
+  `shopResprayUnseen` (6 s: copsight's unseen time while it runs, else the
+  calm time with no chasing cop near), N pays `shopResprayPrice` ($750):
+  the next stock paint (when the model's paint count is known from
+  VehicleList: player cars; traffic models keep theirs) and one star less;
+  the last star calls the cops off as losing them does (`lostBy`
+  "respray", not counted as an escape). Hint "N: respray $750, one star
+  less" 3.5 s after you stop (after the pay-off's own hint). Refused: "No
+  heat on this car", "They saw you: wait 5 s", the cop range, the cash.
+  Lowering stars is new: main.lua's hook sets the level and heat to the
+  lower star's threshold and redraws the stars.
+- **Career**: new save keys `repairs`, `cars_bought`, `resprays` (spend
+  kinds "repair", "car", "respray"); older saves read them as 0. P shows a
+  fifth page: "Repairs 1  cars bought 1  resprays 2".
+
+Tests: `garage_shop` (autotest `shop.lua`, docs/testing.md) with real U /
+N / E / UP / DOWN / SPACE / P; `to=off` is the control.
+
+Results (test bed, hook DLL as installed, screenshots read):
+RESULTS_PLACEHOLDER
+
+Open:
+- On screen the shop's hints share line 1 with the jobs' and the pay-off's
+  messages; the shop waits 1 s (3.5 s while wanted) after you arrive so the
+  others go first, but a job message can still overwrite a hint (the hint
+  comes again 8 s later). The polish-release branch is changing how the
+  pay-off and "Lose the cops first" alternate; the shop's timing may want
+  the same treatment.
+- No map icon or sign that the garages sell cars and repairs; the hint
+  only shows when you're there.
+- The repair test damages the car with `AddDamage` (smoke, no dents); the
+  dent reset is from the hook source, not seen on screen.
+- Bought cars aren't kept across a bust, a level or a game session.
+- A respray in a traffic model changes no paint (its paint count isn't
+  known from Lua).
+- The bought car can be placed beside a stopped traffic car in the next
+  lane (only the spot itself is checked, 6.5 m clear).
+
 ### Cop steering by hook offset (cop-steer branch, 2026-12-10)
+
 
 Replaces siren.lua's velocity slide (`copSirenSteer`), which crabbed the cop
 sideways and didn't look at what was on the side it pushed to.
