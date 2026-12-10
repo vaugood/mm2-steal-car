@@ -302,7 +302,9 @@ local function updateFare(dt, here, inTaxi)
       place(p, at)
     end
     f.entry.p:Update()
-    local near = d < (cfg.taxiPickupRadius or 10) and math.abs(here.y - f.spot.walk.y) < 4
+    -- (beside them, or at the kerb spot in front of where they wait: on a
+    -- wide pavement they stand well back from the road)
+    local near = math.min(d, flat(here, f.spot.kerb)) < (cfg.taxiPickupRadius or 10) and math.abs(here.y - f.spot.walk.y) < 4
     if not near then f.still = 0 end
     if near and stoppedFor(dt, f) then
       f.phase, f.boardAt, f.stopPos, f.still = "boarding", S.t, here, 0
@@ -410,7 +412,7 @@ function X.lineText(here, direction)
   local d = flat(here, target)
   local dir = direction(target)
   if f.phase == "offer" then
-    if d < (cfg.taxiPickupRadius or 10) then return "Fare: stop beside them" end
+    if math.min(d, flat(here, f.spot.kerb)) < (cfg.taxiPickupRadius or 10) then return "Fare: stop beside them" end
     return string.format("Fare waiting %.0f m%s", d, dir and (" " .. dir) or "")
   end
   if d < (cfg.taxiDropRadius or 12) then return "Drop-off: stop here" end

@@ -183,14 +183,14 @@ local function driveTick(D, wantCar)
     if s > brake + 1 and s > 5 then keys(speed < 9 and "UP" or nil)
     elseif fwd > 0.5 then keys("DOWN")
     else keys(nil) end
-    if speed < 0.3 and s < brake + 3 then D.stillFor = D.stillFor + (1 / 60) else D.stillFor = 0 end
+    if speed < 0.3 and s < brake + 4 then D.stillFor = D.stillFor + (1 / 60) else D.stillFor = 0 end
     if D.stillFor > 0.3 then
       keys(nil)
       D.stopS, D.stopDist = s, flat(p, D.g.pos)
       T.log("stopped %.1f m before the %s, %.1f m from it, %.1f s after setting off", s, D.label, D.stopDist, dt)
       D.phase = "stopped"
       return "stopped"
-    elseif dt > 20 or s < -10 or (speed < 0.3 and dt > 6 and s > brake + 3) then
+    elseif dt > 20 or s < -10 or (speed < 0.3 and dt > 6 and s > brake + 4) then
       keys(nil)
       if D.tries >= 3 then D.fail = string.format("never stopped at the %s (%.0f m before it, %.1f m/s)", D.label, s, speed) return end
       T.log("drive failed (%.0f m before the %s, %.1f m/s after %.0f s): again", s, D.label, speed, dt)
@@ -210,7 +210,7 @@ local function carSector(p)
   local ang = math.atan(dx * right.x + dz * right.z, -(dx * back.x + dz * back.z))
   local x = ang / (2 * math.pi) * 8
   local k = math.floor(x + 0.5) % 8
-  local edge = math.abs((x + 0.5) - math.floor(x + 0.5) - 0.5) < 0.12 -- within ~5 degrees of a boundary
+  local edge = math.abs((x + 0.5) - math.floor(x + 0.5) - 0.5) > 0.38 -- within ~5 degrees of a boundary
   return SECTORS[k + 1], edge, math.deg(ang)
 end
 local function lineWord(line)
