@@ -12,8 +12,9 @@
 --      session. The modsystem gives a multiplayer Cruise the same "cruise"
 --      context (its allowMp is true), so onModLoaded checks
 --      NETMGR.InSession, and onStateBegin checks again once the game object
---      exists (a multiplayer game is an mmGameMulti, which lacks
---      mmGameSingle's GetOpponentFinishPosition). When it's off, the hooks
+--      exists: the modtown hook's mmGameManager.GameKind() ("single" /
+--      "multi", exact), or on an older hook whether Game is an mmGameSingle
+--      (an mmGameMulti lacks GetOpponentFinishPosition). When it's off, the hooks
 --      are taken out of the mod table before the modsystem caches them
 --      (that also works on NuHook's stock loader, which ignores
 --      onModLoaded returning false) and the rest do nothing.
@@ -32,7 +33,7 @@ local CONTEXTS = { cruise = "cruise", blitz = "blitz", checkpoint = "checkpoint"
 local HOOKS = { "onUpdate", "onUpdatePaused", "onStateBegin", "onStateEnd", "onReset",
                 "onRenderHudmap", "onRenderUi", "onRenderPersistentUi", "onCull" }
 
-local state = { name = nil, multiplayer = nil, on = nil, why = nil, checked = 0 }
+local state = { name = nil, multiplayer = nil, how = nil, on = nil, why = nil, checked = 0 }
 
 -- Autotest runs only (MODTOWN_TEST set): run-batch modes=<key>:<bool>[,...]
 -- overrides modesEnabled for that run, and `fakemp:true` makes the game
@@ -62,10 +63,26 @@ function G.contexts(cfg)
   return list
 end
 
--- Is this a network game? (NETMGR.InSession; once the game exists, also
--- whether it is a multiplayer game object.)
+-- The modtown hook (hook-cleanup) says exactly which game object is current:
+-- mmGameManager.GameKind() is "single", "multi", "other" or "none" (no game
+-- yet, e.g. while the mod loads). nil on an older hook.
+local function hookGameKind()
+  local ok, kind = pcall(function()
+    return mmGameManager ~= nil and mmGameManager.GameKind ~= nil and mmGameManager.GameKind() or nil
+  end)
+  if ok and type(kind) == "string" then return kind end
+  return nil
+end
+G.hookGameKind = hookGameKind
+
+-- Is this a network game? Once the game object exists: the hook's GameKind
+-- when it has it (exact), else whether it is an mmGameSingle; before that
+-- (and on an older hook) NETMGR.InSession.
 local function multiplayer()
   if testModes and testModes.fakemp then return true, "test: fakemp" end
+  local kind = hookGameKind()
+  if kind == "multi" then return true, "GameKind multi" end
+  if kind == "single" then return false, "GameKind single" end
   local inSession = false
   pcall(function() inSession = NETMGR ~= nil and NETMGR.InSession == true end)
   if inSession then return true, "NETMGR.InSession" end
@@ -88,7 +105,7 @@ function G.check(cfg)
   else
     on, why = true, "modesEnabled." .. mode .. (mp and " and multiplayer" or "") .. " on"
   end
-  state.name, state.multiplayer, state.on, state.why = mode, mp, on, why
+  state.name, state.multiplayer, state.how, state.on, state.why = mode, mp, how, on, why
   state.checked = state.checked + 1
   return on, mode, why
 end

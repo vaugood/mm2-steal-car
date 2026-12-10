@@ -1648,9 +1648,9 @@ as far as tested): the modtown hook's C++ (traffic speed cap / side offset
 / red-light hold and the police chase target act only on cars the mod has
 set, the `vehCarSim` size refresh after `InitBound` is a bug fix for every
 car, the key-press counter only counts) and the generated `mods\` files
-(player tuning and cameras for traffic models are used only when the
-player becomes one; the lifted traffic collision bounds apply to ambient
-traffic in every mode).
+(player tuning, cameras and the lifted collision bounds for traffic models
+are used only when the player car is rebuilt as one; ambient traffic
+never reads the bound files, see "Hook cleanup" below).
 
 `modesEnabled.blitz = true` (etc.) runs the whole mod in that mode,
 untested beyond one run: in Blitz it loaded, E got out with the timer
@@ -1701,18 +1701,76 @@ Open:
 - Real multiplayer is untested (needs a DirectPlay session and two
   machines); the `NETMGR.InSession` / `mmGameMulti` checks are read from
   the hook source.
-- C++ (for the hook owner, not needed now): the modtown patch's static
-  maps keyed by object pointer (`s_speedCaps`, `s_capReleased`,
-  `s_lightHolds`, `s_sideOffsets`, `s_modtownChase`) aren't cleared at a
-  level end. Entries expire after 4 updates of their own car, but one left
-  by a car destroyed with the Cruise level could be picked up by a race
-  car allocated at the same address (a few frames of speed cap or chase
-  target). Clearing them from a state-end callback would close that. A
-  `MMSTATE.IsMultiplayer` / `Game` class-name binding would make the
-  multiplayer check exact.
-- Lua can't stop the lifted traffic bounds from applying in races (they
-  are files under `mods\`); a hook option to read them only for the
-  player car would.
+- ~~C++: the modtown patch's static maps keyed by object pointer aren't
+  cleared at a level end~~ cleared from a state-end callback since
+  hook-cleanup (below). ~~A multiplayer binding would make the check
+  exact~~ `mmGameManager.GameKind()` (hook-cleanup).
+- ~~Lua can't stop the lifted traffic bounds from applying in races~~
+  they never applied to ambient traffic (hook-cleanup, below): no hook
+  option needed.
+
+### Hook cleanup: state-end clear, game kind, traffic bounds (hook-cleanup branch, 2026-12-09)
+
+C++ (in `mm2hook/modtown.patch`; DLL md5 db452c08e929eea0ff6738689cdd0bad,
+was e651eb2c4b63c127d6aa50e7834be6a6; built with msbuild directly,
+installed in the test bed and, after the regression below, the main
+folder; backups in `..\mm2hook-backup\`: `dinput.modtown-pre-hookcleanup.dll`
+(+ `.pdb`, test bed) and `dinput.modtown-pre-hookcleanup-main.dll` (+ `.pdb`,
+main folder), the new DLL as `dinput.modtown-hookcleanup-v1.dll`):
+- **State-end clear.** `aiVehicleAmbientHandler::Install` registers
+  `aiVehicleSpline::ModtownStateEnd` with `GameEventDispatcher`
+  `RegisterStateEndCallback` (runs when a level's or the menu's game
+  loop returns, before Lua's `onStateEnd`). It clears `s_speedCaps`,
+  `s_capReleased`, `s_lightHolds`, `s_sideOffsets` and (through
+  `aiPoliceOfficer::ClearModtownState`) `s_modtownChase`: every
+  pointer-keyed map the patch adds (the others are a flag and the
+  key-press counts, not per object). Lua:
+  `aiVehicleSpline.GetModtownStateCounts()`, `ClearModtownState()`,
+  `SetModtownStateClear(bool)` (control switch). `state_clear` (sf): 4
+  caps, 1 released, 4 side offsets, 19 police entries set in Cruise; 0 in
+  Lua's `onStateEnd`, in the menu and when the next Cruise began. Control
+  `to=noclear`: all 28 still there at the next level (FAIL, as it must).
+  Decision: clear at state end only (no clear at state begin): nothing
+  updates cars between the two.
+- **Game kind.** `mmGameManager.GameKind()` ("single", "multi", "other",
+  "none") and `mmGameManager.Instance().IsSingleGame` / `.IsMultiGame`:
+  the hook's own exact test of which game object is current. modes.lua
+  uses it in `onStateBegin` (in `onModLoaded` there is no game yet, so
+  `NETMGR.InSession` stays the first gate) and falls back to the old
+  checks on an older hook; `race_mode` logs it and FAILs unless
+  "single": single in Cruise, Blitz sf, Checkpoint London.
+- **Traffic bounds in races (task 3): no hook option, not needed.** From
+  the disassembly, ambient traffic never loads `bound/<car>_BOUND.bnd`:
+  `aiVehicleInstance::GetBound` returns a box built from the AI data
+  (`aiVehicleData`+0xB8, made in `aiVehicleManager::AddVehicleDataEntry`);
+  only `vehCarModel::InitBound` (a `vehCar` of that basename: the player
+  car after `ReInit`) loads the file. `traffic_bound` (new) confirms it:
+  sf Cruise, sf Blitz and London Cruise, 0 of 8 traffic models' ambient
+  bounds match their lifted file (0.09-0.23 m off, the same numbers in
+  Cruise and Blitz), while the player car rebuilt as va_sedans_s /
+  va_compact_s matches its file to 0.00 m. Races don't rebuild the player
+  as a traffic car, so the lifted bounds are Cruise-only in effect. (The
+  old notes saying they apply to AI traffic were wrong; corrected in
+  lua-api-notes.)
+
+Regression on DLL db452c08 (test bed), all PASS, RESULT lines read, every
+key step with focus (cop_yield / red_hold lost it only for the final key
+release, after their verdicts): smoke, onfoot, onfoot_keys (car moved
+0.01 m on foot, drove 9.1 m), onfoot_traffic, onfoot_hit, onfoot_jump
+(0.80 / 0.80 m), ped_variety, wanted_busted, wanted_escape, wanted_many
+London, race_mode Blitz sf / Checkpoint London / Cruise /
+`modes=fakemp:true` (mod off, E did nothing), cop_yield sf (1.78 m over,
+drove on 3.1 s after), red_hold London (held 8 s on red, 0.00 m), car_size
+London (0 stale), carjack_light (driver handed off, "phase now ambient").
+Logs `logs61209-2223*` to `-2308*` in the hook-cleanup worktree.
+
+Open:
+- Real multiplayer still untested; `GameKind` "multi" is read from the
+  hook source (the manager's five multi game objects), not seen in game.
+- A state-end clear also drops entries when the menu's state ends (empty
+  then anyway) and on a level restart through the state machine; a
+  restart that doesn't end the state (`Game:Reset`) keeps them, as
+  before (they expire after 4 updates).
 
 After the first release, keep iterating on any area above, or add new ones
 (combat-free interactions, more actions, mission ideas, multiplayer
