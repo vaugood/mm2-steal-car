@@ -39,17 +39,41 @@
 --     the clock and an address (the hook seeds math.random with os.time()
 --     only, and the game shares that C rand() state); carJobSeed fixes it.
 --
+-- job-types branch:
+--   * fragile deliveries (delivery.lua, deliveries): in a delivery-type
+--     vehicle, load cargo at a kerb and take it to a drop-off; pay falls
+--     with the damage, past deliveryDamageLimit it's smashed;
+--   * getaway jobs (getaway.lua, getaways): stop at a contact's kerb, get
+--     2-3 stars and a drop-off; paid only if you get there with no stars;
+--   * taxi fares, deliveries and getaways are paid by the distance along
+--     the roads (roads.lua);
+--   * one job at a time besides the car order: a job running blocks the
+--     others' offers; HUD line 2 shows the running job, else the offer
+--     (a getaway offer and the car order take turns, carJobLineCycle s);
+--     while you're wanted the line after the stars names a getaway's
+--     drop-off or a hot order's garage (main.lua's starsText asks
+--     J.wantedText).
+--
 -- main.lua calls init (each level), update (each frame, in the normal
 -- flow), stop (level end), renderMap (hook onRenderHudmap) and
 -- save/loadSession, and hands in what it owns through `H` (onStateBegin).
 
 local J = {}
 local taxi = require("scripts/ModtownMadness/taxi")
+local delivery = require("scripts/ModtownMadness/delivery")
+local getaway = require("scripts/ModtownMadness/getaway")
+local roads = require("scripts/ModtownMadness/roads")
+local kit = require("scripts/ModtownMadness/jobkit")
 
 local cfg, log, H
 -- for the whole game session: the running total (main.lua serializes it
 -- across the Lua reload at each level end)
-local session = { cash = 0, delivered = 0, refused = 0, wrongCar = 0, hot = 0, fares = 0, faresCancelled = 0, last = nil }
+local session = { cash = 0, delivered = 0, refused = 0, wrongCar = 0, hot = 0, fares = 0, faresCancelled = 0, last = nil,
+                  deliveries = 0, deliveriesFailed = 0, getaways = 0, getawaysFailed = 0 }
+-- jobs done this session (car orders, fares, deliveries, getaways)
+local function jobsDone()
+  return session.delivered + (session.fares or 0) + (session.deliveries or 0) + (session.getaways or 0)
+end
 -- this level
 local S = nil
 
@@ -157,13 +181,11 @@ local function direction(p)
   return SECTORS[k + 1]
 end
 
-local function lineText(here)
-  local t = taxi.lineText(here, direction)
-  if t then return t end
+local function orderText(here)
   local o = S.order
   if not o then
-    if session.delivered == 0 and (session.fares or 0) == 0 then return "" end
-    local n = session.delivered + (session.fares or 0)
+    local n = jobsDone()
+    if n == 0 then return "" end
     return string.format("Cash %s (%d job%s)", money(session.cash), n, n == 1 and "" or "s")
   end
   local d = flatDist(here, o.garage.pos)
@@ -173,12 +195,48 @@ local function lineText(here)
   return string.format("%s: %s %.0f m%s", what, o.garage.name, d, dir and (" " .. dir) or "")
 end
 
+-- what line 2 shows: a running job (or a taxi / cargo offer, made only in
+-- that vehicle), else a getaway offer taking turns with the car order
+local function lineText(here)
+  local t = taxi.lineText(here, direction)
+  if t then return t end
+  t = delivery.lineText(here, direction)
+  if t then return t end
+  local g, offer = getaway.lineText(here, direction)
+  if g and not offer then return g end
+  local o = orderText(here)
+  if g and (o == "" or math.floor(S.t / (cfg.carJobLineCycle or 4.0)) % 2 == 0) then return g end
+  return o
+end
+
+-- after the stars on line 2 while you're wanted (main.lua's starsText):
+-- a getaway's drop-off, or a hot order's garage once you drive the car
+function J.wantedText()
+  if not S or not on() or not cfg.carJobHudLine then return nil end
+  local here = H.playerPos()
+  if not here then return nil end
+  local ok, t = pcall(function()
+    local g = getaway.wantedText(here, direction)
+    if g then return g end
+    local o = S.order
+    if o and o.hot and not H.onFoot() and string.lower(tostring(H.carModel())) == o.model then
+      local d = flatDist(here, o.garage.pos)
+      local dir = direction(o.garage.pos)
+      return string.format("%s %.0f m%s", o.garage.name, math.floor(d / 10 + 0.5) * 10, dir and (" " .. dir) or "")
+    end
+    return nil
+  end)
+  return ok and t or nil
+end
+
 -- refreshed every carJobLineRefresh s (a line-1 message blanks it), only
 -- while you're not wanted: then the stars have the line
 local function updateLine(dt, here)
   if not cfg.carJobHudLine then return end
   S.lineIn = (S.lineIn or 0) - dt
   if taxi.takeLineRefresh() then S.lineIn = 0 end
+  if delivery.takeLineRefresh() then S.lineIn = 0 end
+  if getaway.takeLineRefresh() then S.lineIn = 0 end
   if S.lineIn > 0 then return end
   S.lineIn = cfg.carJobLineRefresh or 0.5
   if H.wanted() > 0 then S.line = nil return end
@@ -342,13 +400,13 @@ local function updateZone(dt, here, onFoot)
   if z.still < (cfg.carJobStopTime or 1.0) then return end
   local model = string.lower(tostring(H.carModel()))
   local spent = S.spent and S.spent.switches == (H.switches and H.switches() or 0)
-  if model ~= o.model and taxi.active() then
-    return -- (picking up / dropping off a fare by the garage: not a delivery)
-  elseif model == o.model and taxi.busy() then
+  if model ~= o.model and (taxi.active() or delivery.active() or getaway.active()) then
+    return -- (picking up / dropping off a fare or cargo by the garage: not a delivery)
+  elseif model == o.model and (taxi.busy() or delivery.busy()) then
     if not z.warned then
       z.warned = true
-      log("car jobs: a taxi fare is aboard")
-      hud("Drop your fare off first", 3.0)
+      log("car jobs: a taxi fare or cargo is aboard")
+      hud(taxi.busy() and "Drop your fare off first" or "Drop your cargo off first", 3.0)
     end
   elseif model ~= o.model then
     if not z.warned then
@@ -386,7 +444,18 @@ function J.init(config, logger, hooks)
         stats = { refused = 0, putAway = 0, delivered = 0, wrongCar = 0, mapDraws = 0, heated = 0 }, active = false }
   seedRng(cfg.carJobSeed)
   log("car jobs: random seed %d%s", rngSeed, cfg.carJobSeed and " (carJobSeed)" or "")
+  roads.reset()
+  -- (fares, cargo and contacts not at a garage: its zone answers a stop
+  -- there, "Wrong car", over their messages)
+  kit.setAvoid(function(p)
+    for _, g in ipairs(garagesHere()) do
+      if flatDist(p, g.pos) < (cfg.jobGarageClear or 30) then return true end
+    end
+    return false
+  end)
   taxi.init(cfg, log, H, session, rnd, hud)
+  delivery.init(cfg, log, H, session, rnd, hud)
+  getaway.init(cfg, log, H, session, rnd, hud)
 end
 
 -- a hot order: the cops are tipped off when you drive the ordered model
@@ -415,6 +484,8 @@ function J.update(dt)
       -- switched off: take the line back, drop the order
       S.active, S.order = false, nil
       taxi.update(dt, H.playerPos())
+      delivery.update(dt, H.playerPos())
+      getaway.update(dt, H.playerPos())
       if (S.line or "") ~= "" and H.wanted() == 0 then pcall(function() Player.HUD:SetMessage2("") end) end
       S.line = nil
     end
@@ -431,12 +502,24 @@ function J.update(dt)
   end
   if S.order then updateHot() end
   if S.order then updateZone(dt, here, H.onFoot()) end
-  taxi.update(dt, here)
+  -- one job at a time (besides the car order): a running one blocks the others' offers
+  taxi.update(dt, here, delivery.active() or getaway.busy())
+  delivery.update(dt, here, taxi.active() or getaway.busy())
+  getaway.update(dt, here, taxi.active() or delivery.active())
   updateLine(dt, here)
+end
+
+-- busted / wasted: main.lua calls this every frame of the respawn (the
+-- normal flow, and with it J.update, waits until it's done)
+function J.respawning(kind)
+  if not S or not on() then return end
+  getaway.respawning(kind)
 end
 
 function J.stop()
   taxi.stop()
+  delivery.stop()
+  getaway.stop()
   S = nil
 end
 
@@ -463,6 +546,18 @@ function J.renderMap()
       Player.HUD.Map:DrawIcon(cfg.taxiMapIconIndex or 2, mapMtx)
       taxi.countDraw()
     end
+    t = delivery.mapTarget()
+    if t then
+      mapMtx.m30, mapMtx.m31, mapMtx.m32 = t.x, t.y, t.z
+      Player.HUD.Map:DrawIcon(cfg.deliveryMapIconIndex or 6, mapMtx)
+      delivery.countDraw()
+    end
+    t = getaway.mapTarget()
+    if t then
+      mapMtx.m30, mapMtx.m31, mapMtx.m32 = t.x, t.y, t.z
+      Player.HUD.Map:DrawIcon(cfg.getawayMapIconIndex or 8, mapMtx)
+      getaway.countDraw()
+    end
   end)
   if not ok and not S.mapErr then S.mapErr = tostring(err); log("car jobs: HUD map icon: %s", S.mapErr) end
 end
@@ -471,7 +566,9 @@ end
 -- serialize / deserialize: the hook keeps it for the game's lifetime)
 function J.saveSession()
   return { cash = session.cash, delivered = session.delivered, refused = session.refused, wrongCar = session.wrongCar,
-           hot = session.hot, fares = session.fares, faresCancelled = session.faresCancelled }
+           hot = session.hot, fares = session.fares, faresCancelled = session.faresCancelled,
+           deliveries = session.deliveries, deliveriesFailed = session.deliveriesFailed, getaways = session.getaways,
+           getawaysFailed = session.getawaysFailed }
 end
 function J.loadSession(d)
   if type(d) ~= "table" then return end
@@ -482,6 +579,10 @@ function J.loadSession(d)
   session.hot = tonumber(d.hot) or session.hot
   session.fares = tonumber(d.fares) or session.fares
   session.faresCancelled = tonumber(d.faresCancelled) or session.faresCancelled
+  session.deliveries = tonumber(d.deliveries) or session.deliveries
+  session.deliveriesFailed = tonumber(d.deliveriesFailed) or session.deliveriesFailed
+  session.getaways = tonumber(d.getaways) or session.getaways
+  session.getawaysFailed = tonumber(d.getawaysFailed) or session.getawaysFailed
 end
 
 -------------------------------------------------------------------------------
@@ -513,6 +614,9 @@ end
 function J.garages() return garagesHere() end
 function J.modelsInTraffic() return modelsInTraffic() end
 J.taxi = taxi
+J.delivery = delivery
+J.getaway = getaway
+J.roads = roads
 -- tests: the direction word for a point, and the module's random numbers
 function J.direction(p) return direction(p) end
 function J.rnd(n) return rnd(n) end

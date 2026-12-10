@@ -1490,8 +1490,8 @@ Tested with `job_probe` (sf) and `car_job`:
   after the player's icon; there `Player.HUD.Map:DrawIcon(colour, matrix)`
   draws a map triangle (the hook redirects `DrawIcon` to its outlined
   version: raised 15 m, scaled by `IconScale`, pointing along the
-  matrix's -Z) in colour `HudmapIconColors[colour]`: 3 is yellow (the
-  player is green). Called every drawn frame while the map is on, never
+  matrix's -Z) in colour `HudmapIconColors[colour]` (the table at
+  0x5C4740, below; 3 is green, not yellow as first noted). Called every drawn frame while the map is on, never
   while it's off.
 - Map modes (`Map:GetCurrentMapMode()` / `SetMapMode`): 0 off (the test
   bed's profile starts with it off), 1 a small map in the bottom right
@@ -1562,7 +1562,30 @@ Tested with `job_probe` (sf) and `car_job`:
   junctions. One search is a few ms; the taxi does one per offer and up to
   `taxiDestTries` per drop-off.
 - **Map icon colours** (`Map:DrawIcon(i, m)`, the hook's
-  `HudmapIconColors`): 2 draws blue, 3 yellow (seen in `tf_map`).
+  `HudmapIconColors`, ARGB words read from midtown2.exe at 0x5C4740):
+  0 black, 1 red (the hook's police default), 2 blue (taxi), 3 green
+  (garage; an earlier note said yellow: the job-types `dj_map` shot shows
+  it green beside the orange cargo icon), 4 red, 5 yellow, 6 orange
+  (cargo), 7 purple (the hook's opponent default), 8 cyan (getaway),
+  9 pink.
+- **Road graph distances** (job-types, `roads.lua`): the chase
+  autopilot's graph (paths with two `GetIntersection` ends as edges, their
+  `GetCenterVertex` polylines as lengths) with Dijkstra between the points
+  projected onto their nearest paths. sf: 1886 m by road for 1416 m
+  straight (x1.33), London 799 / 643 m (x1.24); one search scans every
+  path segment to place the points, a few ms. One-way streets aren't told
+  apart (the lane counts per side say a path is one-way, but not which way
+  side 0 runs). A random point in the bay snaps to the nearest pavement,
+  which in sf is often the Golden Gate bridge: drop-offs skip spots more
+  than `jobDestSnapMax` from their point.
+- **`jobs.update` doesn't run during a busted / wasted respawn** (main.lua
+  returns early while `respawn` is set, and a bust clears the wanted level
+  and starts the respawn in one go): a job that must see the bust gets it
+  from `jobs.respawning(kind)`, called each frame of the respawn.
+- **Test teleports far across the map**: `PHYS:Collide` finds no ground
+  under a spot whose rooms aren't around yet, so a car put on the Golden
+  Gate bridge from 1.4 km away dropped into the bay; placing it a second
+  time 0.4 s later (`taxijobs.lua` driveTick) puts it on the deck.
 - **HUD line length**: a hot order's line ("Hot big SUV: backstreet 1230 m
   behind right") can pass the ~40 characters where line 2 wraps; rare (long
   label + long name + two-word direction).

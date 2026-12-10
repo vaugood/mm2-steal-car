@@ -1441,7 +1441,8 @@ Open / next:
 - Ideas for next job types: taxi fares (pick up a ped, drop them off),
   deliveries with the delivery truck (fragile: damage-limited),
   "lose the tail" jobs (start wanted, reach the garage), a getaway timer,
-  police-car orders (needs the stolen-cop flow).
+  police-car orders (needs the stolen-cop flow). (Taxi fares done in
+  more-jobs; deliveries and getaways in job-types.)
 
 ### More jobs: garages, taxi fares, hot orders (more-jobs branch, 2026-12-09)
 
@@ -1529,13 +1530,138 @@ UP / DOWN, screenshots read):
 Open / next:
 - Hot orders are "lost" by the test calling the cops off, not by a real
   escape (the escape itself is covered by the chase scenarios).
-- The fare's drop-off distance is a straight line; a route along the road
-  graph (and a route arrow) would be fairer, and a long detour isn't
+- (done in job-types: fares are paid by the distance along the road
+  graph.) A route arrow would still help, and a long detour isn't
   penalised beyond the time cut.
 - The passenger walks to a point beside the car and disappears; there's no
   door animation. Waiting peds are scripted peds: they don't dodge traffic
   or react to crimes while waiting.
 - Line 2 can wrap for the longest hot-order texts.
+
+### More job types: deliveries, getaways, road distances (job-types branch, 2026-12-09)
+
+Lua only (new `delivery.lua`, `getaway.lua`, `roads.lua`, `jobkit.lua`;
+`jobs.lua` drives them like `taxi.lua`; main.lua: two lines, no new
+local: `jobs.wantedText()` after the stars in `starsText`, and
+`jobs.respawning(kind)` in the respawn branch, plus `lostBy` in the hooks
+table). Each has its own switch under `carJobs`: `deliveries`,
+`getaways`, `taxiFareRoad`; tunables `delivery*`, `getaway*`, `job*`.
+
+How to play:
+- **Fragile deliveries** (`deliveries`): get into a delivery-type vehicle
+  (`deliveryModels`: sf's van va_eurovan_f and delivery truck
+  va_wedelivertruck_f, the box truck va_diesels_s, London's lorry
+  va_eurocargo_l; steal one from traffic). 3 s later "Fragile cargo to
+  deliver", line 2 "Cargo waiting 120 m ahead left", an orange map
+  triangle. Stop at that kerb: "Loading cargo..." for 2.5 s (drive off and
+  it stops), then "Fragile! Drop-off 640 m" and line 2 "Fragile 100%:
+  drop-off 640 m ahead right". The cargo's condition is 100 % less the
+  damage taken after loading over `deliveryDamageLimit` (20 % of the
+  vehicle's MaxDamage); every 10 points lost: "Careful! Cargo 70%". At 0 %
+  it's smashed: "Cargo smashed! Delivery failed". Stop at the drop-off:
+  paid (`deliveryBase` $200 + `deliveryPerKm` $800 x road km) x the
+  condition. The drop-off refuses while you're wanted. Leaving the
+  vehicle loses it.
+- **Getaways ("lose the tail")** (`getaways`): in any car, not wanted and
+  on no other job, 20 s in (then 45 s after each one) a contact waits at
+  a kerb 60-250 m ahead: "Getaway job: meet the contact", line 2 "Getaway
+  job 150 m ahead left" taking turns with the car order's line every 4 s,
+  a cyan map triangle. Stop there: 2-3 stars at once ("Getaway! Lose the
+  cops, then the drop-off") and a drop-off 600-1500 m off; line 2 reads
+  "WANTED ***--  drop-off 640 m ahead" (the job's target after the stars).
+  **Decision: you're paid only if you arrive with no stars**; lose them
+  anywhere on the way or at the drop-off (it refuses while you're wanted,
+  "Lose the cops first", and pays the moment you've lost them):
+  `getawayBase` $300 + $500 x road km + $250 per starting star, "Clean
+  getaway! $1848". Busted or wasted: "Getaway failed: busted"; over
+  `getawayTime` (300 s): "too slow". Changing cars on the way is fine.
+  (Chosen over "must escape before arriving" because the refusal at the
+  drop-off is the same rule the garages already use for hot orders, and
+  waiting it out at the drop-off is still a real escape.)
+- **Road distance** (`taxiFareRoad`, `deliveryRoad`, `getawayRoad`):
+  feasible, done in `roads.lua`: the chase autopilot's graph (AI-map paths
+  with two intersections as edges, centre-line lengths), the points
+  projected onto their nearest path, Dijkstra between them; built once per
+  level (sf 428 paths in 16 ms, London 610 in 23 ms, none skipped). Fares
+  are paid per road km and their expected time is road km / 10 m/s + 20 s
+  (was straight x 1.5). Measured: x1.13-1.55 the straight line (sf fare
+  849 / 547 m, London 750 / 601 m). One-way streets aren't told apart.
+  Falls back to the straight line (logged) when there's no way.
+- One job at a time besides the car order: a running fare, cargo or
+  getaway blocks the others' offers. HUD line 2: the running job, else a
+  taxi / cargo offer (made only in that vehicle), else a getaway offer
+  taking turns with the order. While wanted, a hot order's garage also
+  shows after the stars once you drive the ordered car (an open item of
+  more-jobs: the line was hidden while wanted).
+- Fixed on the way: fares, cargo and contacts were sometimes placed at a
+  garage's kerb (a delivery smashed at the docks garage showed "Wrong car:
+  they want a big SUV" over "Cargo smashed!"); now spots within
+  `jobGarageClear` (30 m) of a garage are skipped, and offers also look
+  35 degrees to either side (on London's Mall a long pavement segment is
+  the garage's own spot, so every point straight ahead gave it: a London
+  delivery_job got no second offer in 15 s). Random drop-off points in the
+  bay snapped to the Golden Gate bridge (4 of 6 sf getaway drop-offs in
+  the first runs): spots more than `jobDestSnapMax` (200 m) from their
+  point are skipped (any spot if none is left). Taxi fares use the same
+  spot pickers (`jobkit.lua`).
+- Map icon colours: the garage's index 3 is green, not yellow
+  (lua-api-notes corrected, the full table read from the exe).
+
+Tests (`jobtypes.lua`: `delivery_job`, `getaway_job`, each with `to=off`;
+`taxi_fare` now checks the road distance, `to=straight` the old way; see
+docs/testing.md). Getaway escapes are stood in for by `api.clearWanted`
+(as hot_order) and the bust by `api.forceRespawn("busted")` (the real
+respawn path). Test driving: the car is put again 0.4 s after a long
+teleport (from 1.4 km the bridge deck wasn't there yet and the car fell
+into the bay), and onto the kerb spot's other side when it lands 3 m+
+below it.
+
+Results (hook DLL md5 db452c08 in every run but the first, the hook
+owner's current build; no focus losses; real E / UP / DOWN; screenshots
+read):
+- `delivery_job` sf 5 PASS (va_eurovan_f each time: the van is the
+  delivery model most often in sf traffic); London 8 runs (va_eurocargo_l),
+  5 PASS after the fixes. Each: offer 3.0-3.1 s after getting in, loading
+  0.0-0.3 s after the stop, loaded 2.6-3.3 s after it, the knock "Careful!
+  Cargo 75%" and line "Fragile 75%: drop-off ..." (shot `dj_knock`),
+  paid base x condition by road ($418-997 for 447-1411 m by road, x1.13-
+  2.73 the straight line), smashed 0.02 s after 25 % damage, E lost it.
+  London FAILs: no second offer at the Mall (fixed: side tries), a
+  drive-in that crashed the lorry to 44 % (real damage: the check was
+  too tight, now logged as `drive in added`), a single E tap not taken
+  (the test now taps again after 1.5 s), a Thames-side kerb where the
+  teleport put the lorry in the river (the test now waits for the next
+  offer, up to twice). `to=off` sf and London: no offer in 12 s.
+- `getaway_job` sf 5 PASS, London 3 PASS: offer 2.9-3.2 s after getting
+  back in (none on foot in 5 s), line 2 alternating with the car order
+  2.4-2.9 s apart, started 0.02-0.47 s after the stop with 2-3 stars,
+  "WANTED ***--  drop-off 1360 m behind" on screen (`gj_started_1`),
+  refused at the drop-off, "Clean getaway! $1099-1871" right after the
+  cops were called off (597-1932 m by road, x1.07-1.42), "too slow"
+  0.9-1.6 s after the time cut, "busted" 0.02-0.03 s after the bust.
+  Cyan drop-off triangle on the map (`gj_map`). Controls `to=off` sf
+  and London: no offer in 15 s.
+- `taxi_fare` sf 2 PASS, London (vpcab) 2 PASS: paid by road, x1.12-
+  1.55; `to=one,straight` PASS (paid by the straight line).
+- `car_job`, `hot_order`, `race_mode` (Cruise) PASS after all changes.
+- Regression (smoke, onfoot, onfoot_keys, onfoot_traffic, onfoot_hit,
+  onfoot_jump, ped_variety, wanted_busted, wanted_escape, wanted_many
+  London): all PASS, no `RESULT FAIL`, and no getaway or cargo offered in
+  any of them.
+
+Open / next:
+- Getaways are only tested with the escape stood in for; a real escape
+  from 2-3 stars is covered by the chase scenarios (`stars_run`), not
+  with a drop-off in play.
+- No route arrow; one-way streets count both ways in the road distance.
+- Cargo has no time limit and no visible cargo (the vehicle is the
+  stock one); the contact is a kerb spot, not a ped (the taxi's scripted
+  ped could stand there).
+- A getaway offer in a taxi or delivery vehicle waits until their offer
+  loop gives way (taxi / cargo offers block it while offered).
+- The bust shot shows the stars still up for the respawn's beat
+  (forceRespawn starts it before the stars are cleared; a real bust
+  clears them first).
 
 ### Jacked drivers become city peds, startled peds turn round (ped-handoff branch, 2026-12-09)
 

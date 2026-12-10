@@ -162,9 +162,24 @@ local function driveTick(D, wantCar)
     D.tries = D.tries + 1
     CJ.placeCar(D.lane - D.dir * 35, D.dir)
     T.log("car put 35 m before the %s on its lane, facing %s (try %d)", D.label, vs(D.dir), D.tries)
-    D.phase, D.t = "settle", now
+    D.phase, D.t, D.replaced = "settle", now, false
   elseif D.phase == "settle" then
-    if dt > 1.0 then
+    -- (placed again once there: far from where it was, the ground under it
+    -- may not have been there to find yet; a drop-off on the Golden Gate
+    -- bridge put the car in the bay below)
+    if dt > 0.4 and not D.replaced then D.replaced = true; CJ.placeCar(D.lane - D.dir * 35, D.dir) end
+    if dt > 1.2 then
+      -- (fell off: a kerb spot whose pavement line is on the road side, as
+      -- on the Golden Gate bridge, puts "the lane" outside the railing:
+      -- the other side of the kerb spot instead)
+      local p = Player.Car:GetICS():GetPosition()
+      if math.abs(p.y - D.g.pos.y) > 3 and not D.mirrored then
+        D.mirrored = true
+        D.lane = v(2 * D.g.pos.x - D.lane.x, D.lane.y, 2 * D.g.pos.z - D.lane.z)
+        T.log("car %.1f m below the %s's kerb after placing: the lane on its other side", D.g.pos.y - p.y, D.label)
+        D.phase = "place"
+        return
+      end
       if D.tries == 1 and D.shot then T.log("SHOT %s", D.shot) end
       D.phase, D.t, D.stillFor = "drive", now, 0
     end
@@ -409,6 +424,19 @@ local function fareTick()
       if se.cash ~= C.cash0 + P.pay then return fail("total $%d, expected $%d", se.cash, C.cash0 + P.pay) end
       local want = math.floor((H.modCfg.taxiFareBase or 100) + (H.modCfg.taxiFarePerKm or 600) * P.dist / 1000 + 0.5)
       if math.abs(P.base - want) > 1 then return fail("base $%d, expected $%d for %.0f m", P.base, want, P.dist) end
+      -- paid by the road distance (job-types; to=straight: the straight line, taxiFareRoad off)
+      local rs = jobs().roads.stats()
+      T.log("RESULT %s fare distance: paid for %.0f m by %s, straight line %.0f m (x%.2f); road graph %d paths (%d skipped), built in %.0f ms, %d routes, %d fallbacks",
+            "ok", P.dist, tostring(P.by), P.straight or -1, P.dist / math.max(1, P.straight or 1), rs.edges, rs.skipped, rs.ms, rs.routes,
+            rs.fallbacks)
+      if C.straight then
+        if P.by ~= "straight" or math.abs(P.dist - P.straight) > 0.5 then return fail("taxiFareRoad off, but paid by %s (%.0f m)", tostring(P.by), P.dist) end
+      else
+        if P.by ~= "road" then return fail("paid by %s, not the road distance", tostring(P.by)) end
+        if P.dist < P.straight * 0.97 or P.dist > P.straight * 3 then
+          return fail("road distance %.0f m against a straight line of %.0f m: outside x0.97-3", P.dist, P.straight)
+        end
+      end
       go("paid_shot")
     elseif dt > 4 then
       return fail("not paid within 4 s of stopping at the drop-off (%.1f m from it; phase %s)", C.D.stopDist or -1, f and f.phase or "none")
@@ -480,7 +508,10 @@ local function taxiFare()
               model = taxiModel() }
         H.modCfg.crimes.carjack = { heat = 0, witness = "cop", label = "Carjacking!" }
         H.modCfg.carJobHot = false  -- (a hot taxi order would make you wanted when you steal one)
+        H.modCfg.deliveries, H.modCfg.getaways = false, false  -- (delivery_job, getaway_job)
         if C.off then H.modCfg.taxiFares = false end
+        C.straight = t:find("straight") ~= nil
+        if C.straight then H.modCfg.taxiFareRoad = false end
         T.log("taxi_fare (to=%s): taxiFares %s, carJobs %s, city %s, taxi model '%s', %d round(s)", t,
               tostring(H.modCfg.taxiFares), tostring(H.modCfg.carJobs), city(), tostring(C.model), C.rounds)
       end },
@@ -619,6 +650,7 @@ local function hotOrder()
         O = { phase = "start", t = os.clock(), off = t:find("off") ~= nil }
         H.modCfg.crimes.carjack = { heat = 0, witness = "cop", label = "Carjacking!" }
         H.modCfg.taxiFares = false
+        H.modCfg.deliveries, H.modCfg.getaways = false, false  -- (delivery_job, getaway_job)
         H.modCfg.bustTime = 999  -- (busts held off: the cops are called off by the test at the garage)
         if O.off then H.modCfg.carJobHot = false else H.modCfg.carJobHotChance = 1.0 end
         T.log("hot_order (to=%s): carJobHot %s, chance %s, stars %s-%s, bonus %s, city %s", t, tostring(H.modCfg.carJobHot),
@@ -629,6 +661,11 @@ local function hotOrder()
     { at = 60 * 600, done = true },
   }
 end
+
+-- for jobtypes.lua (delivery_job, getaway_job)
+X.h = { stealTick = function(St) return stealTick(St) end, keys = function(k) return keys(k) end,
+        driveStart = function(...) return driveStart(...) end, driveTick = function(D, w) return driveTick(D, w) end,
+        carSector = function(p) return carSector(p) end, lineWord = function(l) return lineWord(l) end }
 
 function X.register(scenarios, t, helpers)
   T, H = t, helpers

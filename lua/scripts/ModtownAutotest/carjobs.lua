@@ -472,6 +472,7 @@ local function carJob()
         -- (hot orders and taxi fares have their own scenarios: hot_order, taxi_fare)
         H.modCfg.carJobHot = false
         H.modCfg.taxiFares = false
+        H.modCfg.deliveries, H.modCfg.getaways = false, false  -- (delivery_job, getaway_job)
         local g = jobs().garages()[1]
         C.garage = g
         C.cash0 = jobs().session().cash
@@ -492,6 +493,7 @@ local function probe()
   return {
     { at = 30, run = function(T)
         H.placeOnOpenRoad(T)
+        H.modCfg.getaways = false  -- (its offer would take turns with the order on line 2)
         P = { real = jobs().garages() }
         for i, g in ipairs(P.real) do T.log("config garage %d '%s' at %s, road %s", i, g.name, vs(g.pos), g.fwd and vs(g.fwd) or "-") end
         local list, seen = jobs().modelsInTraffic()

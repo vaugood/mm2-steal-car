@@ -826,7 +826,9 @@ local starsShown = nil      -- what we last put on the second line
 local starsHudIn = 0
 local function starsText(n)
   if n <= 0 then return "" end
-  return "WANTED " .. string.rep("*", n) .. string.rep("-", math.max(0, maxStars() - n))
+  -- (a running job's target after the stars: a getaway's drop-off, a hot order's garage; jobs.lua)
+  local job = jobs.wantedText()
+  return "WANTED " .. string.rep("*", n) .. string.rep("-", math.max(0, maxStars() - n)) .. (job and ("  " .. job) or "")
 end
 local function showStars(force)
   if not cfg.starsHud or not starsOn() then return end
@@ -2487,6 +2489,7 @@ local function onUpdate()
   carjack.update(dt, playerPosition())
   updateStolenCops()
   if respawn then
+    jobs.respawning(respawn.kind)  -- (a getaway fails: jobs.update doesn't run until the respawn is done)
     if jack then
       if jack.target.kind == "police" then
         unretireCop(jack.target.index)
@@ -2628,6 +2631,7 @@ local function onStateBegin()
     parked = function() return parked end, removeParked = removeParked, canDrive = hasPlayerTuning, kerbSpot = sidewalkSpot,
     switches = function() return eStats.switches or 0 end,
     setWanted = function(n, why, label) setStars(math.min(n, maxStars()), why, label) end,
+    lostBy = function() return wantedStats.lostBy end,
   })
   -- per-city config values (cfg.cityTuning; no new local here: main.lua is
   -- at Lua's 200-local limit)
