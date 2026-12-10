@@ -461,7 +461,7 @@ index 6250839..ae4f5bb 100644
      };
  
 diff --git a/src/modules/ai/aiPoliceOfficer.cpp b/src/modules/ai/aiPoliceOfficer.cpp
-index 9b61909..a5bd727 100644
+index 9b61909..1e4af68 100644
 --- a/src/modules/ai/aiPoliceOfficer.cpp
 +++ b/src/modules/ai/aiPoliceOfficer.cpp
 @@ -3,6 +3,8 @@
@@ -473,7 +473,7 @@ index 9b61909..a5bd727 100644
  
  
  using namespace MM2;
-@@ -12,6 +14,146 @@ using namespace MM2;
+@@ -12,6 +14,296 @@ using namespace MM2;
  */
  bool aiPoliceOfficer::s_EnableRubberBanding = true;
  
@@ -489,8 +489,23 @@ index 9b61909..a5bd727 100644
 +		int targetTtl = 0;
 +		float speedCap = -1.0f;
 +		int capTtl = 0;
++		// (cop-steer) steering offset: asked for (steerTtl updates left),
++		// and the one applied now, moved towards it at steerRate m/s
++		float steerOffset = 0.0f;
++		int steerTtl = 0;
++		float steerApplied = 0.0f;
++		float steerRate = 4.0f;
++		// (diagnostics) last apply: 1 applied, 2 not Forward, 3 Forward's other branch, 4 at its target, 5 measuring only; AI's steer, ours, m to its target
++		int steerResult = 0;
++		float steerBase = 0.0f, steerOut = 0.0f, steerLook = 0.0f;
++		// the AI's line (see ModtownApplySteerOffset): its direction, and the cop's distance from it (+ = right)
++		bool anchored = false;
++		float anchorX = 0.0f, anchorZ = 0.0f, steerLine = 0.0f;
 +	};
 +	std::unordered_map<const aiPoliceOfficer*, ModtownChase> s_modtownChase;
++	const float MODTOWN_STEER_MAX = 6.0f; // m either way
++	// pure-pursuit lookahead of the offset line: speed x time, within min..max m
++	float s_steerLookTime = 0.5f, s_steerLookMin = 6.0f, s_steerLookMax = 15.0f;
 +}
 +
 +void aiPoliceOfficer::ClearModtownState()
@@ -534,6 +549,141 @@ index 9b61909..a5bd727 100644
 +{
 +	auto it = s_modtownChase.find(this);
 +	if (it != s_modtownChase.end()) it->second.capTtl = 0;
++}
++
++void aiPoliceOfficer::SetSteerOffset(float offset, float rate)
++{
++	if (!(offset == offset)) offset = 0.0f; // NaN
++	if (offset > MODTOWN_STEER_MAX) offset = MODTOWN_STEER_MAX;
++	if (offset < -MODTOWN_STEER_MAX) offset = -MODTOWN_STEER_MAX;
++	auto& c = s_modtownChase[this];
++	c.steerOffset = offset;
++	c.steerTtl = MODTOWN_OVERRIDE_TTL;
++	if (rate > 0.0f) c.steerRate = rate;
++}
++
++void aiPoliceOfficer::ClearSteerOffset()
++{
++	auto it = s_modtownChase.find(this);
++	if (it != s_modtownChase.end()) it->second.steerTtl = 0; // eases back to 0
++}
++
++float aiPoliceOfficer::GetSteerOffset() const
++{
++	auto it = s_modtownChase.find(this);
++	return it != s_modtownChase.end() ? it->second.steerApplied : 0.0f;
++}
++
++// After DriveRoute, while driving forward: steer `offset` m beside the AI's
++// own line (along that line's right, + = right). The AI's line: towards its
++// route target point (aiVehiclePhysics +0x9668, set by SolveRoadTargetPoint);
++// a chasing cop's target is often its route's end 100-160 m ahead
++// (cop_yield London: 157 m), so moving that point sideways turns it by under
++// a degree. So: the line through the target along the direction it had
++// when this cop's steering started (re-anchored when the AI turns 15 deg+
++// away from it), the cop's distance from it (steerLine, read by Lua), and
++// pure pursuit of a point on the offset line Lk = speed x 0.5 (6-15 m;
++// SetSteerLookahead)
++// ahead. A target under 30 m away: that point moved sideways instead.
++// Steering formula as aiVehiclePhysics::Forward (0x55AF50):
++// steer = clamp(atan2(d.X, -d.Z) * 1.428 * 1.33, -1, 1). Left alone when
++// Forward used its other branch (target behind it, braking: what it stored
++// doesn't match the plain formula).
++void aiPoliceOfficer::ModtownApplySteerOffset(float offset)
++{
++	auto it = s_modtownChase.find(this);
++	if (it == s_modtownChase.end())
++		return;
++	auto& st = it->second;
++	if (m_VehiclePhysics.GetState() != aiVehiclePhysicsState::Forward)
++	{
++		st.steerResult = 2;
++		return;
++	}
++	auto phys = reinterpret_cast<byte*>(&m_VehiclePhysics);
++	const Vector3& target = *reinterpret_cast<Vector3*>(phys + 0x9668);
++	float* steerIn = reinterpret_cast<float*>(phys + 0x9698);
++	const Matrix34& m = m_VehiclePhysics.GetMatrix();
++	const float k = *reinterpret_cast<const float*>(0x5B5AD4) * *reinterpret_cast<const float*>(0x5B5AD0);
++
++	auto steerTo = [&](float tx, float tz) {
++		float dx = tx - m.m30, dz = tz - m.m32;
++		float s = atan2f(dz * m.m02 + dx * m.m00, -(dz * m.m22 + dx * m.m20)) * k;
++		return s < -1.0f ? -1.0f : (s > 1.0f ? 1.0f : s);
++	};
++	float tx = target.X - m.m30, tz = target.Z - m.m32;
++	float dist = sqrtf(tx * tx + tz * tz);
++	st.steerBase = *steerIn;
++	st.steerLook = dist;
++	if (dist < 0.5f)
++	{
++		st.steerResult = 4;
++		return;
++	}
++	// the AI's line
++	float dx = tx / dist, dz = tz / dist;
++	if (!st.anchored || st.anchorX * dx + st.anchorZ * dz < 0.966f) // cos 15 deg
++	{
++		st.anchorX = dx; st.anchorZ = dz; st.anchored = true;
++	}
++	float rX = -st.anchorZ, rZ = st.anchorX; // its right (a car facing -Z has +X on its right)
++	st.steerLine = (m.m30 - target.X) * rX + (m.m32 - target.Z) * rZ;
++	if (offset == 0.0f)
++	{
++		st.steerResult = 5; // only measuring
++		return;
++	}
++	if (fabsf(steerTo(target.X, target.Z) - *steerIn) > 0.01f)
++	{
++		st.steerResult = 3;
++		return;
++	}
++	float ax, az;
++	if (dist >= 30.0f)
++	{
++		float lk = m_VehiclePhysics.Speed() * s_steerLookTime;
++		lk = lk < s_steerLookMin ? s_steerLookMin : (lk > s_steerLookMax ? s_steerLookMax : lk);
++		float along = (m.m30 - target.X) * st.anchorX + (m.m32 - target.Z) * st.anchorZ + lk;
++		ax = target.X + rX * offset + st.anchorX * along;
++		az = target.Z + rZ * offset + st.anchorZ * along;
++	}
++	else
++	{
++		ax = target.X + rX * offset;
++		az = target.Z + rZ * offset;
++	}
++	float s = steerTo(ax, az);
++	st.steerResult = 1;
++	st.steerOut = s;
++	*steerIn = s;
++	m_VehiclePhysics.GetCar()->GetCarSim()->SetSteering(s);
++}
++
++void aiPoliceOfficer::SetSteerLookahead(float seconds, float minDist, float maxDist)
++{
++	if (seconds > 0.0f) s_steerLookTime = seconds;
++	if (minDist > 0.5f) s_steerLookMin = minDist;
++	if (maxDist >= s_steerLookMin) s_steerLookMax = maxDist;
++}
++
++float aiPoliceOfficer::GetSteerLine() const
++{
++	auto it = s_modtownChase.find(this);
++	return (it != s_modtownChase.end() && it->second.anchored) ? it->second.steerLine : 0.0f;
++}
++
++// (diagnostics) result code, AI's steer, ours, m to its route target: see ModtownChase
++int aiPoliceOfficer::GetSteerResult() const
++{
++	auto it = s_modtownChase.find(this);
++	return it != s_modtownChase.end() ? it->second.steerResult : 0;
++}
++
++Vector3 aiPoliceOfficer::GetSteerDebug() const
++{
++	auto it = s_modtownChase.find(this);
++	if (it == s_modtownChase.end()) return Vector3(0.0f, 0.0f, 0.0f);
++	return Vector3(it->second.steerBase, it->second.steerOut, it->second.steerLook);
 +}
 +
 +float aiPoliceOfficer::GetFollowDistance() const
@@ -620,7 +770,7 @@ index 9b61909..a5bd727 100644
  aiPoliceOfficer::aiPoliceOfficer(void) : m_VehiclePhysics()
  {
  }
-@@ -255,6 +397,7 @@ AGE_API void aiPoliceOfficer::Reset()
+@@ -255,6 +547,7 @@ AGE_API void aiPoliceOfficer::Reset()
  		aiMap::GetInstance()->GetPoliceForce()->UnRegisterCop(m_VehiclePhysics.GetCar(), m_FollowCar);
  	}
  
@@ -628,7 +778,7 @@ index 9b61909..a5bd727 100644
  	m_LastPoliceState = -1;
  	m_PoliceState = aiPoliceState::Idle;
  	m_ApprehendState = aiPoliceApprehendState::Ram;
-@@ -276,23 +419,46 @@ AGE_API void aiPoliceOfficer::Reset()
+@@ -276,23 +569,58 @@ AGE_API void aiPoliceOfficer::Reset()
  AGE_API void MM2::aiPoliceOfficer::Update()
  {
  	auto AIMAP = aiMap::GetInstance();
@@ -637,6 +787,8 @@ index 9b61909..a5bd727 100644
 +	bool mtTarget = false, mtCap = false;
 +	Vector3 mtTargetPos;
 +	float mtSpeedCap = -1.0f;
++	float mtSteer = 0.0f;
++	bool mtSteerOn = false;
 +	if (!s_modtownChase.empty())
 +	{
 +		auto it = s_modtownChase.find(this);
@@ -645,7 +797,17 @@ index 9b61909..a5bd727 100644
 +			auto& c = it->second;
 +			if (c.targetTtl > 0) { mtTarget = true; mtTargetPos = c.target; c.targetTtl--; }
 +			if (c.capTtl > 0) { mtCap = true; mtSpeedCap = c.speedCap; c.capTtl--; }
-+			if (c.targetTtl <= 0 && c.capTtl <= 0) s_modtownChase.erase(it);
++			// (cop-steer) the steering offset eases to what's asked (0 once
++			// it's no longer set)
++			float want = 0.0f;
++			if (c.steerTtl > 0) { want = c.steerOffset; c.steerTtl--; }
++			float step = c.steerRate * *reinterpret_cast<float*>(0x5CE820); // datTimeManager::Seconds
++			if (c.steerApplied < want) c.steerApplied = fminf(want, c.steerApplied + step);
++			else c.steerApplied = fmaxf(want, c.steerApplied - step);
++			mtSteer = c.steerApplied;
++			mtSteerOn = c.steerTtl > 0 || c.steerApplied != 0.0f;
++			if (!mtSteerOn) c.anchored = false;
++			if (c.targetTtl <= 0 && c.capTtl <= 0 && c.steerTtl <= 0 && c.steerApplied == 0.0f) s_modtownChase.erase(it);
 +		}
 +	}
 +	if (m_PoliceState == aiPoliceState::Idle || m_PoliceState == aiPoliceState::Incapacitated || m_FollowCar == nullptr)
@@ -679,7 +841,7 @@ index 9b61909..a5bd727 100644
  			}
  			else 
  			{
-@@ -305,7 +471,8 @@ AGE_API void MM2::aiPoliceOfficer::Update()
+@@ -305,7 +633,8 @@ AGE_API void MM2::aiPoliceOfficer::Update()
  				return;
  			}
  
@@ -689,18 +851,20 @@ index 9b61909..a5bd727 100644
  			{
  				auto ics = m_VehiclePhysics.GetCar()->GetICS();
  				ics->SetVelocity(ics->GetVelocity() * 1.03f);
-@@ -347,6 +514,10 @@ AGE_API void MM2::aiPoliceOfficer::Update()
+@@ -346,6 +675,12 @@ AGE_API void MM2::aiPoliceOfficer::Update()
+ 	else
  	{
  		m_VehiclePhysics.DriveRoute();
- 	}
++		if (mtSteerOn && this->InPersuit())
++			this->ModtownApplySteerOffset(mtSteer);
++	}
 +	if (mtCap && this->InPersuit())
 +	{
 +		this->ModtownEnforceSpeedCap(mtSpeedCap);
-+	}
+ 	}
  
  	// simulate physics if close enough to the perp, or if a player is close
- 	if (this->InPersuit())
-@@ -613,6 +784,15 @@ void aiPoliceOfficer::BindLua(LuaState L) {
+@@ -613,6 +948,22 @@ void aiPoliceOfficer::BindLua(LuaState L) {
  		.addFunction("DrawRouteThroughTraffic", &DrawRouteThroughTraffic)
  		.addFunction("DrawId", &DrawId)
  
@@ -712,15 +876,22 @@ index 9b61909..a5bd727 100644
 +		.addFunction("ClearSpeedCap", &ClearSpeedCap)
 +		.addPropertyReadOnly("SpeedCap", &GetSpeedCap)
 +		.addPropertyReadOnly("FollowDistance", &GetFollowDistance)
++		.addFunction("SetSteerOffset", &SetSteerOffset)
++		.addFunction("ClearSteerOffset", &ClearSteerOffset)
++		.addPropertyReadOnly("SteerOffset", &GetSteerOffset)
++		.addPropertyReadOnly("SteerLine", &GetSteerLine)
++		.addStaticFunction("SetSteerLookahead", &SetSteerLookahead)
++		.addPropertyReadOnly("SteerResult", &GetSteerResult)
++		.addPropertyReadOnly("SteerDebug", &GetSteerDebug)
 +
  		.endClass();
  }
  
 diff --git a/src/modules/ai/aiPoliceOfficer.h b/src/modules/ai/aiPoliceOfficer.h
-index 436854f..995ff85 100644
+index 436854f..39ffed9 100644
 --- a/src/modules/ai/aiPoliceOfficer.h
 +++ b/src/modules/ai/aiPoliceOfficer.h
-@@ -67,6 +67,10 @@ namespace MM2
+@@ -67,6 +67,11 @@ namespace MM2
          AGE_API void PerpEscapes(bool playExplosion);
  
          bool IsPerpBreakingTheLaw(vehCar* perpCar);
@@ -728,10 +899,11 @@ index 436854f..995ff85 100644
 +        // modtown: FollowPerpetrator with a Lua chase target / speed cap
 +        void ModtownFollowPerpetrator(const Vector3& perpPos, bool hasTarget, float speedCap);
 +        void ModtownEnforceSpeedCap(float speedCap);
++        void ModtownApplySteerOffset(float offset);
      public:
          ANGEL_ALLOCATOR
  
-@@ -91,6 +95,19 @@ namespace MM2
+@@ -91,6 +96,29 @@ namespace MM2
          void SetPoliceState(aiPoliceState state);
          bool IsDamagedOut() const;
  
@@ -744,6 +916,16 @@ index 436854f..995ff85 100644
 +        void ClearSpeedCap();
 +        float GetSpeedCap() const;             // -1 when none
 +        float GetFollowDistance() const;       // m, flat, to the followed car (or the chase target)
++        // modtown (cop-steer): drive a line `offset` m beside its route
++        // (along its own X row, + = +X), eased in / out at `rate` m/s (<= 0:
++        // keep the last rate, 4 at first); lasts a few updates like the above
++        void SetSteerOffset(float offset, float rate);
++        void ClearSteerOffset();
++        float GetSteerOffset() const;          // m applied now (0: none)
++        static void SetSteerLookahead(float seconds, float minDist, float maxDist); // the offset line's pursuit point: speed x seconds, min..max m (0.5, 6, 15)
++        float GetSteerLine() const;            // m the cop is beside the AI's own line (+ = right; 0 when not steering)
++        int GetSteerResult() const;            // last apply: 1 applied, 2 not Forward, 3 Forward's other branch, 4 at its target, 5 measuring only
++        Vector3 GetSteerDebug() const;         // (AI's steer, ours, m to its route target) at the last apply
 +        // modtown (hook-cleanup): drop / count every officer's entry (state end)
 +        static void ClearModtownState();
 +        static int GetModtownStateCount();
@@ -1489,3 +1671,52 @@ index 13486c6..66cae49 100644
          void UpdateWalkRun();
          void UpdateAnimation();
          void Update();
+diff --git a/src/modules/phys/physmgr.cpp b/src/modules/phys/physmgr.cpp
+index ed7949d..6ecb829 100644
+--- a/src/modules/phys/physmgr.cpp
++++ b/src/modules/phys/physmgr.cpp
+@@ -252,7 +252,21 @@ int dgPhysManager::collideLua(lua_State* L, Vector3 start, Vector3 end)
+     }
+     return 1;
+ }
+-    
++
++int dgPhysManager::collideMaskLua(lua_State* L, Vector3 start, Vector3 end, int instFlags, int excludeFlags)
++{
++    lvlSegment segment;
++    lvlIntersection isect;
++    segment.Set(start, end, 0, nullptr);
++
++    bool collided = dgPhysManager::Collide(segment, &isect, 0, nullptr, instFlags, excludeFlags);
++    if (collided)
++        LuaState(L).push(LuaRaycastResult(segment, isect));
++    else
++        LuaState(L).push(nullptr);
++    return 1;
++}
++
+ PhysicsStats dgPhysManager::GetStats()
+ {
+     // make stats struct
+@@ -898,6 +912,7 @@ void dgPhysManager::BindLua(LuaState L) {
+ 
+         //functions
+         .addFunction("Collide", &collideLua)
++        .addFunction("CollideMask", &collideMaskLua) // modtown
+         .addFunction("IgnoreMover", &IgnoreMover)
+         .addFunction("DeclareMover", &DeclareMover)
+ 
+diff --git a/src/modules/phys/physmgr.h b/src/modules/phys/physmgr.h
+index a59eaa5..1bef8f3 100644
+--- a/src/modules/phys/physmgr.h
++++ b/src/modules/phys/physmgr.h
+@@ -130,6 +130,9 @@ namespace MM2
+         float SampleStep;
+     private:
+         int collideLua(lua_State* L, Vector3 start, Vector3 end);
++        // modtown (cop-steer): Collide with the instance flags to test (lvlInstance
++        // INST_*: Collide uses 0x20, wheel collision) and those to skip
++        int collideMaskLua(lua_State* L, Vector3 start, Vector3 end, int instFlags, int excludeFlags);
+         static hook::Type<float> TimeDiscrepancy;
+     public:
+         static hook::Type<lvlInstance *> PlayerInst;

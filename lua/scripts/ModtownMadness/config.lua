@@ -238,6 +238,23 @@ return {
   copSirenSteerGap = 0.8,    -- m wanted between the bodies as it passes (its AI steers back: 0.5 gave 0.31 m)
   copSirenSteerMax = 4.0,    -- m/s sideways at most
   copSirenSteerPassSpeed = 10.0, -- m/s faster than the car at most, while steered round it (its speed cap; nil: no cap)
+  -- (cop-steer) how: "offset" = the modtown hook's aiPoliceOfficer
+  -- SetSteerOffset (its AI steers a line beside its route: no crab), falling
+  -- back to "slide" (the sideways velocity above) on an older hook
+  copSirenSteerMode = "offset",
+  copSirenSteerOffsetAhead = 50.0, -- m ahead a car is looked at when steering by offset (it takes ~1 s to get over)
+  copSirenSteerOffsetMax = 3.5,    -- m beside its route at most
+  copSirenSteerRate = 5.0,         -- m/s the offset eases in and out at (the hook moves it)
+  copSirenSteerLook = { 0.5, 6.0, 15.0 }, -- the hook's pursuit point on the offset line: speed x s, min, max m (0.9 / 8-25 m: 1.3 m over in 2.5 s, too slow)
+  -- the side it's steered to is probed first (copSirenSteerProbe; false =
+  -- no probe): level rays at kerb height (a kerb face, walls) and at
+  -- bonnet height against parked cars and street furniture (PHYS:CollideMask,
+  -- banger instances), other traffic and cops in the strip it would drive;
+  -- the offset stops copSirenSteerClear m short of the nearest
+  copSirenSteerProbe = true,
+  copSirenSteerProbeEvery = 0.2,   -- s between probes per cop
+  copSirenSteerClear = 0.4,        -- m kept from what the probe finds
+  copSirenSteerBlockedSpeed = 4.0, -- m/s faster than the car at most when the probe leaves too little room to pass
   -- oncoming traffic yields to a siren too (yours or a chasing cop's;
   -- siren.lua, oncoming-yield): a car heading against the siren within
   -- sirenOncomingWidth of its line slows, moves over to its own kerb (at

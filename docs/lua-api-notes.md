@@ -905,7 +905,44 @@ see a difference). Checked with `hook_probe` and `traffic_yield`.
   **Setting the sideways part of its `GetICS().Velocity` every frame does
   move it over** (`siren.lua` steerCops): London 2.6-2.7 m between centres
   as it passed, no contact, 3 runs of 3; its AI steers back towards its
-  line meanwhile (a 0.5 m target gap gave 0.31 m, so aim higher).
+  line meanwhile (a 0.5 m target gap gave 0.31 m, so aim higher). It
+  shows as a crab: heading vs travel up to 5.8 deg (avg 2.1) beside the
+  truck (cop-steer, `cop_yield to=wide` London on the old DLL).
+- **`aiPoliceOfficer:SetSteerOffset(offset, rate)`** (cop-steer),
+  `:ClearSteerOffset()`, `.SteerOffset` (applied now), `.SteerLine`, static
+  `aiPoliceOfficer.SetSteerLookahead(seconds, min, max)`: the cop's AI
+  steers a line `offset` m beside its own (+ = along its X row), eased in
+  and out at `rate` m/s; lasts 4 updates like the others. How (from the
+  disassembly of `aiVehiclePhysics::Forward` 0x55AF50): the AI steers at
+  its route target point (+0x9668, from `SolveRoadTargetPoint`) with
+  `steer = clamp(atan2(d.X, -d.Z) * 1.428 * 1.33, -1, 1)` (constants at
+  0x5B5AD4 / 0x5B5AD0), stored at +0x9698 and in `vehCarSim` steering
+  (+0x1554). After `DriveRoute` the hook recomputes it for a point on the
+  offset line. **A chasing cop's target point is usually its route's end,
+  95-160 m ahead** (cop_yield London: 157 m), so moving that point sideways
+  turned it by under a degree and did nothing (first build: the cop stayed
+  1.3 m beside the truck for 4 s with 1.24 m asked, and hit it). So the
+  line is the one through the target along the direction it had when the
+  steering started (re-anchored after a 15 deg turn), `.SteerLine` is the
+  cop's distance from it, and the hook pursues a point on the offset line
+  `speed x 0.5` s (6-15 m) ahead; a target under 30 m off is moved sideways
+  instead. Left alone outside the Forward state and when `Forward` took its
+  braking branch (what it stored doesn't match the formula).
+  `.SteerResult` / `.SteerDebug` (diagnostics: 1 applied, 2 not Forward, 3
+  braking branch, 4 at the target, 5 measuring; (AI steer, ours, m to the
+  target)). Measure the needed move across the yielding car's own heading,
+  not the cop's: 40 m back a 2 deg heading error reads 1.4 m (the second
+  build steered too little for that reason).
+- **`PHYS:CollideMask(from, to, instFlags, excludeFlags)`** (cop-steer):
+  `PHYS:Collide` with the instance flags given (`Collide` passes 0x20,
+  wheel collision). Parked cars (`giz_pcarNN_l`, flags 0x253 / 0x273) are
+  bangers (`INST_BANGER` 2): `steer_probe` sf, 3 of 4 parked cars hit by
+  `CollideMask(.., 2, 8)` rays from 6 m (2.9-5.0 m along), none by
+  `Collide`; traffic cars (flags 0x2d8) are `INST_VEHICLE` (8). sf lists
+  only 26 `pcar` instances in the rooms' `GetInstances` /
+  `GetStaticInstances`. A level ray 0.08 m over the ground can hit the
+  road itself on a rise (a "kerb" 0.00 m off, 30 m ahead): the probe only
+  counts hits with `Normal.y < 0.7`.
 - `vehCarSim.Speed` in Lua is **mph** (`GetSpeedMPH`, the `SpeedInMph`
   field), not m/s: the cops' "60-90 m/s" above were mph, 27-40 m/s. Use
   `car:GetICS().Velocity` for m/s. The mod and the autotest now read every
