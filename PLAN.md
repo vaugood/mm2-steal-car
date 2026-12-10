@@ -1722,7 +1722,29 @@ planned road); junction headings are measured; `to=detour` misses the
 first turn; `to=off` is the control. The other job scenarios accept route
 lines where they checked the direction word.
 
-RESULTS_PLACEHOLDER
+Results (2026-12-10, test bed, real keys):
+- route_probe: one-way rule holds with 0 violations, sf 0 of 83 traffic
+  cars, London 0 of 55 (side 1 runs along the centre-line order, side 0
+  against); one-way paths: sf 166 of 428, London 322 of 610.
+- job_route sf: arrived in 54 s (words 3/3, cost 0.27 ms average, 2 ms
+  worst) and in 109 s (words 8/9: the autopilot drove the road beside it
+  once, 1 allowed); detour run rerouted once and arrived in 78 s.
+- job_route London (car=vpcab): arrived in 74 s, words 10/10, 0.58 ms
+  average, 3 ms worst; detour rerouted once, words 4/4, arrived in 60 s.
+  Earlier London runs (before the chooser used the edge's own end
+  direction and before Sharp/Slight got their same-side rules) failed
+  10/12 words or did not arrive; a 440 ms worst guide came from a
+  full-scan locate, now skipped for refreshes.
+- Controls `to=off`: sf 'Delivery truck: downtown 690 m behind', London
+  'Lorry: backstreet 670 m behind right' (the old text).
+- Screens checked: 'Saloon: right 50 m - backstreet 1030 m', 'Saloon: left
+  now - backstreet 910 m' with the pink turn icon on the map next to the
+  yellow player arrow; text fits on one line.
+- Regression all PASS with no RESULT FAIL: smoke, onfoot, onfoot_keys,
+  onfoot_traffic, onfoot_hit, onfoot_jump, ped_variety, wanted_busted,
+  wanted_escape, wanted_many (London), car_job, hot_order, taxi_fare,
+  delivery_job (London), getaway_job, race_mode. Fares are now paid by
+  legal road distance (taxi_fare: 1404 m by road, 1103 m straight).
 
 Open / next:
 - London's junctions of up to 8 roads, some 30 m apart: the words are
