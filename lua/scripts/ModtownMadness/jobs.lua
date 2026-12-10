@@ -342,7 +342,9 @@ local function updateZone(dt, here, onFoot)
   if z.still < (cfg.carJobStopTime or 1.0) then return end
   local model = string.lower(tostring(H.carModel()))
   local spent = S.spent and S.spent.switches == (H.switches and H.switches() or 0)
-  if taxi.busy() then
+  if model ~= o.model and taxi.active() then
+    return -- (picking up / dropping off a fare by the garage: not a delivery)
+  elseif model == o.model and taxi.busy() then
     if not z.warned then
       z.warned = true
       log("car jobs: a taxi fare is aboard")

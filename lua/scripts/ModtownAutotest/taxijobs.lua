@@ -235,7 +235,7 @@ local function go(phase) C.phase, C.t = phase, os.clock() end
 local function taxiModel()
   for m in pairs(H.modCfg.taxiModels or {}) do
     -- the city's own: sf _f, London _l
-    if (city() == "london") == (m:sub(-2) == "_l") then return m end
+    if m:sub(1, 3) == "va_" and (city() == "london") == (m:sub(-2) == "_l") then return m end
   end
 end
 
