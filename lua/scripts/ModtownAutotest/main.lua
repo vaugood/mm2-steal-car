@@ -3335,6 +3335,8 @@ require("scripts/ModtownAutotest/yield").register(scenarios, T, {
 require("scripts/ModtownAutotest/pedlife").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, aimFreecam = aimFreecam, modCfg = modCfg,
 })
+-- hook-cleanup (hookstate.lua): state_clear, traffic_bound
+require("scripts/ModtownAutotest/hookstate").register(scenarios, T, {})
 
 -- horn_probe: which step of playing a wave through AudSoundBase crashes?
 -- (traffic_yield froze right when the horn first played)
@@ -5686,7 +5688,7 @@ function GM.modState()
   local info = (type(m.api) == "table" and m.api.modeInfo) and m.api.modeInfo() or {}
   return { required = true, loaded = m._modInternalName ~= nil and m.onUpdate ~= nil,
            context = table.concat(m.info and m.info.context or {}, ","), on = info.on, why = info.why,
-           checked = info.checked or 0, api = m.api }
+           how = info.how, checked = info.checked or 0, api = m.api }
 end
 
 function GM.timers()
@@ -5747,11 +5749,14 @@ function GM.tick(T, frame)
     pcall(function() mp = tostring(NETMGR.InSession) end)
     pcall(function() single = tostring(type(Game.GetOpponentFinishPosition) == "function") end)
     pcall(function() state = tostring(Game.State) end)
-    T.log("MODE GameMode %s, RaceId %s, InCrashCourse %s, TimeLimit %s | NETMGR.InSession %s, single-player game object %s, Game.State %s",
+    -- the modtown hook's exact game kind (hook-cleanup; nil on an older hook)
+    local kind = require("scripts/ModtownMadness/modes").hookGameKind()
+    T.log("MODE GameMode %s, RaceId %s, InCrashCourse %s, TimeLimit %s | NETMGR.InSession %s, single-player game object %s, GameKind %s, Game.State %s",
       tostring(MMSTATE.GameMode), tostring(MMSTATE.RaceId), tostring(MMSTATE.InCrashCourse), tostring(MMSTATE.TimeLimit),
-      mp, single, state)
-    T.log("MODE mod: required %s, loaded %s, context {%s}, its mode check: on %s (%s), %d check(s)",
-      tostring(s.required), tostring(s.loaded), tostring(s.context), tostring(s.on), tostring(s.why), s.checked)
+      mp, single, tostring(kind), state)
+    T.log("MODE mod: required %s, loaded %s, context {%s}, its mode check: on %s (%s; multiplayer check by %s), %d check(s)",
+      tostring(s.required), tostring(s.loaded), tostring(s.context), tostring(s.on), tostring(s.why), tostring(s.how), s.checked)
+    if kind ~= nil then GM.verdict(T, kind == "single", "GameKind %s in single-player %s", kind, m) end
     T.log("MODE %s; timer %.2f, countdown %.2f", GM.wpStr(), GM.timers())
     T.log("SHOT race_%s_start", m)
     -- Cruise spawns vary (sometimes against a wall): start on the open road
@@ -5954,6 +5959,10 @@ local function applyGameSettings()
 end
 
 local function onUpdateMenu()
+  -- scenarios that pass through the menu can keep the log alive (state_clear)
+  if scenarios[scenarioName] and scenarios[scenarioName].menuTick then
+    pcall(scenarios[scenarioName].menuTick, T, frame)
+  end
   if started then
     -- The menu copies its own selections into MMSTATE while it shuts down,
     -- which overrode CityName (every run loaded the saved city). Keep
@@ -6035,6 +6044,11 @@ local function onModLoaded()
       quitGame()
     end
   end
+  -- scenarios that go through the menu and on into another level (state_clear)
+  if Game == nil and scenarios[scenarioName] and scenarios[scenarioName].menuLoaded then
+    local ok, err = pcall(scenarios[scenarioName].menuLoaded, T)
+    if not ok then log("menuLoaded error: %s", tostring(err)) end
+  end
   if Game == nil then
     applyGameSettings()
     log("mod loaded in menu: set city %s, car %s early", CITY, CAR)
@@ -6070,6 +6084,10 @@ end
 
 local function onStateEnd()
   if not active() then return end
+  if scenarios[scenarioName] and scenarios[scenarioName].stateEnd then
+    local ok, err = pcall(scenarios[scenarioName].stateEnd, T)
+    if not ok then log("stateEnd error: %s", tostring(err)) end
+  end
   if Game == nil and started then
     applyGameSettings()
     log("menu ending: re-applied city %s, car %s", CITY, CAR)
@@ -6098,6 +6116,11 @@ end
 local function onStateBegin()
   if not active() then return end
   cityDiag(Game ~= nil and "game state begins" or "menu state begins")
+  -- a scenario's second level (state_clear) checks and quits here
+  if Game ~= nil and scenarios[scenarioName] and scenarios[scenarioName].gameBegins then
+    local ok, res = pcall(scenarios[scenarioName].gameBegins, T)
+    if not ok then log("gameBegins error: %s", tostring(res)) end
+  end
   if Game ~= nil then
     T.nodeTick = nil
     if scenarios[scenarioName] and scenarios[scenarioName].node then attachTestNode() end

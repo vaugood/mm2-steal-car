@@ -13,10 +13,15 @@ index 23dbb59..1065cff 100644
              Error("  onModLoaded failed, mod will not be loaded")
              Error(loadResult)
 diff --git a/src/handlers/bugfix_handlers/aiVehicleAmbientHandler.cpp b/src/handlers/bugfix_handlers/aiVehicleAmbientHandler.cpp
-index c1e1abb..ee4c7ff 100644
+index c1e1abb..59ba654 100644
 --- a/src/handlers/bugfix_handlers/aiVehicleAmbientHandler.cpp
 +++ b/src/handlers/bugfix_handlers/aiVehicleAmbientHandler.cpp
-@@ -14,7 +14,40 @@ void* aiVehicleAmbientHandler::CloneImpactAudio(void* otherAudio)
+@@ -1,3 +1,4 @@
++#include <events\dispatcher.h>
+ #include "aiVehicleAmbientHandler.h"
+ 
+ using namespace MM2;
+@@ -14,7 +15,44 @@ void* aiVehicleAmbientHandler::CloneImpactAudio(void* otherAudio)
      return audio;
  }
  
@@ -41,6 +46,10 @@ index c1e1abb..ee4c7ff 100644
 +}
 +
  void aiVehicleAmbientHandler::Install() {
++    // modtown (hook-cleanup): the pointer-keyed traffic / police state goes
++    // with the game state (before Lua's onStateEnd runs)
++    GameEventDispatcher::RegisterStateEndCallback(aiVehicleSpline::ModtownStateEnd);
++
 +    InstallCallback("aiGoalRandomDrive::SolveVelocity", "modtown: Lua speed cap for traffic (aiVehicleSpline:SetSpeedCap)",
 +        &RandomDriveSolveVelocity, {
 +            cb::call(0x56CBF8), // aiGoalRandomDrive::Update
@@ -452,7 +461,7 @@ index 6250839..ae4f5bb 100644
      };
  
 diff --git a/src/modules/ai/aiPoliceOfficer.cpp b/src/modules/ai/aiPoliceOfficer.cpp
-index 9b61909..62c7548 100644
+index 9b61909..a5bd727 100644
 --- a/src/modules/ai/aiPoliceOfficer.cpp
 +++ b/src/modules/ai/aiPoliceOfficer.cpp
 @@ -3,6 +3,8 @@
@@ -464,7 +473,7 @@ index 9b61909..62c7548 100644
  
  
  using namespace MM2;
-@@ -12,6 +14,136 @@ using namespace MM2;
+@@ -12,6 +14,146 @@ using namespace MM2;
  */
  bool aiPoliceOfficer::s_EnableRubberBanding = true;
  
@@ -482,6 +491,16 @@ index 9b61909..62c7548 100644
 +		int capTtl = 0;
 +	};
 +	std::unordered_map<const aiPoliceOfficer*, ModtownChase> s_modtownChase;
++}
++
++void aiPoliceOfficer::ClearModtownState()
++{
++	s_modtownChase.clear();
++}
++
++int aiPoliceOfficer::GetModtownStateCount()
++{
++	return (int)s_modtownChase.size();
 +}
 +
 +void aiPoliceOfficer::SetChaseTarget(Vector3 position)
@@ -601,7 +620,7 @@ index 9b61909..62c7548 100644
  aiPoliceOfficer::aiPoliceOfficer(void) : m_VehiclePhysics()
  {
  }
-@@ -255,6 +387,7 @@ AGE_API void aiPoliceOfficer::Reset()
+@@ -255,6 +397,7 @@ AGE_API void aiPoliceOfficer::Reset()
  		aiMap::GetInstance()->GetPoliceForce()->UnRegisterCop(m_VehiclePhysics.GetCar(), m_FollowCar);
  	}
  
@@ -609,7 +628,7 @@ index 9b61909..62c7548 100644
  	m_LastPoliceState = -1;
  	m_PoliceState = aiPoliceState::Idle;
  	m_ApprehendState = aiPoliceApprehendState::Ram;
-@@ -276,23 +409,46 @@ AGE_API void aiPoliceOfficer::Reset()
+@@ -276,23 +419,46 @@ AGE_API void aiPoliceOfficer::Reset()
  AGE_API void MM2::aiPoliceOfficer::Update()
  {
  	auto AIMAP = aiMap::GetInstance();
@@ -660,7 +679,7 @@ index 9b61909..62c7548 100644
  			}
  			else 
  			{
-@@ -305,7 +461,8 @@ AGE_API void MM2::aiPoliceOfficer::Update()
+@@ -305,7 +471,8 @@ AGE_API void MM2::aiPoliceOfficer::Update()
  				return;
  			}
  
@@ -670,7 +689,7 @@ index 9b61909..62c7548 100644
  			{
  				auto ics = m_VehiclePhysics.GetCar()->GetICS();
  				ics->SetVelocity(ics->GetVelocity() * 1.03f);
-@@ -347,6 +504,10 @@ AGE_API void MM2::aiPoliceOfficer::Update()
+@@ -347,6 +514,10 @@ AGE_API void MM2::aiPoliceOfficer::Update()
  	{
  		m_VehiclePhysics.DriveRoute();
  	}
@@ -681,7 +700,7 @@ index 9b61909..62c7548 100644
  
  	// simulate physics if close enough to the perp, or if a player is close
  	if (this->InPersuit())
-@@ -613,6 +774,15 @@ void aiPoliceOfficer::BindLua(LuaState L) {
+@@ -613,6 +784,15 @@ void aiPoliceOfficer::BindLua(LuaState L) {
  		.addFunction("DrawRouteThroughTraffic", &DrawRouteThroughTraffic)
  		.addFunction("DrawId", &DrawId)
  
@@ -698,7 +717,7 @@ index 9b61909..62c7548 100644
  }
  
 diff --git a/src/modules/ai/aiPoliceOfficer.h b/src/modules/ai/aiPoliceOfficer.h
-index 436854f..92f32df 100644
+index 436854f..995ff85 100644
 --- a/src/modules/ai/aiPoliceOfficer.h
 +++ b/src/modules/ai/aiPoliceOfficer.h
 @@ -67,6 +67,10 @@ namespace MM2
@@ -712,7 +731,7 @@ index 436854f..92f32df 100644
      public:
          ANGEL_ALLOCATOR
  
-@@ -91,6 +95,16 @@ namespace MM2
+@@ -91,6 +95,19 @@ namespace MM2
          void SetPoliceState(aiPoliceState state);
          bool IsDamagedOut() const;
  
@@ -725,6 +744,9 @@ index 436854f..92f32df 100644
 +        void ClearSpeedCap();
 +        float GetSpeedCap() const;             // -1 when none
 +        float GetFollowDistance() const;       // m, flat, to the followed car (or the chase target)
++        // modtown (hook-cleanup): drop / count every officer's entry (state end)
++        static void ClearModtownState();
++        static int GetModtownStateCount();
 +
          void Init(int id);
          void Init(int id, const char* basename, int flags);
@@ -743,20 +765,21 @@ index 2233a85..693ae2d 100644
      AGE_API void aiVehicleInstance::Detach()                             { hook::Thunk<0x552F80>::Call<void>(this); }
      AGE_API void aiVehicleInstance::DrawShadow()                         { hook::Thunk<0x552CC0>::Call<void>(this); }
 diff --git a/src/modules/ai/aiVehicleSpline.cpp b/src/modules/ai/aiVehicleSpline.cpp
-index 521c20c..bc2c4bd 100644
+index 521c20c..f3885de 100644
 --- a/src/modules/ai/aiVehicleSpline.cpp
 +++ b/src/modules/ai/aiVehicleSpline.cpp
-@@ -1,6 +1,9 @@
+@@ -1,6 +1,10 @@
  #pragma once
  #include "aiVehicleSpline.h"
  #include <modules/rgl/vgl.h>
 +#include <unordered_map>
 +#include <unordered_set>
 +#include <tuple>
++#include "aiPoliceOfficer.h"
  
  using namespace MM2;
  
-@@ -18,7 +21,7 @@ aiVehicleSpline::~aiVehicleSpline()
+@@ -18,7 +22,7 @@ aiVehicleSpline::~aiVehicleSpline()
  void aiVehicleSpline::UpdateObstacleMap()               { hook::Thunk<0x568410>::Call<void>(this); }
  
  void aiVehicleSpline::Position(Vector3 &a1)             { hook::Thunk<0x551C40>::Call<void>(this, &a1); }
@@ -765,7 +788,7 @@ index 521c20c..bc2c4bd 100644
  int aiVehicleSpline::CurrentRoadIdx(aiPath **a1, const bool *a2, int *a3)
                                                          { return hook::Thunk<0x5681C0>::Call<int>(this, a1, a2, a3); }
  int aiVehicleSpline::CurrentRdVert()                    { return hook::Thunk<0x5683F0>::Call<int>(this); }
-@@ -32,7 +35,7 @@ float aiVehicleSpline::BackBumperDistance()             { return hook::Thunk<0x5
+@@ -32,7 +36,7 @@ float aiVehicleSpline::BackBumperDistance()             { return hook::Thunk<0x5
  float aiVehicleSpline::LSideDistance()                  { return hook::Thunk<0x551C20>::Call<float>(this); }
  float aiVehicleSpline::RSideDistance()                  { return hook::Thunk<0x551C30>::Call<float>(this); }
  int aiVehicleSpline::CurrentLane()                      { return hook::Thunk<0x551BE0>::Call<int>(this); }
@@ -774,7 +797,7 @@ index 521c20c..bc2c4bd 100644
  
  void aiVehicleSpline::DrawId() const
  {
-@@ -124,10 +127,356 @@ BOOL aiVehicleSpline::IsAmbientBlockingPlayer(int playerId) const
+@@ -124,10 +128,400 @@ BOOL aiVehicleSpline::IsAmbientBlockingPlayer(int playerId) const
      return hook::Thunk<0x569DD0>::Call<BOOL>(this, playerId);
  }
  
@@ -1109,6 +1132,46 @@ index 521c20c..bc2c4bd 100644
 +    return reinterpret_cast<Fn>(0x4DB1C0)(horn) ? 2 : 1;
 +}
 +
++// modtown (hook-cleanup): drop every pointer-keyed entry at the end of a game
++// state. They expire after a few updates of their own car, but a car that
++// goes with its level never updates again, and a car of the next level
++// allocated at the same address would pick the entry up (a few frames of cap,
++// offset, light hold or chase target).
++namespace {
++    bool s_modtownStateClear = true;
++}
++
++void aiVehicleSpline::ClearModtownState()
++{
++    s_speedCaps.clear();
++    s_capReleased.clear();
++    s_lightHolds.clear();
++    s_sideOffsets.clear();
++    aiPoliceOfficer::ClearModtownState();
++}
++
++void aiVehicleSpline::ModtownStateEnd()
++{
++    if (s_modtownStateClear)
++        ClearModtownState();
++}
++
++void aiVehicleSpline::SetModtownStateClear(bool enabled)
++{
++    s_modtownStateClear = enabled;
++}
++
++bool aiVehicleSpline::GetModtownStateClear()
++{
++    return s_modtownStateClear;
++}
++
++std::tuple<int, int, int, int, int> aiVehicleSpline::GetModtownStateCounts()
++{
++    return std::tuple<int, int, int, int, int>((int)s_speedCaps.size(), (int)s_capReleased.size(),
++        (int)s_lightHolds.size(), (int)s_sideOffsets.size(), aiPoliceOfficer::GetModtownStateCount());
++}
++
  //lua
  void aiVehicleSpline::BindLua(LuaState L) {
      LuaBinding(L).beginExtendClass<aiVehicleSpline, aiVehicle>("aiVehicleSpline")
@@ -1128,15 +1191,19 @@ index 521c20c..bc2c4bd 100644
 +        .addFunction("GetJunctionAhead", &GetJunctionAhead)
 +        .addStaticFunction("SetRedLightHold", &SetRedLightHold)
 +        .addStaticFunction("GetRedLightHold", &GetRedLightHold)
++        .addStaticFunction("ClearModtownState", &ClearModtownState)
++        .addStaticFunction("SetModtownStateClear", &SetModtownStateClear)
++        .addStaticFunction("GetModtownStateClear", &GetModtownStateClear)
++        .addStaticFunction("GetModtownStateCounts", &GetModtownStateCounts)
          .endClass();
  }
      
 \ No newline at end of file
 diff --git a/src/modules/ai/aiVehicleSpline.h b/src/modules/ai/aiVehicleSpline.h
-index 3fa2287..8043d74 100644
+index 3fa2287..4a5a62c 100644
 --- a/src/modules/ai/aiVehicleSpline.h
 +++ b/src/modules/ai/aiVehicleSpline.h
-@@ -74,6 +74,33 @@ namespace MM2
+@@ -74,6 +74,43 @@ namespace MM2
          BOOL DetectPlayerCollision(int playerId) const;
          BOOL IsAmbientBlockingPlayer(int playerId) const;
  
@@ -1166,6 +1233,16 @@ index 3fa2287..8043d74 100644
 +        static bool GetRedLightHold();
 +        bool IsHeldForLight() const;
 +        std::tuple<int, int, float, float, bool> GetJunctionAhead();
++        // modtown (hook-cleanup): the per-car state above (and the police
++        // chase overrides) is keyed by object pointer; it is dropped when a
++        // game state ends (ModtownStateEnd, registered by aiVehicleAmbientHandler)
++        // so a car of the next level allocated at the same address starts clean.
++        static void ClearModtownState();
++        static void ModtownStateEnd();
++        static void SetModtownStateClear(bool enabled); // false: keep it (test control)
++        static bool GetModtownStateClear();
++        // caps, released, light holds, side offsets, police chase entries
++        static std::tuple<int, int, int, int, int> GetModtownStateCounts();
 +
          //lua
          static void BindLua(LuaState L);
@@ -1216,6 +1293,33 @@ index 634e42e..1037fd7 100644
                  .endClass();
          }
      };
+diff --git a/src/modules/mmgame/gameman.cpp b/src/modules/mmgame/gameman.cpp
+index 23e1b88..3f28f59 100644
+--- a/src/modules/mmgame/gameman.cpp
++++ b/src/modules/mmgame/gameman.cpp
+@@ -60,8 +60,20 @@ void mmGameManager::BindLua(LuaState L) {
+     LuaBinding(L).beginExtendClass<mmGameManager, asNode>("mmGameManager")
+         //properties
+         .addPropertyReadOnly("Game", &getGame)
+-                
++        // modtown: which kind of game object is current (exact multiplayer check)
++        .addPropertyReadOnly("IsSingleGame", &isCurrentGameSingleGame)
++        .addPropertyReadOnly("IsMultiGame", &isCurrentGameMultiGame)
++
+         //statics
+         .addStaticFunction("Instance", [] {return (mmGameManager *)Instance; })
++        // modtown: "single", "multi", "other" (a hook custom game) or "none"
++        // (no manager or no game yet, e.g. in the menu)
++        .addStaticFunction("GameKind", [] {
++            mmGameManager* mgr = Instance;
++            if (mgr == nullptr || mgr->getGame() == nullptr) return "none";
++            if (mgr->isCurrentGameSingleGame()) return "single";
++            if (mgr->isCurrentGameMultiGame()) return "multi";
++            return "other";
++        })
+     .endClass();
+ }
+\ No newline at end of file
 diff --git a/src/modules/mminput/input.h b/src/modules/mminput/input.h
 index 9fd70ba..e9437f7 100644
 --- a/src/modules/mminput/input.h

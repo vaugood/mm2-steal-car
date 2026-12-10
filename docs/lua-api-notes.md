@@ -849,6 +849,21 @@ see a difference). Checked with `hook_probe` and `traffic_yield`.
   RDIVE, RDIVE_GROUNDR, WALK_RDIVE, WALK_LDIVE, RUN, BACKUP, BACKUP_WALK,
   RUN_WALK. Their own avoid logic (state 1/2, reading the player's car)
   still doesn't see the on-foot player; the mod picks who dives.
+- **State end (hook-cleanup).** The per-car state above (speed caps,
+  released caps, red-light holds, side offsets) and the police chase
+  target / cap live in static maps keyed by object pointer. The hook
+  clears them all from a state-end callback (`GameEventDispatcher`
+  `RegisterStateEndCallback`, run when the game loop of a level or the
+  menu returns, just before Lua's `onStateEnd`), so a car of the next
+  level allocated at a freed car's address starts clean.
+  `aiVehicleSpline.GetModtownStateCounts()` (static) returns the five
+  counts (caps, released, holds, offsets, police entries);
+  `ClearModtownState()` clears them now; `SetModtownStateClear(false)`
+  turns the state-end clear off (test control; a C++ static, so it
+  outlives the Lua state). `state_clear`: 4 caps, 1 released, 4 offsets,
+  19 police entries set in Cruise, 0 in Lua's `onStateEnd`, in the menu
+  and at the next level's start; the control kept all 28 to the next
+  level.
 - **`aiPoliceOfficer:SetChaseTarget(pos)`**, `:ClearChaseTarget()`,
   `.HasChaseTarget`: a chasing cop drives to `pos` instead of to the car
   it follows (`FollowedCar` stays; the police force still counts it as
@@ -1440,7 +1455,8 @@ needed):
 
 - **Traffic cars hit kerbs like a wall because their collision bound sits
   too low for the player car's suspension.** `bound/<car>_BOUND.bnd` is
-  the same file for the AI car and the player car rebuilt from it.
+  the player car's bound once it is rebuilt as that car (ambient traffic
+  doesn't use it: see below).
   Measured from the archives (bound bottom above the wheels' contact
   patch, wheels from `geometry/<car>_WHLn.mtx`): vpbullet 0.37 m (the
   template whose suspension the generated tuning copies), taxi 0.04 m,
@@ -1458,10 +1474,21 @@ needed):
   wheels; `tools/make-traffic-tuning.ps1` writes `modsound\`): taxi,
   compact, cooper, sedan 9 of 9 at 98-101 % of the control, the bus 8 of 9
   (a glancing 10 m/s / 15 degree try ended 0.3 m past the line, as before).
-- `modsound\` overrides the bound for AI traffic too. Ambient cars that
-  get knocked about ride on their AI data's springs (`aiVehicleData`
-  `Spring`, `Limit`, `WheelRadius`), not on the bound's bottom; checked
-  with `traffic_hit` shots (below).
+- ~~`modsound\` overrides the bound for AI traffic too.~~ Wrong
+  (hook-cleanup, `traffic_bound`): ambient traffic never reads
+  `bound/<car>_BOUND.bnd`. `aiVehicleInstance::GetBound` (0x552F40)
+  returns `aiVehicleData`+0xB8, a `phBoundBox` that
+  `aiVehicleManager::AddVehicleDataEntry` (0x553FA0) builds from the AI
+  data's own size; only `vehCarModel::InitBound` (0x4CDA20, a `vehCar`
+  built from that basename: the player car after `ReInit`) loads the
+  `.bnd` (through `phBoundGeometry::Load`, 0x4857AB, call at 0x4CDAD9).
+  Measured: every traffic model's `Instance:GetBound(0)` differs from its
+  lifted file by 0.09-0.23 m (e.g. sf taxi bottom 0.17 vs the file's
+  0.33) and is the same in Cruise and Blitz; the player car rebuilt as
+  va_sedans_s (sf) / va_compact_s (London) matches its file to 0.00 m.
+  Ambient cars that get knocked about ride on their AI data's springs
+  (`aiVehicleData` `Spring`, `Limit`, `WheelRadius`); checked with
+  `traffic_hit` shots (below).
 - **Cameras.** The change-view key (C) cycles NearCam -> PovCam -> FarCam
   in a car (DashCam isn't in the cycle; `cam_view`). Each loads
   `tune/camera/<car>_near.camTrackCS`, `<car>.camPovCS`,
@@ -1589,6 +1616,15 @@ Tested with `job_probe` (sf) and `car_job`:
   which was a function in all single-player modes tested. Neither is
   checked in a real network game (untested). `Game` can be nil when
   `onModLoaded` runs; it is set by `onStateBegin`.
+- **`mmGameManager.GameKind()`** (static, modtown hook since hook-cleanup):
+  `"single"` / `"multi"` from `mmGameManager::isCurrentGameSingleGame` /
+  `isCurrentGameMultiGame` (the current game pointer compared with the
+  manager's five single and five multi game objects: exact), `"other"`
+  (a hook custom game), `"none"` (no manager or no game yet: in the menu
+  and in `onModLoaded`). Also `mmGameManager.Instance().IsSingleGame` /
+  `.IsMultiGame`. modes.lua uses it in `onStateBegin` and falls back to
+  the checks above on an older hook. `race_mode`: "single" in Cruise,
+  Blitz and Checkpoint; a real network game is still untested.
 - **`onModLoaded` returning false**: NuHook's stock modsystem stores the
   result in a shadowing local and loads the mod anyway (our patch fixes
   that, but the release doesn't ship the loader). The hooks are cached
