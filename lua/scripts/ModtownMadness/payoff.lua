@@ -19,6 +19,13 @@
 -- accept a pay-off as losing the cops (the garage takes a hot car once the
 -- stars are gone, a getaway pays at its drop-off when you arrive clean).
 --
+-- At a garage that won't take your car order while you're wanted, line 1
+-- used to take turns between this hint and the garage's "Lose the cops
+-- first" (polish-release): now both say the one combined message,
+-- payoffRefuseText ("Lose the cops or B: pay off $1000"): the hint here
+-- when you're in the ordered car at its garage, and jobs.lua's refusal
+-- through Y.refuseText(). payoffRefuseText = false: the old two messages.
+--
 -- main.lua: init (level start, with hooks), update (every frame).
 
 local Y = {}
@@ -68,6 +75,27 @@ end
 
 local function price(stars) return stars * (cfg.payoffPerStar or 500) end
 
+-- the combined message, or nil (switched off)
+local function combined(cost)
+  local f = cfg.payoffRefuseText
+  if f == false then return nil end
+  return string.format(f or "Lose the cops or B: pay off %s", money(cost))
+end
+
+-- jobs.lua, at a garage that refuses your car order while you're wanted:
+-- the message to show instead of "Lose the cops first" when a pay-off is
+-- on offer right here (nil: none). It also restarts the hint's own timer,
+-- so the two don't take turns on line 1.
+function Y.refuseText()
+  if not S or not on() or not S.at or not S.cost then return nil end
+  local t = combined(S.cost)
+  if not t then return nil end
+  S.hintIn = cfg.payoffHintEvery or 8.0
+  S.lastText = t
+  stats.combined = (stats.combined or 0) + 1
+  return t
+end
+
 function Y.init(config, logger, hooks)
   cfg, log, H = config, logger, hooks
   S = { t = 0, at = nil, hintIn = 0, lastText = nil }
@@ -79,12 +107,12 @@ function Y.update(dt)
   local key = persist.pressed(cfg.payoffKey)
   if not on() then return end
   local stars = H.wanted()
-  if stars <= 0 or H.respawning() then S.at = nil; return end
+  if stars <= 0 or H.respawning() then S.at, S.cost = nil, nil; return end
   local here = H.playerPos()
   if not here then return end
   local g, d = garageHere(here)
   if not g then
-    if S.at then S.at = nil end
+    if S.at then S.at, S.cost = nil, nil end
     if key then
       stats.notHere = stats.notHere + 1
       hud(cfg.payoffNotHereText or "Pay-offs only at a garage", 2.5)
@@ -92,12 +120,17 @@ function Y.update(dt)
     return
   end
   local cost = price(stars)
+  S.cost = cost
   -- arriving (and every payoffHintEvery s while you stay): the price
   S.hintIn = S.hintIn - dt
   if S.at ~= g.name or S.hintIn <= 0 then
     S.at, S.hintIn = g.name, cfg.payoffHintEvery or 8.0
     stats.hints = stats.hints + 1
-    hud(string.format(cfg.payoffHintText or "B: pay off the cops (%s)", money(cost)), 3.0)
+    -- (in the ordered car at its garage, which won't take it while you're
+    -- wanted: the same message as its refusal)
+    local okJ, wants = pcall(function() return require("scripts/ModtownMadness/jobs").orderCarAt(g) end)
+    local text = okJ and wants and combined(cost) or nil
+    hud(text or string.format(cfg.payoffHintText or "B: pay off the cops (%s)", money(cost)), 3.0)
     log("pay-off: at the %s garage (%.1f m), %d star(s): %s; cash %s", g.name, d, stars, money(cost), money(persist.cash()))
   end
   if not key then return end

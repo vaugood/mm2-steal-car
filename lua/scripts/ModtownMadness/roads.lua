@@ -349,7 +349,7 @@ function R.from(T, p, fwd, uturn, prefer, keep)
       local okDir = (towardB and (e.ab or not T.oneWay)) or (not towardB and (e.ba or not T.oneWay))
       if okDir and ((towardB and lq.s >= at.s) or (not towardB and lq.s <= at.s)) then
         local pen, back = cost(towardB)
-        cands[#cands + 1] = { d = math.abs(lq.s - at.s) + lq.off, pen = pen, back = back, direct = true }
+        cands[#cands + 1] = { d = math.abs(lq.s - at.s) + lq.off, pen = pen, back = back, direct = true, towardB = towardB }
       end
     end
   end
@@ -362,7 +362,7 @@ function R.from(T, p, fwd, uturn, prefer, keep)
       local pen, back = cost(towardB)
       local wrong = T.oneWay and not (towardB and e.ab or (not towardB and e.ba))
       if wrong then pen = pen + (uturn or 0) end
-      cands[#cands + 1] = { d = along + dn, pen = pen, back = back, node = node, dist = along, wrong = wrong }
+      cands[#cands + 1] = { d = along + dn, pen = pen, back = back, node = node, dist = along, wrong = wrong, towardB = towardB }
     end
   end
   local best = nil
@@ -370,7 +370,9 @@ function R.from(T, p, fwd, uturn, prefer, keep)
     if not best or c.d + c.pen < best.d + best.pen then best = c end
   end
   if not best then return nil end
-  local r = { at = at, total = best.d + at.off, back = best.back, wrong = best.wrong, direct = best.direct, steps = {} }
+  -- (way: the flat unit direction you go along p's edge, where p is)
+  local way = best.towardB and u or v(-u.x, 0, -u.z)
+  local r = { at = at, total = best.d + at.off, back = best.back, wrong = best.wrong, direct = best.direct, steps = {}, way = way }
   if best.node then
     r.first = { node = best.node, dist = best.dist, towardB = best.node == e.b }
     -- the steps on from there (out entries), until the one into q's edge

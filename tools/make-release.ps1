@@ -26,13 +26,16 @@
 .EXAMPLE
   tools\make-release.ps1                     # version from release\VERSION
   tools\make-release.ps1 -Version 0.1.1-test
+  tools\make-release.ps1 -AllowDirty -OutDir dist\scratch   # a trial package
 #>
 param(
   [string]$Version,
   # Folder with the modtown dinput.dll (default: the main game folder).
   [string]$HookDir,
   # Build even with uncommitted changes in this checkout.
-  [switch]$AllowDirty
+  [switch]$AllowDirty,
+  # Where the staging folder and zip go (default dist\; relative to the checkout).
+  [string]$OutDir
 )
 
 $ErrorActionPreference = 'Stop'
@@ -58,7 +61,7 @@ $dllMd5 = (Get-FileHash $dll -Algorithm MD5).Hash.ToLower()
 $hookCommit = if ((Get-Content (Join-Path $PSScriptRoot 'build-mm2hook.ps1') -Raw) -match "\`$Commit = '([0-9a-f]{40})'") { $Matches[1] } else { throw 'hook commit not found in build-mm2hook.ps1' }
 
 $name = "modtown-madness-$Version"
-$dist = Join-Path $repo 'dist'
+$dist = if ($OutDir) { if ([IO.Path]::IsPathRooted($OutDir)) { $OutDir } else { Join-Path $repo $OutDir } } else { Join-Path $repo 'dist' }
 $stage = Join-Path $dist $name
 Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $stage | Out-Null

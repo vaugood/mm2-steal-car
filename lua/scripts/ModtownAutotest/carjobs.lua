@@ -325,6 +325,12 @@ local function carJobTick(T, frame)
     if not C.wantedRaised and C.round == 1 and not C.noWanted and not C.off and s < 18 then
       a.raiseWanted("test: wanted at the garage")
       C.wantedRaised = true
+      -- line 1 from here on (the pay-off's hint and the garage's refusal
+      -- used to take turns; one combined message now)
+      C.line1 = {}
+      if a.watchHud then
+        a.watchHud(function(text) C.line1[#C.line1 + 1] = { t = os.clock(), text = tostring(text) } end)
+      end
       T.log("made wanted %.0f m before the garage: %d star(s)", s, a.getWanted())
     end
     if a.respawnPending() or string.lower(tostring(a.getCarName())) ~= C.want then
@@ -369,7 +375,20 @@ local function carJobTick(T, frame)
       if now - C.refusedAt > 0.5 and not C.refusedShot then
         T.log("SHOT jo_refused"); jobState("refused"); C.refusedShot = now
       end
-      if C.refusedShot and now - C.refusedShot > 0.6 then
+      if C.refusedShot and now - C.refusedShot > 0.6 and now - C.refusedAt > 4.6 then
+        -- what line 1 said at the garage while wanted (the refusal repeats
+        -- every carJobRefuseRepeat s, the pay-off's price every payoffHintEvery s)
+        if a.watchHud then a.watchHud(nil) end
+        local kinds, said = {}, {}
+        for _, m in ipairs(C.line1 or {}) do
+          if m.text:find("cops") or m.text:find("[Pp]ay") then
+            if not kinds[m.text] then kinds[m.text] = true; said[#said + 1] = "'" .. m.text .. "'" end
+          end
+        end
+        local shown = 0
+        for _, m in ipairs(C.line1 or {}) do if m.text:find("cops") or m.text:find("[Pp]ay") then shown = shown + 1 end end
+        T.log("RESULT %s line 1 at the garage while wanted: %d different message(s) in %d shown over %.1f s: %s",
+              #said == 1 and "ok" or "FAIL", #said, shown, now - (C.line1[1] and C.line1[1].t or now), table.concat(said, ", "))
         a.clearWanted("test: lost them")
         T.log("wanted cleared by the test: %d star(s)", a.getWanted())
         go("deliver_wait")

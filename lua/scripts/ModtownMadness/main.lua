@@ -90,6 +90,7 @@ local function hudMessage(text, seconds)
   local hud = Player and Player.HUD
   if hud then hud:SetMessage(text, seconds or 2.0, 0) end
   if refreshStarsHud then refreshStarsHud() end
+  if M.hudWatch then pcall(M.hudWatch, text, seconds) end -- (tests: api.watchHud)
 end
 
 -------------------------------------------------------------------------------
@@ -2777,6 +2778,8 @@ M.api = {
   -- and the pay-off at a garage (payoff.lua; tests: stats(), state(), price(stars))
   persist = M.persist,
   payoff = M.payoff,
+  -- tests: every line-1 message from now on goes to fn(text, seconds) (nil: stop)
+  watchHud = function(fn) M.hudWatch = fn end,
   -- tests: call the cops off as losing them does
   clearWanted = function(message) if wanted > 0 then clearWanted(message or "test") end end,
   -- tests: cars you changed into (takeovers and respawns)
