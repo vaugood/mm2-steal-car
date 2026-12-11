@@ -247,6 +247,20 @@ local function compute(target, here)
     if o then at(o) else g.nodes[#g.nodes + 1] = node.id end
   end
   if g.back then g.word, g.turnDist, g.turnAt, g.turnOut = "Turn round", 0, nil, nil end
+  -- facing across your road (a spawn, a kerb, a car park): the junction's
+  -- word, said from the road's way, pointed somewhere else (the
+  -- play-test: "Left now" for a turn behind you, flipping in 2 m). First
+  -- onto the road: "Left now" / "Right now" from the way you face.
+  -- (past 107 degrees roads.from calls it "back": "Turn round" above)
+  local across = cfg.jobRouteAcross
+  if across ~= false and not usedJ and not g.back and fwd and r.way then
+    local ang = turnAngle(fwd, r.way)
+    if math.abs(ang) > math.rad(tonumber(across) or 45) then
+      g.word = ang > 0 and "Right" or "Left"
+      g.turnDist, g.turnAt, g.turnOut, g.turnNode = 0, nil, nil, "road"
+      g.across = true
+    end
+  end
   g.inJunction = usedJ
   local ms = (os.clock() - t0) * 1000
   if ms > 20 and S.stats.slow < 5 then

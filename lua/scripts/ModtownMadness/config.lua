@@ -736,6 +736,7 @@ return {
   jobRouteInJunction = 3,   -- m round a junction (past your road's end): the way on is said from the way you face (false: off)
   jobRouteBehind = 150,     -- degrees: in a junction, a way on turned more than this from your heading is "Turn round"
   jobRouteStopLine = true,  -- "in 80 m" to the junction's entry (where your road ends); false: to its centre
+  jobRouteAcross = 45,      -- degrees off your road's way past which the line first says "Left/Right now" onto it (false: off)
   jobRouteHold = 2.0,       -- s a new instruction must last before it replaces the one shown (0: at once)
   jobRouteHoldMove = 8,     -- m: ...but at once once you've passed the junction it named and moved this far
   jobRouteHoldJump = 20,    -- m between two guides (0.25 s): a teleport / respawn, no hold

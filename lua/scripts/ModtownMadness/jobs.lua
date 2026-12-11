@@ -229,7 +229,7 @@ function J.wantedText()
     end
     return nil
   end)
-  if ok and t then route.shown(t) end
+  if ok and t then route.shown(t); S.wantedLineAt = S.t end
   return ok and t or nil
 end
 
@@ -243,7 +243,13 @@ local function updateLine(dt, here)
   if getaway.takeLineRefresh() then S.lineIn = 0 end
   if S.lineIn > 0 then return end
   S.lineIn = cfg.carJobLineRefresh or 0.5
-  if H.wanted() > 0 then S.line = nil return end
+  if H.wanted() > 0 then
+    S.line = nil
+    -- (no job target after the stars: no way shown, so no turn on the
+    -- map; it stayed on the last one before the stars, the play-test)
+    if not S.wantedLineAt or S.t - S.wantedLineAt > 1.5 then route.shown(nil) end
+    return
+  end
   local text = lineText(here)
   route.shown(text)
   if text == "" and (S.line or "") == "" then return end
