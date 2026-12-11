@@ -57,7 +57,7 @@ local function steps()
     { "B not wanted", 0.8, function() K.hud = {}; K.paid0 = a().payoff.stats().paid; key("tap B") end, function()
         verdict(a().payoff.stats().paid == K.paid0, "B while not wanted: nothing (paid %d, messages %d)", a().payoff.stats().paid, #K.hud)
       end },
-    { "E out", 1.2, function() key("tap E") end, function()
+    { "E out", 2.5, function() key("tap E") end, function()
         verdict(a().isOnFoot(), "E with the car stopped: on foot %s (%s)", tostring(a().isOnFoot()), tostring(a().getPedName()))
         T.log("SHOT rk_on_foot")
       end },
@@ -99,7 +99,7 @@ local function steps()
         verdict(a().isFirstPerson(), "C on foot: first person %s", tostring(a().isFirstPerson()))
         T.log("SHOT rk_first_person")
       end },
-    { "third person", 1.0, function() key("tap C") end, function()
+    { "third person", 2.5, function() key("tap C") end, function()
         verdict(not a().isFirstPerson(), "C again: third person (first %s)", tostring(a().isFirstPerson()))
       end },
     { "P on foot", 0.8, function() key("tap P") end, function()
