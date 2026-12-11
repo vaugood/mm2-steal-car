@@ -170,7 +170,12 @@ local function lerp(a, b, k) return a + (b - a) * k end
 -- With `inner`, a car in the lane next to the kerb lane gets nil, "inner",
 -- and the offset to the kerb lane's line as a third value.
 local function kerbOffset(amb, m, shifted, inner)
-  local ok, path = pcall(function() return AIMAP:Path(amb.CurrentRoadId) end)
+  -- (CurrentRoadId is -1 for a car off the road network: the modtown hook
+  -- checks the road pointer the game's own read crashed on; older hooks crash)
+  local ok, id = pcall(function() return amb.CurrentRoadId end)
+  if not ok or type(id) ~= "number" or id < 0 then return nil, "no road" end
+  local path
+  ok, path = pcall(function() return AIMAP:Path(id) end)
   if not ok or path == nil then return nil, "no path" end
   local n = path.NumVerts
   if not n or n < 2 then return nil, "no verts" end

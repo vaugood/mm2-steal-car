@@ -3688,7 +3688,7 @@ require("scripts/ModtownAutotest/yield").register(scenarios, T, {
 require("scripts/ModtownAutotest/pedlife").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, aimFreecam = aimFreecam, modCfg = modCfg,
 })
--- hook-cleanup (hookstate.lua): state_clear, traffic_bound
+-- hook-cleanup (hookstate.lua): state_clear, traffic_bound, road_id_guard
 require("scripts/ModtownAutotest/hookstate").register(scenarios, T, {})
 -- save-progress (career.lua): save_progress (to=write, then to=read), save_corrupt
 require("scripts/ModtownAutotest/career").register(scenarios, T, {

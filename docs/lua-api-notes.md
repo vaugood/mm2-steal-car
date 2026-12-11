@@ -952,8 +952,10 @@ see a difference). Checked with `hook_probe` and `traffic_yield`.
   `GetSteerMode()`, `.SteerPath`: which line `SetSteerOffset` is measured
   from. 0 = the cop-steer one above. 1 = the AI's target line, pursued
   along the line at every distance (no sideways-moved near target) and not
-  re-anchored while the target is under 20 m off. **2 (the default) = the
-  road's centre line**: the `aiPath` the cop drives along (tried in turn:
+  re-anchored while the target is under 20 m off. **2 = the road's centre
+  line** (the C++ default was 2 up to v3; from v4 it is 0, so a script that
+  never calls `SetSteerMode` keeps the cop-steer line; the mod sets
+  `copSirenSteerLine`): the `aiPath` the cop drives along (tried in turn:
   the one it used last, `CurrentRoadId()`, both out-parameters of
   `aiMap::MapComponent`; each only if the cop is within its half width + 3 m
   and heading within 40 deg of it), its centre vertices as a polyline
@@ -1769,11 +1771,25 @@ Tested with `job_probe` (sf) and `car_job`:
   7.5 m off its centre line, 30 m wide), the rest one-lane streets (lane
   0 on the centre line). `roads.lua` routes and pays by this
   (`roadOneWay`).
-- **`aiVehicle.CurrentRoadId` can crash the game**: reading it for
-  `AIMAP:Vehicle(0)` (Instance.Flags non-zero) one second into Cruise was a
-  Guru Meditation in sf and London (no Lua error, no address in
-  mm2.log). yield.lua reads it only for cars it has already found in a
-  lane mid-run, which has worked; don't read it for every car.
+- **`aiVehicle.CurrentRoadId` crashed the game on stock hooks and modtown
+  hooks before cop-steer-2 v4**: every game `CurrentRoadId`
+  (`aiVehicleSpline` 0x551BF0 = `mov eax,[ecx+4Ch]; movsx eax,word
+  [eax+0Ah]`, `aiVehiclePlayer` 0x53F6F0 (+0x10), `aiCableCar` 0x541870
+  (+0x84), `aiSubway` 0x543D30 (+0x98), `aiVehiclePhysics` 0x567C50 (one
+  of 32 road pointers at +0x26C, index at +0x2EC)) reads the road's id
+  through its road pointer with no NULL check, and the Lua binding's
+  virtual call goes straight to it (game objects carry the game's
+  vtables). With a NULL road it's an access violation pcall can't catch:
+  `AIMAP:Vehicle(0)` one second into Cruise (a Guru Meditation, sf and
+  London), and a 3-star chase in sf (`Exception c0000005 at EIP=0x00551bf3`,
+  EAX 0, through siren.lua's kerbOffset). **From v4 the modtown hook
+  returns -1** for a vehicle with no road (`aiVehicle::SafeRoadId`: it looks
+  at the object's real vtable slot 18 and does the read itself for these
+  code shapes; `aiVehicleSpline` / `aiVehiclePhysics::CurrentRoadId` in the
+  hook's C++ are checked too). `CurrentLane` never dereferences (a field,
+  or -1 for `aiVehiclePhysics`). Lua must treat -1 as "no road"
+  (`AIMAP:Path(-1)` is nil: `aiMap::Path` checks its bounds). Test:
+  `road_id_guard`.
 - **A route needs one search per destination**: a backwards Dijkstra from
   the destination (binary heap, sf 214 / London 328 junctions) takes 1-3 ms
   and gives every junction's distance and next step, so any position is

@@ -156,6 +156,38 @@ index 43d9abb..2027a6f 100644
      static void Install();
  };
  
+diff --git a/src/handlers/print_handler.cpp b/src/handlers/print_handler.cpp
+index 15e0671..e211b43 100644
+--- a/src/handlers/print_handler.cpp
++++ b/src/handlers/print_handler.cpp
+@@ -43,7 +43,11 @@ void PrintHandler::Print(int level, const char* format, va_list args)
+     static char FormatBuffer[4096]{ NULL };
+     static char PrintBuffer[4096]{ NULL };
+ 
+-    vsprintf_s(FormatBuffer, format, args);
++    // modtown (crash guard): truncate long messages. vsprintf_s / sprintf_s
++    // call the invalid parameter handler (a fast fail, c0000409 in
++    // ucrtbase) when the text doesn't fit: a Lua Display() of 4 KB+ ended
++    // the game (water_reset's list of cars at the origin).
++    _vsnprintf_s(FormatBuffer, _TRUNCATE, format, args);
+ 
+     bool showPopupError = datOutput::ShowPopupErrors && (level == 4);
+     bool showPopupQuit = datOutput::ShowPopupQuits && (level == 5);
+@@ -58,7 +62,13 @@ void PrintHandler::Print(int level, const char* format, va_list args)
+             datOutput::CallAfterMsgBoxFunction();
+     }
+ 
+-    sprintf_s(PrintBuffer, "%s%s%s", Prefixes[level], FormatBuffer, Suffixes[level]);
++    if (_snprintf_s(PrintBuffer, _TRUNCATE, "%s%s%s", Prefixes[level], FormatBuffer, Suffixes[level]) < 0)
++    {
++        // (cut short: keep the line ending)
++        size_t n = strlen(PrintBuffer);
++        size_t s = strlen(Suffixes[level]);
++        if (s > 0 && n >= s) memcpy(PrintBuffer + n - s, Suffixes[level], s);
++    }
+ 
+     if (datOutput::sm_Stream)
+     {
 diff --git a/src/modules/ai/aiPedestrian.cpp b/src/modules/ai/aiPedestrian.cpp
 index df320ff..646a0c0 100644
 --- a/src/modules/ai/aiPedestrian.cpp
@@ -461,7 +493,7 @@ index 6250839..ae4f5bb 100644
      };
  
 diff --git a/src/modules/ai/aiPoliceOfficer.cpp b/src/modules/ai/aiPoliceOfficer.cpp
-index 9b61909..7905ca0 100644
+index 9b61909..56a8fd8 100644
 --- a/src/modules/ai/aiPoliceOfficer.cpp
 +++ b/src/modules/ai/aiPoliceOfficer.cpp
 @@ -3,6 +3,9 @@
@@ -474,7 +506,7 @@ index 9b61909..7905ca0 100644
  
  
  using namespace MM2;
-@@ -12,6 +15,582 @@ using namespace MM2;
+@@ -12,6 +15,584 @@ using namespace MM2;
  */
  bool aiPoliceOfficer::s_EnableRubberBanding = true;
  
@@ -518,7 +550,9 @@ index 9b61909..7905ca0 100644
 +	const float MODTOWN_STEER_MAX = 6.0f; // m either way
 +	// pure-pursuit lookahead of the offset line: speed x time, within min..max m
 +	float s_steerLookTime = 0.5f, s_steerLookMin = 6.0f, s_steerLookMax = 15.0f;
-+	int s_steerMode = 2;
++	// 0 (the cop-steer line) unless Lua picks another: a script that never
++	// calls SetSteerMode (master before cop-steer-2) keeps the old behaviour
++	int s_steerMode = 0;
 +
 +	// A path's centre line, as a polyline carried on straight past both
 +	// ends (duplicate vertices dropped). Normals: each piece's own (+ = right
@@ -1057,7 +1091,7 @@ index 9b61909..7905ca0 100644
  aiPoliceOfficer::aiPoliceOfficer(void) : m_VehiclePhysics()
  {
  }
-@@ -255,6 +834,7 @@ AGE_API void aiPoliceOfficer::Reset()
+@@ -255,6 +836,7 @@ AGE_API void aiPoliceOfficer::Reset()
  		aiMap::GetInstance()->GetPoliceForce()->UnRegisterCop(m_VehiclePhysics.GetCar(), m_FollowCar);
  	}
  
@@ -1065,7 +1099,7 @@ index 9b61909..7905ca0 100644
  	m_LastPoliceState = -1;
  	m_PoliceState = aiPoliceState::Idle;
  	m_ApprehendState = aiPoliceApprehendState::Ram;
-@@ -276,23 +856,58 @@ AGE_API void aiPoliceOfficer::Reset()
+@@ -276,23 +858,58 @@ AGE_API void aiPoliceOfficer::Reset()
  AGE_API void MM2::aiPoliceOfficer::Update()
  {
  	auto AIMAP = aiMap::GetInstance();
@@ -1128,7 +1162,7 @@ index 9b61909..7905ca0 100644
  			}
  			else 
  			{
-@@ -305,7 +920,8 @@ AGE_API void MM2::aiPoliceOfficer::Update()
+@@ -305,7 +922,8 @@ AGE_API void MM2::aiPoliceOfficer::Update()
  				return;
  			}
  
@@ -1138,7 +1172,7 @@ index 9b61909..7905ca0 100644
  			{
  				auto ics = m_VehiclePhysics.GetCar()->GetICS();
  				ics->SetVelocity(ics->GetVelocity() * 1.03f);
-@@ -346,6 +962,12 @@ AGE_API void MM2::aiPoliceOfficer::Update()
+@@ -346,6 +964,12 @@ AGE_API void MM2::aiPoliceOfficer::Update()
  	else
  	{
  		m_VehiclePhysics.DriveRoute();
@@ -1151,7 +1185,7 @@ index 9b61909..7905ca0 100644
  	}
  
  	// simulate physics if close enough to the perp, or if a player is close
-@@ -613,6 +1235,27 @@ void aiPoliceOfficer::BindLua(LuaState L) {
+@@ -613,6 +1237,27 @@ void aiPoliceOfficer::BindLua(LuaState L) {
  		.addFunction("DrawRouteThroughTraffic", &DrawRouteThroughTraffic)
  		.addFunction("DrawId", &DrawId)
  
@@ -1237,7 +1271,7 @@ index 436854f..1e4a3c4 100644
          void Init(int id, const char* basename, int flags);
          
 diff --git a/src/modules/ai/aiVehicle.cpp b/src/modules/ai/aiVehicle.cpp
-index 2233a85..693ae2d 100644
+index 2233a85..929559d 100644
 --- a/src/modules/ai/aiVehicle.cpp
 +++ b/src/modules/ai/aiVehicle.cpp
 @@ -30,7 +30,7 @@ namespace MM2
@@ -1249,8 +1283,99 @@ index 2233a85..693ae2d 100644
      AGE_API dgPhysEntity* aiVehicleInstance::AttachEntity()              { return hook::Thunk<0x552FBD>::Call<dgPhysEntity*>(this); };
      AGE_API void aiVehicleInstance::Detach()                             { hook::Thunk<0x552F80>::Call<void>(this); }
      AGE_API void aiVehicleInstance::DrawShadow()                         { hook::Thunk<0x552CC0>::Call<void>(this); }
+@@ -92,6 +92,43 @@ namespace MM2
+         return this->Id;
+     }
+ 
++    // modtown (crash guard). Every game CurrentRoadId (aiVehicleSpline 0x551BF0,
++    // aiVehiclePlayer 0x53F6F0, aiCableCar 0x541870, aiSubway 0x543D30,
++    // aiVehiclePhysics 0x567C50) loads a road pointer and reads its id (+0x0A)
++    // with no NULL check: a traffic car off the road network crashed the game
++    // at 0x551BF3 through the Lua binding. Lua's pcall can't catch that.
++    int aiVehicle::LinkRoadId(const void* vehicle, int linkOffset)
++    {
++        auto path = *reinterpret_cast<const byte* const*>(reinterpret_cast<const byte*>(vehicle) + linkOffset);
++        return path ? *reinterpret_cast<const short*>(path + 0x0A) : -1;
++    }
++
++    int aiVehicle::PhysicsRoadId(const void* vehicle)
++    {
++        auto self = reinterpret_cast<const byte*>(vehicle);
++        int idx = *reinterpret_cast<const short*>(self + 0x2EC); // into 32 road pointers at +0x26C
++        if (idx < 0 || idx >= 32) return -1;
++        auto path = *reinterpret_cast<const byte* const*>(self + 0x26C + idx * 4);
++        return path ? *reinterpret_cast<const short*>(path + 0x0A) : -1;
++    }
++
++    int aiVehicle::SafeRoadId()
++    {
++        // the game objects use the game's vtables (slot 18 = CurrentRoadId),
++        // so a virtual call goes straight to the unchecked game function:
++        // recognise its two code shapes and do the read here instead
++        auto fn = (*reinterpret_cast<const byte* const* const*>(this))[18];
++        if (fn == reinterpret_cast<const byte*>(0x567C50))
++            return PhysicsRoadId(this);
++        // mov eax,[ecx+disp8] / movsx eax,word [eax+0Ah] / ret
++        if (fn[0] == 0x8B && fn[1] == 0x41 && fn[3] == 0x0F && fn[4] == 0xBF && fn[5] == 0x40 && fn[6] == 0x0A && fn[7] == 0xC3)
++            return LinkRoadId(this, static_cast<signed char>(fn[2]));
++        // mov eax,[ecx+disp32] / movsx eax,word [eax+0Ah] / ret
++        if (fn[0] == 0x8B && fn[1] == 0x81 && fn[6] == 0x0F && fn[7] == 0xBF && fn[8] == 0x40 && fn[9] == 0x0A && fn[10] == 0xC3)
++            return LinkRoadId(this, *reinterpret_cast<const int*>(fn + 2));
++        return CurrentRoadId(); // anything else (our own overrides are checked)
++    }
++
+     float aiVehicle::IsBlockingTarget(const Vector3& a1, const Vector3& a2, float a3, float a4)
+     {  return hook::Thunk<0x556850>::Call<float>(this, &a1, &a2, a3, a4); }
+ 
+@@ -112,7 +149,7 @@ namespace MM2
+             .addPropertyReadOnly("LSideDistance", &LSideDistance)
+             .addPropertyReadOnly("RSideDistance", &RSideDistance)
+             .addPropertyReadOnly("CurrentLane", &CurrentLane)
+-            .addPropertyReadOnly("CurrentRoadId", &CurrentRoadId)
++            .addPropertyReadOnly("CurrentRoadId", &SafeRoadId) // modtown: -1 off the road network (no crash)
+             .endClass();
+     }
+ }
+\ No newline at end of file
+diff --git a/src/modules/ai/aiVehicle.h b/src/modules/ai/aiVehicle.h
+index c317c12..13196df 100644
+--- a/src/modules/ai/aiVehicle.h
++++ b/src/modules/ai/aiVehicle.h
+@@ -143,6 +143,14 @@ namespace MM2
+ 
+         int GetId() const;
+ 
++        // modtown (crash guard): CurrentRoadId without the game's NULL road
++        // dereference (-1 when the vehicle has no road). SafeRoadId works on
++        // any vehicle (it reads the object's real vtable); the other two are
++        // the reads behind it.
++        int SafeRoadId();
++        static int LinkRoadId(const void* vehicle, int linkOffset);
++        static int PhysicsRoadId(const void* vehicle);
++
+         void PreAvoid(const Vector3& a1, const Vector3& a2, float a3, Vector3& a4, Vector3& a5) override;
+         float IsBlockingTarget(const Vector3& a1, const Vector3& a2, float a3, float a4) override;
+         
+diff --git a/src/modules/ai/aiVehiclePhysics.cpp b/src/modules/ai/aiVehiclePhysics.cpp
+index 9130bcc..cddc3a8 100644
+--- a/src/modules/ai/aiVehiclePhysics.cpp
++++ b/src/modules/ai/aiVehiclePhysics.cpp
+@@ -139,7 +139,12 @@ float aiVehiclePhysics::BackBumperDistance(void)             { return hook::Thun
+ float aiVehiclePhysics::LSideDistance(void)                  { return hook::Thunk<0x567BE0>::Call<float>(this); }
+ float aiVehiclePhysics::RSideDistance(void)                  { return hook::Thunk<0x567BF0>::Call<float>(this); }
+ int aiVehiclePhysics::CurrentLane(void)                      { return hook::Thunk<0x567BA0>::Call<int>(this); }
+-int aiVehiclePhysics::CurrentRoadId(void)                    { return hook::Thunk<0x567C50>::Call<int>(this); }
++int aiVehiclePhysics::CurrentRoadId(void)
++{
++	// modtown (crash guard): the game's own (0x567C50) reads the current road's
++	// id without checking the road pointer (NULL off the road network)
++	return aiVehicle::PhysicsRoadId(this);
++}
+ void aiVehiclePhysics::ReplayDebug(void)                     { hook::Thunk<0x5679D0>::Call<void>(this); }
+ 
+ void aiVehiclePhysics::DrawId(void)  const
 diff --git a/src/modules/ai/aiVehicleSpline.cpp b/src/modules/ai/aiVehicleSpline.cpp
-index 521c20c..f3885de 100644
+index 521c20c..f0db15c 100644
 --- a/src/modules/ai/aiVehicleSpline.cpp
 +++ b/src/modules/ai/aiVehicleSpline.cpp
 @@ -1,6 +1,10 @@
@@ -1273,16 +1398,21 @@ index 521c20c..f3885de 100644
  int aiVehicleSpline::CurrentRoadIdx(aiPath **a1, const bool *a2, int *a3)
                                                          { return hook::Thunk<0x5681C0>::Call<int>(this, a1, a2, a3); }
  int aiVehicleSpline::CurrentRdVert()                    { return hook::Thunk<0x5683F0>::Call<int>(this); }
-@@ -32,7 +36,7 @@ float aiVehicleSpline::BackBumperDistance()             { return hook::Thunk<0x5
+@@ -32,7 +36,12 @@ float aiVehicleSpline::BackBumperDistance()             { return hook::Thunk<0x5
  float aiVehicleSpline::LSideDistance()                  { return hook::Thunk<0x551C20>::Call<float>(this); }
  float aiVehicleSpline::RSideDistance()                  { return hook::Thunk<0x551C30>::Call<float>(this); }
  int aiVehicleSpline::CurrentLane()                      { return hook::Thunk<0x551BE0>::Call<int>(this); }
 -int aiVehicleSpline::CurrentRoadId()                    { return hook::Thunk<0x51BF0>::Call<int>(this); }
-+int aiVehicleSpline::CurrentRoadId()                    { return hook::Thunk<0x551BF0>::Call<int>(this); }
++int aiVehicleSpline::CurrentRoadId()
++{
++    // modtown (crash guard): the game's own (0x551BF0) reads the current
++    // link's id without checking for NULL (a car off the road network)
++    return aiVehicle::LinkRoadId(this, 0x4C);
++}
  
  void aiVehicleSpline::DrawId() const
  {
-@@ -124,10 +128,400 @@ BOOL aiVehicleSpline::IsAmbientBlockingPlayer(int playerId) const
+@@ -124,10 +133,400 @@ BOOL aiVehicleSpline::IsAmbientBlockingPlayer(int playerId) const
      return hook::Thunk<0x569DD0>::Call<BOOL>(this, playerId);
  }
  

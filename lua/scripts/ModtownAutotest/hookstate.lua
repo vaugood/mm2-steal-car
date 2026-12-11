@@ -28,6 +28,32 @@
 --       the same way. `BOUND` lines; RESULT says whether ambient cars use the
 --       file (they use a box from their AI data: they don't) and whether
 --       the rebuilt player car does. Runs in any mode (mode=blitz etc.).
+--
+--   road_id_guard
+--       aiVehicle.CurrentRoadId for vehicles with no road (cop-steer-2).
+--       The game's own CurrentRoadId reads the road's id through the road
+--       pointer with no NULL check: a 3-star chase crashed at 0x551BF3
+--       (aiVehicleSpline::CurrentRoadId + 3, EAX 0) through siren.lua's
+--       read, and routes.lua's reads of car 0 at frame 60 crashed. The
+--       modtown hook (crash guard) returns -1 instead. From frame 60 every
+--       ambient slot's CurrentRoadId is read (in use or not), every 0.5 s
+--       for 10 s, and the player's once. RESULT ok when every read came
+--       back and some were -1; FAIL when none was -1 (nothing reproduced).
+--       On a hook without the guard this crashes (the control); the last
+--       "read #n" line names the car.
+--
+--   long_print
+--       Lua's Display() with 5000, 9000 and 20000 characters. The hook's
+--       print handler formatted into a 4096-byte buffer with vsprintf_s,
+--       whose overflow is a fast fail (c0000409 in ucrtbase, parameter 5:
+--       the invalid parameter handler) that no handler catches: Windows'
+--       "has stopped working" box then keeps the dead game up and blocks
+--       the game lock. water_reset's log line listing the cars at the
+--       origin did this (minidump of play-fixes' 2026-12-11 15:46 run:
+--       Displayf -> the hook's print handler -> ucrtbase fast fail). The
+--       modtown hook (cop-steer-2 v4) truncates instead. RESULT ok when the
+--       game runs on 2 s after; the control (an older hook) can't be run
+--       unattended (the WER box blocks the machine).
 
 local F = {}
 local T, H
@@ -259,10 +285,113 @@ local function trafficBound()
   }
 end
 
+-------------------------------------------------------------------------------
+-- road_id_guard: CurrentRoadId of vehicles with no road (cop-steer-2 crash
+-- guard; see the header)
+-------------------------------------------------------------------------------
+local function roadIdGuard()
+  local R
+  local function flags(amb)
+    local ok, fl = pcall(function() return amb.Instance.Flags end)
+    return ok and fl or -1
+  end
+  local function pos(amb)
+    local ok, p = pcall(function() return amb:GetMatrix():GetRow(3) end)
+    return ok and string.format("(%.0f, %.0f, %.0f)", p.x, p.y, p.z) or "?"
+  end
+  return {
+    { from = 60, to = 1e9, each = function(T, f)
+        local now = os.clock()
+        if not R then
+          R = { start = now, next = now, passes = 0, reads = 0, neg = 0, negUsed = 0, valid = 0, other = 0, slots = {} }
+          T.log("road_id_guard: reading aiVehicle.CurrentRoadId of every ambient slot (%d) every 0.5 s for 10 s, from frame %d",
+            AIMAP.NumAmbientVehicles, f)
+        end
+        if R.done then
+          if R.quitAt and now >= R.quitAt then R.quitAt = nil; T.quit() end
+          return
+        end
+        if now < R.next then return end
+        R.next = now + 0.5
+        local first = R.passes == 0
+        for i = 0, AIMAP.NumAmbientVehicles - 1 do
+          local amb = AIMAP:Vehicle(i)
+          if amb ~= nil then
+            local fl = flags(amb)
+            -- (logged before the read: on a hook without the guard the
+            -- read is an access violation, and this is the last line)
+            if first then T.log("read #%d flags 0x%X at %s", i, fl, pos(amb)) end
+            local ok, id = pcall(function() return amb.CurrentRoadId end)
+            R.reads = R.reads + 1
+            if not ok or type(id) ~= "number" then
+              R.other = R.other + 1
+              if R.other <= 5 then T.log("#%d: CurrentRoadId gave %s", i, tostring(id)) end
+            elseif id < 0 then
+              R.neg = R.neg + 1
+              if fl ~= 0 then R.negUsed = R.negUsed + 1 end
+              if not R.slots[i] then
+                R.slots[i] = true
+                T.log("#%d: CurrentRoadId %d (no road), flags 0x%X at %s, pass %d", i, id, fl, pos(amb), R.passes)
+              end
+            else
+              R.valid = R.valid + 1
+              if first then T.log("#%d: CurrentRoadId %d", i, id) end
+            end
+          end
+        end
+        if first then
+          -- the player's aiVehiclePlayer (another of the game's unchecked reads)
+          local ok, id = pcall(function() return AIMAP:Player(0).CurrentRoadId end)
+          T.log("player: CurrentRoadId %s (%s)", tostring(id), ok and "read" or "no binding")
+          T.log("SHOT rg_first")
+        end
+        R.passes = R.passes + 1
+        if now - R.start >= 10 then
+          R.done = true
+          T.log("road_id_guard: %d passes, %d reads: %d on a road, %d with no road (-1; %d of them in use, flags non-zero), %d other",
+            R.passes, R.reads, R.valid, R.neg, R.negUsed, R.other)
+          T.log("RESULT %s road_id_guard: %d CurrentRoadId reads came back, %d of them -1 (no road)",
+            (R.neg > 0 and R.other == 0) and "ok" or "FAIL", R.reads, R.neg)
+          if R.neg == 0 then T.log("RESULT FAIL road_id_guard: no vehicle without a road was read (nothing reproduced)") end
+          T.log("SHOT rg_end")
+          R.quitAt = now + 1
+        end
+      end },
+    { at = 60 * 60, done = true },
+  }
+end
+
+-------------------------------------------------------------------------------
+-- long_print: a Display() of more than the hook's 4 KB print buffer (see the header)
+-------------------------------------------------------------------------------
+local function longPrint()
+  local R = {}
+  return {
+    { at = 60, run = function(T)
+        T.log("long_print: Display() of 5000, 9000 and 20000 characters (the hook's print buffer is 4096)")
+        for _, n in ipairs({ 5000, 9000, 20000 }) do
+          Display(string.format("[autotest] long_print %d: ", n) .. string.rep("x", n) .. " end")
+          T.log("long_print: %d characters printed, still running", n)
+        end
+        R.done = os.clock()
+      end },
+    { from = 61, to = 1e9, each = function(T, f)
+        if R.done and os.clock() - R.done > 2 then
+          T.log("RESULT ok long_print: the game ran on 2 s after printing 20000 characters (frame %d)", f)
+          R.done = nil
+          T.quit()
+        end
+      end },
+    { at = 60 * 30, done = true },
+  }
+end
+
 function F.register(scenarios, t, helpers)
+  scenarios.long_print = longPrint()
   T, H = t, helpers
   scenarios.state_clear = stateClear()
   scenarios.traffic_bound = trafficBound()
+  scenarios.road_id_guard = roadIdGuard()
 end
 
 return F
