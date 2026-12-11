@@ -9,7 +9,8 @@ Version and build details are in `build-info.txt`.
 New in 0.2.0 (since 0.1.0): jobs (car-theft orders, hot orders, taxi
 fares, fragile deliveries, getaways), turn-by-turn route guidance to every
 job's destination, cash and career stats saved between game sessions (P
-shows them), paying the cops off at a garage (B); the mod switches itself
+shows them), paying the cops off at a garage (B), a shop at each garage
+(repairs, cars for sale, resprays: U / N); the mod switches itself
 off in races and multiplayer; carjacked drivers walk on as city
 pedestrians; traffic, oncoming cars included, makes way for chasing cops,
 and cops steer round cars that can't.
@@ -53,6 +54,12 @@ the car-theft line covers the race's lap timer.)
   says "Lose the cops first", or, when you could pay them off there,
   "Lose the cops or B: pay off $500". Off with `carJobs = false` in the
   config (that turns every job off).
+- **The garage's shop**: stop at any of the three garages and press U.
+  In a damaged car it repairs it ($25 per 1 % of damage). On foot and
+  not wanted it sells a car (N shows the next, from $2000 for a New
+  Beetle to $8000 for an Aston DB7; it waits at the kerb). Wanted, in a
+  car no cop has seen for a few seconds, N resprays it for $750 and takes
+  one star off. Paid from your saved cash. Off with `shop = false`.
 - **Hot orders** (about one order in three, "Hot order: ..."): the cops
   are tipped off as soon as you drive the ordered car (1-2 stars). Lose
   them (or pay them off), then deliver it for half as much again. Off
@@ -117,6 +124,8 @@ game's options.
 | Siren and lights (police car) | | G (the game's horn key does it too) |
 | Your stats (saved progress) | P | P |
 | Pay the cops off (at a garage, wanted) | B | B (stopped) |
+| Garage shop: pay (repair / buy the car shown) | U (buy) | U (repair, stopped) |
+| Garage shop: next car / respray (wanted) | N (next car) | N (respray, stopped) |
 
 Keys, speeds and nearly everything else can be changed in
 `lua\scripts\ModtownMadness\config.lua` (in your game folder, after
