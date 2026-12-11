@@ -257,7 +257,7 @@ local function compute(target, here)
     local ang = turnAngle(fwd, r.way)
     if math.abs(ang) > math.rad(tonumber(across) or 45) then
       g.word = ang > 0 and "Right" or "Left"
-      g.turnDist, g.turnAt, g.turnOut, g.turnNode = 0, nil, nil, "road"
+      g.turnDist, g.turnAt, g.turnOut, g.turnNode = 0, nil, r.way, "road"
       g.across = true
     end
   end
