@@ -34,6 +34,14 @@
 --       counted) and still get it there. to=off (jobRoutes false): the
 --       control: line 2 must be the old "<garage> N m <direction>" for 10 s
 --       and never a turn.
+--
+--   route_start [to=foot|still|<n>|w<s>]
+--       The guidance at a job's start in a junction (polish-release): the
+--       open-road start and n (6) junctions of 3+ roads, facing out along a
+--       road and in from it; at each, w (6) s moving about with real keys
+--       (on foot LEFT 0.6 s while walking on, UP; in the car a crawl and a stop;
+--       to=still: none). Line 2's instruction changes are counted, and its
+--       flip-backs (A, B, A within 4 s): RESULT FAIL if any spot flips back.
 
 local X = {}
 local T, H
@@ -647,10 +655,178 @@ local function jobRoute()
   }
 end
 
+-------------------------------------------------------------------------------
+-- route_start: the guidance at the start of a job, standing in a junction
+-------------------------------------------------------------------------------
+local RS
+
+-- the instruction part of a line 2 text: "Left now", "Turn round", "Left in 80 m" -> "Left in"
+local function instrOf(l)
+  local w = l:match("^[^:]*: (.-) %- ") or l:match("^(.-) %- ")
+  if not w then return "(no turn)" end
+  return (w:gsub(" ?%d+ m$", ""):gsub(" in$", ""):gsub("^%l", string.upper))
+end
+
+local function rsSpots(g)
+  local graph = jobs().roads.graph()
+  local cands = {}
+  for id, n in pairs(graph.nodes) do
+    local d = flat(n.c, g.pos)
+    if #n.out >= 3 and d > 300 and d < 1500 then cands[#cands + 1] = n end
+  end
+  table.sort(cands, function(a, b) return a.id < b.id end)
+  local spots, want = {}, tonumber(to():match("(%d+)")) or 6
+  local step = math.max(1, math.floor(#cands / want))
+  for i = 1, #cands, step do
+    local n = cands[i]
+    if #spots >= want * 2 then break end
+    local o = n.out[1]
+    local d = o.fromA and o.e.outA or o.e.outB
+    -- facing out along a road, and facing in from it (as if just arrived)
+    spots[#spots + 1] = { node = n, dir = v(d.x, 0, d.z), how = "facing out along path " .. o.e.id }
+    spots[#spots + 1] = { node = n, dir = v(-d.x, 0, -d.z), how = "facing in from path " .. o.e.id }
+  end
+  return spots, #cands
+end
+
+local function rsPlace(s)
+  local p = s.node.c
+  if RS.foot then
+    api().placePed(v(p.x, p.y + 0.2, p.z), math.atan(s.dir.x, s.dir.z))
+    api().setHeading(math.atan(s.dir.x, s.dir.z))
+  else
+    H.CJ.placeCar(v(p.x, p.y, p.z), s.dir)
+  end
+end
+
+local function rsTick()
+  if not RS or RS.phase == "end" then
+    if RS and RS.phase == "end" and os.clock() - RS.endAt > 1.5 and not RS.quit then RS.quit = true; T.quit() end
+    return
+  end
+  local now = os.clock()
+  local a = api()
+  local l = line()
+  if l ~= RS.lastLine then RS.lastLine = l; T.log("LINE '%s'", l) end
+  if a.getWanted() > 0 then a.clearWanted("test: not about the cops"); T.log("wanted: called off by the test") end
+  if RS.phase == "setup" then
+    if not jobs().order() then
+      if now - (RS.postAt or 0) > 1 then RS.postAt = now; jobs().postOrder(nil, { hot = false }) end
+      return
+    end
+    if RS.foot and not a.isOnFoot() then
+      if now - (RS.tapAt or 0) > 1.5 then RS.tapAt = now; T.log("KEYS tap E") end
+      return
+    end
+    local o = jobs().order()
+    T.log("order: a %s to the %s at %s", o.label, o.garage.name, T.vecStr(o.garage.pos))
+    RS.i, RS.phase = 0, "next"
+  elseif RS.phase == "next" then
+    RS.i = RS.i + 1
+    local s = RS.spots[RS.i]
+    if not s then
+      local flick, total, blinks, changes = 0, 0, 0, {}
+      for _, r in ipairs(RS.results) do
+        total = total + r.changes
+        blinks = blinks + r.blinks
+        if r.blinks > 0 then flick = flick + 1 end
+        changes[#changes + 1] = r.changes .. "/" .. r.blinks
+      end
+      T.log("RESULT spots %d (%s, %s, %s): instruction changes / flip-backs per spot %s; %d changes, %d flip-backs in all",
+            #RS.results, RS.foot and "on foot" or "in the car", RS.still and "standing still" or "moving about", city(),
+            table.concat(changes, " "), total, blinks)
+      T.log("RESULT %s no flicker at a job's start in a junction: %d of %d spots flipped back (A, B, A within 4 s)",
+            flick == 0 and "ok" or "FAIL", flick, #RS.results)
+      local st = route().state()
+      T.log("RESULT route stats: %d guides, %d held back by the hold", st.stats.calls, st.stats.held or 0)
+      RS.phase, RS.endAt = "end", now
+      return
+    end
+    rsPlace(s)
+    RS.spot = { s = s, at = now, seen = {}, changes = 0, base = nil, texts = {}, start = nil, blinks = 0, keys = {} }
+    T.log("SPOT %d: junction %d (%d roads) at %s, %s", RS.i, s.node.id, #s.node.out, T.vecStr(s.node.c), s.how)
+    RS.phase = "watch"
+  elseif RS.phase == "watch" then
+    local sp = RS.spot
+    local dt = now - sp.at
+    if dt < 0.7 then if dt < 0.3 then rsPlace(sp.s) end return end
+    -- moving about the junction as you do at a job's start (to=still: not):
+    -- on foot a short turn and a walk (UP, LEFT for 0.6 s), in the car a crawl
+    -- (UP 1.2 s with LEFT, then DOWN to a stop)
+    local function hold(k, on)
+      if on and not sp.keys[k] then sp.keys[k] = true; T.log("KEYS down %s", k)
+      elseif not on and sp.keys[k] then sp.keys[k] = nil; T.log("KEYS up %s", k) end
+    end
+    if not RS.still then
+      local mt = dt - 0.7
+      if RS.foot then
+        -- (a quarter turn, then on: spinning on the spot changes the answer for real)
+        hold("UP", mt < RS.watch - 0.5); hold("LEFT", mt < 0.6)
+      else
+        hold("UP", mt < 1.2); hold("LEFT", mt < 1.2)
+        hold("DOWN", mt >= 1.2 and mt < RS.watch - 0.5 and T.carSpeed() > 0.3)
+      end
+    end
+    local here = H.onfootApi().isOnFoot() and a.getPosition() or Player.Car:GetICS():GetPosition()
+    if not sp.start then sp.start = here end
+    local ins = instrOf(l)
+    if not sp.base then
+      sp.base, sp.last = ins, ins
+      sp.texts[#sp.texts + 1] = l
+    elseif ins ~= sp.last then
+      sp.changes = sp.changes + 1
+      -- a flip-back: to the one before within 4 s of leaving it (A, B, A)
+      if sp.prev == ins and dt - sp.lastAt < 4.0 then sp.blinks = sp.blinks + 1 end
+      sp.prev, sp.last, sp.lastAt = sp.last, ins, dt
+      sp.texts[#sp.texts + 1] = string.format("%.1fs '%s'", dt, l)
+    end
+    if not sp.lastAt then sp.lastAt = dt end
+    if dt > 2.5 and not sp.shot and RS.i <= 4 then sp.shot = true; T.log("SHOT rs_%d", RS.i) end
+    if dt > 0.7 + RS.watch then
+      hold("UP", false); hold("LEFT", false); hold("DOWN", false)
+      local moved = flat(here, sp.start)
+      local g = shownGuide()
+      T.log("SPOT %d result: %d instruction change(s), %d flip-back(s) in %.0f s (moved %.1f m): first '%s'%s; now '%s' (turn %.0f m, back %s, edge %s)",
+            RS.i, sp.changes, sp.blinks, RS.watch, moved, sp.texts[1], sp.changes > 0 and (", then " .. table.concat(sp.texts, ", ", 2)) or "",
+            l, g and g.turnDist or -1, tostring(g and g.back), tostring(g and g.edge))
+      RS.results[#RS.results + 1] = { changes = sp.changes, moved = moved, blinks = sp.blinks }
+      RS.phase = "next"
+    end
+  end
+end
+
+local function routeStart()
+  return {
+    { at = 30, run = function(T)
+        H.placeOnOpenRoad(T)
+        local t = to()
+        local c = H.modCfg
+        RS = { phase = "setup", foot = t:find("foot") ~= nil, still = t:find("still") ~= nil, results = {}, watch = tonumber(t:match("w(%d+)")) or 6 }
+        c.carJobHot, c.taxiFares, c.deliveries, c.getaways = false, false, false, false
+        c.carJobFirstDelay = 999
+        local here = Player.Car:GetICS():GetPosition()
+        local list = jobs().garages()
+        local g = list[1]
+        RS.g = jobs().setGarage(g.pos, g.name, false)
+        RS.spots, RS.cands = rsSpots(RS.g)
+        -- first the open-road start itself (sf: right on a junction's centre, where job_route's line flickered)
+        table.insert(RS.spots, 1, { node = { id = -1, c = here, out = {} }, dir = carHeading(), how = "the open-road start" })
+        T.log("route_start (to=%s): %s, destination the %s at %s; %d spots at %d junctions of 3+ roads 300-1500 m from it; hold %s",
+              t, RS.foot and "on foot" or "in the car", RS.g.name, T.vecStr(RS.g.pos), #RS.spots, RS.cands, tostring(c.jobRouteHold))
+      end },
+    { from = 31, to = 1e9, each = function(T, f)
+        local ok, err = pcall(rsTick)
+        if not ok then T.log("RESULT FAIL route_start error: %s", tostring(err)); if RS then RS.phase, RS.endAt = "end", os.clock() end end
+      end },
+    { at = 60 * 200, done = true },
+  }
+end
+
 function X.register(scenarios, t, helpers)
   T, H = t, helpers
   scenarios.route_probe = routeProbe()
   scenarios.job_route = jobRoute()
+  scenarios.route_start = routeStart()
 end
 
 return X

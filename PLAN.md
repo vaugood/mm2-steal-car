@@ -1752,9 +1752,11 @@ Open / next:
   right by angle, but whether a driver can tell "Right" from "Sharp right"
   there needs a person to play it. The autopilot itself often takes the
   road beside the one it chose there, so London runs reroute a lot.
-- "Turn round" right at the start of a job flickers with "Left now" when
-  you stand in a junction (which road you're on is ambiguous there).
-- The route's distance is to the junction centre, not the stop line.
+- ~~"Turn round" right at the start of a job flickers with "Left now" when
+  you stand in a junction~~ (polish-release: in a junction the way on is
+  said from your heading, plus a 2 s hold).
+- ~~The route's distance is to the junction centre, not the stop line.~~
+  (polish-release: to the junction's entry, the end of your road.)
 - On foot the same (driving) route and one-way rules are used.
 - No lane advice ("keep in the right lane") and no spoken / arrow HUD: the
   race HUD's 3D arrow draws nothing in Cruise (car-jobs).
@@ -2216,10 +2218,12 @@ Results (test bed, real P / B keys, screenshots read):
 Open / next:
 - One save for everyone on the machine (not per game profile in
   `players\`); the hook's "playerfile" path is there if wanted.
-- Only one thing to spend on; ideas: a bail fee, buying a car at a garage
+- (garage-shop: repairs, cars for sale and resprays at the same garages;
+  "The garage's shop" below.) Only one thing to spend on; ideas: a bail fee, buying a car at a garage
   (spawning one is the risky part), repairs.
-- The pay-off hint and the garage's "Lose the cops first" take turns on
-  line 1 while you wait at a garage with an order.
+- ~~The pay-off hint and the garage's "Lose the cops first" take turns on
+  line 1 while you wait at a garage with an order.~~ (polish-release: one
+  message, "Lose the cops or B: pay off $1000".)
 - The level-end save needs the state to end (back to the menu); a
   crash or Alt-F4 loses the walking / theft counts since the last event
   (cash never: it's saved at once). Not checked: whether quitting from
@@ -2227,7 +2231,126 @@ Open / next:
 - The job payout calls into persist are checked by the job scenarios'
   `career: +$...` log lines, not by a RESULT line of their own.
 
+### The garage's shop: repairs, cars for sale, resprays (garage-shop branch, 2026-12-10)
+
+Lua only (new `shop.lua`; `persist.lua`: three career counters, a spend kind
+per counter, a fifth stats page, a respray isn't an escape; main.lua: no new
+top-level local, `M.shop` a field like `M.payoff`, init with its hooks,
+update after the pay-off's, `api.shop`; payoff.lua / jobs.lua / route.lua
+untouched). Switches and prices in config.lua under "more to spend it on"
+(`shop`, `shopRepair`, `shopBuy`, `shopRespray`). All of it at the three
+car-order garages per city, within `shopRadius` (15 m) of the kerb spot,
+like the pay-off; paid from persist's wallet (`spend`, saved at once).
+
+Keys (decision): **U** (`shopKey`, "use / pay") and **N** (`shopNextKey`,
+"next / new paint"), by context. Neither is used by the game (T R A Z TAB F
+Q E C W H I D, arrows, space) nor NuHook (K J for the siren, L , . / for
+lights, ` console, F10); the mod already has E, Ctrl, Shift, G, P, B. B
+(the pay-off) wasn't reused: while wanted it pays the cops, so "B to buy"
+would pay them instead of refusing. GameKeys.ps1 has U and N now.
+
+- **Repair**: stopped (under `shopMaxSpeed` 2 m/s) at a garage in a car
+  with damage, the hint "U: repair $2250" (1 s after you stop, again every
+  8 s), U pays `shopRepairPerPoint` ($25) per damage point, a point being
+  1 % of the car's MaxDamage (the game's units are huge: vpbullet's
+  MaxDamage is 343750; a wreck is $2500), at least $50. `Player.Car:
+  ClearDamage()` is the whole repair: damage 0, the engine smoke stops,
+  and the model's breakables, texel and 3D damage are reset (lua-api-notes
+  "Car damage and repair"). Allowed while wanted unless a chasing cop is
+  within `shopCopRange` (40 m). Refused: "Nothing to repair", "Stop at the
+  garage first", "Repair $2250: you have $0".
+- **Buying a car**: on foot at a garage and not wanted, the offer shows
+  ("New Beetle $2000: U buy, N next"); N steps through `shopCars`, U buys
+  the one shown. Six stock player cars (their own tuning, audio and paints:
+  nothing to generate), priced by class (`shopClassPrice`): New Beetle and
+  Mini Cooper (compact $2000), London Cab ($2500; a cab takes taxi fares),
+  Mustang GT and Audi TT (sports $4500), Aston DB7 (exotic $8000); a random
+  stock paint. The player car is rebuilt as it (main.lua's
+  `switchPlayerCar`, the stealing path: audio fix, ReInit, physics reset at
+  the spot, `eStats.switches`; the car you had is left parked where it
+  stood, as when you steal one) at the first clear spot on the garage's
+  kerb, 10 / -10 / 17 / -17 / 24 m along it (`shopKerbAhead`; no car within
+  6.5 m, ground under it, on the top surface, not where you stand), facing
+  the traffic on that side, parked (`SetDrivable(false)`) until you get in
+  with E. Not a theft: no crime, no `cars_stolen`, no stars. Refused: "Lose
+  the cops first", "Mustang GT $4500: you have $1000", "No room at the
+  kerb: try again".
+  Decision: a bought car is the player car like any other: a bust or a
+  wasted respawn rebuilds your home car, and leaving it parked keeps it
+  only while it's one of the `maxParkedCars` stand-ins. No garage storage
+  across levels (the save would need a car slot and a spawn at level start).
+- **Respray** (the optional part; cheap enough): wanted, stopped at a
+  garage in a car, no chasing cop within 40 m, and unseen for
+  `shopResprayUnseen` (6 s: copsight's unseen time while it runs, else the
+  calm time with no chasing cop near), N pays `shopResprayPrice` ($750):
+  the next stock paint (when the model's paint count is known from
+  VehicleList: player cars; traffic models keep theirs) and one star less;
+  the last star calls the cops off as losing them does (`lostBy`
+  "respray", not counted as an escape). Hint "N: respray $750, one star
+  less" 3.5 s after you stop (after the pay-off's own hint). Refused: "No
+  heat on this car", "They saw you: wait 5 s", the cop range, the cash.
+  Lowering stars is new: main.lua's hook sets the level and heat to the
+  lower star's threshold and redraws the stars.
+- **Career**: new save keys `repairs`, `cars_bought`, `resprays` (spend
+  kinds "repair", "car", "respray"); older saves read them as 0. P shows a
+  fifth page: "Repairs 1  cars bought 1  resprays 2".
+
+Tests: `garage_shop` (autotest `shop.lua`, docs/testing.md) with real U /
+N / E / UP / DOWN / SPACE / P; `to=off` is the control.
+
+Results (test bed, hook DLL as installed, screenshots read):
+- `garage_shop` sf (`-102851`) and London (`-103543`): PASS, all 19 RESULT
+  lines ok in each. Repair: hint "U: repair $2250" at 90 % damage with the
+  engine smoke on screen (`gs_repair_hint`), refused with $0, then damage
+  90 % -> 0, $2250 paid, smoke gone (`gs_repaired`); "Nothing to repair";
+  U at 2.5 m/s "Stop at the garage first". Respray: N 1.3-1.6 s after
+  getting wanted "They saw you: wait 6 s"; after 9.6-12.1 s unseen 2 -> 1
+  star, paint 0 -> 1 of 5 (teal -> blue on screen, `gs_respray`); again:
+  0 stars, lostBy respray, escapes unchanged. Buying: offer "New Beetle
+  $2000: U buy, N next" on foot (`gs_offer`), "Lose the cops first" while
+  wanted, N x3 "Mustang GT $4500: U buy, N next", refused with $1000, then
+  bought: the player car a vpmustang99 at the kerb 10 m on from the garage
+  spot, 0.0 m from the spot found, still 1.3 s later, the old car parked,
+  0 crimes, 0 cars stolen, cash 5500 (`gs_bought`: the green Mustang at the
+  kerb ahead, the old car beside you; London `gs_bought_top` from above);
+  E gets in (no crime), UP drives it 8.7-18.1 m in 1.5 s; P page 5
+  "Repairs 1  cars bought 1  resprays 2" (`gs_stats5`). The game's names:
+  "VW New Beetle", "Mini Cooper Classic", "London Cab", "Ford Mustang GT",
+  "Audi TT", "Aston Martin DB7 Vantage" (4-5 paints each, the cab 2).
+- Controls `garage_shop to=off` sf and London: FAIL as they must (16
+  RESULT FAIL: no hint, no repair, no respray, no purchase).
+- On the way: the first rounds priced a repair at $120313 (the raw
+  DamageAmount); a damage point is now 1 % of MaxDamage. Twice the test's
+  car was shoved out of the garage while waiting (sf docks: a kerb-lane car
+  pushed it 27-69 m); the test now holds the handbrake (real SPACE) while
+  it waits and puts the car back with a physics reset if it moves 4 m+.
+- Regression (hook 4b166987): smoke, onfoot, onfoot_keys, onfoot_traffic,
+  onfoot_hit, onfoot_jump, ped_variety, wanted_busted, wanted_escape,
+  wanted_many London, carjack_light, car_job, hot_order, save_progress
+  to=write then to=read (17 values read back now), save_corrupt,
+  race_mode: all PASS, no `RESULT FAIL`. (Seven of them gave up waiting
+  for the game lock in the first batch and were run again.)
+
+
+Open:
+- On screen the shop's hints share line 1 with the jobs' and the pay-off's
+  messages; the shop waits 1 s (3.5 s while wanted) after you arrive so the
+  others go first, but a job message can still overwrite a hint (the hint
+  comes again 8 s later). The polish-release branch is changing how the
+  pay-off and "Lose the cops first" alternate; the shop's timing may want
+  the same treatment.
+- No map icon or sign that the garages sell cars and repairs; the hint
+  only shows when you're there.
+- The repair test damages the car with `AddDamage` (smoke, no dents); the
+  dent reset is from the hook source, not seen on screen.
+- Bought cars aren't kept across a bust, a level or a game session.
+- A respray in a traffic model changes no paint (its paint count isn't
+  known from Lua).
+- The bought car can be placed beside a stopped traffic car in the next
+  lane (only the spot itself is checked, 6.5 m clear).
+
 ### Cop steering by hook offset (cop-steer branch, 2026-12-10)
+
 
 Replaces siren.lua's velocity slide (`copSirenSteer`), which crabbed the cop
 sideways and didn't look at what was on the side it pushed to.
@@ -2415,6 +2538,108 @@ Open (next session):
 5. Full regression, then the main folder (back up its 4b166987 first as
    `-pre-copsteer2-main`).
 6. The cop scan costs 4-5.7 ms avg in these runs. Compare it with master.
+
+### Release polish and 0.2.0 docs (polish-release branch, 2026-12-10)
+
+Lua and docs only (the hook DLL and siren.lua untouched; main.lua: no new
+top-level local, `hudMessage` calls `M.hudWatch` and `api.watchHud` sets
+it, for tests). Changes in `route.lua`, `payoff.lua`, `jobs.lua` (one
+`require`, the refusal's text, `J.orderCarAt`), config.lua (`jobRoute*`,
+`payoffRefuseText`); new autotest `controls.lua` (`readme_keys`),
+`route_start` in `routes.lua`, a line-1 check in `car_job`;
+`make-release.ps1 -OutDir`; release README, VERSION 0.2.0, docs.
+
+**Route guidance at a job's start (route.lua).** The job-routes open item
+("Turn round" taking turns with "Left now" standing in a junction) came
+from the start spot itself: sf's open road start is right on junction
+40's centre, 8 m past the end of path 37 (the hop from a path's end to
+its junction's centre is 15-80 m). `roads.from` puts you on one of the
+junction's roads and decides from your heading whether its way runs
+ahead or behind: inside the junction both are guesses, and crawling or
+turning there swung the answer. Measured in the job-routes worktree's
+14 `job_route` logs (first 20 s of line 2): 6 flip-backs (an instruction
+back to the one before within 4 s), e.g. "Left now > Turn round > Left
+now > Turn round" in 10 s.
+
+Decisions:
+- **In a junction, say the way on from the way you face**
+  (`jobRouteInJunction`, 3 m): when you're past your road's end and
+  within its hop (+3 m) of the junction's centre, the route goes from
+  that junction (no "which road am I on"), and its word is the angle
+  between your heading and the road to take: "Left now", "Sharp right
+  now", "Turn round" only past `jobRouteBehind` (150 degrees); roads
+  behind you don't count as "other roads" for Sharp / Slight.
+- **A hold** (`jobRouteHold`, 2 s): a new instruction ("side@junction":
+  "Right" and "Sharp right" at one junction are the same one, and keep
+  the word first given) replaces the one shown only after it has been the
+  answer for 2 s; at once when you've passed the junction it named (not
+  on the way any more and 8 m moved, `jobRouteHoldMove`) or jumped
+  (`jobRouteHoldJump`, 20 m between two guides: a respawn or a test's
+  teleport). 1 s was not enough in London (flip-backs of 1.5-2.1 s).
+- **"in 80 m" runs to the junction's entry** (`jobRouteStopLine`): the
+  end of the road you're on, not the junction's centre; "now" from 25 m
+  before it, and 0 m inside it.
+- The old behaviour for A/B: `cfg=jobRouteInJunction:false,jobRouteHold:0,jobRouteStopLine:false`.
+
+**Line 1 at a garage while wanted (payoff.lua, jobs.lua).** With a car
+order at a garage while wanted, "B: pay off the cops ($1000)" (the
+pay-off's hint, every 8 s) and "Lose the cops first" (the garage's
+refusal, every 4 s) took turns. Now both say one message,
+`payoffRefuseText` "Lose the cops or B: pay off $1000": the hint uses it
+when you're in the ordered car at its garage (`jobs.orderCarAt`), the
+refusal asks `payoff.refuseText()` (which also restarts the hint's
+timer). Away from an order, or on foot, the hint is unchanged; with the
+pay-off off the refusal is the old text. `payoffRefuseText = false`: the
+old two messages.
+
+**Release 0.2.0 docs.** `release\VERSION` 0.2.0; README: a "New in
+0.2.0" paragraph, the jobs (car orders with the combined refusal, hot
+orders, taxi fares, fragile deliveries, getaways), route guidance, saved
+progress (where the file lives, its `.bak`, when it's written, P's four
+pages), the pay-off; known issues from this file's open items (route
+guidance in London's big junctions, no lane advice, on foot the driving
+route; cargo / contacts are kerb spots; one save per computer, Alt-F4
+loses walking / theft counts; the pay-off the only spend). No new
+third-party code, so THIRD-PARTY-NOTICES is unchanged. docs/release.md:
+`make-release.ps1 -OutDir` (new: a trial package under `dist\scratch`
+without touching `dist\`), a "Versions" note. Decision: the 0.2.0 zip is
+built by the main session after this round's merges (the hook DLL changes
+this round); `make-release.ps1 -OutDir dist\scratch` from this branch
+packaged fine (README byte-identical to `release\README.md`, no test mod,
+no save) and was deleted.
+
+Tests (`route_start` in routes.lua, `readme_keys` in controls.lua, the
+line-1 check in `car_job`; docs/testing.md). Results so far (test bed,
+real keys; hook DLLs 4b166987, then 6489b98a and 1a9935e2 installed by
+the hook owner during the batch):
+- Before, standing still (`route_start to=still` equivalent, first
+  version): sf car 12 spots, foot 12 spots: 0 changes but one; the flicker
+  needs movement. Moving about (crawl in the car, a short turn on foot):
+  old code sf car 0 of 13 spots flipped back, London car 3 of 13
+  (`-100851`: "Left now > Sharp right 90 m > Left now", "Turn round >
+  Left in 40 m > Turn round"); old behaviour by config London 1 of 13
+  (`-104835`), sf on foot 0 of 13 (`-102705`). A first version that
+  circled on foot non-stop flipped at 13 of 13 spots (spinning on the
+  spot changes the answer for real: dropped as a test).
+- After (in-junction + 1 s hold): sf car 0 of 13 (`-101123`, 14 holds),
+  sf foot 0 of 13 (`-101359`, 22 holds), London car 2 of 13 (`-103924`:
+  "Slight left now > Turn round 1.5 s > Slight left now", "Right now >
+  Sharp right now > Right now"): hence the 2 s hold and the side-based
+  instruction (not yet run in the game).
+- Screens: `rs_1` (sf start, in the junction turning left): "Box truck:
+  right now - docks 360 m" under "New order: a box truck ($700)".
+- `make-release.ps1 -OutDir dist\scratch` packaged 0.2.0 from eb8bfe0
+  (clean tree), deleted after.
+
+Blocked: the batch's `car_job` run (10:50, DLL 1a9935e2) crashed during
+level load before the autotest wrote a line (ucrtbase.dll 0xc0000409,
+offset 0x9d132, a fast-fail / abort; WER report b3c26473). The Windows
+"has stopped working" dialog (WerFault 17292) keeps the dead
+midtown2.exe (11544) alive, so every runner's game lock waits on it; this
+session may not close it (denied). Still to run once it's dismissed: the
+route_start runs with the 2 s hold, car_job and its control
+(`cfg=payoffRefuseText:false`), readme_keys car=vpcop, job_route sf /
+London, and the regression set.
 
 After the first release, keep iterating on any area above, or add new ones
 (combat-free interactions, more actions, mission ideas, multiplayer
