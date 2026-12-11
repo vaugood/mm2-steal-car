@@ -1602,6 +1602,31 @@ Tested with `job_probe` (sf) and `car_job`:
   90 degrees right and checks the word stays "ahead").
 - Damage: `Player.Car.CarDamage.DamageAmount` / `.MaxDamage`;
   `CarDamage:AddDamage(x)` adds damage the game's way (used by the test).
+  **The units are huge**: vpbullet's `MaxDamage` is 343750, `MedDamage`
+  (engine smoke from here) 287500 (garage_shop): use the fraction, never
+  the raw amount, for prices.
+- **Car damage and repair (garage-shop)**: the hook binds
+  `vehCar:ClearDamage()` (game 0x42C450), `vehCarDamage:ClearDamage()`
+  (0x4CAE80), `vehCarDamage:Reset()` (0x4CAE60) and
+  `vehCarModel:ClearDamage()`; `DamageAmount`, `MedDamage`, `MaxDamage`,
+  `Enabled`, `ImpactThreshold`, `RegenerateRate` are read/write variables.
+  `vehCar::ClearDamage` resets the damage node and calls
+  `vehCarModel::ClearDamage` (the hook's handler at its call site 0x42C464),
+  which resets the breakables (lights, parts), the wheels, the texel
+  (painted-on) damage, the 3D mesh damage and the MM1-style damage, and
+  turns the electrics back on. So `Player.Car:ClearDamage()` is the whole
+  repair: `DamageAmount` 0 at once and the engine smoke stops (shop.lua;
+  shots `gs_repair_hint` / `gs_repaired`). The 3D dents are only made by
+  real impacts (`ApplyImpact`), not by `AddDamage`, so the test shows the
+  smoke, not dents.
+- **Paint**: `vehCarModel.Variant` (or `Instance:SetVariant(n)`) repaints a
+  car at once (garage_shop respray: teal -> blue -> red on vpbullet). The
+  number of paints of a stock player car is `VehicleList:GetVehicleInfo(
+  basename).Colors`, the paint names joined by `|` ("Yellow|Blue|Silver|Red"
+  for vpbug; vpbullet has 5); traffic models aren't in that list (shop.lua
+  only repaints when it knows the count: a variant past the model's shaders
+  is likely to crash). `.Description` is the game's name ("Ford Mustang
+  GT", "Aston Martin DB7 Vantage").
 - **Keeping a value for the game session:** a mod's `M.serialize()` is
   called when its Lua is unloaded (every level end reloads all Lua) and
   `M.deserialize(data)` when it's loaded again; with the default

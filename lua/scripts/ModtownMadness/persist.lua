@@ -26,12 +26,14 @@
 -- What's kept (FIELDS below): cash (what you have; jobs add, pay-offs
 -- spend), earned / spent totals, jobs done per type, cars stolen, escapes
 -- and the best (shortest) escape time, busts, wasteds, pay-offs, metres
--- walked / run on foot.
+-- walked / run on foot, and what the garages sold you (shop.lua: repairs,
+-- cars bought, resprays).
 --
 -- On screen: jobs.lua's "Cash $X (N jobs)" line (HUD line 2 between car
 -- orders) shows this cash (P.cashText); a short stats line on the first
--- line at Cruise start ("Cash $12400, 14 jobs (P: stats)") and four pages
+-- line at Cruise start ("Cash $12400, 14 jobs (P: stats)") and five pages
 -- of stats on cfg.statsKey (P).
+
 --
 -- main.lua: init (level start), update (every frame, also while
 -- respawning), stop (level end: saves), count("carsStolen") at a theft,
@@ -56,12 +58,17 @@ local FIELDS = {
   { "busted", "busted" },
   { "wasted", "wasted" },
   { "payoffs", "times you paid the cops off" },
+  { "repairs", "repairs paid for at a garage" },
+  { "cars_bought", "cars bought at a garage" },
+  { "resprays", "resprays (a star less) at a garage" },
   { "foot_m", "metres on foot" },
 }
 local KNOWN = {}
 for _, f in ipairs(FIELDS) do KNOWN[f[1]] = true end
 -- P.earn kinds -> their counter
 local JOB_KEY = { car = "jobs_car", fare = "jobs_fare", delivery = "jobs_delivery", getaway = "jobs_getaway" }
+-- P.spend kinds -> their counter (shop.lua: repair, car, respray)
+local SPEND_KEY = { payoff = "payoffs", repair = "repairs", car = "cars_bought", respray = "resprays" }
 local MAX_VALUE = 1e12
 
 local cfg, log, H
@@ -287,6 +294,7 @@ function P.statsPages()
     string.format("Orders %d  fares %d  cargo %d  getaways %d", d.jobs_car, d.jobs_fare, d.jobs_delivery, d.jobs_getaway),
     string.format("Cars stolen %d  %s", d.cars_stolen, esc),
     string.format("Busted %d  wasted %d  on foot %.1f km", d.busted, d.wasted, (d.foot_m or 0) / 1000),
+    string.format("Repairs %d  cars bought %d  resprays %d", d.repairs, d.cars_bought, d.resprays),
   }
 end
 
@@ -329,7 +337,8 @@ function P.spend(what, amount)
   if d.cash + 1e-6 < amount then return false end
   d.cash = d.cash - amount
   d.spent = d.spent + amount
-  if what == "payoff" then d.payoffs = d.payoffs + 1 end
+  local k = SPEND_KEY[what]
+  if k then d[k] = d[k] + 1 end
   say("-%s (%s): cash %s", money(amount), tostring(what), money(d.cash))
   save(tostring(what))
   return true
@@ -387,13 +396,13 @@ function P.update(dt)
     S.respawn = nil
   end
   -- escapes: the time from the first star to losing them (not a bust, a
-  -- pay-off or a test calling them off: those leave no lostBy)
+  -- pay-off, a respray or a test calling them off)
   local w = H.wanted and H.wanted() or 0
   if w > 0 then
     S.wantedFor = (S.wantedFor or 0) + dt
   elseif S.wantedFor then
     local by = H.lostBy and H.lostBy()
-    if by and by ~= "pay-off" then
+    if by and by ~= "pay-off" and by ~= "respray" then
       d.escapes = d.escapes + 1
       S.escapes = S.escapes + 1
       local best = d.best_escape or 0

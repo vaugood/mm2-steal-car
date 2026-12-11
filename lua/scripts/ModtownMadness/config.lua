@@ -870,7 +870,7 @@ return {
   saveProgress = true,
   saveFile = "modtown_save.txt",       -- relative to the game folder (its working folder)
   saveFileTest = "modtown_save_test.txt",
-  statsKey = DIK_P,           -- career stats ("progress"), four HUD pages (nil: no key; K and J are the hook's siren keys)
+  statsKey = DIK_P,           -- career stats ("progress"), five HUD pages (nil: no key; K and J are the hook's siren keys)
   statsHint = " (P: stats)",  -- after the start line
   statsPageTime = 2.5,        -- s per page
   careerStartLine = true,     -- "Cash $X, N jobs" on the first line at the level start (when there's anything saved)
@@ -891,6 +891,44 @@ return {
   -- message with the offer (false: "Lose the cops first" and the hint above
   -- take turns, the old way)
   payoffRefuseText = "Lose the cops or B: pay off %s",
+
+  -- more to spend it on at the same garages (shop.lua, garage-shop):
+  -- U (shopKey) pays: in a damaged car a full repair, on foot the car on
+  -- offer; N (shopNextKey) on foot shows the next car for sale, in a car
+  -- while wanted a respray (-1 star, only once the cops haven't seen you
+  -- for shopResprayUnseen s). Neither key is used by the game (T R A Z TAB
+  -- F Q E C W H I D, arrows, space) or NuHook (K J L , . / ` F10).
+  shop = true,                -- false: none of it (switch per part below)
+  shopKey = DIK_U,
+  shopNextKey = DIK_N,
+  shopRadius = 15.0,          -- m from a garage's kerb spot (as payoffRadius)
+  shopMaxSpeed = 2.0,         -- m/s; in a car, slower than this
+  shopCopRange = 40.0,        -- m; repairs and resprays refused with a chasing cop this close
+  shopHintDelay = 1.0,        -- s at the garage before the hint (the jobs' and pay-off's messages come first)
+  shopHintEvery = 8.0,        -- s; the hint again while you stay
+  shopRepair = true,
+  -- a damage point is 1 % of the car's CarDamage.MaxDamage (the game's own
+  -- units are huge: vpbullet's MaxDamage is 343750), so a wreck costs 100 x
+  shopRepairPerPoint = 25,    -- $ per damage point (rounded up): a 90 % damaged car $2250
+  shopRepairMin = 50,         -- $; the least a repair costs
+  shopRepairFrom = 0.5,       -- damage points; less than this is "nothing to repair"
+  shopBuy = true,
+  -- the cars for sale: stock player cars (their tuning, audio and paints are
+  -- the game's own); price by class. label: what the HUD calls it.
+  shopCars = {
+    { "vpbug", "New Beetle", "compact" },
+    { "vpcoop", "Mini Cooper", "compact" },
+    { "vpcab", "London Cab", "cab" },
+    { "vpmustang99", "Mustang GT", "sports" },
+    { "vpauditt", "Audi TT", "sports" },
+    { "vpdb7", "Aston DB7", "exotic" },
+  },
+  shopClassPrice = { compact = 2000, cab = 2500, sports = 4500, exotic = 8000, default = 3000 },
+  shopKerbAhead = { 10, -10, 17, -17, 24 }, -- m along the kerb from the garage spot, tried in turn for a clear one
+  shopKerbClear = 6.5,        -- m; no car (yours, a parked one, traffic, a cop) closer than this to the spot
+  shopRespray = true,
+  shopResprayPrice = 750,
+  shopResprayUnseen = 6.0,    -- s since a cop last saw you (no chasing cop near, without the cop-sight hook)
 
   -- third-person camera
   camDistance = 4.5,      -- m behind the pedestrian
