@@ -12,10 +12,9 @@
 --     pages, health, cargo condition);
 --   * "hint": what you could do here, repeated by its module (the shop's
 --     and the pay-off's hints, the offer on arriving at a garage).
--- A message shows at once on a free line, over a lower kind, or over its
--- own kind unless both are events; an event over an event waits until
--- the one shown has had hudEventMin s (a newer message from the same
--- source, its key, always replaces the one up). Anything else waits in a queue
+-- A message shows at once on a free line or over a lower kind; over its
+-- own kind it waits until the one shown has had hudEventMin s (a newer
+-- message from the same source, its key, always replaces the one up). Anything else waits in a queue
 -- (best kind first, then oldest) for the line to be free, for at most
 -- hudWait[kind] s; a message with the same key (or text) as one waiting
 -- replaces it (the next stats page replaces the page that couldn't show).
@@ -101,7 +100,9 @@ local function canShow(m)
   local rm, rc = rank(m.kind), rank(c.kind)
   if rm > rc then return true end
   if rm < rc then return false end
-  if m.kind ~= "event" then return true end
+  -- the same kind from another source: the one up has had its time first
+  -- (a repeated shop hint used to wipe the pay-off hint the frame it came
+  -- back: hud_queue 2026-12-11)
   return S.t - c.at >= (cfg and cfg.hudEventMin or 1.5)
 end
 

@@ -125,8 +125,10 @@ local function tick(T, f)
     local hint1, back = nil, nil
     for _, m in ipairs(list) do
       if m.text:find("^B: pay off") or m.text:find("^Lose the cops or B") then
-        if not hint1 then hint1 = m.t
-        elseif Q.tWrong and m.t > Q.tWrong and not back then back = m.t - Q.tWrong end
+        if not hint1 then hint1 = m.t end
+        -- (the first one after the refusal: the hint may first show after
+        -- it, queued behind the wanted messages)
+        if Q.tWrong and m.t > Q.tWrong and not back then back = m.t - Q.tWrong end
       end
     end
     T.log("RESULT %s pay-off hint on arriving: %s", hint1 and "ok" or "FAIL", hint1 and string.format("+%.1f s", hint1 - Q.tGarage) or "never")

@@ -412,7 +412,7 @@ return {
   -- just happened) go over info (stats pages, health) and hints (the shop,
   -- the pay-off), which wait for a free line instead of overwriting
   hudQueue = true,        -- false: every message overwrites the line at once (the old way)
-  hudEventMin = 1.5,      -- s an event stays up before another event may replace it
+  hudEventMin = 1.5,      -- s a message stays up before another of its kind (other source) may replace it
   hudWait = { event = 10, info = 4, hint = 6 }, -- s a message may wait for the line; then it's dropped
   -- per star (1..5): how hard it gets
   -- (was 250/450/800/1000/1200: at 4-5 stars fresh cops came from all round,
