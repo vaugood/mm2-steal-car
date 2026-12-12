@@ -6,7 +6,8 @@ pedestrian, take other cars, and get chased by the police.
 
 Version and build details are in `build-info.txt`.
 
-New in 0.2.1: a car that sinks comes back at the nearest kerb (not the
+New in 0.3.0: the game's own player cars drive in traffic (about 1 in 5
+cars), a car that sinks comes back at the nearest kerb (not the
 middle of the map), the WANTED line goes back to the bottom of the screen
 after the water, the mod's messages queue instead of hiding each other, a
 car you bought is the one you get back after being busted or wasted, vans
