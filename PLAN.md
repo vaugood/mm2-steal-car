@@ -2443,9 +2443,43 @@ Open:
 - Real multiplayer is untested.
 - Follow-ups: see the cop-steer-2 section below (unfinished).
 
-### Cop steering follow-ups (cop-steer-2 branch, 2026-12-10) - UNFINISHED
+### Cop steering follow-ups (cop-steer-2 branch, 2026-12-10/11) - BLOCKED (crash guards built, nothing run)
 
-Status: the work is not finished. It stopped because the game lock could not be
+**2026-12-11 round (hook owner): crash guards built, no game run possible.**
+- Hook v4 (`dinput.modtown-copsteer2-v4.dll` / `.pdb` in
+  `..\mm2hook-backup`, MD5 37048b39 97d6b944 e5d17676 cf94b058; also in
+  `mm2hook-src\...\bin\Release\out`; modtown.patch regenerated, it
+  reverse-applies). v3 + three changes:
+  - `aiVehicle.CurrentRoadId` (Lua) is `aiVehicle::SafeRoadId`: -1 when the
+    road pointer is NULL. The game's own read (0x551BF0: `mov eax,[ecx+4Ch];
+    movsx eax,word [eax+0Ah]`) crashed a 3-star chase at 0x551BF3 (EAX 0),
+    called from siren.lua's kerbOffset. Details in lua-api-notes.
+  - The print handler truncates. A Lua `Display()` over 4096 characters
+    went through `vsprintf_s`, whose overflow is a fast fail (c0000409,
+    ucrtbase +0x9D132, parameter 5) that leaves Windows' error box up and
+    blocks the game lock. This is the "second crash" (`water_reset
+    to=bust`): its log line listing the cars at the origin. Seen in the
+    minidump of play-fixes' 2026-12-11 15:46 water_reset run on 4b166987
+    (stack: game `Displayf` -> hook print handler -> ucrtbase). The same
+    offset killed car_job at level load on 2026-12-10.
+  - `SetSteerMode` default 0 in C++ (master's Lua never calls it).
+- Lua: kerbOffset treats -1 / nil as no road; config `copSirenSteerLine`
+  0 (was 2) until mode 2 has numbers; `cop_yield to=..._line2` runs mode 2.
+  New scenarios `road_id_guard` and `long_print` (hookstate.lua).
+- **Not run (blocked)**: at 15:46 play-fixes' water_reset crashed on
+  4b166987 with c0000409. WerFault 3840 and the dead midtown2 23664 (28 KB)
+  were still up at 16:25, so `Enter-GameLock` waits. Neither process is
+  this session's. Nothing was installed. Test bed and main folder are still
+  4b166987.
+- Next, once the box is dismissed:
+  1. `road_id_guard` on 4b166987 (control: should crash with a Guru
+     Meditation; the hook catches c0000005, so no WER box).
+  2. Install v4 in the test bed (back up 4b166987 first), then
+     `road_id_guard`, `long_print` and `water_reset to=bust`.
+  3. The steering runs below with `_line2` against their controls.
+  4. Full regression, then the main folder.
+
+Status (2026-12-10): the work is not finished. It stopped because the game lock could not be
 taken. A `midtown2.exe` (pid 11544, started 10:50:39 with no live parent,
 28 KB working set) stayed up after a run. `Enter-GameLock` waits for no game
 to be running, so no runs or DLL swaps were possible from then on. Ending

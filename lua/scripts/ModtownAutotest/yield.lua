@@ -956,9 +956,11 @@ local function copYield()
         -- (cop-steer-2) controls: legacy = the hook's v2 line (mode 0),
         -- line1 = the target line (mode 1), nolatch = the side worked out
         -- each frame and squeezing when blocked (no follow), noprobe = no
-        -- side probe
+        -- side probe; line2 = the road's centre line (mode 2: the config
+        -- default is 0 until mode 2 is proven)
         if C.mode:find("legacy") then c.copSirenSteerLine = 0 end
         if C.mode:find("line1") then c.copSirenSteerLine = 1 end
+        if C.mode:find("line2") then c.copSirenSteerLine = 2 end
         if C.mode:find("nolatch") then c.copSirenSteerSideLatch = false end
         if C.mode:find("noprobe") then c.copSirenSteerProbe = false end
         -- staged parked car: the cop starts further back (it's put there

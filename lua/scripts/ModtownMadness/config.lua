@@ -259,8 +259,11 @@ return {
   -- (aiPoliceOfficer.SetSteerMode): 2 = the road's centre line (follows
   -- its curve), 1 = the AI's target line pursued at every distance, 0 =
   -- the cop-steer v2 line (re-anchored after 15 deg; a target under 30 m
-  -- moved sideways: sharp steers). nil: the hook's default (2)
-  copSirenSteerLine = 2,
+  -- moved sideways: sharp steers). nil: the hook's default (0 from v4).
+  -- 0 until mode 2 (v3/v4 hook) has proven itself in cop_yield to=curve /
+  -- wide / parked against its controls (PLAN.md, cop steering follow-ups);
+  -- cop_yield to=..._line2 runs mode 2
+  copSirenSteerLine = 0,
   -- the side a cop passes a car on is picked once per car (false: worked
   -- out again each frame, as before: it flipped on one-lane streets);
   -- when the probe finds too little room there, the other side is probed
