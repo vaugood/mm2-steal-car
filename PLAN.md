@@ -2443,7 +2443,26 @@ Open:
 - Real multiplayer is untested.
 - Follow-ups: see the cop-steer-2 section below (unfinished).
 
-### Cop steering follow-ups (cop-steer-2 branch, 2026-12-10/11) - BLOCKED (crash guards built, nothing run)
+### Cop steering follow-ups (cop-steer-2 branch, 2026-12-10/11) - MERGED: hook v4 crash guards in; steer line mode 2 stays off
+
+**Results (2026-12-11 evening, main session, v4 37048b39 in test bed and
+main folder; old 4b166987 backed up as `-pre-copsteer2-v4` /
+`-pre-copsteer2-main`).** WER's crash box is off (HKCU `DontShowUI` 1, the
+user's OK), so a crash can't hold the game lock again.
+- `road_id_guard` ok: 6300 CurrentRoadId reads, 5439 of them -1, no crash.
+  `long_print` ok: the game ran on after a 20000-character Display().
+- Steering, mode 2 vs its control: no gain. `cop_yield to=line2` and
+  `to=legacy` ok; `curve_line2` and `curve_legacy` both clipped (sf);
+  London found no curve car for either; `wide_line2` and
+  `wide_line2_nolatch` both: the truck never yielded; `parked_line2` /
+  `_noprobe` not staged (late), `parked_line2_nolatch` ok. Default
+  `cop_yield` (mode 0) ok. So `copSirenSteerLine` stays 0. Open: the wide
+  truck not yielding, and the curve clip, happen with the old line too.
+- Regression on v4: 61 runs ok (the 10-run set, London, jobs, routes,
+  saves, yields, carjack / copsteal, garage_shop, water_reset);
+  `readme_keys car=vpcop` London 17/17, sf one jump check lost to a limo
+  hitting the walker (Health 70 in `rk_run`).
+
 
 **2026-12-11 round (hook owner): crash guards built, no game run possible.**
 - Hook v4 (`dinput.modtown-copsteer2-v4.dll` / `.pdb` in
@@ -2677,9 +2696,17 @@ London, and the regression set.
 
 ### Play-test fixes: water reset, line 1, bought cars (play-fixes branch, 2026-12-11)
 
-Lua and docs only. **Status: written, not yet tested in the game** (the
-first run crashed and its WerFault dialog blocked the game lock; see
-Blocked).
+Lua and docs only. **Status: merged and tested 2026-12-11 on hook v4.**
+`water_reset` and `to=bust` ok (reset at the kerb spot 0.2 m off, 975 m
+from the origin, facing as set; shot `wr_reset`: car at the kerb, WANTED on
+the bottom line); the control (`rebuiltResetSpot`, `waterResetToRoad` off,
+`waterHudFixDelay` 9999) FAILs at the origin. `garage_shop` sf / London ok
+including `gs_bust_kept` (the bought Mustang after a bust). `hud_queue`
+first lost the pay-off hint to the shop's respray hint the frame it came
+back (a hint over a hint showed at once): fixed in hudline.lua (same kind,
+other source waits `hudEventMin`) and the test now takes the first pay-off
+hint after the refusal: ok sf / London (back 3.0 s after it, shot
+`hq_hint_back`); `to=off` FAILs both checks.
 
 **Water reset at the world origin (cause found).** The game's water reset
 (mm2hook `EscapeDeepWater` -> `mmPlayer::Reset`) puts the car at

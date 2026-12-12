@@ -6,6 +6,12 @@ pedestrian, take other cars, and get chased by the police.
 
 Version and build details are in `build-info.txt`.
 
+New in 0.2.1: a car that sinks comes back at the nearest kerb (not the
+middle of the map), the WANTED line goes back to the bottom of the screen
+after the water, the mod's messages queue instead of hiding each other, a
+car you bought is the one you get back after being busted or wasted, and
+two crashes are fixed (a very long message, a car off the road network).
+
 New in 0.2.0 (since 0.1.0): jobs (car-theft orders, hot orders, taxi
 fares, fragile deliveries, getaways), turn-by-turn route guidance to every
 job's destination, cash and career stats saved between game sessions (P
@@ -216,7 +222,6 @@ This is an early release, tested by automated runs more than by people.
   profile). Quitting with Alt-F4, or a crash, loses the walking distance
   and cars stolen since the last save (never the cash: that is saved at
   once).
-- The pay-off is the only thing to spend your cash on so far.
 
 ## Credits and licences
 
