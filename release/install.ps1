@@ -8,6 +8,9 @@
     into the game folder;
   - generates the traffic-car tuning under mods\ from the game's own data
     (tools\make-traffic-tuning.ps1; nothing from the game is shipped);
+  - generates the traffic copies of the stock player cars and the cities'
+    traffic tables with them in (tools\make-player-traffic.ps1, about 1 in
+    5 traffic cars; -NoPlayerTraffic leaves traffic stock);
   - moves every file it would overwrite (e.g. NuHook's dinput.dll) into
     <game>\modtown-madness.install\backup\ first;
   - writes <game>\modtown-madness.install\manifest.txt and a copy of
@@ -20,12 +23,18 @@
   install.cmd
   powershell -ExecutionPolicy Bypass -File install.ps1 -GameDir "D:\Games\Midtown Madness 2"
   install.ps1 -GameDir <mm2> -SkipTuning    # no generated tuning (traffic cars can't be taken)
+  install.ps1 -GameDir <mm2> -NoPlayerTraffic          # no player cars in traffic
+  install.ps1 -GameDir <mm2> -PlayerTrafficShare 0.35  # more of them
 #>
 param(
   [string]$GameDir,
   # Don't generate the traffic-car tuning (the mod then refuses to take
   # traffic cars; everything else works).
   [switch]$SkipTuning,
+  # Leave the cities' traffic stock (no player cars driving in it).
+  [switch]$NoPlayerTraffic,
+  # Share of traffic that is stock player cars (0-0.9).
+  [double]$PlayerTrafficShare = 0.2,
   # Install even if mm2hook's own files look missing.
   [switch]$Force
 )
@@ -111,6 +120,19 @@ if (-not $SkipTuning) {
     Write-Warning "generating the tuning failed ($($_.Exception.Message)); installing without it. Traffic cars can't be taken over until you reinstall."
   }
 }
+if (-not $NoPlayerTraffic -and $PlayerTrafficShare -gt 0) {
+  Write-Host 'Generating the player cars'' traffic copies from the game data...'
+  $pstage = Join-Path $state 'staging-traffic'
+  Remove-Item $pstage -Recurse -Force -ErrorAction SilentlyContinue
+  try {
+    & (Join-Path $pkg 'tools\make-player-traffic.ps1') -GameDir $GameDir -OutDir $pstage -Share $PlayerTrafficShare 6>$null | Out-Null
+    $gen = @(Get-ChildItem $pstage -Recurse -File)
+    foreach ($f in $gen) { $files['mods\' + $f.FullName.Substring($pstage.Length + 1)] = $f.FullName }
+    Write-Host "  $($gen.Count) files for mods\"
+  } catch {
+    Write-Warning "generating the player cars' traffic copies failed ($($_.Exception.Message)); traffic stays stock."
+  }
+}
 
 $backup = Join-Path $state 'backup'
 $manifest = New-Object System.Collections.Generic.List[string]
@@ -145,6 +167,7 @@ try {
   Copy-Item (Join-Path $pkg 'uninstall.ps1') (Join-Path $state 'uninstall.ps1') -Force
   Copy-Item (Join-Path $pkg 'build-info.txt') (Join-Path $state 'build-info.txt') -Force -ErrorAction SilentlyContinue
   Remove-Item $staging -Recurse -Force -ErrorAction SilentlyContinue
+  Remove-Item (Join-Path $state 'staging-traffic') -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 Write-Host "Installed $($files.Count) files ($replaced existing ones backed up in $stateName\backup)."

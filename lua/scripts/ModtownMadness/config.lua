@@ -815,7 +815,10 @@ return {
   -- pedestrian waits at a kerb ahead; stop beside them, drive them to the
   -- drop-off and stop there. Leaving the taxi or getting wanted cancels it.
   taxiFares = true,
-  -- (London's traffic has no black cabs, va_cab_l: there, pick the London Cab, vpcab, in the car menu)
+  -- (London's traffic has no black cabs, va_cab_l: there, pick the London Cab, vpcab, in the car menu,
+  -- or jack one: with the installer's player cars in traffic, vpcab drives in London's traffic.
+  -- That feature is set at install time, not here: install.ps1 -NoPlayerTraffic / -PlayerTrafficShare,
+  -- or tools\make-player-traffic.ps1 -Share / -Remove; the game reads its traffic list before Lua runs)
   taxiModels = { va_taxi_f = true, va_cab_l = true, vpcab = true },
   taxiFirstDelay = 3.0,     -- s in a taxi before the first offer
   taxiNextDelay = 5.0,      -- s after a fare ends before the next offer

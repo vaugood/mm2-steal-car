@@ -1616,18 +1616,23 @@ local function exitCar()
   return true
 end
 
--- Traffic car basename from its instance name ("va_sedans_s_BODY").
+-- Traffic car basename from its instance name ("va_sedans_s_BODY"). A
+-- stock player car in traffic is its traffic copy "vpbug_amb"
+-- (tools/make-player-traffic.ps1): the player car itself is "vpbug".
 local function trafficBasename(amb)
   local name = amb.Instance:GetName()
-  return name and (name:gsub("_[Bb][Oo][Dd][Yy]$", ""))
+  return name and (name:gsub("_[Bb][Oo][Dd][Yy]$", ""):gsub("^([Vv][Pp].-)_[Aa][Mm][Bb]$", "%1"))
 end
 
 -- Player tuning for traffic cars comes from tools/make-traffic-tuning.ps1.
--- Without it ReInit silently keeps the previous car's handling.
+-- Without it ReInit silently keeps the previous car's handling. Stock
+-- player cars in traffic (tools/make-player-traffic.ps1) have their own.
 local function hasPlayerTuning(basename)
   local f = io.open("mods/tune/vehicle/" .. basename .. ".vehcarsim", "r")
   if f then f:close() return true end
-  return false
+  if not basename:lower():match("^vp") then return false end
+  local ok, yes = pcall(function() return datAssetManager.Exists("tune/vehicle", basename, "vehcarsim") end)
+  return ok and yes == true
 end
 
 -- Horizontal distance from `pos` to a car's body: a box `side` wide each

@@ -110,7 +110,8 @@ local function cityName() return string.lower(tostring(MMSTATE and MMSTATE.CityN
 
 local function trafficBasename(amb)
   local name = amb.Instance:GetName()
-  return name and string.lower((name:gsub("_[Bb][Oo][Dd][Yy]$", ""))) or nil
+  -- (a player car in traffic is "vpbug_amb": make-player-traffic.ps1)
+  return name and string.lower((name:gsub("_[Bb][Oo][Dd][Yy]$", ""):gsub("^([Vv][Pp].-)_[Aa][Mm][Bb]$", "%1"))) or nil
 end
 
 local function label(model)

@@ -12,6 +12,7 @@
     tools\make-traffic-tuning.ps1        run by install.ps1 on the player's
                                          machine: its output is derived from
                                          the game's data, so it's never shipped
+    tools\make-player-traffic.ps1        the same, for the player cars in traffic
     source\modtown.patch                 our mm2hook changes (the hook's
                                          source must be findable)
 
@@ -46,7 +47,7 @@ if (-not $HookDir) {
   $HookDir = if ($common) { Split-Path -Parent $common } else { $repo }
 }
 
-$dirty = git -C $repo status --porcelain -- lua/scripts/ModtownMadness release tools/make-traffic-tuning.ps1 mm2hook
+$dirty = git -C $repo status --porcelain -- lua/scripts/ModtownMadness release tools/make-traffic-tuning.ps1 tools/make-player-traffic.ps1 mm2hook
 if ($dirty -and -not $AllowDirty) { throw "uncommitted changes in the shipped files (use -AllowDirty for a test build):`n$($dirty -join "`n")" }
 $commit = (git -C $repo rev-parse --short HEAD).Trim()
 
@@ -78,6 +79,7 @@ Add-File $dll 'game\dinput.dll'
 $mod = Join-Path $repo 'lua\scripts\ModtownMadness'
 Get-ChildItem $mod -File -Filter *.lua | ForEach-Object { Add-File $_.FullName "game\lua\scripts\ModtownMadness\$($_.Name)" }
 Add-File (Join-Path $PSScriptRoot 'make-traffic-tuning.ps1') 'tools\make-traffic-tuning.ps1'
+Add-File (Join-Path $PSScriptRoot 'make-player-traffic.ps1') 'tools\make-player-traffic.ps1'
 Add-File (Join-Path $repo 'mm2hook\modtown.patch') 'source\modtown.patch'
 
 @(
