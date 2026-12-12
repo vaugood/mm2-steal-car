@@ -670,6 +670,9 @@ local function copYieldTick(T, f)
         if not PHYS:Collide(cs + v(0, 3, 0), cs - v(0, 5, 0)) then return false, "cop ground" end
         -- to=wide...: a wide car (truck, bus, van) for the first 40 s
         if C.mode:find("wide") and now - C.t0 < 40 and amb.LSideDistance + amb.RSideDistance < 2.15 then return false, "narrow" end
+        -- (cop-yield-fix) to=..._side0 / _side1: only a car on that side of its path
+        local wantSide = C.mode:match("side(%d)")
+        if wantSide and hit.line.side ~= tonumber(wantSide) then return false, "path side" end
         -- (cop-steer-2) to=curve...: the lane bends 20 deg+ between 12 and
         -- 60 m on (where the car stops and the cop passes it), the road
         -- going on 80 m+ (no junction; London's roads are short)
@@ -712,9 +715,10 @@ local function copYieldTick(T, f)
       T.log("cop_yield: traffic #%d '%s' doing %.1f m/s (path %d side %d lane %d of %d, %s); your car %.0f m behind it, cop #%d %.0f m behind it at %.1f m/s, sent to a point %.0f m ahead of it",
             t.i, tostring(t.amb.Instance:GetName()), t.amb.Speed, t.lane.line.path, t.lane.line.side, t.lane.line.lane,
             t.lane.line.lanes, city(), C.back, C.copI, C.copBack, t.amb.Speed + 6, need - 10)
-    elseif now - C.t0 > 45 then
+    elseif now - C.t0 > (C.mode:match("side%d") and 120 or 45) then
+      -- (a bend car on one given side is rare: the _side modes look longer)
       local w = {}; for k, n in pairs(C.why or {}) do w[#w + 1] = k .. " " .. n end
-      T.log("RESULT FAIL cop_yield: no traffic car on a straight lane found in 45 s (rejected: %s)", table.concat(w, ", "))
+      T.log("RESULT FAIL cop_yield: no traffic car on a straight lane found in %.0f s (rejected: %s)", now - C.t0, table.concat(w, ", "))
       C.phase, C.tEnd = "end", now
     end
     return
@@ -839,21 +843,34 @@ local function copYieldTick(T, f)
     end
     -- knocked about: an accident state, or shoved sideways past where the
     -- mod put it
-    if amb.InAccident and not C.crash then C.crash = s; T.log("cop_yield: traffic #%d in an accident (state %s) %.1f s in", t.i, tostring(amb.State), s) end
+    if amb.InAccident and not C.crash then
+      C.crash = s
+      local cf = flatFwd(cm)
+      T.log("cop_yield: traffic #%d in an accident (state %s) %.1f s in; cop #%d %.1f m %s, %.1f m to the side, %.1f m/s, heading %.0f deg off the car's; the car %.2f m off its lane line, phase %s",
+            t.i, tostring(amb.State), s, C.copI, math.abs(along), along < 0 and "behind" or "ahead", side, copV,
+            math.deg(math.acos(math.max(-1, math.min(1, dot(cf, fwdNow))))), lat, e and e.phase or "-")
+      T.log("SHOT cy_hit")
+    end
     local want = e and e.off or 0
     C.shoveMax = math.max(C.shoveMax or 0, math.abs((lat - C.lat0) - want))
     -- watched from the side and above
+    -- (cop-yield-fix: from nearly overhead; from the side, 16 m up, sf
+    -- rooftops hid the road in to=wide's shots)
     local look = p + fwdNow * -6
-    H.aimFreecam(look + right * 14 + v(0, 16, 0), look)
+    H.aimFreecam(look + right * 5 + v(0, 28, 0), look)
     if f % 15 == 0 then
       local so = 0
       pcall(function() so = amb.SideOffset or 0 end)
       local okS, sirenOn = pcall(function() return cop.Car.Siren.Active end)
-      T.log("COPYIELD %5.2fs car #%d %.1f m/s, %.2f m off its lane line (SideOffset %.2f, mod %s), cop #%d %.1f m %s, %.1f m to the side, %.1f m/s, pursuit %s, siren %s, cap %s; cop crab %.1f deg, steer offset %s, cop cap %s",
+      local cf = flatFwd(cm)
+      local tgt = C.target and dot(C.target - cp, cf)
+      T.log("COPYIELD %5.2fs car #%d %.1f m/s, %.2f m off its lane line (SideOffset %.2f, mod %s), cop #%d %.1f m %s, %.1f m to the side, %.1f m/s, pursuit %s, siren %s, cap %s; cop crab %.1f deg, steer offset %s, cop cap %s; cop heading %.0f deg off the car's, state %s, its point %s m ahead of it",
             s, t.i, amb.Speed, lat, so, e and string.format("%s from %s off %.2f aim %.2f", e.phase, tostring(e.src), e.off, e.target) or "-",
             C.copI, math.abs(along), along < 0 and "behind" or "ahead", side, copV, tostring(cop.InPursuit),
             okS and tostring(sirenOn) or "?", tostring(amb.SpeedCap), crab,
-            okSO and string.format("%.2f", so2 or 0) or "-", tostring(cop.SpeedCap))
+            okSO and string.format("%.2f", so2 or 0) or "-", tostring(cop.SpeedCap),
+            math.deg(math.acos(math.max(-1, math.min(1, dot(cf, fwdNow))))), tostring(cop.State),
+            tgt and string.format("%.0f", tgt) or "-")
       pcall(function()
         local dbg = cop.SteerDebug
         T.log("COPSTEER %5.2fs result %s, AI steer %.3f, ours %.3f, target %.1f m ahead, state %s, car steering %.3f, off its line %.2f m",
@@ -876,6 +893,14 @@ local function copYieldTick(T, f)
     if s > 0.4 and not C.shotStart then C.shotStart = true; T.log("SHOT cy_start") end
     if not C.passAt and along >= 0 then
       C.passAt, C.vPass, C.latPass, C.sidePass, C.copVPass = s, amb.Speed, lat - C.lat0, side, copV
+      -- (cop-yield-fix) pulled over the wrong way: nearer the other side's
+      -- lane line of its own road than any other (cop_yield to=curve sf: a
+      -- side-0 car read the far pavement as its kerb and pulled 3.5 m out
+      -- into the oncoming lane)
+      local h = H.laneOf(p, fwdNow, 3.0)
+      if h and h.line.path == t.lane.line.path and h.line.side ~= t.lane.line.side then
+        C.wrongWay = string.format("on path %d side %d lane %d, %.2f m off its line", h.line.path, h.line.side, h.line.lane, h.off)
+      end
       T.log("SHOT cy_pass")
     end
     if C.passAt then
@@ -922,6 +947,10 @@ local function copYieldTick(T, f)
       end
       local why = {}
       if C.crash then why[#why + 1] = "clipped (accident)" end
+      -- (cop-yield-fix) bodies overlapping side by side: they touched, even
+      -- with no accident state (the wrong-way pulls on a bend: -0.09 m)
+      if C.gapMin and C.gapMin < 0 then why[#why + 1] = string.format("the cop touched it (closest body gap %.2f m)", C.gapMin) end
+      if C.wrongWay then why[#why + 1] = "pulled into the oncoming lane (" .. C.wrongWay .. ")" end
       if not C.yieldAt then why[#why + 1] = "never yielded"
       elseif not tostring(C.yieldSrc):find("^cop") then why[#why + 1] = "yielded to " .. tostring(C.yieldSrc) .. ", not a cop" end
       if not C.passAt then why[#why + 1] = "the cop never passed it" end

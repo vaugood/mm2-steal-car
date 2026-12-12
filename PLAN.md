@@ -2748,6 +2748,78 @@ the crash's cause is not known. Still to run: water_reset (to=bust and
 the control `cfg=rebuiltResetSpot:false,waterResetToRoad:false,waterHudFixDelay:9999`),
 hud_queue and `to=off`, garage_shop, and the whole regression set.
 
+### Cop yield on bends and for wide cars (cop-yield-fix branch, 2026-12-12)
+
+Lua, test and docs only; every run on hook v4 (dinput.dll md5
+37048b3997d6b944e5d17676cf94b058), logs in the worktree's `logs\`.
+
+**Wide car never yielded (fixed).** A van in a kerb lane has its kerb face
+2.02 m from its centre, so the pull-over room was 2.02 - 1.14 half width -
+0.3 `sirenPullClear` = 0.58 m, under `copSirenMinPull` (0.8): skipped as
+"can't pull over" every time, so it held its lane and the cop had to get
+round it at full width (now logged once: "traffic #269 can't pull over for
+cop0 (45 m ahead, 17.0 m/s, lane 0, pull 0.58 m: to the kerb, 2.02 m to a
+kerb face)"). Fix: a pull that ends at the kerb (not a lane shift) only
+needs `copSirenMinPullKerb` (0.4 m). `cop_yield to=wide` / `wide_line2`:
+ok 4/4 (0.58-0.76 m over, gap 0.88-3.04 m; shot `cy_pass` -233651: the
+van at the kerb, the cop on the centre line). Control
+`cfg=copSirenMinPullKerb:false`: FAIL 3/3 "never yielded, in the cop's
+way" (-233614, -001204, -004718); before the fix `to=wide` FAILed the same
+way (-232948).
+
+**Bend, side 0: the car was pulled into the oncoming lane (fixed).**
+siren.lua kerbOffset read the centre row and pavements at the car's lane
+section k, but side 0's rows run backwards against the centre row (and
+side 1): the centre point used was 70 m off on path 301's 36 deg bend
+("seg 1/6 ... pos (-246.8,-712.4) ... centre (-307.2,-750.1)"), the far
+pavement read as the kerb, and the car was pulled -3.25 m
+(`sirenPullMax`) across the centre line. The cop then squeezed between it
+and its own kerb (gaps 0.0-0.14 m, touches) or came back into its lane and
+clipped it (the "returning cop" of the first reports). Fix
+(`sirenRowMatch`): each row is read at section k and at n-2-k and the
+point nearer the car's lane is used. `to=curve_side0` / `curve` side 0:
+ok 12/13 (pull +1.1 to +1.7 m to its own kerb, gap 0.26-2.89 m; shot
+`cy_pass` -004852); the one FAIL (-001413) was an accident 11 s on, after
+the pass, cop0 far away (below). Control `cfg=sirenRowMatch:false`: the
+car is pulled -3.24 to -3.26 m in 8/8 side-0 runs; with the current
+checks FAIL 3/3: "pulled into the oncoming lane" (-001517, -004757, shot
+`cy_pass`: the car across the yellow line) and "the cop touched it"
+(-000818); before those checks existed 2 more touched (-0.09/-0.10) and
+3 passed the old checks.
+
+**Bend, side 1: still open.** 8 side-1 runs with the row fix: 4 ok (gaps
+0.00, 0.01, 0.09, 2.66 m), 4 FAIL. Causes seen: (a) -002036: the cop 4.5 m out
+(over `need`, never picked) drifts in across the bend towards its AI
+target and rear-ends the car at 27 m/s; (b) -001127: mode 0's line jumps
+to 14.3 m off when the AI target swaps past the bend; the offset is
+clamped at 6 m and pulls the cop 8 m sideways into the car
+(lua-api-notes); (c) -003650: the cop keeps steering round the car it
+latched (#292, nearly passed) and only looks at the yielded car 0.05 s
+after it has hit it (the latch looks at no other car while its car is
+beside); (d) -003234: a car 1.44 m from the bend's kerb face can't pull
+over at all (0.05 m) and the cop never got past it. Tried: `copSirenSteerPredict` (count the drift in, 1.5 s) and
+`copSirenSteerHookMax` (5.8: follow instead of a clamped offset). With
+both on 2/2 ok but gaps 0.00/0.01 m; controls: Predict off 1/1 ok,
+HookMax off 1 FAIL (cause c, not b), 1 ok, 1 no-pull. No control failed
+for its own reason, so **both are off by default** (0 / false), code kept
+behind the tunables. A bend car on side 1 turns up about once in 2-4
+minutes of search (`to=curve_side1` now looks 120 s).
+
+**Test changes (yield.lua).** Overhead camera (rooftops hid the side view),
+accident line with the cop's along/beside/speed/heading + shot `cy_hit`,
+new FAILs "pulled into the oncoming lane" and "the cop touched it",
+`_side0` / `_side1` modes. See testing.md.
+
+**Regression (final defaults, -005021 to -005519):** smoke, onfoot,
+onfoot_keys, onfoot_traffic, onfoot_hit, onfoot_jump, ped_variety,
+wanted_busted, wanted_escape, wanted_many London, cop_yield sf (gap 2.09)
+and London (Eurocargo -0.91 m over, gap 0.78), siren_yield, traffic_yield,
+red_hold, car_size: all finished, no RESULT FAIL, no crash.
+
+Open: side-1 bend (above); a car that yielded "oncoming" to another cop on
+the bend hit the inner kerb after driving on (-235807, -001413); London's
+`to=curve` still finds no candidate (not looked at).
+
 After the first release, keep iterating on any area above, or add new ones
 (combat-free interactions, more actions, mission ideas, multiplayer
 considerations).
