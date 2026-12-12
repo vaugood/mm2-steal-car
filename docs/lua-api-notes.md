@@ -519,7 +519,14 @@ Limits found in the C++ source:
   `GetCenterVertex(k)` (267 of 271 sf path sides with side-0 lanes, 280 of
   288 London; side 1's rows run with the centre line, 370 / 540 of 370 /
   540). The middle section matches either way, which is why the median
-  check below and earlier mid-path probes never noticed. 49 sf / 70 London
+  check below and earlier mid-path probes never noticed. The sidewalk rows
+  go with their side's lanes (side 0's backwards too), so for a car on side
+  0 section k, the centre row and side 1's pavement are at section
+  `n - 2 - k`. siren.lua's kerbOffset read them all at k until
+  cop-yield-fix: on a straight road that is only further along and the side
+  still came out right, but on a sf bend (path 301) the centre and
+  pavements read 70 m off and a side-0 car was pulled 3.5 m the wrong way,
+  into the oncoming lane (`sirenRowMatch`). 49 sf / 70 London
   path sides have lane vertices that are garbage (hundreds of metres off
   the road; e.g. sf paths 396-427, 5 m wide, no sidewalks).
   `AIMAP.NumIntersections` / `AIMAP:Intersection(i).Center` give the
@@ -947,7 +954,15 @@ see a difference). Checked with `hook_probe` and `traffic_yield`.
   (crab 84 deg). siren.lua passes a rate of 1000 (snap) on such a jump, and
   never clamps the offset back past where the cop is. A target a metre ahead
   with an offset still gives a sharp steer (the aim moves sideways): fixed
-  in cop-steer-2 (below; mode 0 keeps it, as the control).
+  in cop-steer-2 (below; mode 0 keeps it, as the control). **On a bend
+  the line can be further off than the hook's ±6 m clamp**: the AI's target
+  swaps from a point a few metres ahead to one past the bend and the line
+  through it, along the new direction, ran 14.3 m off the cop (cop_yield
+  to=curve sf, path 301 side 1). An offset asked to hold the cop there is
+  clamped to 6 m, so the cop is pulled 8 m sideways towards the line,
+  across the car it is passing. `copSirenSteerHookMax` (cop-yield-fix,
+  off by default: no failing control yet) makes siren.lua follow the car
+  instead.
 - **`aiPoliceOfficer.SetSteerMode(mode)`** (static, cop-steer-2),
   `GetSteerMode()`, `.SteerPath`: which line `SetSteerOffset` is measured
   from. 0 = the cop-steer one above. 1 = the AI's target line, pursued

@@ -195,6 +195,11 @@ return {
   sirenPullMax = 3.5,     -- m sideways at most (a car further from its kerb, or not in the kerb lane, only slows and stops)
   sirenPullClear = 0.3,   -- m kept between its side and a kerb face / wall (a level ray 8 cm over the road)
   sirenPullRate = 1.2,    -- m/s sideways
+  -- the centre row and the pavements read beside the car (side 0's rows run
+  -- backwards against them; cop-yield-fix: on a bend a side-0 car took the
+  -- far pavement for its kerb and was pulled 3.5 m the wrong way, into the
+  -- other lane). false = read at the car's lane section number (the control)
+  sirenRowMatch = true,
   sirenPullKerb = 0.4,    -- where it stops between its outer lane line (0) and the pavement line (1) (as respawnCarKerb)
   sirenYieldHold = 1.5,   -- s it stays over after you're no longer behind it
   sirenYieldPassed = 4.0, -- m: you're past it once your centre is this far ahead of its centre
@@ -228,6 +233,11 @@ return {
   copSirenLead = 2.5,     -- s: a cop's strip reaches its speed x this ahead (at least sirenYieldRange)
   copSirenRangeMax = 80.0, -- m: ... and at most this far
   copSirenMinPull = 0.8,  -- m sideways a car must be able to pull over to yield to a cop
+  -- ... but a car in the kerb lane whose kerb face is that near yields with
+  -- what room it has, down to this (cop-yield-fix: a 2.3 m van in a one-lane
+  -- sf street had 0.58 m, never yielded and was passed at 17 m/s in its
+  -- lane); false = copSirenMinPull for all (the control)
+  copSirenMinPullKerb = 0.4,
   -- a chasing cop about to pass a car that pulled over for a siren with too
   -- little room between them (a wide truck by a near kerb) is slid sideways
   -- round it, away from its kerb (siren.lua steerCops; the cop's AI keeps
@@ -236,6 +246,7 @@ return {
   copSirenSteerAhead = 35.0, -- m ahead of the cop a yielding car is looked at
   copSirenSteerHalf = 1.0,   -- m: half the cop car's width (vpcop 0.96)
   copSirenSteerGap = 0.8,    -- m wanted between the bodies as it passes (its AI steers back: 0.5 gave 0.31 m)
+  copSirenSteerPredict = 0,  -- s: the cop's sideways drift towards the car counts this far ahead (cop-yield-fix, bends: 1.5 tried; off until a control fails: PLAN round 19); 0 = where it is now only
   copSirenSteerMax = 4.0,    -- m/s sideways at most
   copSirenSteerPassSpeed = 10.0, -- m/s faster than the car at most, while steered round it (its speed cap; nil: no cap)
   -- (cop-steer) how: "offset" = the modtown hook's aiPoliceOfficer
@@ -244,6 +255,7 @@ return {
   copSirenSteerMode = "offset",
   copSirenSteerOffsetAhead = 50.0, -- m ahead a car is looked at when steering by offset (it takes ~1 s to get over)
   copSirenSteerOffsetMax = 3.5,    -- m beside its route at most
+  copSirenSteerHookMax = false,   -- m: an offset past this the hook can't give (it clamps at 6 m): the cop follows the car instead (cop-yield-fix, bends: 5.8 tried; off until a control fails: PLAN round 19); false = off
   copSirenSteerRate = 5.0,         -- m/s the offset eases in and out at (the hook moves it)
   copSirenSteerLook = { 0.5, 6.0, 15.0 }, -- the hook's pursuit point on the offset line: speed x s, min, max m (0.9 / 8-25 m: 1.3 m over in 2.5 s, too slow)
   -- the side it's steered to is probed first (copSirenSteerProbe; false =

@@ -200,7 +200,25 @@ local function kerbOffset(amb, m, shifted, inner)
   if best > 1.5 * 1.5 then return nil, string.format("%.1f m off its lane line (changing lanes)", math.sqrt(best)) end
   local lanes = path:GetLaneCount(bside)
   local function laneAt(l) return lerp(path:GetLaneVertex(bs, l, bside), path:GetLaneVertex(bs + 1, l, bside), bk) end
-  local centre = lerp(path:GetCenterVertex(bs), path:GetCenterVertex(bs + 1), bk)
+  -- (cop-yield-fix) the other rows at the car: side 0's rows run backwards
+  -- against the centre row and side 1's (lua-api-notes "AI map roads"), so
+  -- section bs of the car's lane isn't section bs of the centre row or of
+  -- the other side's pavement. Both ways are tried and the one beside the
+  -- car taken (a few path sides don't follow the rule). Read at bs, a
+  -- side-0 car on a sf bend got a centre and pavements 70 m off, took the
+  -- far pavement for its kerb and was pulled 3.5 m the wrong way, into the
+  -- other lane (cop_yield to=curve). (On a straight road the wrong section
+  -- is only further along, so the side still came out right.)
+  -- sirenRowMatch false = read at bs (the control).
+  local here = laneAt(lane)
+  local function rowAt(get)
+    local a = lerp(get(bs), get(bs + 1), bk)
+    if not cfg.sirenRowMatch then return a end
+    local b = lerp(get(n - 1 - bs), get(n - 2 - bs), bk)
+    return ((a.x - here.x) ^ 2 + (a.z - here.z) ^ 2 <= (b.x - here.x) ^ 2 + (b.z - here.z) ^ 2) and a or b
+  end
+  local function walkAt(side) return rowAt(function(s) return path:GetSidewalkVertex(s, 0, side) end) end
+  local centre = rowAt(function(s) return path:GetCenterVertex(s) end)
   -- the kerb lane is the side's end lane nearer a pavement: the last one
   -- in sf, lane 0 in London (siren_yield to=inner London: a car in
   -- London's kerb lane, taken for an inner one, was moved 3.8 m out into
@@ -212,7 +230,7 @@ local function kerbOffset(amb, m, shifted, inner)
       local best = math.huge
       for side = 0, 1 do
         if path:GetSidewalkCount(side) > 0 then
-          local w = lerp(path:GetSidewalkVertex(bs, 0, side), path:GetSidewalkVertex(bs + 1, 0, side), bk)
+          local w = walkAt(side)
           best = math.min(best, (w.x - v.x) ^ 2 + (w.z - v.z) ^ 2)
         end
       end
@@ -234,7 +252,7 @@ local function kerbOffset(amb, m, shifted, inner)
   local walk, wd = nil, math.huge
   for side = 0, 1 do
     if path:GetSidewalkCount(side) > 0 then
-      local w = lerp(path:GetSidewalkVertex(bs, 0, side), path:GetSidewalkVertex(bs + 1, 0, side), bk)
+      local w = walkAt(side)
       local d = (w.x - outer.x) ^ 2 + (w.z - outer.z) ^ 2
       if (w.x - centre.x) * outx + (w.z - centre.z) * outz > 0 and d < wd then walk, wd = w, d end
     end
@@ -471,11 +489,23 @@ local function scanAhead(s, cars)
           -- for a cop an inner-lane car moves over at once, or not at all
           target, shiftNow = inner, true
         end
-        if cop and math.abs(target) < cfg.copSirenMinPull then
+        -- (cop-yield-fix) a car in the kerb lane whose kerb face is near (a
+        -- van 2.3 m wide in a one-lane sf street: 0.58 m of room) yields
+        -- with what room it has, down to copSirenMinPullKerb: stopped by
+        -- its kerb it's out of the way of a cop steered round it; driving
+        -- on at 17 m/s it was in the cop's lane as it passed (cop_yield
+        -- to=wide)
+        local minPull = cfg.copSirenMinPull
+        if k ~= nil and not shiftNow and cfg.copSirenMinPullKerb then minPull = math.min(minPull, cfg.copSirenMinPullKerb) end
+        if cop and math.abs(target) < minPull then
           -- (an inner-lane car stopped in front of a cop only blocks it)
           -- (its kerb, its lane, the cars beside it: not worth checking
           -- again every scan)
           stats.copSkippedNoPull = stats.copSkippedNoPull + 1
+          if noPullUntil[i] == nil then
+            log("siren: traffic #%d can't pull over for %s (%.0f m ahead, %.1f m/s, lane %d, pull %.2f m: %s)", i, s.key, ahead,
+                amb.Speed, amb.CurrentLane, target, tostring(why))
+          end
           noPullUntil[i] = os.clock() + (cfg.copSirenNoPullRecheck or 1.0)
           -- (which way its kerb is, along its X row, for steerCops)
           local kd = k or inner
@@ -767,9 +797,26 @@ local function steerByOffset(s, cop, p, move, carV, tight)
           tostring(st.what), st.room, st.blocked and "; too little room: slows" or "")
     end
   end
+  -- (cop-yield-fix) an offset the hook can't give (it clamps at 6 m): on
+  -- a bend the AI's target swaps to one past the bend and its line through
+  -- that target runs 14 m off the cop (cop_yield to=curve sf, a side-1
+  -- car); held at 6 m the cop was pulled 8 m sideways, across into the car
+  -- it was passing, and rear-ended it at 26 m/s. Counted as no room:
+  -- it follows the car (copSirenSteerFollow) until the line is back in
+  -- range. copSirenSteerHookMax false = the control
+  st.outOfRange = cfg.copSirenSteerHookMax and math.abs(eff) > cfg.copSirenSteerHookMax or nil
+  if st.outOfRange then
+    st.blocked = true
+    if not st.rangeLogged then
+      st.rangeLogged = true
+      stats.copSteerOutOfRange = (stats.copSteerOutOfRange or 0) + 1
+      log("siren: %s round traffic #%d: wants %.2f m off its line, past the hook's %.1f m: follows", s.key, i, eff,
+          cfg.copSirenSteerHookMax)
+    end
+  end
   -- (cop-steer-2) too little room on its side: the other side, taken once
   -- if it's clear; neither clear: follow the car instead of squeezing past
-  if st.blocked and cfg.copSirenSteerSideLatch and probed then
+  if st.blocked and cfg.copSirenSteerSideLatch and probed and not st.outOfRange then
     st.otherClear = nil
     local mo = p.moveOther or 0
     -- (only a pass within copSirenSteerOffsetMax: across a car pulled over
@@ -865,14 +912,31 @@ local function steerCops()
           local latC = -dot(d, cr)  -- the cop, to the car's right (+)
           local half = math.max(amb.LSideDistance, amb.RSideDistance)
           local need = half + cfg.copSirenSteerHalf + cfg.copSirenSteerGap
-          if keep or math.abs(latC) < need then
+          -- (cop-yield-fix) where the cop will be across the car when it gets
+          -- there, at the rate it's closing in sideways now (at most
+          -- copSirenSteerPredict s on): on a bend the cop's AI heads for a
+          -- target past the bend, across the car's lane; a cop 4.5 m out
+          -- drifted in to 1.9 m and rear-ended the car, looked at only once
+          -- under `need`, 13 m back (cop_yield to=curve sf, path 301 side 1)
+          local latP = latC
+          local horizon = cfg.copSirenSteerPredict or 0
+          if horizon > 0 then
+            local closingNow = s.v - math.max(0, amb.Speed * dot(am:GetRow(2) * -1.0, s.fwd))
+            local tP = math.max(0, math.min(horizon, (ahead - back - 2.5) / math.max(closingNow, 1)))
+            local vLat = dot(s.ics.Velocity, cr) - amb.Speed * dot(am:GetRow(2) * -1.0, cr)
+            latP = latC + vLat * tP
+          end
+          if keep or math.abs(latC) < need or math.abs(latP) < need then
             -- it passes on the side away from the car's kerb (unknown: the
             -- side it's on already); move: to the cop's right (+)
             side = side or (kerbDir and -kerbDir or (latC >= 0 and 1 or -1))
+            -- (only a drift in towards the car counts: one outwards is mostly
+            -- the steering itself, and would stop it half-way)
+            if side * latP > side * latC then latP = latC end
             -- already further out than that on its side: hold, never pull in
             -- (cop_yield sf: kept, it was drawn from 2.0 m to 0.76 m apart)
             local flip = dot(cr, s.right) >= 0 and 1 or -1
-            local move = side * latC >= need and 0 or (side * need - latC) * flip
+            local move = side * latP >= need and 0 or (side * need - latP) * flip
             -- (and what passing on the other side would take)
             local moveOther = -side * latC >= need and 0 or (-side * need - latC) * flip
             -- (cop-steer-2) on the hook's own line where it can: the spot
@@ -886,7 +950,7 @@ local function steerCops()
                 return copObj:SteerLineAt(c + crf * (side * need)), copObj:SteerLineAt(c + crf * (-side * need)), copObj.SteerLine
               end)
               if okA and type(la) == "number" and math.abs(la) < 1e6 and math.abs(lo) < 1e6 and type(line) == "number" then
-                if move ~= 0 then move = la - line end
+                if move ~= 0 then move = la - line + (latC - latP) * flip end
                 if moveOther ~= 0 then moveOther = lo - line end
               end
             end
