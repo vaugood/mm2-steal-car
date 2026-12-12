@@ -42,6 +42,7 @@ local jobs = require("scripts/ModtownMadness/jobs") -- car-theft orders (car-job
 M.persist = require("scripts/ModtownMadness/persist")
 M.payoff = require("scripts/ModtownMadness/payoff")
 M.shop = require("scripts/ModtownMadness/shop") -- repairs, cars for sale, resprays at the garages (garage-shop)
+M.hudline = require("scripts/ModtownMadness/hudline") -- HUD line 1 shared out: kinds, a queue (play-fixes)
 
 -------------------------------------------------------------------------------
 -- state
@@ -86,12 +87,19 @@ end
 
 -- A message on the game's own HUD, like its race messages. (It blanks the
 -- HUD's second line, where the wanted stars are: put them back.)
+-- Every message of the mod goes through hudline.lua, which shares line 1
+-- out (`kind` "event" / "info" / "hint", `key` its source: see there);
+-- M.showLine1 is what puts one up.
 local refreshStarsHud = nil -- (the wanted level, below)
-local function hudMessage(text, seconds)
+local function hudMessage(text, seconds, kind, key)
+  if M.hudline.post(text, seconds, kind, key) then return end
+  M.showLine1(text, seconds)
+end
+M.showLine1 = function(text, seconds)
   local hud = Player and Player.HUD
   if hud then hud:SetMessage(text, seconds or 2.0, 0) end
   if refreshStarsHud then refreshStarsHud() end
-  if M.hudWatch then pcall(M.hudWatch, text, seconds) end -- (tests: api.watchHud)
+  if M.hudWatch and text ~= "" then pcall(M.hudWatch, text, seconds) end -- (tests: api.watchHud)
 end
 
 -------------------------------------------------------------------------------
@@ -716,7 +724,7 @@ local function getHit(vel, who)
     log("WASTED")
     hudMessage("WASTED", 3.0)
   else
-    hudMessage(string.format("Health %d", math.floor(health + 0.5)), 2.0)
+    hudMessage(string.format("Health %d", math.floor(health + 0.5)), 2.0, "info", "health")
   end
   log("hit by %s at %.1f m/s; health %d", who, speed, math.floor(health + 0.5))
   startDive(push, math.min(cfg.knockMax, 1.0 + speed * cfg.knockPerMps))
@@ -1825,16 +1833,26 @@ end
 -- (London cop #19, sf cop #1: copsteal_stopped to=probe). vehCar:Reset at
 -- the spot puts the physics there for good (what a stand-in does), then the
 -- exact matrix. (switchResetPhysics = false: the old way, for comparison.)
+-- The car's reset spot (where the game puts it back after the water) is
+-- left there, facing the same way: ReInit set it to the world origin, and
+-- putting that back sent every rebuilt car to the origin from the bay
+-- (world.lua, "a car in deep water"; water_reset).
+-- (rebuiltResetSpot = false: the old way, the origin put back, for the control.)
 local function placeRebuiltCar(mtx)
+  local sim = Player.Car.CarSim
+  local r = sim.ResetPosition
+  local keep = Vector3(r.x, r.y, r.z)
   if cfg.switchResetPhysics then
-    local sim = Player.Car.CarSim
-    local r = sim.ResetPosition
-    local keep = Vector3(r.x, r.y, r.z)
     sim.ResetPosition = mtx:GetRow(3)
     Player.Car:Reset()
-    sim.ResetPosition = keep
   end
   Player.Car:GetICS():SetMatrix(mtx)
+  if cfg.rebuiltResetSpot then
+    local back = mtx:GetRow(2)
+    world.setResetSpot(Player.Car, mtx:GetRow(3), v(-back.x, 0, -back.z))
+  else
+    sim.ResetPosition = keep
+  end
 end
 
 -- Rebuilds the player car as `basename` at `mtx` in paint `variant`, and
@@ -2425,6 +2443,7 @@ local function doRespawn(kind)
   siren.off("respawn")
   unregisterCarAudio()
   Player:ReInit(homeCar)
+  if M.homePaint then pcall(function() Player.Car.Instance:SetVariant(M.homePaint) end) end  -- (a bought car's paint)
   playerBasename = homeCar  -- the parked-car code must know the model
   eStats.switches = (eStats.switches or 0) + 1
   placeCar(kerb, spot.fwd, true)
@@ -2486,6 +2505,7 @@ local function onUpdate()
   lastClock = now
 
   if homeCar == nil then homeCar = MMSTATE.VehicleName or Player.Car.CarDamage.Name end
+  M.hudline.update(dt)  -- (messages waiting for line 1)
   sampleKeys()
   local ePressed = keyPressed("enterExitKey")
   if ePressed then eStats.presses = eStats.presses + 1 end
@@ -2546,6 +2566,8 @@ local function onUpdate()
   siren.update(onFoot)
 
   updateStolenPlacement(dt)
+  -- a car in deep water: its reset spot on the nearest road, the HUD after the reset (world.lua)
+  if not onFoot and M.carWaterHooks then world.updateCar(dt, Player.Car, M.carWaterHooks) end
   updateCrimeWatch(dt)
   updateWanted(dt)
   updateStarsHud(dt)
@@ -2613,6 +2635,7 @@ local function onStateBegin()
   pressCount = okKeys and type(f) == "function" and f or nil
   log("key presses: %s", pressCount and "hook press counter" or "GetKey edge (a press inside one long frame is lost)")
   action, health, wasted, respawn, homeCar = nil, cfg.maxHealth, false, nil, nil
+  M.homePaint = nil
   wanted, calmFor, bustedFor, chaseTime, recruitIn, copsCooling, copRange, copProgress = 0, 0, 0, 0, 0, {}, {}, {}
   heat, copBackupOf, crimeLast, starsShown, starsHudIn = 0, {}, {}, nil, 0
   crimeWatch = { vel = nil, dmg = nil, peds = nil, pedScanIn = 0, pedHit = {},
@@ -2638,6 +2661,15 @@ local function onStateBegin()
   copStolen, lastEnterChoice, copPlaced = {}, nil, nil
   world.init(cfg, log)
   world.reset()
+  world.resetCar()
+  M.hudline.init(cfg, log, M.showLine1)
+  M.carWaterHooks = {
+    findSpot = function(p) return sidewalkSpot(p) end,
+    -- the game's water message left the HUD's lines mid-screen: line 1
+    -- again at the bottom position (blank, no timer, if nothing is up),
+    -- then the stars
+    hudFix = function() M.hudline.reposition() end,
+  }
   jobs.init(cfg, log, {
     hud = hudMessage, exitCar = exitCar, onFoot = function() return onFoot end, wanted = function() return wanted end,
     carModel = currentBasename, carSpeed = function() return carSpeed(Player.Car) end, playerPos = playerPosition,
@@ -2668,6 +2700,12 @@ local function onStateBegin()
     -- Not a theft: no crime, no cars_stolen.
     buyCar = function(basename, variant, mtx)
       switchPlayerCar(basename, variant, mtx)
+      -- yours now: a bust or a wasted respawn gives it back at the kerb
+      -- (in its paint) instead of the car you started with
+      if cfg.shopKeepBought then
+        homeCar, M.homePaint = basename, variant
+        log("shop: the %s is your car now (respawns give it back)", basename)
+      end
       local ics = Player.Car:GetICS()
       ics.Velocity, ics.AngVelocity = v(0, 0, 0), v(0, 0, 0)
       if onFoot then parkCar(true) end
@@ -2801,6 +2839,8 @@ M.api = {
   -- tests: cops sent back at the last respawn { reset, left }; deep water { room, level, depth, inFor, drowned }
   respawnStats = function() return wantedStats.respawnCops or { reset = 0, left = 0 } end,
   waterStats = function() return world.waterStats() end,
+  -- a car in the water: { entered, spots, resets, origin, hudFixed, lastSpot, lastReset }
+  carWaterStats = function() return world.carWaterStats() end,
   -- tests: is this spot on the city's top surface (respawn spot rule)?
   onTopSurface = function(p) return world.onTopSurface(p) end,
   -- tests: E presses seen { presses, handled, ignored = { [why] = n } }
@@ -2818,6 +2858,9 @@ M.api = {
   payoff = M.payoff,
   -- tests: every line-1 message from now on goes to fn(text, seconds) (nil: stop)
   watchHud = function(fn) M.hudWatch = fn end,
+  -- HUD line 1 (hudline.lua): its state { cur, queue, stats }, and a message posted as the mod does
+  hudLine = function() return M.hudline.state() end,
+  hudMessage = function(text, seconds, kind, key) hudMessage(text, seconds, kind, key) end,
   -- the garage's shop (shop.lua; tests: stats(), state(), offer(i), repairPrice(dmg), paints(name), kerbSpot(g, here))
   shop = M.shop,
 

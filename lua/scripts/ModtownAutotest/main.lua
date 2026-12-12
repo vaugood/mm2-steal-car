@@ -2731,19 +2731,34 @@ scenarios.route_spawn_word = {
 -- waterfront into the bay at (-586, -825) with 3 stars, after a BUSTED
 -- respawn, the game's water reset put the car at the world origin
 -- (0, 0.11, 0.15), on top of a stack of 4 traffic cars standing there
--- ("crash into traffic #0 ... damage +4363"); ~40 s later, as cop #2
--- spotted the player again, the game crashed in aiVehicleSpline::
--- CurrentRoadId (read from Lua; siren.lua's kerbOffset reads it for
--- traffic near a chasing cop, pcall can't catch an access violation).
--- Here: to=bust first takes the mod's busted respawn and gets back in;
--- then the car is put above the bay (a HasWater room checked) and
--- dropped in; where the game's reset puts it is measured (RESULT FAIL
--- when within 5 m of the origin), ambient cars standing within 10 m of
--- the origin are counted before and after; then 3 stars and 45 s parked
--- there (a crash shows as CRASH in run-batch). Shots wr_water, wr_reset,
--- wr_end.
+-- ("crash into traffic #0 ... damage +4363"), and the "WANTED ***--" line
+-- stayed mid-screen, where the game's "Sleep with the fishes!" had moved
+-- the HUD's lines. Cause: the game's reset puts the car at vehCarSim.
+-- ResetPosition, which Player:ReInit (the respawn, any stolen or bought
+-- car) sets to the origin (world.lua, "a car in deep water").
+-- Here: to=bust first takes the mod's busted respawn and gets back in
+-- (real E); 3 stars (busts off); the car is put above the bay (a HasWater
+-- room checked: vehCar:Reset there, so the physics doesn't sweep it from
+-- the road) and drops in. Checks: the reset isn't at the origin, it is at
+-- the kerb spot the mod chose (when waterResetToRoad), within 150 m of
+-- where the car went in, facing the way the mod set; the HUD fix ran.
+-- Then 45 s parked with the stars (the play-test crashed ~40 s after).
+-- Control: cfg=rebuiltResetSpot:false,waterResetToRoad:false,
+-- waterHudFixDelay:9999 (the old code) must FAIL with to=bust.
+-- Shots wr_wanted, wr_water (the game's message), wr_reset (HUD lines at
+-- the bottom), wr_end.
 -------------------------------------------------------------------------------
 local WR
+-- the car's reset spot (vehCarSim.ResetPosition / ResetRotation: where the game's own reset puts it)
+local function wrResetStr()
+  local ok, s = pcall(function()
+    local sim = Player.Car.CarSim
+    local back = Player.Car:GetICS():GetMatrix():GetRow(2)
+    return string.format("ResetPosition %s ResetRotation %.3f (car facing %.2f, %.2f)", vecStr(sim.ResetPosition), sim.ResetRotation,
+                         -back.x, -back.z)
+  end)
+  return ok and s or ("ResetPosition ? " .. tostring(s))
+end
 local function wrNearOrigin()
   local n, list = 0, {}
   for i = 0, AIMAP.NumAmbientVehicles - 1 do
@@ -2752,7 +2767,7 @@ local function wrNearOrigin()
       local p = amb:GetMatrix():GetRow(3)
       if math.sqrt(p.x * p.x + p.z * p.z) < 10 then
         n = n + 1
-        list[#list + 1] = string.format("#%d %s flags 0x%X at %s", i, amb.Instance:GetName(), amb.Instance.Flags, vecStr(p))
+        if #list < 6 then list[#list + 1] = string.format("#%d %s", i, vecStr(p)) end
       end
     end
   end
@@ -2761,9 +2776,9 @@ end
 scenarios.water_reset = {
   { at = 30, run = function(T)
       placeOnOpenRoad(T)
-      -- (the ambient cars aren't read this early: doing so at frame 30 froze the game once)
-      WR = { phase = (os.getenv("MODTOWN_TEST_TO") or ""):find("bust") and "bust" or "water", at = os.clock() + 3, last = nil }
-      T.log("water_reset (%s first)", WR.phase)
+      modCfg.bustTime = 999  -- (sitting in the bay with 3 stars must not end in a bust)
+      WR = { phase = (os.getenv("MODTOWN_TEST_TO") or ""):find("bust") and "bust" or "wanted", at = os.clock() + 3, last = nil }
+      T.log("water_reset (%s first); car at %s, %s", WR.phase, vecStr(T.carPos()), wrResetStr())
     end },
   { from = 40, to = 1e9, each = function(T, f)
       if not WR then return end
@@ -2774,59 +2789,95 @@ scenarios.water_reset = {
         api.forceRespawn("busted")
         WR.phase, WR.at = "bustwait", now
       elseif WR.phase == "bustwait" and now - WR.at > 6 then
-        T.log("after the busted respawn: on foot %s at %s, car at %s", tostring(api.isOnFoot()), vecStr(api.getPosition()), vecStr(T.carPos()))
+        T.log("after the busted respawn: on foot %s at %s, car at %s, %s", tostring(api.isOnFoot()), vecStr(api.getPosition()), vecStr(T.carPos()), wrResetStr())
         if api.isOnFoot() then T.log("KEYS tap E") end
         WR.phase, WR.at = "getin", now
       elseif WR.phase == "getin" and now - WR.at > 2.5 then
-        if api.isOnFoot() then api.enterCar() end
-        WR.phase, WR.at = "water", now
-      elseif WR.phase == "water" and now - WR.at > 1.0 then
+        if api.isOnFoot() then T.log("real E didn't get you in: api.enterCar"); api.enterCar() end
+        WR.phase, WR.at = "wanted", now
+      elseif WR.phase == "wanted" and now - WR.at > 1.0 then
         if api.isOnFoot() then T.log("RESULT FAIL still on foot, can't drive into the water"); WR.phase = "end"; return end
+        api.raiseWanted("test"); api.raiseWanted("test"); api.raiseWanted("test")
+        T.log("3 stars (wanted %d); %s", api.getWanted(), wrResetStr())
+        WR.phase, WR.at = "drop", now
+      elseif WR.phase == "drop" and now - WR.at > 1.5 then
+        T.log("SHOT wr_wanted")
+        local n0, l0 = wrNearOrigin()
+        WR.n0 = n0
+        T.log("ambient cars within 10 m of the origin before the drop: %d %s", n0, l0)
         local p = Vector3(-575, 1.0, -835)
         local room = Level:FindRoomId(p, -1)
         local info = room and room > 0 and Level:GetRoomInfo(room)
         local wet = info and (info.Flags & 4) ~= 0
-        T.log("dropping the car into the bay at %s: room %s, HasWater %s, water level %s", vecStr(p), tostring(room), tostring(wet),
-              tostring(wet and Level:GetWaterLevel(room)))
-        local m = Matrix34(1, 0, 0, 0, 1, 0, 0, 0, 1, p.x, p.y, p.z)
-        Player.Car:GetICS():SetMatrix(m)
+        T.log("dropping the car into the bay at %s: room %s, HasWater %s, water level %s; car was at %s, %s", vecStr(p), tostring(room), tostring(wet),
+              tostring(wet and Level:GetWaterLevel(room)), vecStr(T.carPos()), wrResetStr())
+        WR.from = T.carPos()
+        -- (a vehCar:Reset at the spot, the reset spot put back after: with SetMatrix alone the
+        -- physics sweeps the car there from the road in one frame)
+        local sim = Player.Car.CarSim
+        local r = sim.ResetPosition
+        local keep = Vector3(r.x, r.y, r.z)
+        sim.ResetPosition = p
+        Player.Car:Reset()
+        sim.ResetPosition = keep
+        Player.Car:GetICS():SetMatrix(Matrix34(1, 0, 0, 0, 1, 0, 0, 0, 1, p.x, p.y, p.z))
+        T.log("dropped: %s", wrResetStr())
         WR.phase, WR.at, WR.last = "sink", now, T.carPos()
-        local n0, l0 = wrNearOrigin()
-        WR.n0 = n0
-        T.log("ambient cars within 10 m of the origin before the drop: %d %s", n0, l0)
       elseif WR.phase == "sink" then
         local c = T.carPos()
-        if now - WR.at > 1.0 and not WR.shotWater then WR.shotWater = true; T.log("car in the water at %s", vecStr(c)); T.log("SHOT wr_water") end
-        if WR.last and c:Dist(WR.last) > 50 then
-          local n, l = wrNearOrigin()
+        if now - WR.at > 1.5 and not WR.shotWater then
+          WR.shotWater = true
+          local st = api.carWaterStats and api.carWaterStats()
+          T.log("car in the water at %s; %s; mod: entered %s, spots %s", vecStr(c), wrResetStr(), tostring(st and st.entered), tostring(st and st.spots))
+          T.log("SHOT wr_water")
+        end
+        if WR.last and c:Dist(WR.last) > 30 then
           local d0 = math.sqrt(c.x * c.x + c.z * c.z)
-          T.log("the game reset the car after %.1f s: from %s to %s (%.1f m from the origin)", now - WR.at, vecStr(WR.last), vecStr(c), d0)
-          T.log("ambient cars within 10 m of the origin: before the drop %d, now %d %s", WR.n0 or -1, n, l)
+          local back = Player.Car:GetICS():GetMatrix():GetRow(2)
+          local fwd = Vector3(-back.x, 0, -back.z)
+          T.log("the game reset the car after %.1f s: from %s to %s (%.1f m from the origin), facing %.2f, %.2f; %s", now - WR.at, vecStr(WR.last), vecStr(c), d0,
+                fwd.x, fwd.z, wrResetStr())
           T.log("RESULT %s water reset puts the car at %s (%.1f m from the world origin)", d0 < 5 and "FAIL" or "ok", vecStr(c), d0)
+          local st = api.carWaterStats and api.carWaterStats()
+          if modCfg.waterResetToRoad and st then
+            if not st.lastSpot then
+              T.log("RESULT FAIL the mod set no reset spot (entered %d)", st.entered)
+            else
+              local ds = math.sqrt((c.x - st.lastSpot.x) ^ 2 + (c.z - st.lastSpot.z) ^ 2)
+              local din = math.sqrt((c.x - st.lastFrom.x) ^ 2 + (c.z - st.lastFrom.z) ^ 2)
+              local dot = fwd.x * st.lastFwd.x + fwd.z * st.lastFwd.z
+              T.log("RESULT %s reset at the kerb spot the mod chose: %.1f m off it, %.0f m from where the car went in (%s)", (ds < 3 and din < 150) and "ok" or "FAIL",
+                    ds, din, vecStr(st.lastFrom))
+              T.log("RESULT %s reset facing the way the mod set: dot %.2f (wanted %.2f, %.2f)", dot > 0.9 and "ok" or "FAIL", dot, st.lastFwd.x, st.lastFwd.z)
+            end
+          end
+          local n, l = wrNearOrigin()
+          T.log("ambient cars within 10 m of the origin: before the drop %d, now %d %s", WR.n0 or -1, n, l)
           WR.phase, WR.at = "reset", now
           return
         end
         WR.last = c
         if now - WR.at > 15 then T.log("RESULT FAIL no reset within 15 s (car at %s)", vecStr(c)); WR.phase, WR.at = "reset", now end
-      elseif WR.phase == "reset" and now - WR.at > 1.5 then
+      elseif WR.phase == "reset" and now - WR.at > (modCfg.waterHudFixDelay or 1) + 1.5 and now - WR.at > 2.5 then
+        local st = api.carWaterStats and api.carWaterStats()
+        T.log("RESULT %s HUD lines put back after the reset (fixes %s), wanted %d: see wr_reset (WANTED on the bottom line)",
+              (st and st.hudFixed > 0) and "ok" or "FAIL", tostring(st and st.hudFixed), api.getWanted())
         T.log("SHOT wr_reset")
-        api.raiseWanted("test"); api.raiseWanted("test"); api.raiseWanted("test")
-        T.log("3 stars; parked for 45 s")
+        T.log("parked for 45 s with the stars")
         WR.phase, WR.at, WR.beat = "parked", now, now
       elseif WR.phase == "parked" then
         if now - WR.beat > 5 then
           WR.beat = now
-          local wi = api.wantedInfo()
           local nc, chasing = 1e9, 0
           for i = 0, AIMAP.NumPolice - 1 do
             local cop = AIMAP:Police(i)
             if cop and cop.Car and cop.InPursuit then chasing = chasing + 1; nc = math.min(nc, cop.Car.Instance:GetMatrix():GetRow(3):Dist(T.carPos())) end
           end
-          T.log("parked %.0f s: wanted %d, %d chasing, nearest %.0f m, car %s, near origin %d", now - WR.at, api.getWanted(), chasing, nc, vecStr(T.carPos()), (wrNearOrigin()))
+          T.log("parked %.0f s: wanted %d, %d chasing, nearest %.0f m, car %s", now - WR.at, api.getWanted(), chasing, nc, vecStr(T.carPos()))
         end
         if now - WR.at > 45 then
           T.log("SHOT wr_end")
-          T.log("RESULT ok still running 45 s after the reset with 3 stars")
+          T.log("RESULT ok still running 45 s after the reset with the stars")
           WR.phase, WR.at = "end", now
         end
       elseif WR.phase == "end" and now - WR.at > 1.0 then
@@ -3697,6 +3748,10 @@ require("scripts/ModtownAutotest/career").register(scenarios, T, {
 -- garage-shop (shop.lua): garage_shop [to=off]
 require("scripts/ModtownAutotest/shop").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg, aimFreecam = aimFreecam, CJ = require("scripts/ModtownAutotest/carjobs").h,
+})
+-- play-fixes (hudqueue.lua): hud_queue [to=off]
+require("scripts/ModtownAutotest/hudqueue").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg, CJ = require("scripts/ModtownAutotest/carjobs").h,
 })
 
 

@@ -151,7 +151,7 @@ local function updateJob(dt, here, inTruck)
     if j.warnedAt - cond >= (cfg.deliveryWarnStep or 0.1) then
       j.warnedAt = cond
       S.stats.knocks = S.stats.knocks + 1
-      hud(string.format("Careful! Cargo %d%%", math.floor(cond * 100 + 0.5)), 2.0)
+      hud(string.format("Careful! Cargo %d%%", math.floor(cond * 100 + 0.5)), 2.0, "info", "cargo")
       S.lineDirty = true
     end
     local d = flat(here, j.dest.kerb)

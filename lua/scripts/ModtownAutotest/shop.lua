@@ -320,7 +320,19 @@ local function steps()
         T.log("stats page %s on screen: '%s'", tostring(s.page), tostring(s.lastText))
         T.log("SHOT gs_stats5")
       end },
-    { at = 2140 + 700, done = true },
+    -- (play-fixes) busted: the bought car is kept as your car (shopKeepBought)
+    { at = 2140 + 710, run = function(T) T.log("busted (api.forceRespawn) in the '%s'", api().getCarName()); api().forceRespawn("busted") end },
+    { at = 2140 + 1200, run = function(T)
+        local name = api().getCarName()
+        local p, c = api().getPosition(), T.carPos()
+        T.log("RESULT %s after a bust your car at the kerb is '%s' (want vpmustang99, shopKeepBought %s), on foot %s, %.1f m from you",
+              ok(name == "vpmustang99" and api().isOnFoot()), tostring(name), tostring(H.modCfg.shopKeepBought), tostring(api().isOnFoot()),
+              p and flat(p, c) or -1)
+        local me = api().getPosition()
+        if me then api().setHeading(math.atan(c.x - me.x, c.z - me.z)) end
+      end },
+    { at = 2140 + 1240, run = function(T) T.log("SHOT gs_bust_kept") end },
+    { at = 2140 + 1260, done = true },
   }
 end
 

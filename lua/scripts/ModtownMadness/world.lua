@@ -103,4 +103,115 @@ function W.updateWater(dt, pos, paused)
   return true
 end
 
+-------------------------------------------------------------------------------
+-- a car in deep water
+-------------------------------------------------------------------------------
+-- In a car the game handles the water itself: "Sleep with the fishes!",
+-- then (mmSingleRoam::HitWaterHandler -> EscapeDeepWater, mm2hook) the
+-- player's mmPlayer::Reset puts the car back at vehCarSim.ResetPosition /
+-- ResetRotation (vehCarSim::Reset 0x4CBA70: the matrix made from a turn
+-- about Y by ResetRotation, at ResetPosition). The game sets that spot
+-- once, where Cruise starts you; Player:ReInit (stealing, buying, the
+-- busted / wasted respawn) sets it to the world origin, so after any
+-- rebuild the water put you on a gravel lot at (0, 0.1, 0.15) among the
+-- traffic cars parked there (play-test 2026-12-10; water_reset).
+-- main.lua now leaves the spot where it puts a rebuilt car; here, as soon
+-- as the car is under a water room's level, the spot becomes the kerb of
+-- the road nearest to where it went in (`findSpot`: main.lua's
+-- sidewalkSpot). The game's message also moves the HUD's two message
+-- lines up to mid-screen (mmHUD +0xA20, the `position` of SetMessage;
+-- mmHUD::Update 0x42DBC0), and the mod's own lines (the stars, the job
+-- line) only ever set line 2, so they stayed there: after the reset
+-- `hudFix` puts the lines back at the bottom.
+local carWater = nil
+function W.resetCar()
+  carWater = { checkIn = 0, dry = nil, wet = false, wetFor = 0, last = nil, hudIn = nil,
+               stats = { entered = 0, spots = 0, resets = 0, origin = 0, hudFixed = 0, lastSpot = nil, lastReset = nil } }
+end
+W.resetCar()
+function W.carWaterStats() return carWater.stats end
+
+local function flat(a, b) local dx, dz = a.x - b.x, a.z - b.z; return math.sqrt(dx * dx + dz * dz) end
+
+-- Water over the car's origin at `p` (nil: not a water room). Its own room
+-- hint: the on-foot one above belongs to the ped.
+local function carDepth(p)
+  local ok, depth = pcall(function()
+    local room = Level:FindRoomId(p, carWater.room or -1)
+    carWater.room = (room and room > 0) and room or nil
+    if not carWater.room then return nil end
+    local info = Level:GetRoomInfo(room)
+    if info == nil or (info.Flags & 4) == 0 then return nil end
+    return Level:GetWaterLevel(room) - p.y
+  end)
+  return ok and depth or nil
+end
+
+-- The reset spot: `pos`, facing `fwd` (flat). ResetRotation is the turn
+-- about Y: 0 faces -Z (an identity matrix), so the angle is atan2(-x, -z).
+function W.setResetSpot(car, pos, fwd)
+  local sim = car.CarSim
+  sim.ResetPosition = pos
+  if fwd then sim.ResetRotation = math.atan(-fwd.x, -fwd.z) end
+end
+
+-- Each frame in a car. `hooks`: findSpot(p) -> { kerb, fwd } or nil,
+-- hudFix() puts the HUD's lines back at the bottom.
+function W.updateCar(dt, car, hooks)
+  local cw = carWater
+  local p = car:GetICS():GetPosition()
+  -- the game's reset: a jump after the water
+  if cw.last and cw.wetFor > 0 and flat(p, cw.last) > (cfg.waterResetJump or 40) then
+    local s = cw.stats
+    s.resets = s.resets + 1
+    local atOrigin = math.sqrt(p.x * p.x + p.z * p.z) < 5
+    if atOrigin then s.origin = s.origin + 1 end
+    s.lastReset = { from = cw.last, to = v(p.x, p.y, p.z) }
+    log("water: the game reset the car from %.1f, %.1f, %.1f to %.1f, %.1f, %.1f (%.0f m)%s", cw.last.x, cw.last.y, cw.last.z,
+        p.x, p.y, p.z, flat(p, cw.last), atOrigin and ": the world origin" or "")
+    cw.wet, cw.wetFor, cw.hudIn = false, 0, cfg.waterHudFixDelay or 1.0
+  end
+  cw.last = v(p.x, p.y, p.z)
+  if cw.hudIn then
+    cw.hudIn = cw.hudIn - dt
+    if cw.hudIn <= 0 then
+      cw.hudIn = nil
+      cw.stats.hudFixed = cw.stats.hudFixed + 1
+      if hooks.hudFix then pcall(hooks.hudFix) end
+    end
+  end
+  if cw.wetFor > 0 then cw.wetFor = cw.wetFor + dt; if cw.wetFor > 20 then cw.wetFor = 0 end end
+  cw.checkIn = cw.checkIn - dt
+  if cw.checkIn > 0 then return end
+  cw.checkIn = cfg.waterCheckEvery or 0.25
+  local depth = carDepth(p)
+  if not (depth and depth > 0) then
+    -- dry: where it went in from, if it does
+    local up = car:GetICS():GetMatrix():GetRow(1)
+    if up.y > 0.8 then cw.dry = v(p.x, p.y, p.z) end
+    cw.wet = false
+    return
+  end
+  if cw.wet then return end
+  cw.wet, cw.wetFor = true, dt
+  local s = cw.stats
+  s.entered = s.entered + 1
+  local from = cw.dry or p
+  log("water: the car is %.2f m under at %.1f, %.1f, %.1f (went in from %.1f, %.1f)", depth, p.x, p.y, p.z, from.x, from.z)
+  if not cfg.waterResetToRoad or not hooks.findSpot then return end
+  local ok, spot = pcall(hooks.findSpot, from)
+  if not ok or not spot then log("water: no kerb found near %.0f, %.0f: the reset spot stays", from.x, from.z); return end
+  local kerb = spot.kerb
+  local g = W.groundAt(kerb)
+  kerb = v(kerb.x, (g or kerb.y) + 0.6, kerb.z)
+  -- along the road, the way that leads away from the water
+  local fwd = spot.fwd
+  local away = v(kerb.x - p.x, 0, kerb.z - p.z)
+  if fwd.x * away.x + fwd.z * away.z < 0 then fwd = v(-fwd.x, 0, -fwd.z) end
+  W.setResetSpot(car, kerb, fwd)
+  s.spots = s.spots + 1
+  s.lastSpot, s.lastFwd, s.lastFrom = kerb, fwd, from
+  log("water: reset spot set to the kerb at %.1f, %.1f, %.1f (%.0f m from where the car went in)", kerb.x, kerb.y, kerb.z, flat(kerb, from))
+end
+
 return W

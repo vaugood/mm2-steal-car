@@ -2675,6 +2675,52 @@ route_start runs with the 2 s hold, car_job and its control
 (`cfg=payoffRefuseText:false`), readme_keys car=vpcop, job_route sf /
 London, and the regression set.
 
+### Play-test fixes: water reset, line 1, bought cars (play-fixes branch, 2026-12-11)
+
+Lua and docs only. **Status: written, not yet tested in the game** (the
+first run crashed and its WerFault dialog blocked the game lock; see
+Blocked).
+
+**Water reset at the world origin (cause found).** The game's water reset
+(mm2hook `EscapeDeepWater` -> `mmPlayer::Reset`) puts the car at
+`vehCarSim.ResetPosition`. `water_reset to=bust` (`-154604`, DLL
+4b166987) logged it: (-345.9, 26.9, -285.3) at the start (Cruise's start
+spot: the "jump of 280-290 m" in the notes), **(0, 0, 0) after the
+mod's busted respawn**: `Player:ReInit` zeroes it, and placeRebuiltCar
+put that zero back after its physics reset. So every rebuilt car (respawn,
+stolen, bought) went to the origin from the water. Fix:
+- placeRebuiltCar leaves the reset spot where it puts the car, facing the
+  same way (`rebuiltResetSpot`; false = the old bug, for the control).
+- world.lua "a car in deep water": every `waterCheckEvery` s in a car,
+  once the car is under a HasWater room's level, the reset spot becomes
+  the kerb of the nearest road to where it went in (main.lua's
+  sidewalkSpot), facing along it away from the water
+  (`waterResetToRoad`).
+- HUD: the game's message sets mmHUD +0xA20 (mid-screen lines) and
+  SetMessage2 never clears it (lua-api-notes). `waterHudFixDelay` s after
+  the reset jump, hudline.reposition() re-shows line 1 at position 0.
+
+**Line 1 (hudline.lua, M.hudline).** Kinds event / info / hint, a queue,
+same-source replacement, a cut hint or info shown again after the event
+(`hudQueue`, `hudEventMin`, `hudWait`). Hints: shop (repair, respray, the
+offer on arriving), pay-off; info: stats pages, start line, health,
+cargo. Test `hud_queue [to=off]` (autotest hudqueue.lua).
+
+**Bought car kept** (`shopKeepBought`): buying sets the respawn car
+(homeCar) and its paint, so a bust or wasted respawn gives the bought car
+back at the kerb. garage_shop has a new last step (busted, the car must
+be the vpmustang99, shot `gs_bust_kept`). Not across levels or sessions.
+
+Blocked: `water_reset to=bust` (first version, SetMatrix drop) crashed at
+the drop (15:46:26, ucrtbase c0000409 offset 0x9d132, the same signature
+as polish-release's car_job crash); its WerFault dialog (PID 3840) and a
+midtown2 child (23664) stayed up and held the game lock for 40+ min; this
+session was not allowed to close them. The scenario now drops the car
+with a vehCar:Reset at the spot (no 90 m physics sweep); whether that was
+the crash's cause is not known. Still to run: water_reset (to=bust and
+the control `cfg=rebuiltResetSpot:false,waterResetToRoad:false,waterHudFixDelay:9999`),
+hud_queue and `to=off`, garage_shop, and the whole regression set.
+
 After the first release, keep iterating on any area above, or add new ones
 (combat-free interactions, more actions, mission ideas, multiplayer
 considerations).

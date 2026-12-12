@@ -270,8 +270,8 @@ local function totalJobs(d)
   return (d.jobs_car or 0) + (d.jobs_fare or 0) + (d.jobs_delivery or 0) + (d.jobs_getaway or 0)
 end
 
-local function hud(text, seconds)
-  if H and H.hud then H.hud(text, seconds or 2.5) end
+local function hud(text, seconds, kind, key)
+  if H and H.hud then H.hud(text, seconds or 2.5, kind, key) end
   if S then S.lastText = text end
 end
 
@@ -311,7 +311,7 @@ local function updatePages(dt)
   local text = S.pages[S.page]
   if not text then S.pages = nil; return end
   local secs = cfg.statsPageTime or 2.5
-  hud(text, secs)
+  hud(text, secs, "info", "stats")
   S.pageIn = secs
 end
 
@@ -376,7 +376,7 @@ function P.update(dt)
     S.startShown = true
     if cfg.careerStartLine ~= false and (d.cash >= 0.5 or totalJobs(d) > 0) then
       hud(string.format("Cash %s, %d jobs%s", money(d.cash), totalJobs(d),
-          cfg.statsKey and (cfg.statsHint or " (P: stats)") or ""), cfg.careerStartTime or 2.0)
+          cfg.statsKey and (cfg.statsHint or " (P: stats)") or ""), cfg.careerStartTime or 2.0, "info", "stats")
       say("start line: %s", tostring(S.lastText))
     end
   end
