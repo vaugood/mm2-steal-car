@@ -316,6 +316,20 @@ return {
   drownDepth = 0.0,       -- m of water over your feet (sf bay: water level -1.9, sea bed -2.0;
                           -- the game resets a car whose origin is under the level)
   drownTime = 1.0,        -- s in deep water before you drown
+  -- a car in deep water: the game puts it back at its reset spot
+  -- (vehCarSim.ResetPosition), ~4 s after it stops. A rebuilt player car
+  -- (stolen, bought, respawned) had that spot at the world origin. With
+  -- this on, the spot is set to the kerb of the road nearest to where the
+  -- car went in, as soon as it is in the water (world.lua, "a car in deep
+  -- water"); off: the spot where the car was last rebuilt (or the game's
+  -- own start spot).
+  waterResetToRoad = true,
+  rebuiltResetSpot = true, -- a rebuilt car's reset spot is where it was put (false: the
+                           -- world origin Player:ReInit leaves, the old bug, for controls)
+  waterCheckEvery = 0.25, -- s between water checks while driving
+  waterResetJump = 40.0,  -- m in one frame, after the water: the game's reset
+  waterHudFixDelay = 1.0, -- s after that reset: HUD lines back at the bottom (the
+                          -- game's "Sleep with the fishes!" moves them mid-screen)
   hitMinSpeed = 3.0,      -- m/s; slower cars just nudge past
   hitPedRadius = 0.4,     -- m; added to the car's own size
   hitDamagePerMps = 4.0,  -- health lost per m/s of the car's speed
@@ -372,6 +386,12 @@ return {
   -- the wanted level on the HUD: a second message line, "WANTED ***--"
   starsHud = true,
   starsHudRefresh = 0.5,  -- s; it's put back this often (the game clears it with every timed message)
+  -- HUD line 1, shared by all the mod's messages (hudline.lua): events (what
+  -- just happened) go over info (stats pages, health) and hints (the shop,
+  -- the pay-off), which wait for a free line instead of overwriting
+  hudQueue = true,        -- false: every message overwrites the line at once (the old way)
+  hudEventMin = 1.5,      -- s an event stays up before another event may replace it
+  hudWait = { event = 10, info = 4, hint = 6 }, -- s a message may wait for the line; then it's dropped
   -- per star (1..5): how hard it gets
   -- (was 250/450/800/1000/1200: at 4-5 stars fresh cops came from all round,
   --  ahead of you too, and kept the nearest cop within ~35 m: escape-tuning)
@@ -913,6 +933,8 @@ return {
   shopRepairMin = 50,         -- $; the least a repair costs
   shopRepairFrom = 0.5,       -- damage points; less than this is "nothing to repair"
   shopBuy = true,
+  shopKeepBought = true,      -- a bought car is your car from then on (this level): busted or
+                              -- wasted, you get it back at the kerb (false: the car you started with)
   -- the cars for sale: stock player cars (their tuning, audio and paints are
   -- the game's own); price by class. label: what the HUD calls it.
   shopCars = {

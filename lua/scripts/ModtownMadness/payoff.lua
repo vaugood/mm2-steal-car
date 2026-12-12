@@ -39,8 +39,8 @@ local function money(n) return string.format("$%d", math.floor((n or 0) + 0.5)) 
 local function flat(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.z - b.z) ^ 2) end
 local function on() return cfg and cfg.payoff and true or false end
 
-local function hud(text, seconds)
-  if H and H.hud then H.hud(text, seconds or 3.0) end
+local function hud(text, seconds, kind, key)
+  if H and H.hud then H.hud(text, seconds or 3.0, kind, key) end
   if S then S.lastText = text end
 end
 
@@ -130,7 +130,7 @@ function Y.update(dt)
     -- wanted: the same message as its refusal)
     local okJ, wants = pcall(function() return require("scripts/ModtownMadness/jobs").orderCarAt(g) end)
     local text = okJ and wants and combined(cost) or nil
-    hud(text or string.format(cfg.payoffHintText or "B: pay off the cops (%s)", money(cost)), 3.0)
+    hud(text or string.format(cfg.payoffHintText or "B: pay off the cops (%s)", money(cost)), 3.0, "hint", "payoff")
     log("pay-off: at the %s garage (%.1f m), %d star(s): %s; cash %s", g.name, d, stars, money(cost), money(persist.cash()))
   end
   if not key then return end

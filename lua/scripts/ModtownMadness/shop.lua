@@ -51,8 +51,8 @@ local function unit(a)
 end
 local function on() return cfg and cfg.shop and true or false end
 
-local function hud(text, seconds)
-  if H and H.hud then H.hud(text, seconds or 3.0) end
+local function hud(text, seconds, kind, key)
+  if H and H.hud then H.hud(text, seconds or 3.0, kind, key) end
   if S then S.lastText, S.lastTextAt = text, S.t end
 end
 
@@ -257,7 +257,7 @@ local function showOffer(why)
   stats.offers = stats.offers + 1
   S.shown = o
   log("shop: offer (%s) %d: %s '%s' (%s) %s", why, o.index, o.label, o.basename, tostring(o.class), money(o.price))
-  hud(offerText(o), 4.0)
+  hud(offerText(o), 4.0, why == "arrived" and "hint" or "event", "shop")
 end
 
 local function nextCar()
@@ -357,7 +357,7 @@ local function hint(g)
   if stars > 0 then
     if cfg.shopRespray then
       stats.hints = stats.hints + 1
-      hud(string.format(cfg.shopResprayHintText or "N: respray %s, one star less", money(cfg.shopResprayPrice or 750)), 3.0)
+      hud(string.format(cfg.shopResprayHintText or "N: respray %s, one star less", money(cfg.shopResprayPrice or 750)), 3.0, "hint", "shop")
       log("shop: at the %s garage, wanted %d: respray hint (unseen %.1f s)", g.name, stars, unseen())
       return true
     end
@@ -366,7 +366,7 @@ local function hint(g)
   if needsRepair() then
     local amount = damage()
     stats.hints = stats.hints + 1
-    hud(string.format(cfg.shopRepairHintText or "U: repair %s", money(repairPrice(amount))), 3.0)
+    hud(string.format(cfg.shopRepairHintText or "U: repair %s", money(repairPrice(amount))), 3.0, "hint", "shop")
     log("shop: at the %s garage: damage %.1f %%, repair hint %s", g.name, amount, money(repairPrice(amount)))
     return true
   end

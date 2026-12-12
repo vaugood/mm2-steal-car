@@ -1471,6 +1471,28 @@ needed):
   car stood still ~4 s and then jumped 278-292 m to a road at (-343, 25,
   -290) in one frame, keeping its damage. `stars_run` counts that as the
   game's reset (stopped 1 s+ before the jump), not a teleport.
+  **Correction (play-fixes):** that road is not "a road near the water"
+  but the car's reset spot, `vehCarSim.ResetPosition` (+ `ResetRotation`,
+  a turn about Y; 0 faces -Z): the game sets it once, where Cruise starts
+  you (sf (-345.9, 26.9, -285.3), logged by `water_reset`). The water
+  reset is mm2hook's `EscapeDeepWater` -> `mmPlayer::Reset` ->
+  `vehCarSim::Reset` (0x4CBA70: matrix = rotate(Y, ResetRotation) at
+  ResetPosition). **`Player:ReInit` sets ResetPosition to (0, 0, 0)**
+  (read back right after the mod's busted respawn), so after any rebuild
+  (respawn, stolen or bought car) the water put the car at the world
+  origin, a gravel lot where idle traffic cars stand. The setter
+  `SetResetPos` (0x4CC830) adds the centre of gravity, the getter
+  subtracts it: write and read back the same value. The mod now sets the
+  spot itself (world.lua, "a car in deep water").
+- **The HUD's message lines have two positions.** `mmHUD:SetMessage(text,
+  secs, position)` stores `position` at +0xA20; `mmHUD::Update`
+  (0x42DBC0) puts both lines (+0x824 / +0x878 heights) mid-screen when it
+  is non-zero, at the bottom when 0, every frame, and nothing else resets
+  it. The game's water message ("Sleep with the fishes!") uses a non-zero
+  position; the mod's lines use 0, but `SetMessage2` (line 2: the stars,
+  the job line) doesn't touch +0xA20, so after the water the stars stayed
+  mid-screen until the mod's next line-1 message. Any `SetMessage(.., 0)`
+  (even `""` with 0 s: no timer, line 1 blank) puts them back.
 - **Cars crest sf's hills without "launching"**: at 30-36 m/s the car
   leaves the road at crests, but it climbs no higher than the speed it
   left with explains (vy^2 / 2g); the old `stars_run` check, 2.5 m above

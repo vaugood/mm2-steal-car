@@ -127,8 +127,8 @@ end
 
 local function money(n) return string.format("$%d", math.floor(n + 0.5)) end
 
-local function hud(text, seconds)
-  if H and H.hud then H.hud(text, seconds or 3.0) end
+local function hud(text, seconds, kind, key)
+  if H and H.hud then H.hud(text, seconds or 3.0, kind, key) end
   if S then S.lastText, S.lastTextAt = text, S.t end
 end
 
