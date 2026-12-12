@@ -76,9 +76,13 @@
 Thumbs.db
 desktop.ini
 
-# Generated from the game's data by tools/make-traffic-tuning.ps1
+# Generated from the game's data by tools/make-traffic-tuning.ps1 (tune, aud,
+# bound) and tools/make-player-traffic.ps1 (tune, geometry, bound, city, race)
 /mods/tune/
 /mods/aud/
+/mods/bound/
+/mods/geometry/
+/mods/city/
 /modtown_shot_*.png
 
 # Release packages (tools/make-release.ps1)

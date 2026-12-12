@@ -2820,6 +2820,60 @@ Open: side-1 bend (above); a car that yielded "oncoming" to another cop on
 the bend hit the inner kerb after driving on (-235807, -001413); London's
 `to=curve` still finds no candidate (not looked at).
 
+### Player cars in traffic (player-traffic branch, 2026-12-12)
+
+Goal: the stock player cars drive in ambient traffic (about 1 in 5, all
+paints), jackable as the real car, with cops, yielding, parking and the
+shop still working.
+
+**How the game picks traffic** (details in lua-api-notes "How the game
+picks traffic models"): `aiMap::Init` fixes every ambient car's model at
+level load from the aimap's cumulative `[Ambient Types/Density]` table;
+London's Cruise reads `race/london/roam.aimap`, sf `city/sf.aimap`. Lua
+runs after that, so **the share and the off switch can't live in
+config.lua**: they're the generator's and the installer's.
+
+**Approach (data only, no C++):** `tools/make-player-traffic.ps1` (`-Share
+0.2`, `-Cars`, `-OutDir`, `-Remove`; `-Share 0` = remove) writes into
+`mods\` from the player's own archives: `<car>_amb.pkg` (RLIGHT dropped,
+BLIGHT moved after the wheels: the ambient loader reads parts in order
+and stopped on `vpmustang99_WHL0`), `_amb` copies of the `.mtx` pivots
+and the bound (else a fatal "needs a bound" dialog), an aiVehicleData
+from the bound, and every aimap with a table, stock chances scaled by
+0.8 and the 7 cars added (sf: vpbug vpcoop vpmustang99 vpauditt vpdb7
+vpbullet vpcaddie; London vpcab instead of vpcaddie). 89 files. The mod
+maps `vpbug_amb` back to `vpbug` (main.lua and jobs.lua
+`trafficBasename`), and `hasPlayerTuning` accepts stock vp cars. The
+installer runs it (`-NoPlayerTraffic`, `-PlayerTrafficShare`); the
+manifest-based uninstall removes it. Outputs ignored in .gitignore.
+
+**Evidence** (hook v4 37048b39... in every run): `player_traffic` sf
+-105907: 65/300 (21.7 %, 7 models), drive ok (lane 0.48 vs 0.42 m,
+moving 39 vs 42 %, no flips), shot `pt_close` a teal Mustang Fastback
+from the chase camera, stole a vpbug with real E (paint 1 kept, blue
+Beetle in `pt_stolen`), drove 10.2 m. London -105816: 67/300 (22.3 %),
+lane 0.34 vs 0.32, `pt_close` Mustang with a floral London Cab ahead,
+stole a vpdb7 at 21 m/s (paint 2 kept), drove 16.6 m; earlier London
+runs stole vpcab (Bathtub Floral). Controls (files removed) -110016 sf,
+-110056 London: 0 player models.
+
+**Cost:** fps sf 57.6 / 57.6 (on / off), London 52.8 / 53.7; game heap
+before the game loop 29.3 / 28.8 MB (sf), 29.6 / 29.1 (London); process
+private memory peak 364 / 316 MB (the on-runs also steal and drive); load
+(menu to Cruise) sf 5.8 / 5.0 s, London 5.1 / 5.2 s. No crash.
+
+**Regression (feature on, -110201 to -110931):** smoke, onfoot,
+onfoot_keys, onfoot_traffic, onfoot_hit, onfoot_jump, ped_variety,
+wanted_busted, wanted_escape, wanted_many London, cop_yield sf and London,
+traffic_yield, car_size, carjack_cop, garage_shop sf and London,
+`readme_keys car=vpcop`: all finished, no RESULT FAIL, no crash.
+
+Open: the free camera aimed at a traffic car from 7 m shows another place
+(even with `OneShot`), so the scenario films from the chase camera; the
+player cars are in races' traffic too; joke paints show up; vp cars are
+never car-order targets (not in `carJobModels`); traffic copies have no
+reverse lights (their sound wasn't checked); the drive check's height compare reads
+0.00 for both classes (weak).
 After the first release, keep iterating on any area above, or add new ones
 (combat-free interactions, more actions, mission ideas, multiplayer
 considerations).

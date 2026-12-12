@@ -1839,6 +1839,70 @@ Tested with `job_probe` (sf) and `car_job`:
 - The HUD map draws icons in colour 5 yellow like the player's own arrow:
   the next-turn icon uses 9 (pink).
 
+### How the game picks traffic models (player-traffic branch)
+
+From the disassembly (`midtown2.map` names) and runs of `player_traffic`:
+
+- **The models are fixed when the level loads.** `aiMap::Init` (0x534FC0)
+  makes the whole pool of ambient cars (300 in both cities in Cruise; the
+  log line "AIMAP.Init: Read in the ambient vehicle names.") and, for each,
+  draws `frand()` and walks a table of `aiAmbientTypeData` { Name[32],
+  SpawnChance, flag }: the first entry with `r < SpawnChance` (the chances
+  are cumulative, the last should be 1.0; an `r` past every entry makes no
+  car) names the model, then `aiVehicleAmbient::Init(name, id)` (0x551380,
+  call at 0x5356EC). The table is the race data's own (`aiMap`+0x1C,
+  count at +0xA4, entries at +0xA8) when it has one, else the city's
+  (`aiCityData` at `aiMap`+0x20: count +0x10, entries +0x14; Lua
+  `AIMAP.CityData:GetAmbientType(i)` shows this one only). The files:
+  `city/<city>.aimap`, section `[Ambient Types/Density]` (a count, then
+  "<model> <cumulative chance> <flag>"), and `race/<city>/<race>.aimap`
+  with the same section. **London's Cruise reads
+  `race/london/roam.aimap`**, which has no `va_cab_l` (so London's
+  traffic never has black cabs, as config.lua noted) and puts
+  va_compact_s at 31 %; sf's `roam.aimap` has no table, so sf uses
+  `city/sf.aimap`. The draw is the same every run (the census is
+  identical run to run). Lua runs only after the level has loaded
+  (`BeginPhase` -> `MM2Lua::Initialize` after the game's own
+  `BeginPhase`), so neither the table nor the choice can be changed from
+  Lua; writing `SpawnChance` afterwards changes nothing.
+- **Building a car** (`aiVehicleAmbient::Init` -> `aiVehicleSpline::Init`
+  -> `aiVehicleInstance::aiVehicleInstance` 0x551D90):
+  `aiVehicleManager::AddVehicleDataEntry(name)` (0x553FA0, 32 entries at
+  most) loads `tune/vehicle/<name>.aiVehicleData` (missing: "No file for
+  '%s' for vehicle data", remembered as failed) and the wheel pivots
+  `geometry/<name>_WHL0`-`WHL5.mtx`, and builds the box everything else
+  sees from its `Size` and `CG`. Then the instance reads
+  `geometry/<name>.pkg` **in a fixed order** (`lvlInstance::AddGeom`):
+  BODY, SHADOW, HLIGHT, TLIGHT, SLIGHT0, SLIGHT1 (optional), WHL0-WHL3
+  (flag 4, required), break0-3, headlight0-1, WHL4-5, break0 (optional),
+  then the hook adds blight, plighton, plightoff, tslight0-1. The package
+  is read in sequence: an optional part that isn't next is skipped, but a
+  required one that isn't next stops the game. And it needs a
+  `bound/<name>_BOUND.bnd` file (dialog "Object vpmustang99_amb needs a
+  bound called vpmustang99_amb_bound"; the box from the AI data is still
+  what traffic collides with, see "Driving traffic cars" above).
+- **Player cars as traffic.** A stock player car (`vp*`) has the geometry
+  and wheel pivots but no AI data, and its package has RLIGHT (reverse
+  light) and often BLIGHT (brake light) between TLIGHT and WHL0: used
+  as-is, `vpmustang99_WHL0: Required object totally missing`
+  (`lvlInstance::GetGeomSet` + 0x4C2, DebugBreak). The package format
+  ("PKG3", then "FILE", a name-length byte, the name with its NUL, a
+  uint32 size, the data) makes a fixed copy easy:
+  `tools/make-player-traffic.ps1` writes `<car>_amb.pkg` without RLIGHT
+  and with BLIGHT moved to the end (the hook's brake-light slot), copies
+  of the `.mtx` pivots and the bound under the `_amb` name, an
+  aiVehicleData from the bound (Size, CG) and a stock sedan's springs and
+  mass scaled by footprint, and the aimaps with the copies added. Its own
+  name keeps the player's car (`vpbug`) untouched. The copies take the
+  package's paints (`Instance.Variant` random over all of them, the joke
+  paints too) and the same index is the player car's paint, so a stolen
+  one keeps its colour. `Instance:GetName()` is `vpbug_amb_BODY`; the mod
+  strips `_amb` to rebuild the player car as `vpbug`.
+- Cost (`player_traffic` and its control, same spot): sf 57.6 fps either
+  way; London 52.8 vs 53.7 fps; the game's heap before the game loop 29.3
+  vs 28.8 MB (sf), the process's private memory at most 364 vs 316 MB
+  (the on-runs also stole a car); level load 5.8 vs 5.0 s (sf), 5.1 vs
+  5.2 s (London). No crash in either city with 7 extra models.
 ## Game modes (race-modes branch)
 
 - **Lua is rebuilt for every level.** The hook calls `MM2Lua::Initialize`

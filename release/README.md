@@ -53,6 +53,13 @@ the car-theft line covers the race's lap timer.)
   tougher cops. Lose them by getting out of sight for long enough, on wheels
   or on foot. If they stop you, you are BUSTED.
 - Traffic gets out of the way of cops chasing you with their sirens on.
+- **The game's own player cars drive in traffic** (about 1 in 5 cars): New
+  Beetles, Minis, Mustangs, Audi TTs, Aston DB7s, the Mustang Fastback,
+  in San Francisco the Cadillac and in London the London Cab, in all their
+  paints. Jack one and you drive the real car, in the same paint. The
+  installer makes the files from your copy of the game; to turn it off,
+  install with `install.ps1 -NoPlayerTraffic` (`-PlayerTrafficShare 0.35`
+  for more of them).
 - **Car-theft orders**: one of three garages in each city (one of the two
   nearest to you) wants a certain kind of car, shown on the HUD ("New
   order: a taxi") with the way to the garage underneath, and as a green
@@ -170,6 +177,9 @@ The installer:
   small files). They are computed from your own copy of the game, so they
   aren't in this zip. Without them (`install.ps1 -SkipTuning`, or if
   generating fails) everything works except taking over traffic cars;
+- generates the traffic copies of the stock player cars and the cities'
+  traffic tables with them in, also in `mods\` (about 90 small files, made
+  the same way; `install.ps1 -NoPlayerTraffic` leaves traffic stock);
 - keeps a list of what it did, and every file it replaced, in
   `modtown-madness.install\` in the game folder.
 
@@ -213,6 +223,11 @@ This is an early release, tested by automated runs more than by people.
   is meant to switch itself off as soon as you are in a network game.
 - The mod's traffic tuning files (installed in `mods\`) give traffic cars
   a slightly higher collision bottom in every mode, races included.
+- The player cars in traffic are in every mode too, races included (the
+  game reads its traffic list as the level loads, before the mod runs, so
+  it can't be switched per mode or from `config.lua`; reinstall with
+  `-NoPlayerTraffic` to turn it off). As traffic they have no reversing
+  lights, and all their paints show up (the joke ones too).
 - Route guidance: London's big junctions (up to 8 roads, some 30 m apart)
   may make "Right" and "Sharp right" hard to tell apart; there is no lane
   advice; on foot you get the same driving route (one-way streets
