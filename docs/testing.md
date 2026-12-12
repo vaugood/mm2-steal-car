@@ -68,7 +68,7 @@ log. Scenarios with verdicts so far: `traffic_yield`, `onfoot_parked`, `car_job`
 (`RESULT BUG`), `ped_dodge`, `carjack_*`, `stars_climb`, `stars_unseen`,
 `stars_escape`, `stars_cops`, `copsteal_*`, `ped_hit_cop`, `ped_hit_car`,
 `traffic_hit`, `taxi_fare`, `hot_order`, `delivery_job`, `getaway_job`, `job_route`, `route_start`, `readme_keys`, `stars_run` (sanity only: flips, launches, teleports), `foot_alongside`,
-`foot_ground`, `car_size`, `siren_yield`, `cop_yield`, `red_hold`, `race_mode`, `state_clear`, `traffic_bound`, `save_progress`, `save_corrupt`, `steer_probe`, `garage_shop`.
+`foot_ground`, `car_size`, `siren_yield`, `cop_yield`, `red_hold`, `race_mode`, `state_clear`, `traffic_bound`, `save_progress`, `save_corrupt`, `steer_probe`, `garage_shop`, `road_id_guard`, `long_print` (hook v4), `water_reset`, `hud_queue`.
 
 Stealing a traffic car: the real E key goes through the carjack (only a
 stopped or slow car, a pause, the driver gets out; crime `carjack`).
