@@ -752,7 +752,10 @@ return {
   carJobMessageTime = 4.0,  -- s the order / delivery messages stay on the HUD
   carJobClearDistance = 40.0, -- m; the delivered car is put away once you're this far off in another car
   -- what the garage orders: traffic models (basename = what the order
-  -- calls it); only models driving in the city at the time are ordered
+  -- calls it); only models driving in the city at the time are ordered.
+  -- The vp* lines are the stock player cars in Cruise traffic
+  -- (tools/make-player-traffic.ps1; their traffic copies "vpbug_amb" count
+  -- as "vpbug"), named as the car menu does
   carJobModels = {
     va_taxi_f = "taxi", va_bus_f = "city bus", va_limo_f = "limo", va_pickup_f = "pickup",
     va_eurovan_f = "van", va_wedelivertruck_f = "delivery truck",
@@ -760,12 +763,16 @@ return {
     va_minivan_s = "minivan", va_diesels_s = "box truck", va_2siter_s = "two-seater",
     va_cab_l = "black cab", va_ddbus_l = "double-decker", va_cooper_l = "mini", va_euro_l = "saloon",
     va_eurocargo_l = "lorry", va_ug_l = "hatchback", va_ultrasport_l = "sports car", va_2sitersport_l = "roadster",
+    vpbug = "VW New Beetle", vpcoop = "Mini Cooper Classic", vpcab = "London Cab", vpmustang99 = "Ford Mustang GT",
+    vpauditt = "Audi TT", vpdb7 = "Aston Martin DB7", vpbullet = "Ford Mustang Fastback", vpcaddie = "Cadillac Eldorado",
   },
   carJobPay = {
     default = 1000,
     va_limo_f = 2500, va_ultrasport_l = 2500, va_2sitersport_l = 2000, va_2siter_s = 1800,
     va_largesuv_s = 1500, va_cab_l = 1200, va_taxi_f = 1200,
     va_bus_f = 800, va_ddbus_l = 800, va_diesels_s = 700, va_eurocargo_l = 700, va_wedelivertruck_f = 700,
+    vpdb7 = 3000, vpauditt = 2500, vpbullet = 2500, vpmustang99 = 2200, vpcaddie = 2000,
+    vpbug = 1200, vpcoop = 1200, vpcab = 1200,
   },
   -- how the order is shown (besides the HUD messages)
   carJobHudLine = true,     -- the HUD's second line, while not wanted: "Taxi to garage: 420 m, ahead left"

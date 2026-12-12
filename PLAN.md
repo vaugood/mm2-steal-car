@@ -2870,13 +2870,65 @@ traffic_yield, car_size, carjack_cop, garage_shop sf and London,
 
 Open: the free camera aimed at a traffic car from 7 m shows another place
 (even with `OneShot`), so the scenario films from the chase camera; the
-player cars are in races' traffic too; joke paints show up; vp cars are
-never car-order targets (not in `carJobModels`); traffic copies have no
-reverse lights (their sound wasn't checked); the drive check's height compare reads
-0.00 for both classes (weak).
+copies' sound wasn't checked; the drive check's height compare reads
+0.00 for both classes (weak). (Races' traffic, the joke paints, car
+orders and the reverse lights: done or explained in "Player-traffic
+polish" below.)
 After the first release, keep iterating on any area above, or add new ones
 (combat-free interactions, more actions, mission ideas, multiplayer
 considerations).
+
+### Player-traffic polish (traffic-polish branch, 2026-12-12)
+
+The open limits of the player cars in traffic.
+
+- **Cruise only.** Of every `race/<city>/*.aimap` only London's
+  `roam.aimap[_p]` has a `[Ambient Types/Density]` table, so every race
+  (and sf's Cruise) used `city/<city>.aimap`'s, which the generator
+  patched. `aiRaceData` reads its file line by line (any section order),
+  so the generator now patches only `race/<city>/roam.aimap` and
+  `roam.aimap_p`, appending the city's table (with the player cars) to
+  sf's; `city/*.aimap` stay stock. `player_traffic mode=<race>` checks
+  it (census only, 0 player models).
+- **Reward paints out.** The silly paints are each car's last
+  (`tune/<car>.info` Colors: Spoon!, Bathtub Floral, Big Kitty, Scorcher,
+  Classic Chrome; textures `*_rwd_*`, `vpauditt_tiger`, `vpbulletshiny`).
+  Nothing in the data limits the paints traffic draws from but the
+  package, so the copies' `shaders` entry is cut to the paints before
+  them (`-SkipPaints`; indices unchanged, so a stolen car keeps its
+  paint). London's cab is black only now. Classic Chrome is a judgment
+  call (not a joke, but a mirror car in traffic); drop it from
+  `-SkipPaints` to keep it.
+- **Car orders name player cars.** `carJobModels` has the 8 vp cars with
+  the car menu's names ("VW New Beetle", "Audi TT", ...), `carJobPay`
+  1200-3000; "a" / "an" from the label; an order no longer names the
+  model you're driving if there's a choice (you start in a vp car).
+  `car_job to=vp` checks it.
+- **Reverse lights: nothing to fix.** No stock traffic package has RLIGHT
+  (or BLIGHT) and the ambient instance reads no reverse-light part; a
+  stolen copy becomes the real player car with its RLIGHT.
+
+**Evidence** (hook v4): controls on the old generator's files (the test
+bed as merged): `player_traffic mode=blitz` sf -150744 RESULT FAIL 65
+player models (shot `pt_race`: a red Beetle beside the Blitz start),
+London -150801 FAIL 67; `player_traffic` sf -150817 RESULT FAIL paints:
+7 cars in a reward paint (vpdb7, vpcoop, vpbullet, vpauditt paint 4).
+New files: sf -150922 census 65/300 (21.7 %), paints 0, drive ok, stole
+a vpbug paint 1; London -151047 67/300, paints 0 (`pt_close`: a black
+London Cab), stole a vpdb7 paint 2 (blue DB7 in `pt_stolen`); Blitz sf
+-151225, Blitz London -151312, Circuit sf -151401: 0 player models in
+300. `car_job to=vp` sf -151454: 7 vp models orderable, order "VW New
+Beetle" $1200, carjacked `vpbug` with real E (blue Beetle in
+`jo_jacked_1`), refused while wanted, delivered $840 (30 % damage);
+London -151604: the game's own first order was "a London Cab ($1200)"
+(`jo_order`), the Beetle delivered the same way.
+
+**Regression (new files in the test bed, -151714 to -152736):** smoke,
+onfoot, onfoot_keys, onfoot_traffic, onfoot_hit, onfoot_jump,
+ped_variety, wanted_busted, wanted_escape, wanted_many London, car_job
+(its next order was "a Ford Mustang GT", the game's own pick), hot_order,
+race_mode Blitz: all finished, no RESULT FAIL, no crash. `.gitignore`
+now ignores `mods/race/` too (it named it in its comment only).
 
 ## Risks and open questions
 

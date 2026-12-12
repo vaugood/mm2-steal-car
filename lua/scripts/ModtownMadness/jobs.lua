@@ -120,6 +120,7 @@ local function label(model)
 end
 
 local function capital(s) return s:sub(1, 1):upper() .. s:sub(2) end
+local function aLabel(l) return (l:match("^[AEIOUaeiou]") and "an " or "a ") .. l end  -- ("an Audi TT")
 
 local function basePay(model)
   local p = cfg.carJobPay or {}
@@ -310,11 +311,14 @@ local function postOrder(model, why, opts)
   end
   local list, seen = modelsInTraffic()
   if not model then
-    -- not the one just delivered, if there's a choice
+    -- not the one just delivered, nor the one you're driving (a player car
+    -- in traffic: you may have started in one), if there's a choice
+    local driving = string.lower(tostring(H.carModel and H.carModel() or ""))
     local pick = {}
     for _, m in ipairs(list) do
-      if m ~= S.lastModel or #list == 1 then pick[#pick + 1] = m end
+      if (m ~= S.lastModel and m ~= driving) or #list == 1 then pick[#pick + 1] = m end
     end
+    if #pick == 0 then for _, m in ipairs(list) do if m ~= S.lastModel then pick[#pick + 1] = m end end end
     if #pick == 0 then return false end
     model = pick[rnd(#pick)]
   end
@@ -328,10 +332,10 @@ local function postOrder(model, why, opts)
               postedAt = S.t, inTraffic = seen[model] or 0, hot = hot, heated = 0, heatSwitch = nil }
   S.zone = { inside = false, still = 0, warned = false, refusedAt = nil }
   S.lineIn = 0
-  log("car jobs: order #%d (%s): a %s%s ('%s', %d in traffic) to the %s at %.1f, %.1f (nearest-%d of %d), pays %s",
-      S.orders, why or "new", hot and "hot " or "", S.order.label, model, S.order.inTraffic, g.name, g.pos.x, g.pos.z,
+  log("car jobs: order #%d (%s): %s%s ('%s', %d in traffic) to the %s at %.1f, %.1f (nearest-%d of %d), pays %s",
+      S.orders, why or "new", hot and "a hot " or "", hot and S.order.label or aLabel(S.order.label), model, S.order.inTraffic, g.name, g.pos.x, g.pos.z,
       S.garageRank or 0, #garages, money(S.order.pay))
-  hud(string.format("%s: a %s (%s)", hot and "Hot order" or "New order", S.order.label, money(S.order.pay)),
+  hud(string.format("%s: %s (%s)", hot and "Hot order" or "New order", aLabel(S.order.label), money(S.order.pay)),
       cfg.carJobMessageTime or 4.0)
   return true
 end
@@ -427,7 +431,7 @@ local function updateZone(dt, here, onFoot)
       session.wrongCar = session.wrongCar + 1
       S.stats.wrongCar = S.stats.wrongCar + 1
       log("car jobs: wrong car '%s' (the order is '%s')", model, o.model)
-      hud(string.format("Wrong car: they want a %s", o.label), 3.0)
+      hud(string.format("Wrong car: they want %s", aLabel(o.label)), 3.0)
     end
   elseif spent then
     if not z.warned then
