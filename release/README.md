@@ -9,7 +9,9 @@ Version and build details are in `build-info.txt`.
 New in 0.2.1: a car that sinks comes back at the nearest kerb (not the
 middle of the map), the WANTED line goes back to the bottom of the screen
 after the water, the mod's messages queue instead of hiding each other, a
-car you bought is the one you get back after being busted or wasted, and
+car you bought is the one you get back after being busted or wasted, vans
+and trucks pull over for chasing cops too, cars on bends pull to their own
+kerb (not across the road), and
 two crashes are fixed (a very long message, a car off the road network).
 
 New in 0.2.0 (since 0.1.0): jobs (car-theft orders, hot orders, taxi
