@@ -2,7 +2,7 @@
 --
 -- Registered from main.lua: require(...).register(scenarios, T, helpers).
 --
---   car_job [to=one|off|nowanted|nodamage]
+--   car_job [to=one|off|nowanted|nodamage|vp]
 --       The whole loop with real keys. The order is posted (shot jo_order);
 --       get out (E), find a traffic car of the ordered model with a clear
 --       way to its driver's door (held still with SetSpeedCap(0), as
@@ -27,6 +27,12 @@
 --       into the garage stays yours, nothing paid; it FAILs if anything
 --       happened (and the normal checks would all fail).
 --       to=nowanted / nodamage skip those steps.
+--       to=vp (one round): the order is for a stock player car in traffic
+--       (make-player-traffic.ps1's "vpbug_amb" copies): the models an order
+--       can name must include vp cars (RESULT vp models), and the order is
+--       re-posted by the test for the nearest one with a clear door, then
+--       stolen and delivered as usual: the HUD must name it as the car menu
+--       does (carJobModels) and the car you drive must be the player car.
 --   job_probe
 --       What the display looks like: a garage put 80 m ahead, then 80 m to
 --       the right, the HUD map switched on; shots in the car and on foot.
@@ -99,7 +105,8 @@ local function trafficNear(p, skip, r)
 end
 local function basename(amb)
   local n = amb.Instance:GetName()
-  return n and string.lower((n:gsub("_[Bb][Oo][Dd][Yy]$", ""))) or ""
+  -- (a player car in traffic is its copy "vpbug_amb", the mod's "vpbug")
+  return n and string.lower((n:gsub("_[Bb][Oo][Dd][Yy]$", ""):gsub("^([Vv][Pp].-)_[Aa][Mm][Bb]$", "%1"))) or ""
 end
 -- the driver's door and a spot 3.5 m out to walk in from, or nil
 local function approach(amb, i)
@@ -112,13 +119,14 @@ local function approach(amb, i)
   if trafficNear(door, i, 6) > 0 or trafficNear(start, i, 5) > 0 then return nil end
   return { door = door, start = v(start.x, gs, start.z) }
 end
--- the nearest car of `model` (nil: any) with a clear door, alone within 12
+-- the nearest car of `model` (nil: any; "vp*": any stock player car) with a clear door, alone within 12
 -- m, at least `away` m from point `avoid` (if given)
 local function findCar(model, from, bad, avoid, away)
   local best
   for i = 0, AIMAP.NumAmbientVehicles - 1 do
     local amb = AIMAP:Vehicle(i)
-    if amb and amb.Instance.Flags ~= 0 and not amb.InAccident and not bad[i] and (not model or basename(amb) == model) then
+    if amb and amb.Instance.Flags ~= 0 and not amb.InAccident and not bad[i]
+       and (not model or basename(amb) == model or (model == "vp*" and basename(amb):match("^vp"))) then
       local c = amb:GetMatrix():GetRow(3)
       if trafficNear(c, i, 12) == 0 and not (avoid and flat(c, avoid) < away) and approach(amb, i) then
         local d = flat(c, from)
@@ -201,6 +209,22 @@ local function carJobTick(T, frame)
       return
     end
     local o = jobs().order()
+    if o and C.vp and not C.vpPosted then
+      C.vpPosted = true
+      local list = jobs().modelsInTraffic()
+      local vps = {}
+      for _, m in ipairs(list) do if m:match("^vp") then vps[#vps + 1] = m end end
+      T.log("RESULT %svp models an order can name: %d (%s) of %d (%s)", #vps > 0 and "" or "FAIL ", #vps,
+            table.concat(vps, " "), #list, table.concat(list, " "))
+      local c = findCar("vp*", Player.Car:GetICS():GetPosition(), C.bad, o.garage.pos, 60)
+      if not c then return fail("no stock player car with a clear door in traffic") end
+      T.log("to=vp: the test re-posts the order for the nearest player car, '%s' (#%d, %.0f m off; was '%s')", c.model, c.i, c.d, o.model)
+      jobs().postOrder(c.model)
+      o = jobs().order()
+      local want = H.modCfg.carJobModels[c.model]
+      T.log("RESULT %svp order: '%s' labelled '%s' (carJobModels '%s'), pays $%d", (o.model == c.model and o.label == want) and "" or "FAIL ",
+            o.model, o.label, tostring(want), o.pay)
+    end
     if o then
       C.order1 = o
       T.log("RESULT ok order posted after %.1f s: #%d a %s ('%s', %d in traffic) to the %s at %s (nearest-%s of %d garages), pays $%d; seed %s",
@@ -483,7 +507,7 @@ local function carJob()
     { at = 30, run = function(T)
         H.placeOnOpenRoad(T)
         local t = to()
-        C = { phase = "start", t = os.clock(), bad = {}, round = 0, rounds = t:find("one") and 1 or 2,
+        C = { phase = "start", t = os.clock(), bad = {}, round = 0, rounds = (t:find("one") or t == "vp") and 1 or 2, vp = t == "vp",
               off = t:find("off") ~= nil, noWanted = t:find("nowanted") ~= nil, noDamage = t:find("nodamage") ~= nil }
         -- the carjacks add no heat (the wanted step is the test's own)
         H.modCfg.crimes.carjack = { heat = 0, witness = "cop", label = "Carjacking!" }

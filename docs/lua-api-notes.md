@@ -1861,7 +1861,21 @@ From the disassembly (`midtown2.map` names) and runs of `player_traffic`:
   traffic never has black cabs, as config.lua noted) and puts
   va_compact_s at 31 %; sf's `roam.aimap` has no table, so sf uses
   `city/sf.aimap`. The draw is the same every run (the census is
-  identical run to run). Lua runs only after the level has loaded
+  identical run to run). **Which races use which table**
+  (traffic-polish): of every `race/<city>/*.aimap` in the archives only
+  London's `roam.aimap` / `roam.aimap_p` have a table, so every Blitz,
+  Circuit, Checkpoint and Crash Course race in both cities, and sf's
+  Cruise, use the city's (`player_traffic mode=blitz` logged
+  `AIMAP.RaceData.NumAmbientTypes` 0). `aiRaceData::aiRaceData`
+  (0x554C40) reads its file line by line and compares each line with
+  every section header (`[AmbientLaneChanges]`, `[CopChaseDistance]`,
+  `[Ambient Types/Density]`, `[GoodWeatherPedName / BadWeatherPedName]`,
+  `[Exceptions]`, `[Police]`, `[Opponent]`, `[Hookmen]`), so a section can
+  go anywhere and a missing one keeps its default: appending a table to
+  sf's `roam.aimap` gives Cruise its own table and leaves the races on the
+  stock city one. (`roam.aimap_p` is the same file with one more cop in
+  London, an extra cop line in sf; the `_p` one is presumably the
+  Professional setting; the generator patches both alike.) Lua runs only after the level has loaded
   (`BeginPhase` -> `MM2Lua::Initialize` after the game's own
   `BeginPhase`), so neither the table nor the choice can be changed from
   Lua; writing `SpawnChance` afterwards changes nothing.
@@ -1894,9 +1908,22 @@ From the disassembly (`midtown2.map` names) and runs of `player_traffic`:
   aiVehicleData from the bound (Size, CG) and a stock sedan's springs and
   mass scaled by footprint, and the aimaps with the copies added. Its own
   name keeps the player's car (`vpbug`) untouched. The copies take the
-  package's paints (`Instance.Variant` random over all of them, the joke
-  paints too) and the same index is the player car's paint, so a stolen
-  one keeps its colour. `Instance:GetName()` is `vpbug_amb_BODY`; the mod
+  package's paints (`Instance.Variant` random over all of them) and the
+  same index is the player car's paint, so a stolen one keeps its colour.
+  The package's `shaders` entry: uint32 paint count (+128 when colours
+  are bytes, as in every vp car), uint32 shaders per paint, then the
+  paints' shaders in order, each a length-prefixed name then 16 bytes
+  (byte colours and a float shininess; 68 with float colours). The
+  reward paints are each car's last (`tune/<car>.info` Colors: vpcoop
+  Spoon! `vpcoop_rwd`, vpcab Bathtub Floral `vpcab_rwd`, vpdb7 Scorcher
+  `vpdb7_rwd`, vpauditt Big Kitty `vpauditt_tiger`, vpbullet Classic Chrome
+  `vpbulletshiny`), so the generator cuts the copy's `shaders` to the
+  paints before them (count and size rewritten) and traffic draws only
+  those: no data elsewhere limits the paints, `Variant` ranges over the
+  package's count. Traffic has no reverse light at all: no stock `va_*`
+  package has RLIGHT (or BLIGHT) and the ambient instance reads no such
+  part, so the copies match stock traffic; a stolen copy becomes the
+  player car with its RLIGHT. `Instance:GetName()` is `vpbug_amb_BODY`; the mod
   strips `_amb` to rebuild the player car as `vpbug`.
 - Cost (`player_traffic` and its control, same spot): sf 57.6 fps either
   way; London 52.8 vs 53.7 fps; the game's heap before the game loop 29.3

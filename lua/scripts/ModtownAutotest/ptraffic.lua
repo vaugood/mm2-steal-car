@@ -3,12 +3,14 @@
 -- main.lua.
 --
 --   player_traffic [to=none]
---       Census: the city's ambient table as the game read it
---       (AIMAP.CityData:GetAmbientType) and every ambient car's model and
---       paint (AIMAP:Vehicle(i), the whole pool: models are fixed at level
---       load). `PT census` line: player models (vp*) and their share, per
---       model the count and the paints seen. FAILs with no player model, or
---       a share outside 5-45 %.
+--       Census: the city's and the race data's ambient tables as the game
+--       read them (AIMAP.CityData / AIMAP.RaceData:GetAmbientType) and
+--       every ambient car's model and paint (AIMAP:Vehicle(i), the whole
+--       pool: models are fixed at level load). `PT census` line: player
+--       models (vp*) and their share, per model the count and the paints
+--       seen. FAILs with no player model, or a share outside 5-45 %; the
+--       paints check FAILs if any copy wears a reward paint (REWARD below:
+--       make-player-traffic.ps1 -SkipPaints keeps them out).
 --       Driving: 30 s at the open-road spot, every 0.25 s each active
 --       ambient within 150 m: speed, distance from its lane line (laneOf),
 --       height over the lane line, its up vector. `PT drive` lines per
@@ -28,6 +30,10 @@
 --       (make-player-traffic.ps1 -Remove): RESULT ok only with 0 player
 --       models in traffic; it still watches traffic 30 s (PT perf, the
 --       frame rate without the feature).
+--   player_traffic mode=<blitz|checkpoint|circuit|crashcourse> [race=<n>]
+--       In a race (the mod is off there): the census only, then a shot of
+--       the race's traffic (`pt_race`) and quit. RESULT ok only with 0
+--       player models: the feature is for Cruise, races keep stock traffic.
 
 local F = {}
 local T, H
@@ -41,6 +47,10 @@ local function base(amb)
   return n and string.lower((tostring(n):gsub("_[Bb][Oo][Dd][Yy]$", ""):gsub("^([Vv][Pp].-)_[Aa][Mm][Bb]$", "%1"))) or "?"
 end
 local function isPlayerModel(name) return name:match("^vp") ~= nil end
+-- the first reward paint (tune/<car>.info Colors) of the cars that have one:
+-- Spoon!, Bathtub Floral, Big Kitty, Scorcher, Classic Chrome
+local REWARD = { vpcoop = 4, vpcab = 1, vpauditt = 4, vpdb7 = 4, vpbullet = 4 }
+local function mode() return string.lower(os.getenv("MODTOWN_TEST_MODE") or "cruise") end
 local function flatFwd(m)
   local f = m:GetRow(2)
   local l = math.sqrt(f.x * f.x + f.z * f.z)
@@ -71,7 +81,16 @@ local function census()
     end
   end)
   T.log("PT ambient table (%d types): %s", #types, table.concat(types, ", "))
-  local n, np, per, paints = AIMAP.NumAmbientVehicles, 0, {}, {}
+  local race = {}
+  pcall(function()
+    local rd = AIMAP.RaceData
+    for i = 0, rd.NumAmbientTypes - 1 do
+      local t = rd:GetAmbientType(i)
+      race[#race + 1] = string.format("%s %.3f", t.Name, t.SpawnChance)
+    end
+  end)
+  T.log("PT race data's ambient table (%d types, used when not 0): %s", #race, table.concat(race, ", "))
+  local n, np, per, paints, reward = AIMAP.NumAmbientVehicles, 0, {}, {}, {}
   for i = 0, n - 1 do
     local amb = AIMAP:Vehicle(i)
     if amb then
@@ -82,6 +101,7 @@ local function census()
         paints[b] = paints[b] or {}
         local var = amb.Instance.Variant
         paints[b][var] = (paints[b][var] or 0) + 1
+        if REWARD[b] and var >= REWARD[b] then reward[#reward + 1] = string.format("#%d %s paint %d", i, b, var) end
       end
     end
   end
@@ -99,7 +119,7 @@ local function census()
   table.sort(parts)
   local share = n > 0 and np / n or 0
   T.log("PT census: %d ambient cars, %d player models (%.1f %%): %s", n, np, share * 100, table.concat(parts, ", "))
-  S.n, S.np, S.share = n, np, share
+  S.n, S.np, S.share, S.reward = n, np, share, reward
   local models = 0
   for b in pairs(paints) do models = models + 1 end
   S.models = models
@@ -339,6 +359,12 @@ local function playerTraffic()
         H.placeOnOpenRoad(T)
         H.ensureLanes()
         census()
+        if mode() ~= "cruise" then
+          T.log("RESULT %splayer_traffic race (%s, race %s): %d player models in %d ambient cars (must be 0)",
+                S.np == 0 and "" or "FAIL ", mode(), tostring(MMSTATE.RaceId), S.np, S.n)
+          S.race = true
+          return
+        end
         if to() == "none" then
           T.log("RESULT %splayer_traffic control: %d player models in traffic (must be 0)", S.np == 0 and "" or "FAIL ", S.np)
           S.control = true
@@ -347,11 +373,16 @@ local function playerTraffic()
         local okShare = S.np > 0 and S.share >= 0.05 and S.share <= 0.45
         T.log("RESULT %splayer_traffic census: %d of %d ambient cars are player models (%.1f %%, %d models)",
               okShare and "" or "FAIL ", S.np, S.n, S.share * 100, S.models)
+        T.log("RESULT %splayer_traffic paints: %d player-model cars in a reward paint%s",
+              #S.reward == 0 and "" or "FAIL ", #S.reward, #S.reward > 0 and (": " .. table.concat(S.reward, ", ", 1, math.min(#S.reward, 8))) or "")
       end },
     { at = 90, run = function(T) S.t0, S.f0 = os.clock(), 90 end },
+    -- in a race: a look at its traffic, then quit
+    { at = 400, run = function(T) if S.race then T.log("SHOT pt_race") end end },
+    { at = 460, run = function(T) if S.race then S.phase = "done"; T.quit() end end },
     -- 30 s watching traffic go by (the frame rate too)
     { from = 91, to = 1e9, each = function(T, f)
-        if S.phase then return end
+        if S.phase or S.race then return end
         local now = os.clock()
         if f % 15 == 0 then sample(T) end
         if now - S.t0 > 30 then

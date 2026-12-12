@@ -5,8 +5,11 @@
 .DESCRIPTION
   The game picks every ambient car's model once, when the level loads
   (aiMap::Init): for each car it draws a random number and walks the city's
-  "[Ambient Types/Density]" table in city/<city>.aimap (cumulative chances),
-  then builds the car (aiVehicleAmbient::Init) from
+  "[Ambient Types/Density]" table (cumulative chances) of the race's own
+  aimap, race/<city>/<race>.aimap, if it has one, else city/<city>.aimap's
+  (no stock Blitz / Circuit / Checkpoint / Crash Course aimap has one, so
+  races use the city's; Cruise reads race/<city>/roam.aimap, roam.aimap_p
+  for the Professional setting), then builds the car (aiVehicleAmbient::Init) from
   tune/vehicle/<model>.aiVehicleData (size, mass, springs;
   aiVehicleManager::AddVehicleDataEntry), geometry/<model>_WHL0-5.mtx (the
   wheel positions) and geometry/<model>.pkg, whose parts it reads in a fixed
@@ -23,7 +26,8 @@
     geometry\<car>_amb.pkg             the car's package without RLIGHT, its
                                        BLIGHT moved to the end (the hook's
                                        brake light); same shaders, so the
-                                       same paints and textures
+                                       same paints and textures, less the
+                                       reward paints at the end (-SkipPaints)
     geometry\<car>_amb_<part>.mtx      its wheel, headlight and breakable
                                        part positions (copies)
     bound\<car>_amb_BOUND.bnd          its collision bound (a copy; the game
@@ -33,10 +37,12 @@
     tune\vehicle\<car>_amb.aiVehicleData  size and centre from its collision
                                        bound; mass, damage and springs from a
                                        stock traffic car scaled by footprint
-    city\<city>.aimap,                 every aimap with a traffic table (the
-    race\<city>\roam.aimap[_p]         city's, and London's Cruise one) with
-                                       the copies added to the density table,
-                                       the stock entries scaled to (1 - Share)
+    race\<city>\roam.aimap[_p]         Cruise's aimaps with the copies added
+                                       to the density table, the stock
+                                       entries scaled to (1 - Share); a roam
+                                       without a table (sf) gets the city's,
+                                       so city\<city>.aimap, which the races
+                                       read, stays stock
   The mod maps "<car>_amb" back to "<car>" when you steal one, so you drive
   the real player car (its own tuning, sounds, cameras), in the same paint.
 
@@ -66,6 +72,11 @@ param(
   # Stock traffic car whose AI dynamics (springs, damage, friction) are
   # scaled to each player car.
   [string]$Reference = 'va_sedans_s',
+  # Paints (tune/<car>.info "Colors" names) kept out of traffic: the reward
+  # paints (textures *_rwd_*, *_tiger_*, *shiny*), each the last of its
+  # car's list. A copy keeps the paints before the first one skipped, so a
+  # stolen car's paint index is the same in the player car.
+  [string[]]$SkipPaints = @('Spoon!', 'Bathtub Floral', 'Big Kitty', 'Scorcher', 'Classic Chrome'),
   # Game folder to read the archives from and write mods\ into (default:
   # this checkout, which for the main checkout is the game folder).
   [string]$GameDir,
@@ -138,7 +149,7 @@ if ($Remove -or $Share -le 0) {
 }
 
 $carRx = ($allCars | ForEach-Object { [regex]::Escape($_) }) -join '|'
-$files = Read-Archives "(?i)^(city/[^/]*\.aimap|race/[^/]*/[^/]*\.aimap(_p)?|tune/vehicle/$([regex]::Escape($Reference))\.aivehicledata|bound/($carRx)_bound\.bnd|geometry/($carRx)(\.pkg|_(whl\d|headlight\d|break\d+)\.mtx))$"
+$files = Read-Archives "(?i)^(city/[^/]*\.aimap|race/[^/]*/roam\.aimap(_p)?|tune/($carRx)\.info|tune/vehicle/$([regex]::Escape($Reference))\.aivehicledata|bound/($carRx)_bound\.bnd|geometry/($carRx)(\.pkg|_(whl\d|headlight\d|break\d+)\.mtx))$"
 
 function Get-Text([string]$key) { if ($files.ContainsKey($key)) { [Text.Encoding]::ASCII.GetString($files[$key]) } }
 function Format-Num([double]$x) { $x.ToString('F6', $inv) }
@@ -197,8 +208,30 @@ function New-AiData([string]$car) {
 
 # The traffic copy of a "PKG3" package: "PKG3", then entries "FILE", a
 # name length byte (with the NUL), the name, a uint32 size, the data. Drops
-# RLIGHT_*, moves BLIGHT_* to just before "shaders".
-function Convert-Package([byte[]]$b) {
+# RLIGHT_*, moves BLIGHT_* to just before "shaders", and keeps only the first
+# $KeepPaints paint jobs (0: all) of "shaders": a uint32 paint count (+128
+# when the colours are bytes), a uint32 shaders per paint, then the paints'
+# shaders in order, each a name (length byte with the NUL, the name), then
+# 16 bytes of colours and shininess (68 with float colours).
+function Limit-Paints([byte[]]$b, [int]$start, [int]$size, [int]$KeepPaints) {
+  $raw = [BitConverter]::ToUInt32($b, $start); $per = [BitConverter]::ToUInt32($b, $start + 4)
+  $bytes = $raw -ge 128
+  $paints = if ($bytes) { $raw - 128 } else { $raw }
+  $tail = if ($bytes) { 16 } else { 68 }
+  $q = $start + 8; $cut = $null
+  for ($i = 0; $i -lt $paints * $per; $i++) {
+    if ($i -eq $KeepPaints * $per) { $cut = $q }
+    $q += 1 + $b[$q] + $tail
+  }
+  if ($q -ne $start + $size) { Write-Warning "a shaders block this script can't read: all paints kept"; return $null }
+  if ($KeepPaints -le 0 -or $KeepPaints -ge $paints) { return $null }
+  $d = New-Object byte[] ($cut - $start)
+  [Array]::Copy($b, $start, $d, 0, $d.Length)
+  [BitConverter]::GetBytes([uint32]($KeepPaints + $(if ($bytes) { 128 } else { 0 }))).CopyTo($d, 0)
+  , $d
+}
+
+function Convert-Package([byte[]]$b, [int]$KeepPaints = 0) {
   if ([Text.Encoding]::ASCII.GetString($b, 0, 4) -ne 'PKG3') { return $null }
   $keep = New-Object System.Collections.Generic.List[object]
   $late = New-Object System.Collections.Generic.List[object]
@@ -209,7 +242,8 @@ function Convert-Package([byte[]]$b) {
     $name = [Text.Encoding]::ASCII.GetString($b, $pos + 5, $n).TrimEnd([char]0)
     $size = [BitConverter]::ToUInt32($b, $pos + 5 + $n)
     $len = 4 + 1 + $n + 4 + $size
-    $e = [pscustomobject]@{ Name = $name; Start = $pos; Len = $len }
+    $e = [pscustomobject]@{ Name = $name; Start = $pos; Len = $len; Head = 9 + $n; Data = $null }
+    if ($name -eq 'shaders' -and $KeepPaints -gt 0) { $e.Data = Limit-Paints $b ($pos + 9 + $n) $size $KeepPaints }
     if ($name -match '^RLIGHT_') { }
     elseif ($name -match '^BLIGHT_') { $late.Add($e) }
     elseif ($name -eq 'shaders') { foreach ($x in $late) { $keep.Add($x) }; $late.Clear(); $keep.Add($e) }
@@ -219,7 +253,13 @@ function Convert-Package([byte[]]$b) {
   if ($pos -ne $b.Length) { return $null }
   $ms = New-Object IO.MemoryStream
   $ms.Write($b, 0, 4)
-  foreach ($e in $keep) { $ms.Write($b, $e.Start, $e.Len) }
+  foreach ($e in $keep) {
+    if ($e.Data) {
+      $ms.Write($b, $e.Start, $e.Head - 4)  # (FILE, the name)
+      $ms.Write([BitConverter]::GetBytes([uint32]$e.Data.Length), 0, 4)
+      $ms.Write($e.Data, 0, $e.Data.Length)
+    } else { $ms.Write($b, $e.Start, $e.Len) }
+  }
   , $ms.ToArray()
 }
 
@@ -238,7 +278,18 @@ foreach ($car in $allCars) {
   if (-not $pkg -or -not $files.ContainsKey("geometry/$($car)_whl0.mtx")) {
     Write-Warning "$car has no model or wheels in the archives; skipped"; continue
   }
-  $copy = Convert-Package $pkg
+  # paints: the info file's "Colors" (in the package's order) up to the
+  # first one in -SkipPaints
+  $keepPaints = 0
+  if ((Get-Text "tune/$car.info") -match '(?m)^Colors=([^\r\n]*)') {
+    $colors = $Matches[1].Trim() -split '\|'
+    $first = [Array]::FindIndex($colors, [Predicate[string]] { param($c) $SkipPaints -contains $c.Trim() })
+    if ($first -ge 0) {
+      $keepPaints = $first
+      Write-Host ('{0,-12} paints in traffic: {1} (not {2})' -f $car, ($colors[0..($first - 1)] -join ', '), ($colors[$first..($colors.Count - 1)] -join ', '))
+    }
+  }
+  $copy = Convert-Package $pkg $keepPaints
   if (-not $copy) { Write-Warning "$car's package isn't a PKG3 file this script can read; skipped"; continue }
   $ai = New-AiData $car
   if (-not $ai) { Write-Warning "$car has no collision bound; skipped"; continue }
@@ -253,25 +304,39 @@ foreach ($car in $allCars) {
 }
 
 # The ambient table: "[Ambient Types/Density]", a count, then
-# "<model> <cumulative chance> <flag>" lines ending at 1.0. Every city has
-# one in city/<city>.aimap, but a race's own aimap with a table wins
-# (aiMap::Init): London's Cruise reads race/london/roam.aimap (no black
-# cabs in it), sf's roam.aimap has none, so sf uses city/sf.aimap.
-foreach ($key in ($files.Keys | Where-Object { $_ -match '^(city/[^/]*\.aimap|race/[^/]*/[^/]*\.aimap(_p)?)$' } | Sort-Object)) {
-  if ($key -match 'bak\.aimap' -or (Get-Text $key) -notmatch '\[Ambient Types/Density\]') { continue }  # (roambak: unused)
-  $city = if ($key -match '^city/([^/]*)\.aimap$') { $Matches[1] } else { ($key -split '/')[1] }
-  $list = if ($Cars.ContainsKey($city)) { $Cars[$city] } else { $Cars['default'] }
-  $list = @($list | ForEach-Object { $_.ToLower() } | Where-Object { $usable[$_] })
-  if (-not $list) { continue }
-  $lines = (Get-Text $key) -split "`r?`n"
+# "<model> <cumulative chance> <flag>" lines ending at 1.0. A race's own
+# aimap with a table wins over city/<city>.aimap's (aiMap::Init; aiRaceData
+# reads its file line by line, so a section can go anywhere). Only Cruise
+# (race/<city>/roam.aimap, and roam.aimap_p for Professional) gets the
+# player cars: London's roam has its own table (no black cabs in it), sf's
+# has none, so it gets the city's, patched, and the races keep reading the
+# stock city table.
+function Get-Table([string[]]$lines) {
   $h = [Array]::FindIndex($lines, [Predicate[string]] { param($l) $l -match '^\s*\[Ambient Types/Density\]' })
-  if ($h -lt 0) { Write-Warning "$key has no ambient table; skipped"; continue }
+  if ($h -lt 0) { return $null }
   $n = [int]$lines[$h + 1].Trim()
   $entries = @()
   foreach ($l in $lines[($h + 2)..($h + 1 + $n)]) {
     $p = $l.Trim() -split '\s+'
     $entries += , @($p[0], [double]::Parse($p[1], $inv), $(if ($p.Count -gt 2) { $p[2] } else { '0' }))
   }
+  [pscustomobject]@{ Header = $h; Count = $n; Entries = $entries }
+}
+foreach ($key in ($files.Keys | Where-Object { $_ -match '^race/[^/]*/roam\.aimap(_p)?$' } | Sort-Object)) {
+  $city = ($key -split '/')[1]
+  $list = if ($Cars.ContainsKey($city)) { $Cars[$city] } else { $Cars['default'] }
+  $list = @($list | ForEach-Object { $_.ToLower() } | Where-Object { $usable[$_] })
+  if (-not $list) { continue }
+  $lines = @((Get-Text $key) -split "`r?`n")
+  $tab = Get-Table $lines
+  $from = $key
+  if (-not $tab) {
+    $from = "city/$city.aimap"
+    $cityText = Get-Text $from
+    if ($cityText) { $tab = Get-Table @($cityText -split "`r?`n") }
+    if (-not $tab) { Write-Warning "neither $key nor $from has an ambient table; skipped"; continue }
+  }
+  $entries = $tab.Entries
   $top = $entries[-1][1]
   $new = @()
   foreach ($e in $entries) { $new += ('{0} {1} {2}' -f $e[0], (Format-Num ($e[1] / $top * (1 - $Share))), $e[2]) }
@@ -279,8 +344,14 @@ foreach ($key in ($files.Keys | Where-Object { $_ -match '^(city/[^/]*\.aimap|ra
     $c = if ($i -eq $list.Count - 1) { 1.0 } else { (1 - $Share) + $Share * ($i + 1) / $list.Count }
     $new += ('{0}{1} {2} 0' -f $list[$i], $suffix, (Format-Num $c))
   }
-  $out = @($lines[0..$h]) + @("$($entries.Count + $list.Count)") + $new + @($lines[($h + 2 + $n)..($lines.Count - 1)])
+  $table = @('[Ambient Types/Density]', "$($entries.Count + $list.Count)") + $new
+  if ($from -eq $key) {
+    $h = $tab.Header
+    $out = @($lines[0..($h - 1)]) + $table + @($lines[($h + 2 + $tab.Count)..($lines.Count - 1)])
+  } else {
+    $out = $lines + @('', "# Ambient types: $from's, with the player cars (make-player-traffic.ps1)") + $table + @('')
+  }
   Write-Out ($key -replace '/', '\') ([Text.Encoding]::ASCII.GetBytes($out -join "`r`n"))
-  Write-Host ('{0,-28} {1} stock types + {2} player cars at {3:P0}: {4}' -f $key, $entries.Count, $list.Count, $Share, ($list -join ' '))
+  Write-Host ('{0,-24} {1} stock types (from {2}) + {3} player cars at {4:P0}: {5}' -f $key, $entries.Count, $from, $list.Count, $Share, ($list -join ' '))
 }
 Write-Host "Wrote $made files (player cars in traffic, share $Share)."
