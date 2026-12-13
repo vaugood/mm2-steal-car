@@ -1952,6 +1952,26 @@ From the disassembly (`midtown2.map` names) and runs of `player_traffic`:
   vs 28.8 MB (sf), the process's private memory at most 364 vs 316 MB
   (the on-runs also stole a car); level load 5.8 vs 5.0 s (sf), 5.1 vs
   5.2 s (London). No crash in either city with 7 extra models.
+### HUD lines and the HUD map (play-fixes-2)
+
+- **The game centres each HUD line with its trailing spaces.** A line
+  padded with k spaces is drawn k/2 spaces further left (`hud_map
+  to=probe`, 800 x 600: "Lose the cops, then drop-off" + 12 spaces spans
+  x 88-578 instead of ~155-645). Both `SetMessage` and `SetMessage2`;
+  Latin-1 non-breaking spaces (0xA0) are drawn as blanks the same way. A
+  space is ~11 px wide at 800 x 600, a letter ~17.5 (`*` and capitals ~20).
+- **The small HUD map (mode 1)** covers x ~622-780, y ~448-588 at 800 x 600:
+  both message lines (y ~500 and ~548) run under it from about the 22nd
+  character of a centred line. **Mode 2** fills the lower half of the
+  screen, both lines on top of it. `Map:GetCurrentMapMode()` reads the
+  mode the player picked with the game's key, any time.
+- `SetMessage(text, secs, 1)` (position 1) puts both lines mid-screen (y
+  ~140 and ~235), clear of either map; any later `SetMessage(.., 0)` puts
+  them back (see "The HUD's message lines have two positions").
+- hudline.lua uses this: with the small map a line of up to
+  `hudMapLineMax` (30) characters gets (`length - hudMapClearChars`) x
+  `hudMapSpaceRatio` (23, 1.65) trailing spaces; a longer line-1 message, and every message with the big
+  map, goes mid-screen.
 ## Game modes (race-modes branch)
 
 - **Lua is rebuilt for every level.** The hook calls `MM2Lua::Initialize`

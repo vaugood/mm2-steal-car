@@ -330,7 +330,7 @@ local function updateFare(dt, here, inTaxi)
       -- paid by the way along the roads (taxiFareRoad), expected time from it
       f.route, f.routeBy = nil, "straight"
       if cfg.taxiFareRoad ~= false then
-        local rd, info = roads.distance(here, f.dest.kerb)
+        local rd, info = roads.distance(here, f.dest.kerb, roads.carHeading())
         if rd then f.route, f.routeBy = rd, "road"
         else log("taxi: no road distance (%s): paid by the straight line", tostring(info and info.why)) end
       end

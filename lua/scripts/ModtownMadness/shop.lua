@@ -105,8 +105,12 @@ local function damage()
   return 100 * amount / max, amount, max
 end
 
+-- (play-test 22: whole points, rounded up, as config.lua says; the dollars
+-- used to be rounded instead, 98.9 points $2472; shopRepairWholePoints false)
 local function repairPrice(points)
-  return math.max(cfg.shopRepairMin or 0, math.ceil(points * (cfg.shopRepairPerPoint or 25) - 1e-6))
+  local per = cfg.shopRepairPerPoint or 25
+  if cfg.shopRepairWholePoints == false then return math.max(cfg.shopRepairMin or 0, math.ceil(points * per - 1e-6)) end
+  return math.max(cfg.shopRepairMin or 0, math.ceil(points - 0.01) * per)  -- (the game's floats: 90.0004 is 90)
 end
 
 local function needsRepair()
@@ -164,6 +168,27 @@ local function offer(i)
     pcall(function() label = VehicleList:GetVehicleInfo(basename).Description end)
   end
   return { index = i, basename = basename, label = label or basename, class = class, price = price }
+end
+
+-- (play-test 22) a car you have isn't offered: the one you drive (or left
+-- parked to walk in), and your own (bought) car: from offer i on, the
+-- first you don't have (i itself when you have them all). Right after
+-- buying the Mustang the shop offered "Mustang GT $4500" again.
+local function lower(s) return string.lower(tostring(s or "")) end
+local function haveIt(basename)
+  if cfg.shopSkipOwned == false then return false end
+  local b = lower(basename)
+  return (H.carModel and lower(H.carModel()) == b) or (H.homeCar and lower(H.homeCar()) == b)
+end
+local function firstNotOwned(i)
+  local n = #carList()
+  if n == 0 then return i end
+  for k = 0, n - 1 do
+    local j = ((i - 1 + k) % n) + 1
+    local c = carList()[j]
+    if not haveIt(c[1] or c.basename) then return j end
+  end
+  return i
 end
 
 local function offerText(o)
@@ -252,7 +277,8 @@ local function kerbSpot(g, here)
 end
 
 local function showOffer(why)
-  local o = offer(S.offer or 1)
+  S.offer = firstNotOwned(S.offer or 1)
+  local o = offer(S.offer)
   if not o then return end
   stats.offers = stats.offers + 1
   S.shown = o
@@ -273,6 +299,7 @@ local function buy(g, here)
   if H.wanted() > 0 then return refuse("refusedWanted", cfg.shopWantedText or "Lose the cops first") end
   local o = offer(S.offer or 1)
   if not o then return end
+  if haveIt(o.basename) then return showOffer("next") end  -- (you have that one: the next is shown instead)
   if persist.cash() + 1e-6 < o.price then
     return refuse("refusedCash", string.format("%s %s: you have %s", o.label, money(o.price), money(persist.cash())), 3.0)
   end
@@ -298,6 +325,7 @@ local function buy(g, here)
       o.basename, o.label, money(o.price), g.name, along, tried, variant, tostring(n),
       ok and "" or (", ERROR " .. tostring(err)), money(persist.cash()))
   hud(string.format("Bought the %s: -%s", o.label, money(o.price)), 3.5)
+  S.offer = firstNotOwned(S.offer or 1)  -- (not the one you've just bought)
   S.hintIn = cfg.shopHintEvery or 8.0
 end
 
@@ -329,6 +357,9 @@ local function respray(g, here)
   if n and n > 1 and before then
     pcall(function() Player.Car.Instance.Variant = (before + 1) % n end)
     pcall(function() after = Player.Car.Instance.Variant end)
+    -- (play-test 22) your own car keeps the paint you paid for: a bust or
+    -- wasted respawn rebuilds it in this paint, not the one it was bought in
+    if after and H.repainted then pcall(H.repainted, model, after) end
   end
   local left = H.lowerStars(string.format(stars > 1 and "Resprayed: -%s, one star less" or "Resprayed: -%s, they lost you", money(cost)))
   stats.resprays = stats.resprays + 1

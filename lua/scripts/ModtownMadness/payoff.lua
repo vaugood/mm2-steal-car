@@ -30,6 +30,7 @@
 
 local Y = {}
 local persist = require("scripts/ModtownMadness/persist")
+local hudline = require("scripts/ModtownMadness/hudline")  -- (drop a queued hint that no longer holds)
 
 local cfg, log, H
 local S = nil
@@ -107,12 +108,18 @@ function Y.update(dt)
   local key = persist.pressed(cfg.payoffKey)
   if not on() then return end
   local stars = H.wanted()
-  if stars <= 0 or H.respawning() then S.at, S.cost = nil, nil; return end
+  if stars <= 0 or H.respawning() then
+    if S.at and cfg.payoffHintFresh ~= false then hudline.drop("payoff") end  -- (no stale price after the stars)
+    S.at, S.cost = nil, nil; return
+  end
   local here = H.playerPos()
   if not here then return end
   local g, d = garageHere(here)
   if not g then
-    if S.at then S.at, S.cost = nil, nil end
+    if S.at then
+      if cfg.payoffHintFresh ~= false then hudline.drop("payoff") end
+      S.at, S.cost = nil, nil
+    end
     if key then
       stats.notHere = stats.notHere + 1
       hud(cfg.payoffNotHereText or "Pay-offs only at a garage", 2.5)
@@ -123,8 +130,13 @@ function Y.update(dt)
   S.cost = cost
   -- arriving (and every payoffHintEvery s while you stay): the price
   S.hintIn = S.hintIn - dt
-  if S.at ~= g.name or S.hintIn <= 0 then
-    S.at, S.hintIn = g.name, cfg.payoffHintEvery or 8.0
+  -- (play-test 22) the stars changed since the hint was posted: post it
+  -- again with the new price. It replaces the old one, up or still waiting
+  -- for the line (it was shown "$500" with 2 stars after 3.5 s in the queue).
+  local stale = cfg.payoffHintFresh ~= false and S.hintCost and S.hintCost ~= cost and S.at == g.name
+  if S.at ~= g.name or S.hintIn <= 0 or stale then
+    if stale then stats.repriced = (stats.repriced or 0) + 1 end
+    S.at, S.hintIn, S.hintCost = g.name, cfg.payoffHintEvery or 8.0, cost
     stats.hints = stats.hints + 1
     -- (in the ordered car at its garage, which won't take it while you're
     -- wanted: the same message as its refusal)
