@@ -659,6 +659,28 @@ local function copYieldTick(T, f)
     return
   end
   if C.phase == "find" then
+    -- (bend-side1) to=..._at<path>: your car waits on the pavement beside
+    -- that path's middle while a car is looked for: the game makes its
+    -- traffic around you, so cars come along that road far more often (sf
+    -- 301 is the side-1 bend: one car in 2-4 minutes from the open road).
+    -- Nothing else changes: the car, the cop and you are then placed as
+    -- in every other run
+    local atPath = C.mode:match("at(%d+)")
+    if atPath and not C.placedAt then
+      C.placedAt = true
+      local okA, err = pcall(function()
+        local path = AIMAP:Path(tonumber(atPath))
+        local k = math.floor(path.NumVerts / 2)
+        local c, c2 = path:GetCenterVertex(k), path:GetCenterVertex(k + 1)
+        local w = path:GetSidewalkVertex(k, 0, 0)
+        local f = v(c2.x - c.x, 0, c2.z - c.z)
+        local l = math.sqrt(f.x * f.x + f.z * f.z)
+        placePlayerCar(w, f * (1 / math.max(l, 1e-3)))
+        T.log("cop_yield: your car waits on the pavement of path %d at (%.1f, %.1f), %.1f m from its centre line", tonumber(atPath),
+              w.x, w.z, flatDist(w, c))
+      end)
+      if not okA then T.log("cop_yield: couldn't wait beside path %s: %s", atPath, tostring(err)) end
+    end
     if f % 10 ~= 0 then return end
     local need = (now - C.t0 < 15) and 130.0 or 90.0
     local curve = C.mode:find("curve") ~= nil
@@ -691,6 +713,27 @@ local function copYieldTick(T, f)
         end
         return true
       end })
+    -- (bend-side1) a cop still chasing: after a long search the first one
+    -- may have given up (-003234 of cop-yield-fix: pursuit false from the
+    -- start, standing 145 m back; the run read "never yielded")
+    local c0 = t and AIMAP:Police(C.copI)
+    if t and not (c0 and c0.Car and c0.InPursuit and not c0.IsDamagedOut) then
+      local best
+      for i = 0, AIMAP.NumPolice - 1 do
+        local cop = AIMAP:Police(i)
+        if cop and cop.Car and cop.InPursuit and not cop.IsDamagedOut then
+          local d = cop.Car:GetICS():GetPosition():Dist(t.amb:GetMatrix():GetRow(3))
+          if not best or d < best.d then best = { i = i, d = d } end
+        end
+      end
+      if best then
+        T.log("cop_yield: cop #%d stopped chasing: cop #%d (%.0f m off) is used", C.copI, best.i, best.d)
+        C.copI = best.i
+      else
+        if not C.noCopLogged then C.noCopLogged = true; T.log("cop_yield: cop #%d stopped chasing and no other cop chases: waiting", C.copI) end
+        t = nil
+      end
+    end
     if t then
       C.t, C.phase, C.tRun = t, "run", now
       local cop = AIMAP:Police(C.copI)
@@ -841,6 +884,25 @@ local function copYieldTick(T, f)
     else
       C.steerPrev = nil
     end
+    -- (bend-side1) another traffic car going into an accident within 8 m of
+    -- the cop (held out across the bend, a cop could hit a car in the other
+    -- lane: -151014's shots show a van knocked askew by it)
+    C.accPrev = C.accPrev or {}
+    if f % 3 == 0 and not C.otherHit then
+      for j = 0, AIMAP.NumAmbientVehicles - 1 do
+        local o = j ~= t.i and AIMAP:Vehicle(j)
+        if o and o.Instance.Flags ~= 0 then
+          local acc = o.InAccident == true
+          if acc and C.accPrev[j] == false and flatDist(o:GetMatrix():GetRow(3), cp) < 8 then
+            C.otherHit = string.format("traffic #%d '%s' %.1f s in", j, tostring(o.Instance:GetName()), s)
+            T.log("cop_yield: traffic #%d in an accident %.1f s in, %.1f m from the cop (%.1f m/s)", j, s,
+                  flatDist(o:GetMatrix():GetRow(3), cp), copV)
+            T.log("SHOT cy_other")
+          end
+          C.accPrev[j] = acc
+        end
+      end
+    end
     -- knocked about: an accident state, or shoved sideways past where the
     -- mod put it
     if amb.InAccident and not C.crash then
@@ -861,6 +923,23 @@ local function copYieldTick(T, f)
     if f % 15 == 0 then
       local so = 0
       pcall(function() so = amb.SideOffset or 0 end)
+      -- (bend-side1) where the other cars near the cop are, from the car (along,
+      -- beside, heading off its, speed, what the mod has them doing)
+      local near = {}
+      for j = 0, AIMAP.NumAmbientVehicles - 1 do
+        local o = j ~= t.i and AIMAP:Vehicle(j)
+        if o and o.Instance.Flags ~= 0 then
+          local om = o:GetMatrix()
+          local q = om:GetRow(3)
+          if flatDist(q, cp) < 45 then
+            local oe = api.siren.yielding()[j]
+            local hd = math.deg(math.acos(math.max(-1, math.min(1, dot(flatFwd(om), fwdNow)))))
+            near[#near + 1] = string.format("#%d %.0f/%.1f %.0fdeg %.0fm/s %s", j, dot(q - p, fwdNow), dot(q - p, right), hd, o.Speed,
+                                            oe and ((oe.oncoming and "onc " or "") .. oe.phase .. string.format(" %.2f", oe.off)) or "-")
+          end
+        end
+      end
+      if #near > 0 then T.log("COPNEAR %5.2fs %s", s, table.concat(near, "; ")) end
       local okS, sirenOn = pcall(function() return cop.Car.Siren.Active end)
       local cf = flatFwd(cm)
       local tgt = C.target and dot(C.target - cp, cf)
@@ -877,8 +956,9 @@ local function copYieldTick(T, f)
               s, tostring(cop.SteerResult), dbg.x, dbg.y, dbg.z, tostring(cop.State), cop.Car.CarSim.Steering, cop.SteerLine or 0)
         local sst = api.siren.copSteer()["cop" .. C.copI]
         if sst then
-          T.log("COPSTEER %5.2fs mod: car #%s, wants %.2f, sets %.2f (applied %.2f), probe room %s %s, blocked %s; side %s%s, flips %d, follow %s (%.1f s); road %s",
-                s, tostring(sst.car), sst.off or 0, sst.eff or 0, cop.SteerOffset or 0, tostring(sst.room), tostring(sst.what), tostring(sst.blocked),
+          T.log("COPSTEER %5.2fs mod: car #%s%s%s, line %.2f, wants %.2f, sets %.2f (applied %.2f), probe room %s %s, blocked %s; side %s%s, flips %d, follow %s (%.1f s); road %s",
+                s, tostring(sst.car), sst.also and string.format(" (further out for #%s)", tostring(sst.also)) or "",
+                sst.atCar and " at the car" or "", sst.line or 0, sst.off or 0, sst.eff or 0, cop.SteerOffset or 0, tostring(sst.room), tostring(sst.what), tostring(sst.blocked),
                 tostring(sst.side), sst.switched and " (switched)" or "", sst.flips or 0, tostring(sst.follow), sst.followT or 0,
                 tostring(select(2, pcall(function() local r = cop.SteerRoad; return string.format("%d at %.1f of %.0f m, lane %.2f", cop.SteerPath, r.x, r.y, r.z) end))))
         end
@@ -929,10 +1009,12 @@ local function copYieldTick(T, f)
             C.crash and string.format("%.1f s in", C.crash) or "none", C.shoveMax or 0, H.modCfg.copSirenMinPull,
             tostring(H.modCfg.copSirenSteer), st.copSteered or 0)
       local _, offHook = api.siren.copSteer()
-      T.log("RESULT cop_yield steer (%s): mode %s (hook offset %s); cop crab angle within 25 m of the car: max %.1f deg, avg %.1f deg (%d samples); steer offset max %.2f m; episodes %d, probe-limited %d, blocked frames %d",
+      T.log("RESULT cop_yield steer (%s): mode %s (hook offset %s); cop crab angle within 25 m of the car: max %.1f deg, avg %.1f deg (%d samples); steer offset max %.2f m; episodes %d, probe-limited %d, blocked frames %d; at the car %s, watch %s, other cars on its side %s (%d times), near aim %s (%d frames)",
             city(), tostring(H.modCfg.copSirenSteerMode), tostring(offHook), C.crabMax or 0,
             (C.crabN or 0) > 0 and C.crabSum / C.crabN or 0, C.crabN or 0, C.steerOffMax or 0,
-            st.copSteerEpisodes or 0, st.copSteerLimited or 0, st.copSteerBlockedFrames or 0)
+            st.copSteerEpisodes or 0, st.copSteerLimited or 0, st.copSteerBlockedFrames or 0,
+            tostring(H.modCfg.copSirenSteerAtCar), tostring(H.modCfg.copSirenSteerWatch),
+            tostring(H.modCfg.copSirenSteerLatchOthers), st.copSteerAlso or 0, tostring(H.modCfg.copSirenSteerNearAim), st.copSteerNearAim or 0)
       local rs = {}
       for k, n in pairs(C.results or {}) do rs[#rs + 1] = string.format("%s:%d", tostring(k), n) end
       table.sort(rs)
@@ -947,6 +1029,7 @@ local function copYieldTick(T, f)
       end
       local why = {}
       if C.crash then why[#why + 1] = "clipped (accident)" end
+      if C.otherHit then why[#why + 1] = "the cop hit another car (" .. C.otherHit .. ")" end
       -- (cop-yield-fix) bodies overlapping side by side: they touched, even
       -- with no accident state (the wrong-way pulls on a bend: -0.09 m)
       if C.gapMin and C.gapMin < 0 then why[#why + 1] = string.format("the cop touched it (closest body gap %.2f m)", C.gapMin) end

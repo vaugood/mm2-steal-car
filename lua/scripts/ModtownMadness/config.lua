@@ -256,6 +256,40 @@ return {
   copSirenSteerOffsetAhead = 50.0, -- m ahead a car is looked at when steering by offset (it takes ~1 s to get over)
   copSirenSteerOffsetMax = 3.5,    -- m beside its route at most
   copSirenSteerHookMax = false,   -- m: an offset past this the hook can't give (it clamps at 6 m): the cop follows the car instead (cop-yield-fix, bends: 5.8 tried; off until a control fails: PLAN round 19); false = off
+  -- (bend-side1) the offset worked out at the car, on the hook's own line
+  -- (cop:SteerLineAt the spot copSirenSteerGap beside it), in every line
+  -- mode, and "hold, never pull in" compared there too: on a bend the
+  -- line runs at a slant to the car's lane (towards a target past the
+  -- bend), so a move measured at the cop, or holding where the cop is,
+  -- drove it into the car. Limited to copSirenSteerAtCarMax m (the hook
+  -- clamps at 6) instead of copSirenSteerOffsetMax. false = measured at
+  -- the cop (mode 0) as before (the control)
+  copSirenSteerAtCar = true,
+  copSirenSteerAtCarMax = 5.8,
+  -- (bend-side1, with copSirenSteerAtCar) a cop further out than that spot
+  -- is held where it is only up to this many m past it, else drawn in to
+  -- it: held 7 m out across a bend it ran into a car stopped at the other
+  -- kerb (-152151, once in 10). Off: its control (false) never failed for
+  -- that reason (PLAN, bend-side1); 1.0 tried. false = held wherever it is
+  copSirenSteerHoldMax = false,
+  -- (bend-side1, mode 0 with copSirenSteerAtCar) with the AI's target
+  -- under 30 m off the hook aims straight at it moved sideways, not along
+  -- its line: the offset is solved for that aim (the target worked out from
+  -- SteerLineAt and its distance). false = held on the line (the control:
+  -- it drifted in beside the car, 0.07-0.19 m apart)
+  copSirenSteerNearAim = true,
+  -- (bend-side1) a car is looked at while the cop is up to this many m
+  -- further out than it needs (it's held there, never pulled in): a cop
+  -- 4.5 m out, never looked at, drifted in across the bend and rear-ended
+  -- the car. false = only once it's inside what it needs (the control)
+  copSirenSteerWatch = 3.0,
+  -- (bend-side1) while steering round one car (its side latched), the
+  -- other cars it would pass count too: the offset is the furthest out any
+  -- of them on that side needs (it steered round a car it had nearly passed
+  -- and ran into the one pulled over ahead: cop-yield-fix -003650, and
+  -- bend-side1 -155642 with this off, latched on a car beside it until
+  -- 12 m short of the yielded one). false = the latched car only
+  copSirenSteerLatchOthers = true,
   copSirenSteerRate = 5.0,         -- m/s the offset eases in and out at (the hook moves it)
   copSirenSteerLook = { 0.5, 6.0, 15.0 }, -- the hook's pursuit point on the offset line: speed x s, min, max m (0.9 / 8-25 m: 1.3 m over in 2.5 s, too slow)
   -- the side it's steered to is probed first (copSirenSteerProbe; false =
