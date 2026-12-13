@@ -6,6 +6,11 @@ pedestrian, take other cars, and get chased by the police.
 
 Version and build details are in `build-info.txt`.
 
+New in 0.3.1: player cars drive only in Cruise traffic (races keep the
+stock traffic), without the joke paints; car-theft orders can ask for
+player cars too; a chasing cop gets past a car that pulled over on a bend
+instead of clipping it.
+
 New in 0.3.0: the game's own player cars drive in traffic (about 1 in 5
 cars), a car that sinks comes back at the nearest kerb (not the
 middle of the map), the WANTED line goes back to the bottom of the screen
