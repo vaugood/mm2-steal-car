@@ -3757,6 +3757,10 @@ require("scripts/ModtownAutotest/hudqueue").register(scenarios, T, {
 require("scripts/ModtownAutotest/playfix").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg, CJ = require("scripts/ModtownAutotest/carjobs").h,
 })
+-- crash-hunt (crashhunt.lua): break_eject, water_probe
+require("scripts/ModtownAutotest/crashhunt").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, aimFreecam = aimFreecam, modCfg = modCfg,
+})
 -- player-traffic (ptraffic.lua): player_traffic [to=none]
 require("scripts/ModtownAutotest/ptraffic").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, aimFreecam = aimFreecam, laneOf = laneOf,

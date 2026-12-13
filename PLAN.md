@@ -3323,6 +3323,79 @@ and the siren yield was pulling traffic over (`traffic #239 stopped
 scenario, both configs) didn't crash, and no run since has. A game crash
 from a bad prop instance; the route fix only took the autopilot out of
 that chase. Not found in any earlier log.
+(Found and fixed: see "Crash hunt" below.)
+
+### Crash hunt (crash-hunt branch, 2026-12-13)
+
+Two open game crashes: B, `dgBangerInstance::Draw+0x4E` in London
+job_route (play-fixes-2 -030805, -031700, -033511), and A, "CollideSegment:
+Primitive too large" then `vglBegin+0x45` in `cop_yield to=curve_side0_at301`
+(bend-side0 -012554, -024148, -003610). New scenarios in `crashhunt.lua`:
+`break_eject`, `water_probe` (docs/testing.md).
+
+**B: found and fixed.** The player-car traffic copies
+(`make-player-traffic.ps1`, `<car>_amb`) keep the stock cars' breakable
+parts but had no `tune/banger/<car>_amb_BREAK<n>.dgBangerData`. Their
+banger data entry fails (-1), so a part knocked off by a hard hit becomes a
+hit banger of type 0xFFF, and drawing it reads entry 0 and faults
+(`Draw+0x4E`; -033511's `DrawGlow+0x59` is the hook's glow pass on the same
+banger). The "data index 0xF02" in the play-fixes-2 notes was ECX = `type &
+0xF00` with its low byte overwritten, not an index (lua-api-notes,
+"A breakable part needs..."). Affected: vpcoop_amb (break0, break1; both
+cities) and vpcab_amb (break2; London), the London cab being common
+traffic. Fix: the generator copies the stock `<car>_BREAKn.dgBangerData`
+beside each copy (`-BangerData $false` = the old output, the control). The
+installer picks the files up with the rest; released installs need a
+reinstall (or rerunning the generator) to get them.
+- `break_eject city=london` logs the entries (`BANGERDATA vpcoop_amb:
+  break0 -1, break1 -1` / `vpcab_amb: ... break2 -1` without the files;
+  82, 83 / 84 with them) and rams held vpcab_amb / vpcoop_amb cars at
+  30 m/s.
+- Control (test bed as it is, no `mods	uneanger`): 5 of 5 crashed on
+  the first ram, a vpcab_amb each time, Guru Meditation at
+  `dgBangerInstance::Draw+0x4E` in the kill shots (-122600, -124349,
+  -124426, -124500, -124535).
+- Fix (the three generated files put into the test bed's
+  `mods	uneanger` under the game lock, taken out after): 0 of 5
+  crashed, 12 rams each (50 on cabs, 10 on coops), `RESULT ok break_eject:
+  6 cars rammed (12 hits at 20 m/s+), the game still running` (-123644,
+  -123742, -123839, -123936, -124030); the shots show the rammed cars.
+- Hook DLL unchanged (v4, 37048b39...) in every run. The test bed itself
+  is still on the old player-traffic files: the main session should
+  regenerate them (`make-player-traffic.ps1 -GameDir ..\mm2-testbed`
+  under the lock).
+
+**A: not found.** The old guess (probeSide's 0.08 m rays by the
+waterfront) didn't hold up, and nothing tried reproduced it:
+- In all three runs a chasing cop shoved your car (waiting on path 301's
+  pavement) into the bay, and the error lines / crash came 1-2 s after
+  the splash (camera NearCam -> transition -> PointCam).
+- `water_probe`: car put into the bay 9 times (`drop`, -122621), 9 with
+  1 star (`drop_cops`, -123516, -124220), 12 with a chasing cop put at
+  the kerb above (`near`, -124740), 11 driven off the pavement at 15 m/s
+  (`shove`, -125819; 0 of 12 at 7 m/s in the run before); `push` (wait
+  for a cop to shove it) never got shoved, the cops stop 7 m off. No
+  "Primitive too large", no crash, every splash reset by the game.
+- `rays`: 14 025 probeSide-like rays over the waterfront (-124124), and
+  `long`: 825 vertical 1505 m probes there (-130241, the free camera's
+  `camAICS::SetMatrix` / `MakeActive` probe): no line.
+- Corrected in lua-api-notes: the probeSide guess, and the "garbled
+  `Error:` line" (every mm2.log, clean runs too, has 3 stack bytes pasted
+  into the same few lines: a logging quirk).
+- Known ways to that error, for the next look: any segment whose
+  collection sphere gets unbounded (`InvLength` 0 or NaN: radius =
+  0.51 / InvLength) or a very long probe over a page with one huge
+  primitive. `aimFreecam` calls `camAICS::SetMatrix`, which probes
+  1505 m down at the camera every call (not only `MakeActive`), so the
+  cop_yield shots do one such probe per frame; -003610 crashed right
+  after its free camera came on (but over the bay those probes are
+  harmless, `long`).
+- Next: a hook build that logs the segment and the caller on "Primitive
+  too large" would name the probe in one crash; no mitigation without a
+  repro (none added).
+
+Regression (with the fix's banger files in the test bed): see the
+commit / report.
 
 ## Risks and open questions
 

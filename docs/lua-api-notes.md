@@ -407,6 +407,23 @@ Limits found in the C++ source:
   the menu (`onModLoaded` runs again, Lua state is gone). Tearing the
   level down with a Lua-built car still in it didn't crash (`parked_menu`;
   an earlier version of it looped menu -> Cruise 13 times without a crash).
+- **A breakable part needs a `tune/banger/<model>_BREAK<n>.dgBangerData`**
+  (crash-hunt). `aiVehicleInstance::InitBreakable` (0x552010) adds a
+  breakable per `break0-3` geometry of a traffic car and asks
+  `dgBangerDataManager::AddBangerDataEntry` (0x440940) for `<model>_BREAKn`;
+  with no such file that returns -1 and the breakable keeps type -1. When
+  a hard hit knocks the part off (`vehBreakableMgr::Eject` 0x4D8940, from
+  `aiVehicleActive::Impact`) it becomes a `dgHitBangerInstance` of type
+  `-1 & 0xFFF` = 0xFFF; `dgBangerInstance::Draw` (0x4415E0) finds no data
+  for it and faults at `[0+0x118]` (Draw+0x4E), or the hook's
+  `dgBangerInstanceHandler::DrawGlow+0x59` (it calls `GetData` unchecked).
+  `ECX=0x00000F02` in the box is `type & 0xF00` with CL overwritten by the
+  flags byte, not a data index. The player-car traffic copies
+  (`<car>_amb`) had the parts but not the files (vpcoop_amb break0/1,
+  vpcab_amb break2): `tools\make-player-traffic.ps1` now copies the stock
+  `<car>_BREAKn.dgBangerData` beside them. `dgBangerDataManager.Instance:
+  AddBangerDataEntry(name, part)` from Lua returns the index (or -1): a
+  cheap check that a model's parts have data (`break_eject` logs it).
 - Parked cars placed by the level are bangers (`giz_pcarNN_l`, see the
   hook's `gizParkedCarMgrHandler`), with their own banger data: no use for
   a player car model.
@@ -1002,13 +1019,21 @@ see a difference). Checked with `hook_probe` and `traffic_yield`.
 - **"CollideSegment: Primitive too large" in `cop_yield to=..._at301`**
   (bend-side0, 2 runs of about 45, one of them a control): three of those
   lines in mm2.log, then no more frames (-012554, KILLED as frozen) or a
-  Guru Meditation at `vglBegin+0x45` (-024148, the memory-corruption case
-  below). Both times the lines sit next to a side probe of cop #1
-  (`siren.lua` probeSide: "steering round traffic #n kept to 0.24 / 0.68 m
-  (wanted 5.80): kerb/wall 4-5 m ahead", the cop right at a kerb), and in
-  -012554 your car had just been shoved into the water of the bay beside
-  path 301. So probeSide's level rays at 0.08 m over the ground are the
-  likely segment, near the waterfront; not pinned down (no repro yet).
+  Guru Meditation at `vglBegin+0x45` (-024148); -003610 crashed the same
+  way without the lines. (Corrected, crash-hunt:) the old guess here,
+  probeSide's level rays at 0.08 m by the waterfront, didn't hold up:
+  `water_probe to=rays` cast its 14 025 rays (0.08 / 0.7 m, 8 ways, 9 m,
+  every 2.5 m over x -335..-255, z -795..-735) with no such line. What the
+  three runs share: a chasing cop shoved your car (waiting on path 301's
+  pavement) into the bay, and the lines / the crash came 1-2 s after the
+  splash. But putting the car into the bay there 56 times (`water_probe`
+  drop, drop_cops, near: a chasing cop put at the kerb above, shove:
+  driven off the pavement at 15 m/s) and 825 vertical 1505 m probes over
+  the bay (`to=long`, the free camera's probe) gave no line and no crash.
+  The trigger is still unknown. Also wrong before: the "garbled `Error:`
+  line" taken as a sign of memory corruption. Every mm2.log has 3 stack
+  bytes pasted into the same lines (99, 187, 256, ~332) in clean runs too:
+  a logging quirk, not corruption.
 - **`aiPoliceOfficer.SetSteerMode(mode)`** (static, cop-steer-2),
   `GetSteerMode()`, `.SteerPath`: which line `SetSteerOffset` is measured
   from. 0 = the cop-steer one above. 1 = the AI's target line, pursued

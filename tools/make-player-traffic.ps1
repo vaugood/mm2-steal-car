@@ -30,6 +30,16 @@
                                        reward paints at the end (-SkipPaints)
     geometry\<car>_amb_<part>.mtx      its wheel, headlight and breakable
                                        part positions (copies)
+    tune\banger\<car>_amb_BREAK<n>.dgBangerData  the banger data of its
+                                       breakable parts break0-3 (copies of
+                                       tune/banger/<car>_BREAK<n>): without
+                                       them the game's banger data entry for
+                                       "<car>_amb_break<n>" fails (index -1),
+                                       and a part knocked off in a crash
+                                       becomes a prop of type 0xFFF that
+                                       crashes the game when drawn
+                                       (dgBangerInstance::Draw+0x4E; London's
+                                       vpcoop / vpcab copies; crash-hunt)
     bound\<car>_amb_BOUND.bnd          its collision bound (a copy; the game
                                        stops without one: "Object
                                        vpmustang99_amb needs a bound called
@@ -82,7 +92,11 @@ param(
   [string]$GameDir,
   # Where to write (default <GameDir>\mods).
   [string]$OutDir,
-  [switch]$Remove
+  [switch]$Remove,
+  # Write the breakable parts' banger data (tune\banger). $false leaves it
+  # out: the old output, whose knocked-off parts crash the game (a control
+  # for break_eject; crash-hunt).
+  [bool]$BangerData = $true
 )
 
 $ErrorActionPreference = 'Stop'
@@ -132,11 +146,12 @@ function Remove-Generated {
     Remove-Item (Join-Path $outRoot "geometry\$t.pkg") -ErrorAction SilentlyContinue
     Get-ChildItem (Join-Path $outRoot 'geometry') -Filter "$($t)_*.mtx" -ErrorAction SilentlyContinue | Remove-Item
     Remove-Item (Join-Path $outRoot "bound\$($t)_BOUND.bnd") -ErrorAction SilentlyContinue
+    Get-ChildItem (Join-Path $outRoot 'tune\banger') -Filter "$($t)_*.dgBangerData" -ErrorAction SilentlyContinue | Remove-Item
   }
   Get-ChildItem (Join-Path $outRoot 'city') -Filter *.aimap -ErrorAction SilentlyContinue | Remove-Item
   Get-ChildItem (Join-Path $outRoot 'race') -Recurse -File -Filter *.aimap* -ErrorAction SilentlyContinue | Remove-Item
   foreach ($d in (Get-ChildItem (Join-Path $outRoot 'race') -Directory -ErrorAction SilentlyContinue)) { if (-not (Get-ChildItem $d.FullName)) { Remove-Item $d.FullName } }
-  foreach ($d in 'race', 'city', 'geometry') {
+  foreach ($d in 'race', 'city', 'geometry', 'tune\banger') {
     $p = Join-Path $outRoot $d
     if ((Test-Path $p) -and -not (Get-ChildItem $p)) { Remove-Item $p }
   }
@@ -149,7 +164,7 @@ if ($Remove -or $Share -le 0) {
 }
 
 $carRx = ($allCars | ForEach-Object { [regex]::Escape($_) }) -join '|'
-$files = Read-Archives "(?i)^(city/[^/]*\.aimap|race/[^/]*/roam\.aimap(_p)?|tune/($carRx)\.info|tune/vehicle/$([regex]::Escape($Reference))\.aivehicledata|bound/($carRx)_bound\.bnd|geometry/($carRx)(\.pkg|_(whl\d|headlight\d|break\d+)\.mtx))$"
+$files = Read-Archives "(?i)^(city/[^/]*\.aimap|race/[^/]*/roam\.aimap(_p)?|tune/($carRx)\.info|tune/vehicle/$([regex]::Escape($Reference))\.aivehicledata|bound/($carRx)_bound\.bnd|tune/banger/($carRx)_break\d\.dgbangerdata|geometry/($carRx)(\.pkg|_(whl\d|headlight\d|break\d+)\.mtx))$"
 
 function Get-Text([string]$key) { if ($files.ContainsKey($key)) { [Text.Encoding]::ASCII.GetString($files[$key]) } }
 function Format-Num([double]$x) { $x.ToString('F6', $inv) }
@@ -299,6 +314,15 @@ foreach ($car in $allCars) {
     Write-Out "geometry\$($t)_$part.mtx" $files[$k]
   }
   Write-Out "bound\$($t)_BOUND.bnd" $files["bound/$($car)_bound.bnd"]
+  # the breakable parts' banger data (aiVehicleInstance::InitBreakable asks
+  # for "<model>_break0".."_break3" in tune/banger; a missing file gives the
+  # part banger type -1 and drawing it once knocked off crashes the game)
+  if ($BangerData) {
+    foreach ($k in ($files.Keys | Where-Object { $_ -match "^tune/banger/$([regex]::Escape($car))_(break\d)\.dgbangerdata$" })) {
+      $part = ([regex]::Match($k, "_(break\d)\.dgbangerdata$")).Groups[1].Value.ToUpper()
+      Write-Out "tune\banger\$($t)_$part.dgBangerData" $files[$k]
+    }
+  }
   Write-Out "tune\vehicle\$t.aiVehicleData" ([Text.Encoding]::ASCII.GetBytes($ai))
   $usable[$car] = $true
 }
