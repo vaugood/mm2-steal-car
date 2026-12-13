@@ -6,6 +6,12 @@ pedestrian, take other cars, and get chased by the police.
 
 Version and build details are in `build-info.txt`.
 
+New in 0.3.2: route guidance no longer sends you the wrong way down a
+one-way street and drops a turn you drove past; P shows your stats at once;
+messages stay clear of the minimap; the pay-off hint shows the current price;
+a respray on your own car survives a bust and the shop stops offering cars
+you own; chasing cops steer round oncoming cars pulled over past a bend.
+
 New in 0.3.1: player cars drive only in Cruise traffic (races keep the
 stock traffic), without the joke paints; car-theft orders can ask for
 player cars too; a chasing cop gets past a car that pulled over on a bend
