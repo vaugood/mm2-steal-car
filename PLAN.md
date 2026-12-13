@@ -2820,6 +2820,96 @@ Open: side-1 bend (above); a car that yielded "oncoming" to another cop on
 the bend hit the inner kerb after driving on (-235807, -001413); London's
 `to=curve` still finds no candidate (not looked at).
 
+### Cop yield on side-1 bends (bend-side1 branch, 2026-12-12)
+
+Goal: a chasing cop gets past a traffic car pulled over on a side-1 bend
+without touching it. Staged with `cop_yield to=curve_side1_at301` (new
+`_at<path>` mode: your car is parked on the pavement beside path 301, the
+sf 36-degree side-1 bend, so the bend car turns up in seconds instead of
+minutes). "Control" below = `copSirenSteerAtCar`, `copSirenSteerWatch`
+and `copSirenSteerLatchOthers` all off (the cop-yield-fix behaviour).
+
+**Controls on that bend: 5 FAIL of 7** (150621 touched -0.08, 151145
+clipped, 152051 clipped, 152808 clipped -0.09, 155509 clipped -0.07;
+151727 and 152251 ok). Shots looked at: cy_hit 151145 and cy_pass 150621
+show the cop against the car.
+
+Per cause (from cop-yield-fix):
+- **(b) the offset measured at the cop.** On a bend mode 0's line runs at
+  a slant to the car's lane (towards an AI target past the bend), so an
+  offset worked out at the cop, or "hold where you are", drove the cop in
+  at the car. Fix `copSirenSteerAtCar` (on): the offset is worked out at
+  the car, on the hook's own line (`SteerLineAt` of the spots `need`
+  beside it), limited to `copSirenSteerAtCarMax` 5.8 (hook clamps at 6)
+  instead of `copSirenSteerOffsetMax`. `SteerLineAt` is only trusted with
+  the AI target 30 m or more off and beyond the car (lua-api-notes); under
+  that the hook aims straight at target + r*offset, so
+  `copSirenSteerNearAim` (on) solves the offset for that aim instead.
+  A line jump right after a change of car is now snapped too (st.line
+  carried over). AtCar off alone: 151417 FAIL clipped, 154825 FAIL -0.51.
+  NearAim on: 155003/155036/155107 ok, gaps 0.36/0.36/0.43 (cy_pass 155107
+  looked at: clear gap); NearAim off: 155139 ok 0.16, earlier runs
+  153730-153906 gaps 0.07-0.19 (it drifted in beside the car).
+- **(a) a cop 4.5 m out never looked at.** Fix `copSirenSteerWatch` 3.0:
+  a car is looked at while the cop is up to 3 m further out than it needs
+  (held there, never pulled in). Watch off: 154618 FAIL -0.24, 155223 FAIL
+  -0.19, both with the test car first looked at ~4.6 m behind (cause a);
+  154722, 155400 ok.
+- **(c) latched on an earlier car.** Fix `copSirenSteerLatchOthers` (on):
+  while latched, the other cars it would pass on the same side count too
+  (the furthest-out move wins; log "steering round traffic #a: traffic #b
+  ... needs it further out", stats.copSteerAlso). Off: 151532, 154650,
+  154754, 155256, 155437 ok but 155642 FAIL clipped -0.18: latched on #260
+  until 12 m short of the yielded car, exactly cause (c).
+- **(d) a car 1.44 m from the kerb face can't pull over:** a test artefact.
+  In -003234 cop #0 had stopped chasing 0.27 s in (state 3, 145 m back);
+  the 0.05 m pull was another car during the search. The test now re-picks
+  a chasing cop (and waits if none chases). Not seen again.
+- `copSirenSteerHoldMax` (pull a cop held far out in to `need`+N): 1.0
+  tried after 152151 (held 7 m out, it hit oncoming #289 at the far kerb,
+  once in 10); with it 3/3 FAIL before the 30 m gate (153027, 153121,
+  152932), its control never failed for that reason, so **off** (false).
+
+**Final defaults on the side-1 bend:** 160545 ok gap 0.39, 160745 ok
+0.41, 161027 ok 0.37, plus 161451 (LatchOthers off) ok 0.62; earlier
+155609, 155715 ok. Shot cy_pass 160545 looked at: the cop passes in the
+other lane with a clear gap. Final defaults 3/3 ok (gaps 0.37-0.41),
+against 5 FAIL of 7 for the control. Other FAILs with AtCar on were all
+variants since dropped: 152151 (held 7 m out, hit oncoming #289), the
+HoldMax 1.0 trio, 155642 (LatchOthers off).
+
+**Mode 2 (road centre line)** was tried alongside: fix ok 0.56/0.81,
+controls ok 0.70/0.35, line2 sf/London/wide ok; `curve_side0_line2_at301`
+154153 hit an oncoming yielder past the bend with steering already off.
+Not adopted; a candidate follow-up.
+
+**Test changes (yield.lua):** `_at<path>` staging, cop re-pick, new FAIL
+"the cop hit another car" (another traffic car in an accident within 8 m
+of the cop, shot `cy_other`), COPNEAR lines (cars near the cop: along /
+beside / heading / speed / yield state), COPSTEER shows the line, "at the
+car" and "(further out for #)", RESULT steer shows AtCar, Watch,
+LatchOthers (count) and NearAim (frames).
+
+**Open: side 0, the cop hits another car past the bend** (found by the
+new FAIL). `to=curve_side0_at301`: defaults 160617 FAIL (#256, oncoming,
+stopped at its kerb 25 m past the test car; the cop hit it at 4.0 s with
+the offset already 0), 161844 FAIL (#286 at 0.3 s, at the start), 160157
+FAIL (#257), 162138 ok; **controls 162017 FAIL (#256) and 162304 FAIL
+(#257)**, 161309 ok. So it isn't from this branch: after the pass the AI
+swings out across the bend onto oncoming yielders at the far kerb
+(`others()` leaves oncoming yielders out, and steering is off by then).
+The cy_other shot (160617, 162017) shows the overhead camera's spot, not
+the hit: the shot needs to follow the hit car. Also still open: London
+`to=curve` (rejections mostly "curve: road ends": its paths are short),
+the oncoming yielder hitting the kerb after driving on (not seen here).
+
+**Regression (final defaults):** cop_yield sf (162425 ok, gap 1.53),
+London (162447 ok, 0.82), to=wide (162506 ok, 0.82), siren_yield ok,
+traffic_yield ok; smoke, onfoot, onfoot_keys, onfoot_traffic, onfoot_hit,
+onfoot_jump, ped_variety, wanted_busted, wanted_escape, wanted_many London
+(4 cops chasing, alive after 4.5 s), red_hold, car_size (-162651 to
+-163024): all finished, no RESULT FAIL, no crash.
+
 ### Player cars in traffic (player-traffic branch, 2026-12-12)
 
 Goal: the stock player cars drive in ambient traffic (about 1 in 5, all

@@ -740,7 +740,11 @@ local function steerByOffset(s, cop, p, move, carV, tight)
     return false
   end
   if not st or st.car ~= i then
-    st = { car = i, probeIn = 0, room = nil, side = p.side, kerbKnown = p.kerbKnown }
+    -- (bend-side1) the line it had, so a jump right after the change of car
+    -- still snaps (-151330: the line jumped 2.2 m 0.25 s after it changed
+    -- cars, the offset eased after it at 5 m/s and passed 0.03 m apart)
+    st = { car = i, probeIn = 0, room = nil, side = p.side, kerbKnown = p.kerbKnown,
+           line = cfg.copSirenSteerAtCar and st and st.line or nil }
     steerState[s.key] = st
     stats.copSteerEpisodes = (stats.copSteerEpisodes or 0) + 1
   end
@@ -765,8 +769,13 @@ local function steerByOffset(s, cop, p, move, carV, tight)
   -- offset on such a jump, and never clamp it back past where the cop is.
   local jumped = st.line ~= nil and math.abs(line - st.line) > 1.0
   st.line = line
-  local lo = math.min(-cfg.copSirenSteerOffsetMax, line)
-  local hi = math.max(cfg.copSirenSteerOffsetMax, line)
+  st.also, st.atCar = p.also, p.atCar  -- (for tests: another car it steers further out for; measured at the car)
+  -- (bend-side1) a spot measured at the car on the hook's line: as far as
+  -- the hook goes (on a slanted line the offset isn't the cop's distance
+  -- from its route)
+  local maxOff = p.atCar and (cfg.copSirenSteerAtCarMax or 5.8) or cfg.copSirenSteerOffsetMax
+  local lo = math.min(-maxOff, line)
+  local hi = math.max(maxOff, line)
   st.off = math.max(lo, math.min(hi, line + move))
   local sgn = move >= 0 and 1 or -1
   local dt = now - (st.at or now)
@@ -896,7 +905,62 @@ local function steerCops()
       -- ahead or beside it, however far over the cop is by now
       local st = steerState[s.key]
       local pick, pickMove, pickV, tight = nil, 0, 0, false
-      -- side: the side to pass on, along the car's X row (nil: worked out)
+      -- (bend-side1) the line in SteerLine units: the hook's own (every
+      -- mode with copSirenSteerAtCar; the road line only, before)
+      local okLn, lineNow = pcall(function() return copObj.SteerLine end)
+      lineNow = (okLn and type(lineNow) == "number") and lineNow or nil
+      local atCar = cfg.copSirenSteerAtCar or (cfg.copSirenSteerLine or 2) ~= 0
+      local watch = cfg.copSirenSteerWatch or 0
+      -- (bend-side1) mode 0's line runs through the AI's target along the
+      -- direction to it: with the target under 30 m off (the hook then aims
+      -- at it moved sideways, not along the line) or nearer than the car,
+      -- the direction swings and a spot beside the car read 5.8 m one way,
+      -- then -2.3 the other (-153027): measured at the car only past both
+      local tgtDist = math.huge
+      if (cfg.copSirenSteerLine or 0) == 0 then
+        local okD, dbg = pcall(function() return copObj.SteerDebug end)
+        tgtDist = (okD and dbg and type(dbg.z) == "number") and dbg.z or 0
+      end
+      -- (bend-side1) ... and under 30 m the hook aims straight at the target
+      -- moved `offset` along the line's right (lua-api-notes): the target T
+      -- and that right r are worked out from SteerLineAt (linear: (pos - T)
+      -- . r) and the target's distance, so the offset whose aim point puts
+      -- the cop's straight path through a spot can be solved for
+      -- (copSirenSteerNearAim). Without it the cop was held on that line
+      -- through the near target and drifted in beside the car (0.07-0.19 m
+      -- apart, -153834)
+      local near = nil
+      if atCar and cfg.copSirenSteerAtCar and cfg.copSirenSteerNearAim and lineNow and tgtDist > 2 and tgtDist < 30 then
+        pcall(function()
+          local c = s.pos
+          local l0 = copObj:SteerLineAt(c)
+          local rx, rz = copObj:SteerLineAt(c + Vector3(1, 0, 0)) - l0, copObj:SteerLineAt(c + Vector3(0, 0, 1)) - l0
+          if math.abs(l0) > 1e6 or math.abs(rx * rx + rz * rz - 1) > 0.05 or math.abs(l0) >= tgtDist then return end
+          -- the line's direction (the hook's anchor: right = (-a.z, a.x))
+          local ax, az = rz, -rx
+          local along = math.sqrt(tgtDist * tgtDist - l0 * l0)
+          local tx, tz = -rx * l0 + ax * along, -rz * l0 + az * along  -- T - cop
+          local function cross(ux, uz, vx, vz) return ux * vz - uz * vx end
+          near = { tx = tx, tz = tz, rx = rx, rz = rz, cross = cross, d = tgtDist }
+          -- the offset that aims straight along the cop's heading (held)
+          local h = s.fwd
+          local k = cross(rx, rz, h.x, h.z)
+          if math.abs(k) > 0.05 then near.hold = -cross(tx, tz, h.x, h.z) / k end
+        end)
+      end
+      -- the near-aim offset whose straight path from the cop passes point q
+      -- (nil: q not well short of the target, or no solution)
+      local function nearAim(q)
+        if not near then return nil end
+        local qx, qz = q.x - s.pos.x, q.z - s.pos.z
+        local dq = math.sqrt(qx * qx + qz * qz)
+        if dq < 2 or dq > near.d - 2 or qx * near.tx + qz * near.tz <= 0 then return nil end
+        local k = near.cross(near.rx, near.rz, qx, qz)
+        if math.abs(k) < 0.05 * dq then return nil end
+        return -near.cross(near.tx, near.tz, qx, qz) / k
+      end
+      -- side: the side to pass on, along the car's X row (nil: worked out).
+      -- Returns the candidate { pick fields, move, v } or nil
       local function look(i, kerbDir, keep, side)
         local amb = AIMAP:Vehicle(i)
         if not (amb and amb.Instance.Flags ~= 0) then return end
@@ -926,7 +990,7 @@ local function steerCops()
             local vLat = dot(s.ics.Velocity, cr) - amb.Speed * dot(am:GetRow(2) * -1.0, cr)
             latP = latC + vLat * tP
           end
-          if keep or math.abs(latC) < need or math.abs(latP) < need then
+          if keep or math.abs(latC) < need + watch or math.abs(latP) < need then
             -- it passes on the side away from the car's kerb (unknown: the
             -- side it's on already); move: to the cop's right (+)
             side = side or (kerbDir and -kerbDir or (latC >= 0 and 1 or -1))
@@ -943,45 +1007,111 @@ local function steerCops()
             -- beside the car measured across the road line (on a bend the car's
             -- X row and the cop's right aren't parallel: the flip above read the
             -- wrong way on a 98 deg sf bend)
-            if (cfg.copSirenSteerLine or 2) ~= 0 then
-              local okA, la, lo, line = pcall(function()
+            -- out: which way is further from the car, in offset units (+ = the
+            -- cop's right)
+            local out, measured = side * flip, false
+            local naS, naO = nil, nil
+            if near then
+              local c, crf = am:GetRow(3), flat(cr)
+              naS, naO = nearAim(c + crf * (side * need)), nearAim(c + crf * (-side * need))
+            end
+            if naS and naO then
+              -- (bend-side1) a near target (mode 0): the aim offset whose
+              -- straight path passes the spot, or straight on if that
+              -- passes further out (at most copSirenSteerHoldMax further)
+              out = naS >= naO and 1 or -1
+              local o = naS
+              if near.hold and out * near.hold >= out * naS then
+                o = near.hold
+                local hm = cfg.copSirenSteerHoldMax
+                if hm and out * (o - naS) > hm then o = naS + out * hm end
+              end
+              move, moveOther, measured = o - lineNow, naO - lineNow, true
+              stats.copSteerNearAim = (stats.copSteerNearAim or 0) + 1
+            elseif atCar and lineNow and tgtDist >= 30 and ahead + front + 5 < tgtDist then
+              local okA, la, lo = pcall(function()
                 local c = am:GetRow(3)
                 local crf = flat(cr)
-                return copObj:SteerLineAt(c + crf * (side * need)), copObj:SteerLineAt(c + crf * (-side * need)), copObj.SteerLine
+                return copObj:SteerLineAt(c + crf * (side * need)), copObj:SteerLineAt(c + crf * (-side * need))
               end)
-              if okA and type(la) == "number" and math.abs(la) < 1e6 and math.abs(lo) < 1e6 and type(line) == "number" then
-                if move ~= 0 then move = la - line + (latC - latP) * flip end
-                if moveOther ~= 0 then moveOther = lo - line end
+              if okA and type(la) == "number" and math.abs(la) < 1e6 and type(lo) == "number" and math.abs(lo) < 1e6 then
+                if cfg.copSirenSteerAtCar then
+                  -- (bend-side1) at the car: the line through the spot beside
+                  -- it, unless the cop's own line (held where it is) passes
+                  -- further out there already
+                  out = la >= lo and 1 or -1
+                  move = out * lineNow >= out * la and 0 or la - lineNow + (latC - latP) * flip
+                  -- held no further out than copSirenSteerHoldMax past that
+                  -- spot: held 7 m out across the bend, in the other lane, a
+                  -- cop hit a van stopped at that kerb (-152151)
+                  local hm = cfg.copSirenSteerHoldMax
+                  if move == 0 and hm and out * (lineNow - la) > hm then move = la + out * hm - lineNow end
+                  moveOther = -out * lineNow >= -out * lo and 0 or lo - lineNow
+                  measured = true
+                else
+                  if move ~= 0 then move = la - lineNow + (latC - latP) * flip end
+                  if moveOther ~= 0 then moveOther = lo - lineNow end
+                end
               end
             end
+            -- (the watch band: only a car it needs no move for yet, or one it
+            -- is to steer round on this side)
+            if not keep and math.abs(latC) >= need and math.abs(latP) >= need and move ~= 0 and not measured then return end
             local closing = s.v - math.max(0, amb.Speed * dot(am:GetRow(2) * -1.0, s.fwd))
-            if not pick or keep or ahead < pick.ahead then
-              pick, pickMove, pickV = { i = i, ahead = ahead, side = side, moveOther = moveOther,
-                                        gapAlong = ahead - back - 2.5, carPos = am:GetRow(3), cr = flat(cr),
-                                        cf = flat(am:GetRow(2) * -1.0), latC = latC, flip = flip, front = front,
-                                        kerbKnown = kerbDir ~= nil or (keep and st and st.kerbKnown) }, move, s.v - closing
-            end
-            if math.abs(latC) < half + cfg.copSirenSteerHalf + 0.2 then tight = true end
+            return { i = i, ahead = ahead, side = side, moveOther = moveOther,
+                     gapAlong = ahead - back - 2.5, carPos = am:GetRow(3), cr = flat(cr),
+                     cf = flat(am:GetRow(2) * -1.0), latC = latC, flip = flip, front = front, out = out, atCar = measured,
+                     kerbKnown = kerbDir ~= nil or (keep and st and st.kerbKnown) or false,
+                     move = move, v = s.v - closing,
+                     tight = math.abs(latC) < half + cfg.copSirenSteerHalf + 0.2 }
           end
         end
+        return nil
       end
-      if st and (s.v > 2 or st.follow) then
-        -- (cop-steer-2) the side picked for this car stays (copSirenSteerSideLatch)
-        look(st.car, nil, true, cfg.copSirenSteerSideLatch and st.side or nil)
-        if not pick then st = nil end
+      local function take(c, latched)
+        if c and (latched or not pick or c.ahead < pick.ahead) then pick, pickMove, pickV = c, c.move, c.v end
+        if c and c.tight then tight = true end
       end
-      if not pick and s.v > 5 then
+      -- the other cars it would pass now: { car index, kerb side }
+      local function others(fn)
         for i, e in pairs(yielding) do
           if not e.oncoming then
             local pull = e.target ~= 0 and e.target or e.off
-            look(i, pull ~= 0 and (pull > 0 and 1 or -1) or nil)
+            fn(i, pull ~= 0 and (pull > 0 and 1 or -1) or nil)
           end
         end
         local now = os.clock()
         for i, untilT in pairs(noPullUntil) do
           if untilT < now - 2 then noPullUntil[i], noPullKerb[i] = nil, nil
-          elseif yielding[i] == nil then look(i, noPullKerb[i]) end
+          elseif yielding[i] == nil then fn(i, noPullKerb[i]) end
         end
+      end
+      if st and (s.v > 2 or st.follow) then
+        -- (cop-steer-2) the side picked for this car stays (copSirenSteerSideLatch)
+        take(look(st.car, nil, true, cfg.copSirenSteerSideLatch and st.side or nil), true)
+        if not pick then st = nil end
+      end
+      if pick and cfg.copSirenSteerLatchOthers and s.v > 5 then
+        -- (bend-side1) the others on its side count too: the furthest out
+        -- any of them needs (the latched car is still the episode's)
+        others(function(i, kerbDir)
+          if i == pick.i then return end
+          local c = look(i, kerbDir)
+          if c and c.tight then tight = true end
+          if c and c.out == pick.out and c.move * c.out > pickMove * pick.out then
+            pickMove = c.move
+            pick.also, pick.alsoAhead = i, c.ahead
+            if not (st and st.alsoLogged == i) then
+              if st then st.alsoLogged = i end
+              stats.copSteerAlso = (stats.copSteerAlso or 0) + 1
+              log("siren: %s steering round traffic #%d: traffic #%d %.0f m ahead needs it further out (%.2f m)", s.key,
+                  pick.i, i, c.ahead, c.move)
+            end
+          end
+        end)
+      end
+      if not pick and s.v > 5 then
+        others(function(i, kerbDir) take(look(i, kerbDir)) end)
       end
       local ok = steerByOffset(s, copObj, pick, pickMove, pickV, tight)
       if pick then

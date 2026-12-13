@@ -962,7 +962,29 @@ see a difference). Checked with `hook_probe` and `traffic_yield`.
   clamped to 6 m, so the cop is pulled 8 m sideways towards the line,
   across the car it is passing. `copSirenSteerHookMax` (cop-yield-fix,
   off by default: no failing control yet) makes siren.lua follow the car
-  instead.
+  instead. **Correction (bend-side1):** the 14 m was SteerLine, the cop's
+  distance from a line that runs at a slant to the car's lane; the
+  offset that was needed was not 14 m. siren.lua asked for "line + the
+  move measured at the cop", which on that slant is the wrong number. Ask
+  instead for `SteerLineAt(the spot beside the car)`: in the same run
+  shape that came out at 1-4 m, inside the clamp (`copSirenSteerAtCar`).
+  **`SteerLineAt` works in mode 0 too** (through the last target, along
+  the anchor), from the update after the steering starts (1e9 before:
+  `SetSteerOffset(0)` only measures, result 5, and anchors it). Two limits
+  in mode 0:
+  - It is only good while the AI's target is 30 m+ off and further than
+    the car (`SteerDebug.z` is that distance at the last apply). With a
+    nearer target the anchor swings with it, and a spot beside the car
+    read +5.8 m and then -2.3 m half a second later (bend-side1 `-153027`).
+  - Under 30 m the hook does not follow the line at all. It aims straight
+    at the target moved `offset` along the anchor's right. The target can
+    be worked out in Lua: `SteerLineAt` is linear, `(pos - T) . r`, so
+    `r` is its change over 1 m in x and in z. Then
+    `T = cop - r * SteerLineAt(cop) + a * sqrt(z^2 - SteerLineAt(cop)^2)`,
+    with `a = (r.z, -r.x)` and `z = SteerDebug.z`. The offset whose aim
+    puts the cop's straight path through a point q is
+    `-cross(T - cop, q - cop) / cross(r, q - cop)`
+    (`copSirenSteerNearAim`).
 - **`aiPoliceOfficer.SetSteerMode(mode)`** (static, cop-steer-2),
   `GetSteerMode()`, `.SteerPath`: which line `SetSteerOffset` is measured
   from. 0 = the cop-steer one above. 1 = the AI's target line, pursued
