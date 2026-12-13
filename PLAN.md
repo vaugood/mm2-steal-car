@@ -3402,6 +3402,109 @@ FAIL; `cop_yield to=curve_side0_at301` -130724: `RESULT FAIL ... no
 traffic car on a straight lane found in 200 s`, the known slow search
 (27 of 108 bend-side0 runs ended that way), no crash.
 
+### Play-test 23 fixes (play-fixes-3 branch, 2026-12-13)
+
+Four bugs from play-test 23 (logs `playtest-2361213-120824-play` sf,
+`-122838-play` London), each with a scenario in `playtest23.lua` and a
+control (`cfg=` the old behaviour) that FAILs.
+
+- **The shop's old offer came back after N.** The "next" offer (an event,
+  key "shop") cut the arrival offer (a hint, key "shop") short; hudline
+  queued the cut hint to come back, and `canShow` let a same-key message
+  straight back up the next frame: "New Beetle" over "Mini Cooper", and U
+  bought the London Cab the screen never named. Now a message that is
+  replaced by a newer one with the same key isn't queued again, and that
+  key's older queued messages are dropped whenever a new one goes up
+  (`hudSameKeyDrop`). The only keyed messages are the shop's, the
+  pay-off's, the stats pages, health and cargo; only the shop's mixed
+  kinds, so nothing else relied on the re-queue (hud_queue still passes).
+- **Stale shop hints.** A queued "N: respray $750, one star less" showed
+  after the respray had taken the last star, and on foot 280 m off after a
+  bust (it had waited behind BUSTED and "Released on bail": play p94).
+  shop.lua drops its queued hints (`hudline.drop("shop")`) after a
+  respray, when the context changes (out / in, wanted / not), when you
+  leave the garage, and while respawning (`shopHintFresh`).
+- **Line 2 at the garage.** `orderText` returned "...: you're at the
+  <garage>" uncut. Now the first that fits the line's room (lineMax:
+  30 with the small map, else 40): "X: you're at the <g> garage", "X: at
+  the <g> garage", "X: you're here", "X: here", "At the <g> garage", cut
+  (`carJobHereFit`). With the small map: "Hot box truck: you're here",
+  "Hot delivery truck: here".
+- **Getting out of a car on its side put the ped inside the building.**
+  The exit spot was always `exitSideOffset` along the car's -X; a car
+  tipped past vertical with its underside on a wall (play p6) has -X
+  pointing down into the wall, so the ped went through it (0.8 m under
+  the road in play, p7). `world.exitSpot` tries left, right, roof side,
+  underside, ahead, behind (sides that are mostly level), taking the
+  first whose knee-height ray (`exitCheckHeight`) from the car's centre
+  to 0.4 m past the spot hits nothing and whose ground is within
+  `exitMaxStep` of the road under the car; an upright car with a clear
+  left gets exactly the old spot (`exitSafeSpot`, `exitEndOffset`). The
+  log line "got out at ..." names the side and the refused ones.
+
+**Evidence** (run ids in `logs\`, RESULT lines in each
+`modtown_autotest.log`):
+- pt23_next_offer sf -132122, London -132628: 3 x ok ("Mini Cooper
+  $2000", "London Cab $2500" on line 1 after each N; U bought the London
+  Cab while line 1 showed it). Control `hudSameKeyDrop:false` -132401:
+  3 x FAIL ("New Beetle" after both N). Shots `no_n1_b` / `no_n2_b`
+  (fix): "Mini Cooper $2000: U buy, N next", "London Cab $2500: ...".
+- pt23_stale_hint sf -133325, London -132543: all ok (the hint queued at
+  the bust: true; resprayed; 0 stale hints; mm2.log "shop: dropped 1
+  queued hint(s) (busted or busy)"). Control `shopHintFresh:false`
+  -133105: FAIL "+7.1 s 'N: respray ...' (on foot)" after the bust, as in
+  play, and "+3.5 s ... (in the car)" after the respray. Part 1 now cuts
+  the hint 0.7 s before BUSTED (with the first version the hint expired
+  in the queue and the control passed, -132417). -133001 FAILed part 2:
+  the car rolled 14 m off the garage (pay-off log) and no hint came; the
+  scenario now puts it back when it drifts 5 m+.
+- pt23_garage_line sf -132223 ("Hot delivery truck: here", 24), to=box_truck
+  -132238 / -132515 ("Hot box truck: you're here", 26), London -132529
+  ("Hot delivery truck: here", 24): ok. Control `carJobHereFit:false`
+  -132502: FAIL 37 characters. Shots `gl_line_a` / `_b`: line 2 "Hot box
+  truck: you're here" (mid-screen with the 37-char "Wrong car" on line
+  1); `gl_line` in -132238 caught the blank between "Wrong car" running
+  out and line 2's 0.5 s refresh (new shot `gl_line_c` 0.75 s later).
+- pt23_exit_side (new) sf -133242, London -133411: ok, feet +0.00 m off
+  the road, 2.2 m out, ray clear, top surface (side "roof side"). Control
+  `exitSafeSpot:false` sf -133304: FAIL, ray blocked, not top surface;
+  shot `es_out` shows the ped inside the block (as play p7); London
+  -133432: FAIL, feet +2.00 m (on the building's roof). Shot `es_out`
+  (fix): ped on the street beside the car on its side, `es_walk` walked
+  1.8 m. The car is held in the pose until E: let go, the 25-degrees-past
+  pose rolled back onto its wheels (-132917 / -132940, both ok: not a
+  test), and the 90-degree pose settled 26 degrees short of vertical,
+  where the old spot is outside (-132059 ok, control -132338 also ok).
+  `to=roof` -132705: "right" (left: wall at 2.4 m).
+- Righting: sf, the car stayed on its side 10 s after E (up.y 0.30);
+  London it rolled upright. Nothing rights a car resting on a wall (the
+  mod doesn't; the game resets only cars in deep water). Not changed.
+
+**Regression** (-133514 to -134155): smoke, onfoot, onfoot_keys,
+onfoot_traffic, onfoot_hit, onfoot_jump, ped_variety, wanted_busted,
+wanted_escape, wanted_many London, hud_queue, hud_map, shop_fixes,
+garage_shop, car_job, hot_order: finished, no RESULT FAIL. All 13 exits
+in those runs took "left" (the old spot). Also garage_shop London
+-134433, hud_queue London -134552: ok.
+
+**Open.**
+- garage_shop sf shot `gs_offer4` shows "Lose the cops first" (the U
+  refusal while wanted waited 2.1 s in the queue and came up after the
+  stars were cleared and two N presses; the Mustang offer 0.9 s later).
+  The same with `hudSameKeyDrop:false` (-134326): older than this
+  branch. A refusal that no longer holds could be dropped the same way
+  (give it a key); the RESULT lines check the shop's state, not the
+  screen.
+- Route words on foot (sf p21-p28): no bug found in the guidance. On foot
+  "the way you face" is the camera's (route.lua `heading`), which swings
+  behind the ped for a second after a turn, so the word changes after you
+  stop (`held 'round@173' over 'left@173'`, then "Left now"); and line 2
+  takes turns between the getaway offer (220 m) and the car order
+  (920 m), each with its own word. Standing 15 m off the road at a
+  junction, Left / Turn round / U-turn are each right for some heading.
+  Not changed; the ped's own heading on foot would steady it.
+- The exit spot's fallback when no side is clear is the old spot.
+
 ## Risks and open questions
 
 - How much of the game's vehicle, pedestrian and camera code mm2hook already
