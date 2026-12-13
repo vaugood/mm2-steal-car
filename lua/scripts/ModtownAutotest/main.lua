@@ -2305,6 +2305,7 @@ scenarios.chaos = {
 --   api <exitCar|enterCar|raiseWanted>
 --   map <0|1|2>                the HUD map off / small / big (the map key)
 --   garage [name]              the car put on the approach to that car-order garage
+--   cash <n>                   set the career's cash
 --   quit
 -- Keys are GameKeys.ps1 names (UP DOWN LEFT RIGHT SPACE LSHIFT LCTRL E C ...).
 -- Quits after 10 minutes without a command.
@@ -2494,6 +2495,11 @@ local function playCommand(id, cmd)
     local mode = tonumber(words[2]) or 1
     pcall(function() Player.HUD.Map:SetMapMode(mode) end)
     -- (run a few frames: a paused game doesn't redraw, the shot would be stale)
+    ROOT.Paused = false
+    play.busy = { endAt = os.clock() + 0.3 }
+  elseif verb == "cash" then
+    -- play-test helper: set the career's cash (to try the shop and the pay-off)
+    pcall(function() onfootApi().persist.data().cash = tonumber(words[2]) or 0 end)
     ROOT.Paused = false
     play.busy = { endAt = os.clock() + 0.3 }
   elseif verb == "quit" then
@@ -3760,6 +3766,10 @@ require("scripts/ModtownAutotest/playfix").register(scenarios, T, {
 -- crash-hunt (crashhunt.lua): break_eject, water_probe
 require("scripts/ModtownAutotest/crashhunt").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, aimFreecam = aimFreecam, modCfg = modCfg,
+})
+-- play-test 23 (playtest23.lua): pt23_stale_hint, pt23_next_offer, pt23_garage_line
+require("scripts/ModtownAutotest/playtest23").register(scenarios, T, {
+  onfootApi = onfootApi, modCfg = modCfg, CJ = require("scripts/ModtownAutotest/carjobs").h,
 })
 -- player-traffic (ptraffic.lua): player_traffic [to=none]
 require("scripts/ModtownAutotest/ptraffic").register(scenarios, T, {
@@ -6385,6 +6395,9 @@ local function applyGameSettings()
   MMSTATE.CityLocale = CITY
   if CityList ~= nil and CityList:Exists(CITY) then CityList:SetCurrentCity(CITY) end
   MMSTATE.VehicleName = CAR
+  -- MODTOWN_TEST_SKILL=1: the Professional skill level (play-test 23: Cruise
+  -- traffic then comes from race/<city>/roam.aimap_p)
+  if tonumber(os.getenv("MODTOWN_TEST_SKILL") or "") then MMSTATE.SkillLevel = tonumber(os.getenv("MODTOWN_TEST_SKILL")) end
   MMSTATE.NextState = STATE_GAME
 end
 
@@ -6564,6 +6577,7 @@ local function onStateBegin()
         MMSTATE.GameMode == GAMEMODE_CRUISE and "Cruise" or "Race",
         tostring(scenarioName), tostring(MMSTATE.CityName), tostring(MMSTATE.VehicleName),
         tostring(MMSTATE.GameMode), tostring(MMSTATE.RaceId))
+    pcall(function() log("skill level %s, police %s, ambient %s", tostring(MMSTATE.SkillLevel), tostring(AIMAP.NumPolice), tostring(AIMAP.NumAmbientVehicles)) end)
     -- run-batch cfg=<key>:<value>[,<key>:<value>...]: mod config overrides
     -- for this run (A/B tests of a tunable without a scenario of its own)
     for k, val in string.gmatch(os.getenv("MODTOWN_TEST_CFG") or "", "([%w_]+):([^,]+)") do
