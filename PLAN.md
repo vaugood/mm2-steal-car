@@ -3394,8 +3394,13 @@ waterfront) didn't hold up, and nothing tried reproduced it:
   too large" would name the probe in one crash; no mitigation without a
   repro (none added).
 
-Regression (with the fix's banger files in the test bed): see the
-commit / report.
+Regression (the fix's banger files in the test bed, DLL v4): smoke
+-130426, onfoot, onfoot_keys, onfoot_traffic, onfoot_hit, onfoot_jump,
+ped_variety, wanted_busted, wanted_escape, wanted_many London (-130710):
+finished, no RESULT FAIL; job_route London -131054: 7 RESULT lines, none
+FAIL; `cop_yield to=curve_side0_at301` -130724: `RESULT FAIL ... no
+traffic car on a straight lane found in 200 s`, the known slow search
+(27 of 108 bend-side0 runs ended that way), no crash.
 
 ## Risks and open questions
 
