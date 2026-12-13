@@ -3477,8 +3477,8 @@ control (`cfg=` the old behaviour) that FAILs.
   where the old spot is outside (-132059 ok, control -132338 also ok).
   `to=roof` -132705: "right" (left: wall at 2.4 m).
 - Righting: sf, the car stayed on its side 10 s after E (up.y 0.30);
-  London it rolled upright. Nothing rights a car resting on a wall (the
-  mod doesn't; the game resets only cars in deep water). Not changed.
+  London it rolled upright. The mod doesn't right cars, and the game
+  didn't reset it within 10 s (play: 14 s+). Not changed.
 
 **Regression** (-133514 to -134155): smoke, onfoot, onfoot_keys,
 onfoot_traffic, onfoot_hit, onfoot_jump, ped_variety, wanted_busted,
