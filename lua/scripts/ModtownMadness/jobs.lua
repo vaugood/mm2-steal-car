@@ -73,6 +73,7 @@ local route = require("scripts/ModtownMadness/route")
 local kit = require("scripts/ModtownMadness/jobkit")
 local career = require("scripts/ModtownMadness/persist") -- cash kept between sessions (save-progress)
 local payoff = require("scripts/ModtownMadness/payoff")   -- one message with its offer at a refusing garage
+local hudline = require("scripts/ModtownMadness/hudline") -- line 2 clear of the HUD map (play-test 22)
 
 local cfg, log, H
 -- for the whole game session: the running total (main.lua serializes it
@@ -221,7 +222,9 @@ function J.wantedText()
   local here = H.playerPos()
   if not here then return nil end
   -- (after "WANTED ***--  ": the room left on the line)
-  local room = (cfg.jobLineMax or 40) - 14
+  -- (the small HUD map on: fewer characters, and no "WANTED" before the stars)
+  local max = hudline.lineMax(cfg.jobLineMax or 40)
+  local room = max - (max < (cfg.jobLineMax or 40) and 7 or 14)
   local ok, t = pcall(function()
     local g = getaway.wantedText(here, place, room)
     if g then return g end
@@ -255,7 +258,7 @@ local function updateLine(dt, here)
   local text = lineText(here)
   route.shown(text)
   if text == "" and (S.line or "") == "" then return end
-  pcall(function() Player.HUD:SetMessage2(text) end)
+  pcall(function() Player.HUD:SetMessage2(hudline.pad(text)) end)  -- (clear of the HUD map)
   S.line = text
 end
 

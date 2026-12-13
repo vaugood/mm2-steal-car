@@ -91,15 +91,16 @@ end
 -- out (`kind` "event" / "info" / "hint", `key` its source: see there);
 -- M.showLine1 is what puts one up.
 local refreshStarsHud = nil -- (the wanted level, below)
-local function hudMessage(text, seconds, kind, key)
-  if M.hudline.post(text, seconds, kind, key) then return end
+local function hudMessage(text, seconds, kind, key, now)
+  if M.hudline.post(text, seconds, kind, key, now) then return end
   M.showLine1(text, seconds)
 end
-M.showLine1 = function(text, seconds)
+M.showLine1 = function(text, seconds, pos)
   local hud = Player and Player.HUD
-  if hud then hud:SetMessage(text, seconds or 2.0, 0) end
+  if hud then hud:SetMessage(text, seconds or 2.0, pos or 0) end
   if refreshStarsHud then refreshStarsHud() end
-  if M.hudWatch and text ~= "" then pcall(M.hudWatch, text, seconds) end -- (tests: api.watchHud)
+  -- (tests: api.watchHud; without hudline's padding for the HUD map)
+  if M.hudWatch and text ~= "" then pcall(M.hudWatch, (text:gsub("%s+$", "")), seconds) end
 end
 
 -------------------------------------------------------------------------------
@@ -842,7 +843,9 @@ local function starsText(n)
   if n <= 0 then return "" end
   -- (a running job's target after the stars: a getaway's drop-off, a hot order's garage; jobs.lua)
   local job = jobs.wantedText()
-  return "WANTED " .. string.rep("*", n) .. string.rep("-", math.max(0, maxStars() - n)) .. (job and ("  " .. job) or "")
+  -- (the small HUD map on: no room for the word, play-test 22)
+  local word = (job and M.hudline.lineMax(40) < 40) and "" or "WANTED "
+  return word .. string.rep("*", n) .. string.rep("-", math.max(0, maxStars() - n)) .. (job and ("  " .. job) or "")
 end
 local function showStars(force)
   if not cfg.starsHud or not starsOn() then return end
@@ -850,7 +853,7 @@ local function showStars(force)
   if not hud then return end
   local text = starsText(wanted)
   if text == "" and starsShown == "" and not force then return end -- (don't keep blanking other mods' lines)
-  pcall(function() hud:SetMessage2(text) end)
+  pcall(function() hud:SetMessage2(M.hudline.pad(text)) end)  -- (clear of the HUD map)
   starsShown = text
 end
 local function updateStarsHud(dt)
@@ -2651,6 +2654,8 @@ local function onStateBegin()
   reactions.init(cfg, log)
   reactions.reset()
   reactions.attach()
+  -- (no honks from the traffic car you're carjacking: play-test 22)
+  reactions.ignore = function(i) return jack ~= nil and jack.target.kind == "traffic" and jack.target.index == i end
   peddodge.init(cfg, log)
   peddodge.reset()
   copsight.init(cfg, log, function(text) hudMessage(text, 2.0) end, resendCop)
@@ -2714,6 +2719,15 @@ local function onStateBegin()
       local ics = Player.Car:GetICS()
       ics.Velocity, ics.AngVelocity = v(0, 0, 0), v(0, 0, 0)
       if onFoot then parkCar(true) end
+    end,
+    -- your own car (the respawn car) and a respray of it: respawns keep
+    -- the paint (play-test 22: a bust gave the bought car back in its old paint)
+    homeCar = function() return homeCar end,
+    repainted = function(basename, variant)
+      if cfg.shopKeepPaint ~= false and homeCar and string.lower(tostring(basename)) == string.lower(tostring(homeCar)) then
+        M.homePaint = variant
+        log("shop: your %s's paint is %d now (respawns keep it)", tostring(homeCar), variant)
+      end
     end,
     -- s since a cop last saw you (cop sight), else with no chasing cop near
     unseenFor = function()
@@ -2865,7 +2879,7 @@ M.api = {
   watchHud = function(fn) M.hudWatch = fn end,
   -- HUD line 1 (hudline.lua): its state { cur, queue, stats }, and a message posted as the mod does
   hudLine = function() return M.hudline.state() end,
-  hudMessage = function(text, seconds, kind, key) hudMessage(text, seconds, kind, key) end,
+  hudMessage = function(text, seconds, kind, key, now) hudMessage(text, seconds, kind, key, now) end,
   -- the garage's shop (shop.lua; tests: stats(), state(), offer(i), repairPrice(dmg), paints(name), kerbSpot(g, here))
   shop = M.shop,
 

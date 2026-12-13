@@ -26,7 +26,9 @@
 -- polish-release: in a junction (past your road's stop line) the way on
 -- is said from the way you face, not from which road R.from guessed you
 -- were on ("Left now", "Turn round" only when the way on is behind you);
--- a new instruction waits jobRouteHold s before it
+-- play-test 22: not once you're jobRoutePastCentre m past its centre
+-- (driven straight through, "Right now" stayed until the junction's whole
+-- area was behind you, ~20 m). A new instruction waits jobRouteHold s before it
 -- replaces the one shown (no flicker standing in a junction), and "in 80
 -- m" runs to the junction's entry, where your road ends (jobRouteStopLine),
 -- not its centre.
@@ -36,6 +38,7 @@
 
 local Rt = {}
 local roads = require("scripts/ModtownMadness/roads")
+local hudline = require("scripts/ModtownMadness/hudline")
 
 local cfg, log, H
 local S = nil
@@ -160,18 +163,24 @@ end
 -- there the road you're "on" and which way it runs are a toss-up, and the
 -- line took turns between "Turn round" and "Left now" (job-routes' open
 -- item): the junction's node, or nil.
-local function inJunction(at, here)
+-- fwd: the way you face; past the centre by jobRoutePastCentre m, going
+-- away from it, you're not in it any more (play-test 22).
+local function inJunction(at, here, fwd)
   local e, slack = at.e, cfg.jobRouteInJunction
   if slack == false then return nil end
   slack = tonumber(slack) or 3
+  local past = tonumber(cfg.jobRoutePastCentre)
+  local function leaving(c, d)
+    return past and fwd and d > past and ((c.x - here.x) * fwd.x + (c.z - here.z) * fwd.z) < 0
+  end
   local best, bd = nil, nil
   if at.s <= 1.0 then
     local d = flat(here, e.a.c)
-    if d <= e.ea + slack then best, bd = e.a, d end
+    if d <= e.ea + slack and not leaving(e.a.c, d) then best, bd = e.a, d end
   end
   if at.s >= e.len - 1.0 then
     local d = flat(here, e.b.c)
-    if d <= e.eb + slack and (not bd or d < bd) then best = e.b end
+    if d <= e.eb + slack and (not bd or d < bd) and not leaving(e.b.c, d) then best = e.b end
   end
   return best
 end
@@ -196,13 +205,14 @@ local function compute(target, here)
   if not Tr then return nil end
   local fwd = heading()
   local t1 = os.clock()
-  local r = roads.from(Tr, here, fwd, cfg.jobRouteUturn or 60, S.lastEdge, cfg.jobRouteKeep or 4)
+  local r = roads.from(Tr, here, fwd, cfg.jobRouteUturn or 60, S.lastEdge, cfg.jobRouteKeep or 4,
+                       cfg.jobRouteWrongWay ~= true and (cfg.jobRouteLegalSnap or 8))
   S.tFrom = os.clock()
   if not r then return nil end
   S.lastEdge = r.at.e
   if r.at.off > (cfg.jobRouteOffRoad or 40) then return nil end
   -- in a junction: the way on from it, said from the way you face
-  local jn = fwd and inJunction(r.at, here) or nil
+  local jn = fwd and inJunction(r.at, here, fwd) or nil
   local jInd, usedJ = nil, false
   if jn and Tr.D[jn.id] then
     usedJ = true
@@ -261,7 +271,7 @@ local function compute(target, here)
       g.across = true
     end
   end
-  g.inJunction = usedJ
+  g.inJunction, g.fwd = usedJ, fwd
   local ms = (os.clock() - t0) * 1000
   if ms > 20 and S.stats.slow < 5 then
     -- (a slow one: where the time went; a Lua GC step lands in any of them)
@@ -313,6 +323,18 @@ local function steady(k, g, here)
   end
   local passed = st.g and st.g.turnNode and g and not g.back and not onWay(g, st.g.turnNode)
                  and flat(here, st.shownAt) > (cfg.jobRouteHoldMove or 8)
+  -- (play-test 22) the turn shown is behind you: you drove past it. The
+  -- new way may well lead back through it ("Turn round"), so the rule
+  -- above didn't see it: "Right now" stayed 2 s+, ~40 m at speed.
+  local behindM = tonumber(cfg.jobRoutePassed)
+  if not passed and behindM and st.g and st.g.turnAt and g and g.fwd and flat(here, st.shownAt) > (cfg.jobRouteHoldMove or 8) then
+    local tx, tz = st.g.turnAt.x - here.x, st.g.turnAt.z - here.z
+    local d = math.sqrt(tx * tx + tz * tz)
+    if d > behindM and (tx * g.fwd.x + tz * g.fwd.z) < d * math.cos(math.rad(110)) then
+      passed = true
+      S.stats.passedBehind = (S.stats.passedBehind or 0) + 1
+    end
+  end
   if st.cand ~= sig then st.cand, st.candAt = sig, S.t end
   if passed or S.t - st.candAt >= hold then
     if not passed then S.stats.waited = S.stats.waited + 1 end
@@ -360,7 +382,7 @@ end
 -- or pre .. label .. " 640 m ahead right" (no turn left, routes off, off the
 -- roads). dirFn(p): the direction word. maxLen: the room on the line.
 function Rt.place(target, pre, label, dirFn, maxLen)
-  maxLen = maxLen or cfg.jobLineMax or 40
+  maxLen = maxLen or hudline.lineMax(cfg.jobLineMax or 40)  -- (fewer with the small HUD map on)
   pre = pre or ""
   local here = H.playerPos and H.playerPos()
   if not here or not target then return pre .. label end
@@ -373,16 +395,17 @@ function Rt.place(target, pre, label, dirFn, maxLen)
       if g.turnDist < (cfg.jobRouteNow or 25) then instr, short = instr .. " now", short .. " now"
       else instr, short = instr .. " in " .. metres(g.turnDist), short .. " " .. metres(g.turnDist) end
     end
+    local bare = short  -- (no room even so, the small HUD map on: the way without the car)
     if pre ~= "" then instr, short = lowerFirst(instr), lowerFirst(short) end
     local lab, dist = lowerFirst(label), metres(g.total)
     text = fit(maxLen, pre .. instr .. " - " .. lab .. " " .. dist, pre .. short .. " - " .. lab .. " " .. dist,
-               pre .. instr .. " - " .. dist, pre .. short .. " - " .. dist)
+               pre .. instr .. " - " .. dist, pre .. short .. " - " .. dist, bare .. " - " .. dist)
   else
     local d = g and g.total or flat(here, target)
     local dir = dirFn and dirFn(target) or nil
     -- (to 10 m: the stars' line is redrawn whenever its text changes)
     local tail = metres(d) .. (dir and (" " .. dir) or "")
-    text = fit(maxLen, pre .. label .. " " .. tail, pre .. tail)
+    text = fit(maxLen, pre .. label .. " " .. tail, pre .. tail, label .. " " .. tail, tail)
   end
   if S then S.byText[text] = g or false end
   return text

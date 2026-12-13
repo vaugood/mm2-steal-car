@@ -19,6 +19,10 @@
 -- hudWait[kind] s; a message with the same key (or text) as one waiting
 -- replaces it (the next stats page replaces the page that couldn't show).
 -- The same text as the one shown just keeps it up.
+-- A message the player asked for with a key (`now`: the P stats pages)
+-- goes up at once whatever is shown (play-test 22: P right after BUSTED
+-- waited 4 s behind "Released on bail" and was dropped); an event it cuts
+-- short before it has had hudEventMin s comes back after hudEventMin s.
 --
 -- main.lua's hudMessage is the only way in (no new local there: this is
 -- M.hudline); `show(text, seconds)` is main.lua's: the SetMessage itself,
@@ -39,7 +43,7 @@ local function rank(kind) return RANK[kind] or 3 end
 
 function L.init(config, logger, showFn)
   cfg, log, show = config, logger or log, showFn or show
-  S = { t = 0, cur = nil, queue = {} }
+  S = { t = 0, cur = nil, queue = {}, mode = nil, lastMode = nil, pos = 0 }
   stats = { posted = 0, shown = 0, queued = 0, replaced = 0, dropped = 0, kept = 0, cut = 0, waitMax = 0 }
 end
 
@@ -68,19 +72,80 @@ local function enqueue(m)
   stats.queued = stats.queued + 1
 end
 
+-------------------------------------------------------------------------------
+-- the HUD map (play-test 22): with the small map on (mode 1, bottom right)
+-- both lines ran under it. The game centres each line, trailing spaces
+-- included (hud_map to=probe), so a line padded with spaces sits further
+-- left: up to hudMapLineMax characters fit left of the map that way. A
+-- line-1 message longer than that, and everything while the big map is on
+-- (mode 2, the lower half of the screen), goes mid-screen instead
+-- (SetMessage's position 1, which moves both lines, as the game's water
+-- message does). Line 2's job texts are cut to hudMapLineMax (L.lineMax).
+-------------------------------------------------------------------------------
+local function avoid() return cfg and cfg.hudMapAvoid ~= false end
+
+local function readMode()
+  local ok, m = pcall(function() return Player.HUD.Map:GetCurrentMapMode() end)
+  return ok and tonumber(m) or 0
+end
+
+function L.mapMode() return S and S.mode or readMode() end
+
+-- the characters a line may have now (default: without the map)
+function L.lineMax(default)
+  if avoid() and L.mapMode() == 1 then return math.min(default or 40, cfg.hudMapLineMax or 30) end
+  return default
+end
+
+-- a line's text as put on the screen: padded with trailing spaces so it
+-- clears the small map
+function L.pad(text)
+  text = tostring(text or "")
+  if not avoid() or L.mapMode() ~= 1 or text == "" then return text end
+  -- (a space is narrower than a letter: ~11 px against ~18 at 800 x 600)
+  local k = math.ceil((#text - (cfg.hudMapClearChars or 23)) * (cfg.hudMapSpaceRatio or 1.65))
+  if k <= 0 then return text end
+  return text .. string.rep(" ", k)
+end
+
+-- where the lines go for a line-1 text: 0 the bottom, 1 mid-screen
+local function posFor(text)
+  if not avoid() or cfg.hudMapMidScreen == false then return 0 end
+  local mode = L.mapMode()
+  if mode == 2 then return 1 end
+  if mode == 1 and text and #text > (cfg.hudMapLineMax or 30) then return 1 end
+  return 0
+end
+
+local function put(text, secs)
+  local pos = posFor(text)
+  S.pos = pos
+  if pos == 0 then text = L.pad(text) end
+  stats.mapPadded = (stats.mapPadded or 0) + ((pos == 0 and L.mapMode() == 1 and text ~= "") and 1 or 0)
+  stats.mapMid = (stats.mapMid or 0) + (pos == 1 and 1 or 0)
+  show(text, secs, pos)
+end
+
 local function display(m, secs)
   local c = S.cur
   if c and busy() and c.text ~= m.text then
     stats.cut = stats.cut + 1
     -- a hint or info cut short by something more important comes back
     -- after it (unless its source has said something newer by then)
+    local left = c.secs - (S.t - c.at)
     if c.kind ~= "event" and rank(m.kind) > rank(c.kind) and on() then
-      local left = c.secs - (S.t - c.at)
       if left > 0.5 then
         stats.n = (stats.n or 0) + 1
         stats.again = (stats.again or 0) + 1
         enqueue({ text = c.text, secs = math.max(1.5, left), kind = c.kind, key = c.key, posted = S.t, n = stats.n })
       end
+    elseif m.now and c.kind == "event" and on() and left > 0.5 and S.t - c.at < (cfg and cfg.hudEventMin or 1.5) then
+      -- (a key's answer over a fresh event: the event comes back once the
+      -- answer has had its own hudEventMin)
+      stats.n = (stats.n or 0) + 1
+      stats.again = (stats.again or 0) + 1
+      enqueue({ text = c.text, secs = math.max(1.5, left), kind = c.kind, key = c.key, posted = S.t, n = stats.n,
+                notBefore = S.t + (cfg and cfg.hudEventMin or 1.5) })
     end
   end
   m.at, m.secs = S.t, secs or m.secs
@@ -89,11 +154,12 @@ local function display(m, secs)
   local waited = S.t - m.posted
   if waited > stats.waitMax then stats.waitMax = waited end
   if waited > 0.05 then log("HUD line 1: '%s' (%s) after %.1f s in the queue", m.text, m.kind, waited) end
-  show(m.text, m.secs)
+  put(m.text, m.secs)
 end
 
 -- may `m` go on the line now?
 local function canShow(m)
+  if m.notBefore and S.t < m.notBefore then return false end
   if not busy() then return true end
   local c = S.cur
   if m.key and c.key == m.key then return true end  -- (the same source: the newer one)
@@ -108,8 +174,8 @@ end
 
 -- A message for line 1: `kind` "event" (default), "info" or "hint"; `key`
 -- names its source (a newer one from the same source replaces it in the
--- queue).
-function L.post(text, seconds, kind, key)
+-- queue). now: the player pressed a key for it: up at once (hudAskedNow).
+function L.post(text, seconds, kind, key, now)
   if not S then return false end
   text = tostring(text)
   seconds = seconds or 2.0
@@ -124,13 +190,55 @@ function L.post(text, seconds, kind, key)
     display(m, math.max(seconds, S.cur.secs - (S.t - S.cur.at)))
     return true
   end
+  if now and cfg and cfg.hudAskedNow ~= false then
+    m.now = true
+    stats.asked = (stats.asked or 0) + 1
+    local q = S.queue
+    for i = #q, 1, -1 do
+      if (key and q[i].key == key) or q[i].text == text then table.remove(q, i); stats.replaced = stats.replaced + 1 end
+    end
+    display(m)
+    return true
+  end
   if canShow(m) then display(m) else enqueue(m) end
   return true
+end
+
+-- a queued message that no longer holds (the pay-off hint once the stars
+-- are gone or you left the garage): dropped; the one up stays
+function L.drop(key)
+  if not S or not key then return 0 end
+  local q, n = S.queue, 0
+  for i = #q, 1, -1 do
+    if q[i].key == key then table.remove(q, i); n = n + 1 end
+  end
+  stats.dropped = (stats.dropped or 0) + n
+  return n
+end
+
+-- the map switched (the player's key) or a mid-screen message ran out: the
+-- lines where they belong now
+local function mapTick()
+  S.mode = readMode()
+  local up = busy()
+  local want = up and posFor(S.cur.text) or posFor("")
+  if S.mode ~= S.lastMode or want ~= S.pos then
+    if S.lastMode ~= nil then stats.mapMoves = (stats.mapMoves or 0) + 1 end
+    S.lastMode = S.mode
+    if up then
+      local c = S.cur
+      put(c.text, math.max(0.1, c.secs - (S.t - c.at)))
+    elseif S.pos ~= want then
+      S.pos = want
+      show("", 0, want)
+    end
+  end
 end
 
 function L.update(dt)
   if not S then return end
   S.t = S.t + dt
+  if avoid() then mapTick() end
   local q = S.queue
   if #q == 0 then return end
   -- too old to be worth showing
@@ -157,10 +265,11 @@ function L.reposition()
   if not S then return end
   if busy() then
     local c = S.cur
-    show(c.text, math.max(0.1, c.secs - (S.t - c.at)))
+    put(c.text, math.max(0.1, c.secs - (S.t - c.at)))
   else
     S.cur = nil
-    show("", 0)
+    S.pos = posFor("")
+    show("", 0, S.pos)
   end
 end
 
@@ -171,7 +280,7 @@ function L.state()
   local q = {}
   for i, m in ipairs(S.queue) do q[i] = m.text end
   return { cur = c and { text = c.text, kind = c.kind, key = c.key, age = S.t - c.at, secs = c.secs, up = busy() } or nil,
-           queue = q, stats = stats }
+           queue = q, stats = stats, mapMode = S.mode, pos = S.pos }
 end
 
 return L

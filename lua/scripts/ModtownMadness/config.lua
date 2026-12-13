@@ -479,6 +479,16 @@ return {
   hudQueue = true,        -- false: every message overwrites the line at once (the old way)
   hudEventMin = 1.5,      -- s a message stays up before another of its kind (other source) may replace it
   hudWait = { event = 10, info = 4, hint = 6 }, -- s a message may wait for the line; then it's dropped
+  hudAskedNow = true,     -- a key's answer (P: the stats) goes up at once over anything (false: it queued, play-test 22)
+  -- the HUD map (play-test 22): the small map (mode 1, bottom right) covers
+  -- the right end of both lines. The game centres a line with its trailing
+  -- spaces, so a padded line sits left of the map; a longer line-1 message,
+  -- and everything with the big map (mode 2, the lower half), goes mid-screen.
+  hudMapAvoid = true,     -- false: the lines run under the map (0.3.1)
+  hudMapLineMax = 30,     -- characters a line may have left of the small map (job lines are cut to it)
+  hudMapClearChars = 23,  -- a centred line this long clears the map; longer ones get trailing spaces...
+  hudMapSpaceRatio = 1.65, -- ...(length - hudMapClearChars) x this many (a space is ~11 px, a letter ~18 at 800 x 600)
+  hudMapMidScreen = true, -- the big map, or a line-1 message over hudMapLineMax: both lines mid-screen
   -- per star (1..5): how hard it gets
   -- (was 250/450/800/1000/1200: at 4-5 stars fresh cops came from all round,
   --  ahead of you too, and kept the nearest cop within ~35 m: escape-tuning)
@@ -746,6 +756,7 @@ return {
   yieldHonkDelay = 1.0,   -- s stopped for you before it honks...
   yieldHonkRepeat = 3.5,  -- s ...and again every so often
   yieldHonkRetry = 1.0,   -- s a honk is retried for while its horn is busy or has no sound slot
+  yieldIgnoreJacked = true, -- the car you're carjacking doesn't honk at you (false: it did, play-test 22)
 
   -- pedestrians dodging you (peddodge.lua; needs the modtown hook): sprint
   -- at a pedestrian and it dives aside with its stock dive, or braces first
@@ -855,6 +866,14 @@ return {
   jobRouteHoldMove = 8,     -- m: ...but at once once you've passed the junction it named and moved this far
   jobRouteHoldJump = 20,    -- m between two guides (0.25 s): a teleport / respawn, no hold
   jobRouteUturn = 60,       -- m added to a way that starts behind you (or the wrong way up a one-way street)
+  jobRouteWrongWay = false, -- true: a way up a one-way street the wrong way competes with the legal one (0.3.1: "Turn round"
+                            -- on a one-way street driven the legal way); false: only when there's no legal way (play-test 22)
+  jobRouteLegalSnap = 8,    -- m: of the roads this much further than the nearest, one you may drive the way you face is
+                            -- the one you're on (London's squares have each way's path up to ~13 m apart; on the
+                            -- other one the guidance said "Turn round", job_route; 0: the nearest only)
+  jobRoutePastCentre = 8,   -- m past a junction's centre (it's behind you): no longer "in" it (false: as before, play-test 22)
+  jobRoutePassed = 12,      -- m behind you (over 110 degrees off your heading) a turn shown is passed: the line re-routes at
+                            -- once instead of waiting jobRouteHold (false: off, the 0.3.1 "Right now" 40 m past the junction)
   jobRouteKeep = 4,         -- m: the road you're on is kept while it's within this of the nearest (no flicker at junctions)
   jobRouteOffRoad = 40,     -- m from the nearest road beyond which the old text is shown
   jobRouteRefresh = 0.25,   -- s a guide is reused for (the stars' line asks every frame)
@@ -993,6 +1012,7 @@ return {
   careerStartLine = true,     -- "Cash $X, N jobs" on the first line at the level start (when there's anything saved)
   careerStartDelay = 0.5,     -- s after the start (the first car order comes at carJobFirstDelay)
   careerStartTime = 2.0,      -- s on screen
+  careerLineNoRepeat = true,  -- line 2's "Cash $X (N jobs)" stays blank while line 1 says the cash (false: both, play-test 22)
   footStepMax = 3.0,          -- m; a bigger jump in one frame (teleport) isn't counted as walked
 
   -- spending it: pay the cops off at a car-order garage (payoff.lua)
@@ -1004,6 +1024,7 @@ return {
   payoffMaxSpeed = 2.0,       -- m/s; in a car, slower than this
   payoffCopRange = 40.0,      -- m; refused with a chasing cop this close
   payoffHintEvery = 8.0,      -- s; the price again while you wait there
+  payoffHintFresh = true,     -- and at once when the stars change (false: a waiting hint kept its old price, play-test 22)
   -- at a garage that won't take your car order while you're wanted: one
   -- message with the offer (false: "Lose the cops first" and the hint above
   -- take turns, the old way)
@@ -1026,12 +1047,15 @@ return {
   shopRepair = true,
   -- a damage point is 1 % of the car's CarDamage.MaxDamage (the game's own
   -- units are huge: vpbullet's MaxDamage is 343750), so a wreck costs 100 x
-  shopRepairPerPoint = 25,    -- $ per damage point (rounded up): a 90 % damaged car $2250
+  shopRepairPerPoint = 25,    -- $ per damage point, whole points rounded up: 90 % damaged $2250, 98.9 % $2475
+  shopRepairWholePoints = true, -- false: the dollars rounded instead (0.3.1: 98.9 % $2472)
   shopRepairMin = 50,         -- $; the least a repair costs
   shopRepairFrom = 0.5,       -- damage points; less than this is "nothing to repair"
   shopBuy = true,
   shopKeepBought = true,      -- a bought car is your car from then on (this level): busted or
                               -- wasted, you get it back at the kerb (false: the car you started with)
+  shopKeepPaint = true,       -- a respray of your own car lasts through respawns (false: back in the old paint, play-test 22)
+  shopSkipOwned = true,       -- the car you drive and your own car aren't offered (false: they were, play-test 22)
   -- the cars for sale: stock player cars (their tuning, audio and paints are
   -- the game's own); price by class. label: what the HUD calls it.
   shopCars = {

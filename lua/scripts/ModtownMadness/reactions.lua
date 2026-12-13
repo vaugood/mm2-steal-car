@@ -162,7 +162,14 @@ end
 -- HornState (hook-yield) says when a horn really sounds: counted as
 -- stats.hornHeard.
 local function honk(i, dist, waited, amb, e)
+  -- (play-test 22) not the car you're taking: it honked at you all through
+  -- the carjack ("traffic #291 honks at the player"); R.ignore is main.lua's
+  if R.ignore and cfg.yieldIgnoreJacked ~= false and R.ignore(i) then
+    stats.ignored = (stats.ignored or 0) + 1
+    return
+  end
   stats.honks = stats.honks + 1
+  stats.lastHonk = i
   local played = false
   if hookMode and amb then
     played = amb:PlayAvoidanceHorn()

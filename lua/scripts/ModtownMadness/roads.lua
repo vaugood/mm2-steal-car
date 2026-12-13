@@ -143,11 +143,22 @@ end
 -- (p far from any road; near = true: not, nil instead: route.lua's every
 -- refresh, where a full scan took up to 94 ms in London); prefer = an edge
 -- kept while it's within `keep` m of the best (no flicker between the
--- roads at a junction)
-local function locate(p, prefer, keep, near)
+-- roads at a junction). fwd (a flat unit heading, or nil): of roads as
+-- near as the nearest (within TIE m), the one you may drive the way you
+-- face: London has one-way pairs on one centre line, and the pay distance
+-- took the other way's road (play-test 22: 1219 m paid, 1094 m guided).
+local TIE = 1.0
+local function legalAlong(r, fwd)
+  local e = r.e
+  local a, b = e.pts[r.k], e.pts[r.k + 1]
+  local towardB = ((b.x - a.x) * fwd.x + (b.z - a.z) * fwd.z) >= 0
+  return (towardB and e.ab) or (not towardB and e.ba) or not opts.oneWay
+end
+local function locate(p, prefer, keep, near, fwd, tie)
   local t0 = os.clock()
   local g = graph()
   local best, pref = nil, nil
+  local all = fwd and {} or nil
   local cx, cz = math.floor(p.x / CELL), math.floor(p.z / CELL)
   for dx = -1, 1 do
     for dz = -1, 1 do
@@ -155,6 +166,7 @@ local function locate(p, prefer, keep, near)
         local r = onSeg(sg.e, sg.k, p)
         if not best or r.score < best.score then best = r end
         if prefer and sg.e == prefer and (not pref or r.score < pref.score) then pref = r end
+        if all then all[#all + 1] = r end
       end
     end
   end
@@ -168,6 +180,14 @@ local function locate(p, prefer, keep, near)
     end
   end
   if pref and best and pref.score <= best.score + (keep or 0) then best = pref end
+  -- (after the kept road too: it may be the other way's road of a pair)
+  if all and best and not legalAlong(best, fwd) then
+    local alt = nil
+    for _, r in ipairs(all) do
+      if r.e ~= best.e and r.score <= best.score + (tie or TIE) and legalAlong(r, fwd) and (not alt or r.score < alt.score) then alt = r end
+    end
+    if alt then best = alt; stats.ties = (stats.ties or 0) + 1 end
+  end
   stats.locates = stats.locates + 1
   stats.locateMs = stats.locateMs + (os.clock() - t0) * 1000
   return best
@@ -212,10 +232,10 @@ end
 -- table with how it was found; nil when there's no graph or no way (then
 -- the caller uses the straight line). With one-way streets counted and no
 -- legal way (a dead end of one-way streets), the way ignoring them.
-local function distanceOnce(p, q)
+local function distanceOnce(p, q, fwd)
   local g = graph()
   if #g.edges == 0 then return nil, { why = "no road graph" } end
-  local lp, lq = locate(p), locate(q)
+  local lp, lq = locate(p, nil, nil, nil, fwd), locate(q)
   if not (lp and lq) then return nil, { why = "not near a road" } end
   local hops = lp.off + lq.off
   local e1, e2 = lp.e, lq.e
@@ -255,13 +275,15 @@ local function distanceOnce(p, q)
                         oneWay = opts.oneWay }
 end
 
-function R.distance(p, q)
+-- fwd: the way you face at p (R.carHeading()), for a road shared by both
+-- ways of a one-way pair; nil: the nearest road
+function R.distance(p, q, fwd)
   local ok, d, info = pcall(function()
-    local d, info = distanceOnce(p, q)
+    local d, info = distanceOnce(p, q, fwd)
     if not d and opts.oneWay and info and info.why == "no way between them" then
       -- (no legal way: as if every street were two-way, said so)
       opts.oneWay = false
-      local ok2, d2, info2 = pcall(distanceOnce, p, q)
+      local ok2, d2, info2 = pcall(distanceOnce, p, q, fwd)
       opts.oneWay = true
       if ok2 and d2 then info2.oneWayIgnored = true; return d2, info2 end
     end
@@ -328,10 +350,16 @@ end
 -- dist (m to it), back (true: the way the car isn't facing) }, total (m to
 -- q), steps = { out entries from that node on }, direct = true when q is
 -- straight along p's own edge }, or nil. uturn: m added to a way that
--- starts behind the car; prefer / keep: locate's hysteresis.
-function R.from(T, p, fwd, uturn, prefer, keep)
+-- starts behind the car; prefer / keep: locate's hysteresis. legalOnly
+-- (play-test 22): a way up a one-way street the wrong way counts only when
+-- there's no legal one (else, with only 2 x uturn added, it won whenever it
+-- was 120 m+ shorter: "Turn round" on a one-way street driven the legal
+-- way, and a distance other than the one R.distance pays by).
+function R.from(T, p, fwd, uturn, prefer, keep, legalOnly)
   if not T then return nil end
-  local at = locate(p, prefer, keep, true)
+  -- (guidance: London's overlapping paths round a square run up to ~13 m
+  -- apart; on the other way's path you'd be told to turn round, job_route)
+  local at = locate(p, prefer, keep, true, fwd, legalOnly and (tonumber(legalOnly) or 8) or nil)
   if not at then return nil end
   local e = at.e
   -- the edge's direction where p is (A to B)
@@ -353,7 +381,8 @@ function R.from(T, p, fwd, uturn, prefer, keep)
       end
     end
   end
-  -- (on a one-way street the wrong way round: still routed, as if you'd turn)
+  -- (on a one-way street the wrong way round: still routed, as if you'd
+  -- turn; with legalOnly only when no legal way is left)
   for _, towardB in ipairs({ true, false }) do
     local node = towardB and e.b or e.a
     local dn = T.D[node.id]
@@ -365,9 +394,11 @@ function R.from(T, p, fwd, uturn, prefer, keep)
       cands[#cands + 1] = { d = along + dn, pen = pen, back = back, node = node, dist = along, wrong = wrong, towardB = towardB }
     end
   end
+  local anyLegal = false
+  for _, c in ipairs(cands) do if not c.wrong then anyLegal = true end end
   local best = nil
   for _, c in ipairs(cands) do
-    if not best or c.d + c.pen < best.d + best.pen then best = c end
+    if not (legalOnly and anyLegal and c.wrong) and (not best or c.d + c.pen < best.d + best.pen) then best = c end
   end
   if not best then return nil end
   -- (way: the flat unit direction you go along p's edge, where p is)
@@ -389,6 +420,16 @@ function R.from(T, p, fwd, uturn, prefer, keep)
 end
 
 function R.reset() G = nil end
+-- the player car's flat heading (the jobs' pay distances), or nil
+function R.carHeading()
+  local ok, f = pcall(function()
+    local back = Player.Car.Instance:GetMatrix():GetRow(2)
+    local l = math.sqrt(back.x * back.x + back.z * back.z)
+    if l < 1e-4 then return nil end
+    return v(-back.x / l, 0, -back.z / l)
+  end)
+  return ok and f or nil
+end
 -- options: { oneWay = true / false } (jobs.lua, from config roadOneWay)
 function R.configure(o)
   if o and o.oneWay ~= nil then opts.oneWay = o.oneWay and true or false end

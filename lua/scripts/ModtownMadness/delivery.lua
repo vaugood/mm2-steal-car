@@ -127,7 +127,7 @@ local function updateJob(dt, here, inTruck)
       local straight = flat(here, j.dest.kerb)
       j.route, j.routeBy = nil, "straight"
       if cfg.deliveryRoad ~= false then
-        local rd, info = roads.distance(here, j.dest.kerb)
+        local rd, info = roads.distance(here, j.dest.kerb, roads.carHeading())
         if rd then j.route, j.routeBy = rd, "road"
         else log("delivery: no road distance (%s): paid by the straight line", tostring(info and info.why)) end
       end

@@ -270,8 +270,8 @@ local function totalJobs(d)
   return (d.jobs_car or 0) + (d.jobs_fare or 0) + (d.jobs_delivery or 0) + (d.jobs_getaway or 0)
 end
 
-local function hud(text, seconds, kind, key)
-  if H and H.hud then H.hud(text, seconds or 2.5, kind, key) end
+local function hud(text, seconds, kind, key, now)
+  if H and H.hud then H.hud(text, seconds or 2.5, kind, key, now) end
   if S then S.lastText = text end
 end
 
@@ -281,6 +281,7 @@ function P.cashText()
   local d = ensure()
   local n = totalJobs(d)
   if d.cash < 0.5 and n == 0 then return "" end
+  if S and S.cashUntil and S.t < S.cashUntil then return "" end  -- (line 1 says it right now)
   return string.format("Cash %s (%d job%s)", money(d.cash), n, n == 1 and "" or "s")
 end
 
@@ -299,8 +300,14 @@ function P.statsPages()
 end
 
 local function showPages(why)
-  S.pages, S.page, S.pageIn = P.statsPages(), 0, 0
+  S.pages, S.page, S.pageIn, S.asked = P.statsPages(), 0, 0, why == "key"
   say("stats shown (%s): %s", why, table.concat(S.pages, " | "))
+end
+
+-- line 1 says the cash for `secs` s: line 2 (jobs.lua's cashText between
+-- orders) stays blank meanwhile, not the same figure twice (play-test 22)
+local function cashOnLine1(secs)
+  if cfg.careerLineNoRepeat ~= false then S.cashUntil = S.t + secs end
 end
 
 local function updatePages(dt)
@@ -311,7 +318,9 @@ local function updatePages(dt)
   local text = S.pages[S.page]
   if not text then S.pages = nil; return end
   local secs = cfg.statsPageTime or 2.5
-  hud(text, secs, "info", "stats")
+  -- (the first page answers the key: up at once, play-test 22)
+  hud(text, secs, "info", "stats", S.asked and S.page == 1)
+  if S.page == 1 then cashOnLine1(secs) end
   S.pageIn = secs
 end
 
@@ -377,6 +386,7 @@ function P.update(dt)
     if cfg.careerStartLine ~= false and (d.cash >= 0.5 or totalJobs(d) > 0) then
       hud(string.format("Cash %s, %d jobs%s", money(d.cash), totalJobs(d),
           cfg.statsKey and (cfg.statsHint or " (P: stats)") or ""), cfg.careerStartTime or 2.0, "info", "stats")
+      cashOnLine1(cfg.careerStartTime or 2.0)
       say("start line: %s", tostring(S.lastText))
     end
   end
