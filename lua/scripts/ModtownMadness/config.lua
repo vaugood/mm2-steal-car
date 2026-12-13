@@ -38,6 +38,14 @@ return {
   maxExitSpeed = 3.0,     -- m/s (about 7 mph, a slow roll); can't get out of a car moving faster
   enterReach = 2.0,       -- m from the car's body; how close you must be to get in
   exitSideOffset = 2.2,   -- m; where you appear, to the car's left
+  -- (play-test 23) the spot is checked: a ray from the car's centre to it at
+  -- knee height must be clear and the ground there near the road's height;
+  -- else the right side, then (a car on its side, a roof against a wall)
+  -- the roof side, the underside, ahead, behind (world.exitSpot)
+  exitSafeSpot = true,    -- false: always the car's left, even down through the road (a car on its side)
+  exitEndOffset = 3.2,    -- m from the car's centre ahead / behind
+  exitCheckHeight = 0.8,  -- m above the road for the ray
+  exitMaxStep = 1.0,      -- m the ground at the spot may differ from the road under the car
   -- which car E takes when several are within enterReach: the lowest
   -- "distance to its body + penalties - bonus" (main.lua nearestEnterableCar)
   enterOwnBonus = 1.0,    -- m; your own car and the cars you left count as this much nearer
@@ -480,6 +488,8 @@ return {
   hudEventMin = 1.5,      -- s a message stays up before another of its kind (other source) may replace it
   hudWait = { event = 10, info = 4, hint = 6 }, -- s a message may wait for the line; then it's dropped
   hudAskedNow = true,     -- a key's answer (P: the stats) goes up at once over anything (false: it queued, play-test 22)
+  hudSameKeyDrop = true,  -- a newer message from the same source (key) drops the one it replaces, up or queued
+                          -- (false: a cut hint came back over its newer one, the shop's old offer, play-test 23)
   -- the HUD map (play-test 22): the small map (mode 1, bottom right) covers
   -- the right end of both lines. The game centres a line with its trailing
   -- spaces, so a padded line sits left of the map; a longer line-1 message,
@@ -806,6 +816,8 @@ return {
   carJobGarageChoices = 2,  -- each order comes from one of this many garages nearest to you (not the last one, if there's a choice)
   carJobSeed = nil,         -- a number fixes the order picks (tests); nil: seeded from the clock each level
   carJobRadius = 6.0,       -- m from the kerb spot (flat; within 4 m of its height)
+  carJobHereFit = true,     -- line 2 at the garage in another car fits the line ("Hot box truck: you're here" with the
+                            -- small map; false: "...: you're at the downtown" uncut, play-test 23)
   carJobStopSpeed = 0.6,    -- m/s; slower than this counts as stopped...
   carJobStopTime = 1.0,     -- s ...for this long in the zone
   carJobFirstDelay = 3.0,   -- s after the level starts before the first order
@@ -1044,6 +1056,8 @@ return {
   shopCopRange = 40.0,        -- m; repairs and resprays refused with a chasing cop this close
   shopHintDelay = 1.0,        -- s at the garage before the hint (the jobs' and pay-off's messages come first)
   shopHintEvery = 8.0,        -- s; the hint again while you stay
+  shopHintFresh = true,       -- a queued shop hint is dropped once it no longer holds: the stars gone (respray),
+                              -- out / in, left the garage, busted (false: it showed late, play-test 23)
   shopRepair = true,
   -- a damage point is 1 % of the car's CarDamage.MaxDamage (the game's own
   -- units are huge: vpbullet's MaxDamage is 343750), so a wreck costs 100 x

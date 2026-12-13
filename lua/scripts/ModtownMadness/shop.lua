@@ -33,6 +33,7 @@
 
 local Sh = {}
 local persist = require("scripts/ModtownMadness/persist")
+local hudline = require("scripts/ModtownMadness/hudline")  -- (drop a queued hint that no longer holds)
 
 local cfg, log, H
 local S = nil
@@ -50,6 +51,19 @@ local function unit(a)
   return v(a.x / l, 0, a.z / l)
 end
 local function on() return cfg and cfg.shop and true or false end
+
+-- (play-test 23) a shop hint waiting for line 1 whose condition is gone is
+-- dropped, as the pay-off's is: "N: respray $750, one star less" showed
+-- after the respray had taken the last star, and on foot 280 m off after a
+-- bust (it had waited behind BUSTED). The one up stays.
+local function dropHint(why)
+  if cfg.shopHintFresh == false then return end
+  local n = hudline.drop("shop")
+  if n > 0 then
+    stats.hintsDropped = (stats.hintsDropped or 0) + n
+    log("shop: dropped %d queued hint(s) (%s)", n, why)
+  end
+end
 
 local function hud(text, seconds, kind, key)
   if H and H.hud then H.hud(text, seconds or 3.0, kind, key) end
@@ -368,6 +382,7 @@ local function respray(g, here)
   log("shop: respray at the %s garage: %d -> %d star(s) after %.1f s unseen, paint %s -> %s of %s, %s; cash %s",
       g.name, stars, left or -1, have, tostring(before), tostring(after), tostring(n), money(cost), money(persist.cash()))
   if S then S.lastText, S.lastTextAt = "respray", S.t end
+  dropHint("resprayed")  -- (the hint cut short by "Resprayed" would come back)
   S.hintIn = cfg.shopHintEvery or 8.0
 end
 
@@ -418,11 +433,15 @@ function Sh.update(dt)
   local keyPay = persist.pressed(cfg.shopKey)
   local keyNext = persist.pressed(cfg.shopNextKey)
   if not on() then return end
-  if H.respawning() or (H.busy and H.busy()) then S.at = nil; return end
+  if H.respawning() or (H.busy and H.busy()) then
+    if S.at or H.respawning() then dropHint("busted or busy") end
+    S.at = nil; return
+  end
   local here = H.playerPos()
   if not here then return end
   local g, d = garageHere(here)
   if not g then
+    if S.at then dropHint("left the garage") end
     S.at = nil
     if keyPay or keyNext then
       stats.notHere = stats.notHere + 1
@@ -435,6 +454,7 @@ function Sh.update(dt)
   if S.at ~= g.name or S.ctx ~= ctx then
     -- arriving (or getting out / in, or wanted / not): the hint after a
     -- moment; while wanted after the pay-off's own (3 s)
+    if S.at then dropHint("now " .. ctx) end
     S.at, S.ctx = g.name, ctx
     S.hintIn = (cfg.shopHintDelay or 1.0) + (H.wanted() > 0 and 2.5 or 0)
     log("shop: at the %s garage (%.1f m), %s", g.name, d, ctx)
