@@ -23,6 +23,9 @@
 -- goes up at once whatever is shown (play-test 22: P right after BUSTED
 -- waited 4 s behind "Released on bail" and was dropped); an event it cuts
 -- short before it has had hudEventMin s comes back after hudEventMin s.
+-- A hint or info cut short by a newer message from its own source (the
+-- same key) doesn't come back, and that source's older messages waiting
+-- are dropped (play-test 23, hudSameKeyDrop).
 --
 -- main.lua's hudMessage is the only way in (no new local there: this is
 -- M.hudline); `show(text, seconds)` is main.lua's: the SetMessage itself,
@@ -126,14 +129,35 @@ local function put(text, secs)
   show(text, secs, pos)
 end
 
+-- (play-test 23) a newer message from the same source replaces the one up
+-- and any of its older ones waiting: the shop's "next" offer cut the
+-- arrival offer short, the cut offer was queued to come back, and with the
+-- same key it went straight back up the next frame ("New Beetle" over
+-- "Mini Cooper"; U then bought a car the screen never named).
+-- hudSameKeyDrop false: the old way
+local function sameKeyDrop() return cfg == nil or cfg.hudSameKeyDrop ~= false end
+
 local function display(m, secs)
   local c = S.cur
+  local same = m.key ~= nil and c ~= nil and c.key == m.key and sameKeyDrop()
+  if m.key and sameKeyDrop() and on() then
+    local q = S.queue
+    for i = #q, 1, -1 do
+      if q[i] ~= m and q[i].key == m.key then
+        table.remove(q, i)
+        stats.replaced = stats.replaced + 1
+      end
+    end
+  end
   if c and busy() and c.text ~= m.text then
     stats.cut = stats.cut + 1
     -- a hint or info cut short by something more important comes back
-    -- after it (unless its source has said something newer by then)
+    -- after it (unless its source has said something newer by then: it
+    -- has, when the newer message has the same key)
     local left = c.secs - (S.t - c.at)
-    if c.kind ~= "event" and rank(m.kind) > rank(c.kind) and on() then
+    if same then
+      stats.superseded = (stats.superseded or 0) + 1
+    elseif c.kind ~= "event" and rank(m.kind) > rank(c.kind) and on() then
       if left > 0.5 then
         stats.n = (stats.n or 0) + 1
         stats.again = (stats.again or 0) + 1

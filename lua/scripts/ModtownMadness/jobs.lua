@@ -192,12 +192,31 @@ end
 -- HUD line 2 for a target (route.lua: the next turn, or the old direction word)
 local function place(target, pre, label, maxLen) return route.place(target, pre, label, direction, maxLen) end
 
+-- (play-test 23) line 2 at the order's garage in another car: cut to the
+-- line's room as place() cuts the route lines ("Hot box truck: you're at
+-- the downtown", 37 characters, ran under the small HUD map; 44 didn't
+-- show at all), and the garage named as the garage ("the downtown
+-- garage"). carJobHereFit false: the old text, uncut
+local function hereText(what, name)
+  if cfg.carJobHereFit == false then return string.format("%s: you're at the %s", what, name) end
+  local max = hudline.lineMax(cfg.jobLineMax or 40)
+  local list = {
+    string.format("%s: you're at the %s garage", what, name),
+    string.format("%s: at the %s garage", what, name),
+    string.format("%s: you're here", what),
+    string.format("%s: here", what),
+    string.format("At the %s garage", name),
+  }
+  for _, t in ipairs(list) do if #t <= max then return t end end
+  return list[#list]:sub(1, max)
+end
+
 local function orderText(here)
   local o = S.order
   if not o then return career.cashText() end  -- (the cash you have, all sessions: persist.lua)
   local d = flatDist(here, o.garage.pos)
   local what = (o.hot and "Hot " or "") .. (o.hot and o.label or capital(o.label))
-  if d < (cfg.carJobRadius or 6) then return string.format("%s: you're at the %s", what, o.garage.name) end
+  if d < (cfg.carJobRadius or 6) then return hereText(what, o.garage.name) end
   return place(o.garage.pos, what .. ": ", o.garage.name)
 end
 

@@ -49,6 +49,70 @@ function W.onTopSurface(p)
 end
 
 -------------------------------------------------------------------------------
+-- getting out of a car
+-------------------------------------------------------------------------------
+-- (play-test 23) Where you appear when you get out of a car with matrix
+-- `m`. It used to be always exitSideOffset to the car's left (its -X): a
+-- car on its side against a building has its left pointing down, so the
+-- ped went to the car's own spot, through the wall and 0.8 m under the
+-- road, inside the block. Now each side is checked in turn: left, right,
+-- then (a car on its side) the roof side and the underside, ahead, behind;
+-- a side counts only when its direction is mostly level. A spot is taken
+-- when a ray at exitCheckHeight above the road from the car's centre to
+-- 0.4 m past it hits nothing (PHYS:Collide sees the city, not cars) and
+-- the ground there is within exitMaxStep of the road under the car.
+-- An upright car whose left is clear gives the old spot exactly.
+-- Returns the spot, which side, and the sides refused (text).
+function W.exitSpot(m)
+  local c = m:GetRow(3)
+  local x, up, z = m:GetRow(0), m:GetRow(1), m:GetRow(2)
+  local side = cfg.exitSideOffset or 2.2
+  local old = c - x * side
+  if cfg.exitSafeSpot == false then return old, "left (unchecked)", "" end
+  local under = PHYS:Collide(c + v(0, 1.0, 0), c - v(0, 4, 0))
+  if not under then return old, "left (no road under the car)", "" end
+  local road = under.Point.y
+  local function level(a, s)
+    local dx, dz = a.x * s, a.z * s
+    local l = math.sqrt(dx * dx + dz * dz)
+    if l < 0.5 then return nil end
+    return v(dx / l, 0, dz / l)
+  end
+  local ends = cfg.exitEndOffset or 3.2
+  local cands = {
+    { "left", level(x, -1), side }, { "right", level(x, 1), side },
+    { "roof side", level(up, 1), side }, { "underside", level(up, -1), side },
+    { "ahead", level(z, -1), ends }, { "behind", level(z, 1), ends },
+  }
+  local h = cfg.exitCheckHeight or 0.8
+  local from = v(c.x, road + h, c.z)
+  local tried = {}
+  for _, k in ipairs(cands) do
+    local name, d, dist = k[1], k[2], k[3]
+    if d then
+      local why = nil
+      local wall = PHYS:Collide(from, from + d * (dist + 0.4))
+      if wall then
+        local w = wall.Point
+        why = string.format("wall at %.1f m", math.sqrt((w.x - c.x) ^ 2 + (w.z - c.z) ^ 2))
+      else
+        local p = v(c.x + d.x * dist, road, c.z + d.z * dist)
+        local g = PHYS:Collide(p + v(0, h, 0), p - v(0, 3, 0))
+        if not g then why = "no ground"
+        elseif math.abs(g.Point.y - road) > (cfg.exitMaxStep or 1.0) then
+          why = string.format("ground %+.1f m", g.Point.y - road)
+        else
+          if name == "left" and up.y >= 0.7 then return old, name, table.concat(tried, "; ") end
+          return v(p.x, g.Point.y + 0.05, p.z), name, table.concat(tried, "; ")
+        end
+      end
+      tried[#tried + 1] = name .. ": " .. why
+    end
+  end
+  return old, "left (none clear)", table.concat(tried, "; ")
+end
+
+-------------------------------------------------------------------------------
 -- deep water
 -------------------------------------------------------------------------------
 -- The ped's ground snap stands it on the sea bed (sf bay: a flat floor at

@@ -1604,7 +1604,9 @@ local function exitCar()
   end
   local mtx = Player.Car.Instance:GetMatrix()
   local carFwd = mtx:GetRow(2) * -1.0 -- cars face -Z
-  local spot = mtx:GetRow(3) - mtx:GetRow(0) * cfg.exitSideOffset
+  -- (play-test 23: a spot on the open side, at road height, not inside a wall)
+  local spot, side, refused = world.exitSpot(mtx)
+  eStats.exitSide, eStats.exitRefused = side, refused  -- (tests)
 
   if cfg.sirenOffOnExit then siren.off("got out", "offOnExit") end
   if ped == nil or cfg.newPedEachExit then pickPed() end
@@ -1615,7 +1617,7 @@ local function exitCar()
   firstPerson = false
   parkCar(true)
   useOnFootCamera()
-  log("got out at %.1f, %.1f, %.1f", spot.x, spot.y, spot.z)
+  log("got out at %.1f, %.1f, %.1f (%s%s)", spot.x, spot.y, spot.z, side, (refused ~= "" and ("; refused " .. refused)) or "")
   return true
 end
 
