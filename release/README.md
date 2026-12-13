@@ -6,6 +6,13 @@ pedestrian, take other cars, and get chased by the police.
 
 Version and build details are in `build-info.txt`.
 
+New in 0.3.3: fixes a crash when a hard hit knocked a part off a London
+cab or Mini in traffic (run `install.cmd` again over 0.3.x to get it);
+getting out of a car lying on its side no longer puts you inside a
+building; the shop's offer on screen is always the car U buys, and its
+respray hint no longer shows once the stars are gone; the garage's line
+stays clear of the minimap.
+
 New in 0.3.2: route guidance no longer sends you the wrong way down a
 one-way street and drops a turn you drove past; P shows your stats at once;
 messages stay clear of the minimap; the pay-off hint shows the current price;
