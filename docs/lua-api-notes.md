@@ -985,6 +985,30 @@ see a difference). Checked with `hook_probe` and `traffic_yield`.
     puts the cop's straight path through a point q is
     `-cross(T - cop, q - cop) / cross(r, q - cop)`
     (`copSirenSteerNearAim`).
+- **Past a car it overtook on a bend, a chasing cop cuts the inside of the
+  bend** (bend-side0, `cop_yield to=curve_side0_at301`): after the pass it
+  is in the oncoming lane and its AI target (27-32 m on, past the kink)
+  lies at the inner kerb, which is the oncoming side's kerb, where the
+  oncoming cars that yielded to the siren stop (20-40 m past the car, 0.8-1.7
+  m over). With them left out of the steering it hit one in 3 of the 4
+  controls that had one there. Cars stopped right at the kink stand 12-23 deg across
+  the cop's course, so their reach across that course is wider than their
+  half width (`copSirenSteerOncomingSkew`). Asked for an offset the cop
+  lags it by 0.4-0.8 m there (AI steering into the bend against it), and
+  the side probe's straight line hits the outer kerb past the kink (it
+  cut a wanted 4.90 m to 4.04 m in -022712). `look()` measures where the
+  cop's heading takes it when abreast of such a car, not its distance
+  across the car's heading now (past a kink those differ by metres).
+- **"CollideSegment: Primitive too large" in `cop_yield to=..._at301`**
+  (bend-side0, 2 runs of about 45, one of them a control): three of those
+  lines in mm2.log, then no more frames (-012554, KILLED as frozen) or a
+  Guru Meditation at `vglBegin+0x45` (-024148, the memory-corruption case
+  below). Both times the lines sit next to a side probe of cop #1
+  (`siren.lua` probeSide: "steering round traffic #n kept to 0.24 / 0.68 m
+  (wanted 5.80): kerb/wall 4-5 m ahead", the cop right at a kerb), and in
+  -012554 your car had just been shoved into the water of the bay beside
+  path 301. So probeSide's level rays at 0.08 m over the ground are the
+  likely segment, near the waterfront; not pinned down (no repro yet).
 - **`aiPoliceOfficer.SetSteerMode(mode)`** (static, cop-steer-2),
   `GetSteerMode()`, `.SteerPath`: which line `SetSteerOffset` is measured
   from. 0 = the cop-steer one above. 1 = the AI's target line, pursued

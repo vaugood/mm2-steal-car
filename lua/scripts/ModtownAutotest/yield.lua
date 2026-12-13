@@ -240,7 +240,8 @@ local function findCar(T, st, o)
   local here = Player.Car:GetICS():GetPosition()
   local best
   st.why = st.why or {}
-  local function no(why) st.why[why] = (st.why[why] or 0) + 1 end
+  local pre = ""  -- (bend-side0) o.tag(hit): a prefix for the rejections of some cars
+  local function no(why) why = pre .. why; st.why[why] = (st.why[why] or 0) + 1 end
   for i = 0, AIMAP.NumAmbientVehicles - 1 do
     local amb = AIMAP:Vehicle(i)
     if amb and amb.Speed > (o.minSpeed or 6) and amb.Instance.Flags ~= 0 and not amb.InAccident then
@@ -249,6 +250,7 @@ local function findCar(T, st, o)
       local d = p:Dist(here)
       if d < (o.maxDist or 700) and (not best or d < best.d) then
         local hit = H.laneOf(p, fwd, 1.0)
+        pre = (hit and o.tag and o.tag(hit)) or ""
         -- the kerb lane (only cars there pull over; anyLane: any lane)
         local want = o.inner and hit and hit.line.lanes - 2 or (hit and hit.line.lanes - 1)
         -- (the mod's own idea of its lane where it has one: London numbers
@@ -270,6 +272,8 @@ local function findCar(T, st, o)
         local spot = ok and (p - fwd * o.back)
         if spot and not PHYS:Collide(spot + v(0, 3, 0), spot - v(0, 5, 0)) then spot = nil end
         local why = not hit and "lane" or (not ok and okA) and "straight" or (ok and not spot) and "ground" or nil
+        -- (bend-side0: for tagged cars, which part: not the kerb lane / changing / its lane not straight ahead)
+        if why == "straight" and pre ~= "" then why = (not (o.anyLane or inLane)) and "not kerb lane" or "straight" end
         if why then no(why) end
         if spot then
           -- nothing else near where you'd be put
@@ -658,6 +662,78 @@ local function copYieldTick(T, f)
     end
     return
   end
+  if C.phase == "find" and C.mode:find("bendscan") then
+    -- (bend-side0) to=bendscan: which paths have a bend to=curve could take,
+    -- going by the centre line both ways: a point from which the road turns
+    -- 20 deg+ between `from` and `to` m on (no vertex 30 deg+) and goes on
+    -- `on` m, on the same path (sf 12/60/80, London 8/45/55); then the same
+    -- with the road going on only to the bend's end. BEND lines, best first
+    local ldn = city() == "london"
+    local from, to, on = ldn and 8 or 12, ldn and 45 or 60, ldn and 55 or 80
+    local found, foundShort, rows = 0, 0, {}
+    for id = 0, AIMAP.NumPaths - 1 do
+      local okP, path = pcall(function() return AIMAP:Path(id) end)
+      if okP and path and path.NumVerts >= 2 then
+        local c = {}
+        for k = 0, path.NumVerts - 1 do c[#c + 1] = path:GetCenterVertex(k) end
+        local len = 0
+        for k = 2, #c do len = len + flatDist(c[k], c[k - 1]) end
+        local best
+        for _, dir in ipairs({ 1, -1 }) do
+          local pts = {}
+          if dir == 1 then pts = c else for k = #c, 1, -1 do pts[#pts + 1] = c[k] end end
+          -- start points every 2 m along the line
+          local cum = { 0 }
+          for k = 2, #pts do cum[k] = cum[k - 1] + flatDist(pts[k], pts[k - 1]) end
+          local function at(sx)
+            for k = 2, #pts do
+              if cum[k] >= sx then
+                local seg = cum[k] - cum[k - 1]
+                local f = seg > 0 and (sx - cum[k - 1]) / seg or 0
+                return pts[k - 1] + (pts[k] - pts[k - 1]) * f, k
+              end
+            end
+            return nil
+          end
+          for s0 = 0, len - 1, 2 do
+            -- headings at from and to m on, and the biggest step between
+            local p0, k0 = at(s0 + from)
+            local p1, k1 = at(s0 + to)
+            if p0 and p1 then
+              local function hd(k) local a, b = pts[k - 1], pts[k]; return math.atan(b.z - a.z, b.x - a.x) end
+              local turn, step = 0, 0
+              for k = k0 + 1, k1 do
+                local d = math.deg(hd(k) - hd(k - 1))
+                while d > 180 do d = d - 360 end
+                while d < -180 do d = d + 360 end
+                if flatDist(pts[k], pts[k - 1]) > 0.3 then turn, step = turn + d, math.max(step, math.abs(d)) end
+              end
+              if math.abs(turn) >= 20 and step <= 30 then
+                local goesOn = len - s0
+                if not best or (goesOn >= on and not best.ok) or (goesOn >= on) == best.ok and math.abs(turn) > math.abs(best.turn) then
+                  best = { turn = turn, s0 = s0, dir = dir, ok = goesOn >= on, goesOn = goesOn }
+                end
+              end
+            end
+          end
+        end
+        if best then
+          if best.ok then found = found + 1 else foundShort = foundShort + 1 end
+          rows[#rows + 1] = { id = id, b = best, len = len, w = path.Width or 0 }
+        end
+      end
+    end
+    table.sort(rows, function(a, b) if a.b.ok ~= b.b.ok then return a.b.ok end return math.abs(a.b.turn) > math.abs(b.b.turn) end)
+    for n = 1, math.min(25, #rows) do
+      local r = rows[n]
+      T.log("BEND path %d: %.0f m long, %.0f m wide, turns %.0f deg %d-%d m past %.0f m (%s way), goes on %.0f m: %s", r.id, r.len, r.w,
+            r.b.turn, from, to, r.b.s0, r.b.dir == 1 and "vertex" or "reverse", r.b.goesOn, r.b.ok and "ok" or "road ends")
+    end
+    T.log("RESULT cop_yield bendscan (%s): %d paths, %d with a bend to=curve takes (%d-%d m on, going on %d m), %d more where the road ends sooner",
+          city(), AIMAP.NumPaths, found, from, to, on, foundShort)
+    C.phase, C.tEnd = "end", now
+    return
+  end
   if C.phase == "find" then
     -- (bend-side1) to=..._at<path>: your car waits on the pavement beside
     -- that path's middle while a car is looked for: the game makes its
@@ -686,6 +762,9 @@ local function copYieldTick(T, f)
     local curve = C.mode:find("curve") ~= nil
     if curve then need = 15.0 end  -- (straight only where it's picked)
     local t = findCar(T, C, { back = C.back, need = need, minSpeed = 6,
+      -- (bend-side0) with _at<path>_side<n>: that lane's cars' rejections are tagged "at: "
+      tag = function(hit) local ap, sd = C.mode:match("at(%d+)"), C.mode:match("side(%d)")
+        return ap and hit.line.path == tonumber(ap) and (not sd or hit.line.side == tonumber(sd)) and "at: " or nil end,
       accept = function(amb, hit, fwd, p, ci)
         -- the cop's spot on the road too
         local cs = p - fwd * C.copBack
@@ -710,6 +789,21 @@ local function copYieldTick(T, f)
           if step > 30 then return false, "curve: a corner" end
           C.curveTurns = C.curveTurns or {}
           C.curveTurns[ci] = turn
+        end
+        -- (bend-side0) and no slow car just ahead of that spot: the cop is
+        -- put there at the car's speed + 6 m/s (-161844 of bend-side1: a
+        -- taxi stopped 5 m ahead of it, hit 0.3 s in, "the cop hit another car")
+        for j = 0, AIMAP.NumAmbientVehicles - 1 do
+          local o = j ~= ci and AIMAP:Vehicle(j)
+          if o and o.Instance.Flags ~= 0 then
+            local om = o:GetMatrix()
+            local d = om:GetRow(3) - cs
+            local a, s = dot(d, fwd), d.x * -fwd.z + d.z * fwd.x
+            if a > -6 and a < 15 and math.abs(s) < 2.0 and math.abs(d.y) < 4 and o.Speed < amb.Speed
+               and dot(flatFwd(om), fwd) > 0.5 then
+              return false, "cop spot: a car ahead of it"
+            end
+          end
         end
         return true
       end })
@@ -758,8 +852,9 @@ local function copYieldTick(T, f)
       T.log("cop_yield: traffic #%d '%s' doing %.1f m/s (path %d side %d lane %d of %d, %s); your car %.0f m behind it, cop #%d %.0f m behind it at %.1f m/s, sent to a point %.0f m ahead of it",
             t.i, tostring(t.amb.Instance:GetName()), t.amb.Speed, t.lane.line.path, t.lane.line.side, t.lane.line.lane,
             t.lane.line.lanes, city(), C.back, C.copI, C.copBack, t.amb.Speed + 6, need - 10)
-    elseif now - C.t0 > (C.mode:match("side%d") and 120 or 45) then
-      -- (a bend car on one given side is rare: the _side modes look longer)
+    elseif now - C.t0 > (C.mode:match("side%d") and (C.mode:match("at%d") and 200 or 120) or 45) then
+      -- (a bend car on one given side is rare: the _side modes look longer;
+      -- _at<path>: 200 s, bend-side0 lost 2 of 6 runs at 120 s)
       local w = {}; for k, n in pairs(C.why or {}) do w[#w + 1] = k .. " " .. n end
       T.log("RESULT FAIL cop_yield: no traffic car on a straight lane found in %.0f s (rejected: %s)", now - C.t0, table.concat(w, ", "))
       C.phase, C.tEnd = "end", now
@@ -895,11 +990,36 @@ local function copYieldTick(T, f)
           local acc = o.InAccident == true
           if acc and C.accPrev[j] == false and flatDist(o:GetMatrix():GetRow(3), cp) < 8 then
             C.otherHit = string.format("traffic #%d '%s' %.1f s in", j, tostring(o.Instance:GetName()), s)
+            C.otherCam = { j = j, untilT = now + 1.5 }  -- (bend-side0) the camera goes to it for the shot
             T.log("cop_yield: traffic #%d in an accident %.1f s in, %.1f m from the cop (%.1f m/s)", j, s,
                   flatDist(o:GetMatrix():GetRow(3), cp), copV)
             T.log("SHOT cy_other")
           end
           C.accPrev[j] = acc
+        end
+      end
+    end
+    -- (bend-side0) oncoming cars yielding (stopped at their kerb) that the
+    -- cop goes by after the car: the closest body gap while side by side
+    -- (across the oncoming car's heading), and a shot `cy_onc` of the
+    -- first one it comes alongside (between the two, from above)
+    for j, oe in pairs(api.siren.yielding()) do
+      local o = oe.oncoming and j ~= t.i and AIMAP:Vehicle(j)
+      if o and o.Instance.Flags ~= 0 and dot(cp - p, fwdNow) > 0 then
+        local om = o:GetMatrix()
+        local of = flatFwd(om)
+        local d = cp - om:GetRow(3)
+        local oa, os_ = dot(d, of), d.x * -of.z + d.z * of.x
+        if math.abs(oa) < math.max(o.FrontBumperDistance, o.BackBumperDistance) + 2.6 and math.abs(d.y) < 4 then
+          local g = math.abs(os_) - math.max(o.LSideDistance, o.RSideDistance) - (C.copHalf or 1.0)
+          if g < 4 and (not C.oncGap or g < C.oncGap) then C.oncGap, C.oncCar = g, j end
+          if g < 4 and not C.oncShot then
+            C.oncShot = true
+            C.otherCam = { j = j, untilT = now + 1.0 }
+            T.log("cop_yield: the cop goes by oncoming traffic #%d (stopped at its kerb %.2f m over), %.2f m between the bodies, %.1f m/s",
+                  j, oe.off, g, copV)
+            T.log("SHOT cy_onc")
+          end
         end
       end
     end
@@ -919,7 +1039,17 @@ local function copYieldTick(T, f)
     -- (cop-yield-fix: from nearly overhead; from the side, 16 m up, sf
     -- rooftops hid the road in to=wide's shots)
     local look = p + fwdNow * -6
-    H.aimFreecam(look + right * 5 + v(0, 28, 0), look)
+    local camAt = look + right * 5 + v(0, 28, 0)
+    -- (bend-side0) for a while after the cop hits another car: between
+    -- the two, higher up (cy_other showed the test car's spot, not the hit)
+    if C.otherCam and now < C.otherCam.untilT then
+      local o = AIMAP:Vehicle(C.otherCam.j)
+      if o then
+        look = (o:GetMatrix():GetRow(3) + cp) * 0.5
+        camAt = look + right * 4 + v(0, 34, 0)
+      end
+    end
+    H.aimFreecam(camAt, look)
     if f % 15 == 0 then
       local so = 0
       pcall(function() so = amb.SideOffset or 0 end)
@@ -1009,12 +1139,13 @@ local function copYieldTick(T, f)
             C.crash and string.format("%.1f s in", C.crash) or "none", C.shoveMax or 0, H.modCfg.copSirenMinPull,
             tostring(H.modCfg.copSirenSteer), st.copSteered or 0)
       local _, offHook = api.siren.copSteer()
-      T.log("RESULT cop_yield steer (%s): mode %s (hook offset %s); cop crab angle within 25 m of the car: max %.1f deg, avg %.1f deg (%d samples); steer offset max %.2f m; episodes %d, probe-limited %d, blocked frames %d; at the car %s, watch %s, other cars on its side %s (%d times), near aim %s (%d frames)",
+      T.log("RESULT cop_yield steer (%s): mode %s (hook offset %s); cop crab angle within 25 m of the car: max %.1f deg, avg %.1f deg (%d samples); steer offset max %.2f m; episodes %d, probe-limited %d, blocked frames %d; at the car %s, watch %s, other cars on its side %s (%d times), near aim %s (%d frames), oncoming %s (%d episodes)",
             city(), tostring(H.modCfg.copSirenSteerMode), tostring(offHook), C.crabMax or 0,
             (C.crabN or 0) > 0 and C.crabSum / C.crabN or 0, C.crabN or 0, C.steerOffMax or 0,
             st.copSteerEpisodes or 0, st.copSteerLimited or 0, st.copSteerBlockedFrames or 0,
             tostring(H.modCfg.copSirenSteerAtCar), tostring(H.modCfg.copSirenSteerWatch),
-            tostring(H.modCfg.copSirenSteerLatchOthers), st.copSteerAlso or 0, tostring(H.modCfg.copSirenSteerNearAim), st.copSteerNearAim or 0)
+            tostring(H.modCfg.copSirenSteerLatchOthers), st.copSteerAlso or 0, tostring(H.modCfg.copSirenSteerNearAim), st.copSteerNearAim or 0,
+            tostring(H.modCfg.copSirenSteerOncoming), st.copSteerOnc or 0)
       local rs = {}
       for k, n in pairs(C.results or {}) do rs[#rs + 1] = string.format("%s:%d", tostring(k), n) end
       table.sort(rs)
@@ -1022,6 +1153,10 @@ local function copYieldTick(T, f)
             city(), tostring(H.modCfg.copSirenSteerLine), tostring(H.modCfg.copSirenSteerSideLatch), C.steerMax or 0, C.steerJump or 0,
             C.steerSharp or 0, table.concat(rs, " "), st.copSteerSideFlips or 0, st.copSteerSideSwitches or 0, st.copSteerFollows or 0,
             st.copSteerFollowFrames or 0, C.curveTurn and string.format("; the lane turns %.0f deg 12-60 m past where the car was picked", C.curveTurn) or "")
+      T.log("RESULT cop_yield oncoming (%s): closest body gap to an oncoming car yielding past the car %s; copSirenSteerOncoming %s, skew %s, corridor %s (steered round one %d times, kept between one and the car %d times)",
+            city(), C.oncGap and string.format("%.2f m (#%d)", C.oncGap, C.oncCar) or "- (none alongside)", tostring(H.modCfg.copSirenSteerOncoming),
+            tostring(H.modCfg.copSirenSteerOncomingSkew), tostring(H.modCfg.copSirenSteerOncomingCorridor),
+            (api.siren.stats().copSteerOnc or 0), (api.siren.stats().copSteerBetween or 0))
       if C.mode:find("parked") then
         T.log("RESULT cop_yield parked (%s): staged %s; closest cop body gap to the parked car %s m, parked car moved %.2f m (contact %s)",
               city(), tostring(C.staged), C.pkGap and string.format("%.2f", C.pkGap) or "-", C.pkMoved or 0,
@@ -1030,6 +1165,8 @@ local function copYieldTick(T, f)
       local why = {}
       if C.crash then why[#why + 1] = "clipped (accident)" end
       if C.otherHit then why[#why + 1] = "the cop hit another car (" .. C.otherHit .. ")" end
+      -- (bend-side0) bodies overlapping beside an oncoming car stopped at its kerb, with no accident state (-012421: -0.45 m, shot cy_onc)
+      if not C.otherHit and C.oncGap and C.oncGap < 0 then why[#why + 1] = string.format("the cop touched oncoming traffic #%d (body gap %.2f m)", C.oncCar, C.oncGap) end
       -- (cop-yield-fix) bodies overlapping side by side: they touched, even
       -- with no accident state (the wrong-way pulls on a bend: -0.09 m)
       if C.gapMin and C.gapMin < 0 then why[#why + 1] = string.format("the cop touched it (closest body gap %.2f m)", C.gapMin) end
@@ -1086,7 +1223,8 @@ local function copYield()
         C.phase, C.t0 = "wanted", os.clock()
       end },
     { from = 61, to = 1e9, each = function(T, f) copYieldTick(T, f) end },
-    { at = 60 * 150, done = true },
+    -- (bend-side0: 240, for the _at<path> modes' 200 s search; give run-batch -TimeoutSec 360)
+    { at = 60 * 240, done = true },
   }
   sc.node = true
   return sc

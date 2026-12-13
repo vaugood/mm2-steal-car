@@ -3020,6 +3020,195 @@ ped_variety, wanted_busted, wanted_escape, wanted_many London, car_job
 race_mode Blitz: all finished, no RESULT FAIL, no crash. `.gitignore`
 now ignores `mods/race/` too (it named it in its comment only).
 
+### Cop yield on side-0 bends (bend-side0 branch, 2026-12-13)
+
+Goal: on `cop_yield to=curve_side0_at301` (sf path 301, the 36-degree
+bend, the car on side 0) the cop got past the yielded car, then hit
+another car past the bend (bend-side1's open item). Also: 161844 (a hit at
+0.3 s), the cy_other shot, London `to=curve`.
+
+**Cause.** The car the cop hits is an *oncoming* car that yielded to the
+siren: stopped at its own kerb, 20-40 m past the test car, at or just
+before the kink. After passing the test car the cop is in the oncoming
+lane; its AI target (27-32 m on, past the kink) lies at the inner kerb, so
+the AI cuts the inside of the bend: the oncoming side's kerb, exactly
+where those cars stop. `others()` left oncoming yielders out of the
+steering on purpose (cop-steer), so nothing kept the cop off them.
+Evidence: cy_other shots of controls 003450 (cop against blue #255 at the
+inner corner), 010301 (red #257), 020536 (cop up on the inner kerb beside
+#256 it hit); COPNEAR shows the hit car "onc over 0.8-1.6" (pulled over,
+oncoming) and the cop 4-6 m across from the test car, heading 3-12 deg
+into the bend.
+
+**Fix `copSirenSteerOncoming` (on).** Oncoming yielders count for the
+steering after the cars going the cop's way:
+- they're looked at only once pulled over to a known kerb and heading
+  against the cop (dot <= -0.8: not the 45-degree ones in a junction);
+- where the cop will be across such a car is taken where its heading
+  takes it when it's abreast, not where it is now across the car's heading
+  (past a kink a cop 20 m back read 5 m off, then the other side: v2's
+  "never across" filter made it ignore #257 when it had cut onto that
+  car's kerb side, 011143 FAIL);
+- latched on an oncoming car, cars going its way that need steering come
+  first; an oncoming episode gets no follow and no crawl (following a car
+  coming the other way stopped the cop dead in the road, and the next cop
+  ran into it, 004524);
+- **corridor `copSirenSteerOncomingCorridor`, off by default** (needs
+  `copSirenSteerLatchOthers`): a cop held further out than the car it
+  steers round needs comes back in as far as an oncoming car stopped at
+  the other kerb further on needs, no nearer that car than its own spot;
+  log "keeps off oncoming traffic #", `stats.copSteerBetween`. Added in v4
+  after 012249 (held 2.45 m off the car it passed, the cop went by an
+  oncoming taxi 0.45 m off and clipped it). But on the side-1 bend
+  (regression run 031301 touched the test car, -0.07 m) it pulled the cop
+  in towards cars it was passing near the junction while a van (#289)
+  stood at the far kerb: with it on, side-1 failed 4 of 7 (031301 touch;
+  033127 and 034441 hit #289, 033608 and 034441 then followed the car
+  26 s and rear-ended it; ok 033202 1.22, 034034 0.39, 034238 0.61);
+  with it off 5 of 5 ok (034343 0.58, 034923 0.31, 034957 0.85,
+  035157 0.17, 035355 0.41); without `copSirenSteerOncoming` 033439 ok
+  0.42, 034312 ok 0.34. Half way between the two cars when there's no room
+  (v4-v6) became "the car it passes keeps its spot" (v7), then only an
+  oncoming car beyond the passed car's front counts (v8); neither was
+  tried enough on side 1 to turn it back on.
+- passing an oncoming car under `need` off its course counts as a tight
+  pass (the pass speed cap): at 20-28 m/s the AI's cut into the bend beat
+  the offset and clipped cars 0.5-1 m off (012249, 014706).
+
+**`copSirenSteerOncomingSkew` 2.4 (the cop's half length; false = off).**
+Cars that stop right at the kink stand 12-23 degrees across the cop's
+course, 1.6 m over: the nearer of the cop's courses abreast of the car's
+two ends is used, and the cop's slanted length is added to the car's
+half width. Without it 020022 (#257 at 161 deg, cop held 3.35 m off its
+line with 3.7 asked) and 020727 (#257 at 157 deg) touched, -0.40/-0.27 m.
+
+**Runs** (`cop_yield to=curve_side0_at301`; "control" =
+`cfg=copSirenSteerOncoming:false`; only runs where the car turned up):
+- controls: 003450 FAIL hit oncoming #255 (cy_other: the cop against it at
+  the inner corner), 010301 FAIL hit #257 (gap 0.51 m first), 020536 FAIL
+  hit #256 (cy_other: the cop up on the inner kerb beside it), 010818 an
+  oncoming car 1.33 m off but the test car "didn't drive on"; 011311 and
+  012100 ok with no oncoming car there. So 3 hits in the 4 controls that
+  had an oncoming yielder past the bend (bend-side1's 162017 and 162304
+  were two more).
+- v1-v4 (each change above came from one of these): 004011 ok (steered round #257 at 9-15 m/s),
+  004524 ok but 0.15 m from #257 after a follow (dropped), 011143 FAIL
+  ("never across" filter), 012249 FAIL clipped a taxi 0.45 m off (corridor
+  added), 012421 touched -0.45, 013919 ok (no oncoming car alongside),
+  014706 FAIL clipped #294 1.06 m off at 20 m/s (tight-pass cap added).
+  005110 FAIL was a traffic car rear-ending the test van (cy_hit
+  "Reckless driving"), the cop far off.
+- v5 (no skew): 014859 ok, oncoming gap 1.68 m (cy_onc: clear gaps on
+  both sides, the cop between the taxi and #255), 015106 ok 0.74 m (cy_onc
+  looked at), 020022 touched #257 -0.40 m (cy_onc: the cop against a red
+  car stopped slanted at the kink), 020727 touched #257 -0.27 m. Both
+  touches: #257 1.6 m over at 157-161 deg, the cop held 0.4 m short of
+  the offset asked.
+- v6 (skew 2.4, the defaults): 020935 ok 0.58 m (#294; cy_onc: a gap),
+  022712 ok 0.08 m (#257 1.58 m over at the kink, 163 deg: it asked 4.6
+  m, got 3.7-4.0, then the probe cut 4.90 to 4.04; cy_onc: close but
+  apart), 022033 FAIL "hit another car" #297: not an oncoming car but one
+  going the test car's way, pulled over 22 m past it, that the cop clipped
+  cutting back in at 13.6 deg after passing a limo caught at 23 m/s
+  (cy_other: the cop and #297 touching at the next junction; the oncoming
+  code wasn't steering it then: no "keeps off" for that car).
+- v7 (corridor: the passed car keeps its spot): 032319 ok 0.76 m (#255;
+  cy_onc: clear).
+- final defaults (corridor off): 034804 ok 0.77 m (#294; cy_onc: a gap),
+  040140 ok 1.58 m (#255; cy_onc: clear), 040844 and 041454 ok with no
+  oncoming car alongside, 042034 ok (none alongside), 042331 ok 1.43 m
+  (#256; cy_onc: clear).
+- The no-car runs (about half: 002106, 003748, 004722, 005503, 005911,
+  010447, 011340, 011711, 012731, 013121, 013505, 014307, 015248, 015635,
+  020149, 021200, 021617, 022251, 023023, 023405, 023800, 024323, 024511,
+  024858, 025248) and the crash runs (003610, 012554, 024148) aren't counted.
+
+So with the oncoming steering on (v5 on) no oncoming car was hit in the
+10 runs that had one past the bend: 2 touches (-0.40/-0.27 m, which the
+test FAILs) before the skew, all others ok; with the skew (v6 on) 6 of 6 ok, gaps 0.08-1.58 m.
+Without the fix 3 of 4 were hit. Few runs: the car turns up in about half
+of them. The margin at a car stopped slanted at the kink is thin (0.08 m
+in 022712): the cop doesn't reach the offset it's asked for there, and
+the straight side probe hits the outer kerb past the kink.
+
+**Final defaults** (`copSirenSteerOncoming` true, skew 2.4, corridor
+off): side 0 6 of 6 ok (034804, 040140, 042331 with an oncoming car
+past the bend, 0.77 / 1.58 / 1.43 m; 040844, 041454, 042034 without). Side 1
+(`to=curve_side1_at301`, must stay ok): 7 of 8 ok, gaps 0.17-0.85
+(034343 with the corridor set off, 034923, 034957, 035157, 035355,
+035940, 040508 0.26); **041150 FAIL "clipped"**: a messy chase (three
+stars, other cops about, the car picked at 21 m/s): no room by the probe
+(cop #16 in the strip, then kerb/wall), the cop followed the car and
+clipped it at 11.5 m/s (cy_hit: four cops round the green car). Its
+start had an oncoming episode round #295 at 38 m with a 5.83 m move
+(the cop's course read 2.88 m on that car's kerb side while it turned
+out of the junction); whether that fed the mess isn't shown.
+
+**Regression** (02:56-03:18, with v6/v7, corridor then on): smoke, onfoot,
+onfoot_keys, onfoot_traffic, onfoot_hit, onfoot_jump, ped_variety,
+wanted_busted, wanted_escape, wanted_many London (cops chasing, alive),
+cop_yield sf (gap 1.48), London (0.83), to=wide (1.67), siren_yield,
+traffic_yield, red_hold, car_size: all finished, no RESULT FAIL, no
+crash; `to=curve_side1_at301` 031301 FAIL (touch -0.07: the corridor, see
+above). Again with the final defaults (03:46-04:25): cop_yield sf (1.83;
+an oncoming car past it 0.68 m), London (0.86), to=wide (0.84),
+wanted_busted, wanted_escape, wanted_many London, siren_yield, smoke: all
+finished, no RESULT FAIL.
+
+**161844 (bend-side1, hit at 0.3 s): a staging artefact.** The cop was
+placed 5 m behind a taxi stopped in its lane at the car's speed + 6 m/s.
+The test now rejects a car with a slower car going its way just ahead of
+the cop's spot ("cop spot: a car ahead of it"). Not seen since.
+
+**The cy_other shot** now follows the hit car (camera between it and the
+cop, 34 m up, 1.5 s); new shot `cy_onc` when the cop goes by an oncoming
+yielder; new RESULT `cop_yield oncoming` (closest body gap, the tunables,
+counts) and FAIL "the cop touched oncoming traffic" (gap < 0 without an
+accident).
+
+**Test changes (yield.lua):** the `_at` search runs 200 s (scenario end at
+240 s: use `-TimeoutSec 360`); rejections of the _at path/side's cars are
+tagged "at: " ("not kerb lane" split from "straight"); `to=bendscan`
+lists the bends `to=curve` would take on each path (BEND lines, RESULT
+cop_yield bendscan).
+
+**Open:**
+- **The car is found in only about half the runs.** sf path 301's bend
+  starts 12 m from the path's start (`to=bendscan`: "turns 36 deg 12-60 m
+  past 0 m"), so a side-0 car passes both checks (15 m of straight lane
+  within 10 deg, then the 20 deg+ bend 12-60 m on) only in its first few
+  metres of the path: "at: straight" ~5 per 200 s. Picking it up on the
+  path before (walking the lane across paths) would help.
+- **"CollideSegment: Primitive too large" during the _at301 search**: 012554
+  (frozen, KILLED; your car had been shoved into the bay) and 024148 (a
+  control: Guru Meditation at vglBegin+0x45). Both times next to a side
+  probe of cop #1 right at a kerb ("kept to 0.24 / 0.68 m (wanted 5.80):
+  kerb/wall 4-5 m ahead"): probeSide's level rays at 0.08 m are the
+  likely segment (lua-api-notes). Not reproduced; 003610 crashed the same
+  way (vglBegin+0x45) without those lines.
+- **Slanted car at the kink**: the cop lags the asked offset 0.4-0.8 m,
+  and the side probe (straight rays) hits the outer kerb past the kink and
+  cuts the offset (022712: 4.90 to 4.04, gap 0.08 m). Letting an oncoming
+  episode ignore kerb hits beyond the kink is the next thing to try.
+- **The cop cutting back in after a fast pass** (022033: limo caught at 23
+  m/s, cop crabbing 13.6 deg back into the lane, clipped a car pulled over
+  22 m further on): the same-way steering, not this branch's.
+- **Oncoming cars far ahead while the cop turns**: the course read
+  from the cop's heading can put it on the car's kerb side 30-40 m out
+  (041150: #295, a 5.83 m move asked); a rule like "on its kerb side and
+  more than 25 m off: not yet" is untested (v2's flat "never across"
+  failed at the kink, 011143).
+- **Release yank**: in bend-side1's 160617 the offset easing out during a
+  line jump gave a full-lock steer (-1.0); not chased here.
+- London `to=curve`: not a lack of bends. `to=bendscan` finds 87 of
+  London's 610 paths with a bend `to=curve` would take (sf: 46 of 428);
+  the random search just rarely meets a car in the few metres where both
+  checks pass. With `_at<path>` it works: `cop_yield to=curve_at334
+  city=london` (path 334, 52 deg) 032138 found a car at once, ok, gap 3.72
+  m (cy_pass looked at: clear). Not added to the regression list yet.
+- The oncoming yielder hitting the inner kerb after driving on: not seen
+  in any run here.
+
 ## Risks and open questions
 
 - How much of the game's vehicle, pedestrian and camera code mm2hook already
