@@ -290,7 +290,26 @@ return {
   -- bend-side1 -155642 with this off, latched on a car beside it until
   -- 12 m short of the yielded one). false = the latched car only
   copSirenSteerLatchOthers = true,
-  copSirenSteerRate = 5.0,         -- m/s the offset eases in and out at (the hook moves it)
+  -- (bend-side0) oncoming cars stopped at their kerb for a siren count too
+  -- (passed on the side away from their kerb), after any car going the
+  -- cop's way: past a car it overtook on a bend the cop's AI cuts the
+  -- inside of the bend, the oncoming side's kerb, where those cars stop
+  -- (cop_yield to=curve_side0_at301: it hit one 25 m past the car).
+  -- false = left out (the control)
+  copSirenSteerOncoming = true,
+  -- (bend-side0) an oncoming car stopped slanted across the cop's course (at
+  -- a kink): counted as wide as it reaches across that course, with the cop's
+  -- own length slanted too: the cop's half length, m (false = off)
+  copSirenSteerOncomingSkew = 2.4,
+  -- (bend-side0) steering round a car going its way with an oncoming car
+  -- stopped at the other kerb ahead: a cop held further out than it needs
+  -- comes back in as far as the oncoming car needs, but no nearer the car
+  -- it passes than that car's own spot (false = off: held out). Off: on
+  -- the side-1 bend it pulled the cop in towards cars it was passing while
+  -- a van stood at the far kerb, and 3 of 6 runs failed (0 of 5 without
+  -- copSirenSteerOncoming); see PLAN.md (bend-side0)
+  copSirenSteerOncomingCorridor = false,
+  copSirenSteerRate = 5.0,        -- m/s the offset eases in and out at (the hook moves it)
   copSirenSteerLook = { 0.5, 6.0, 15.0 }, -- the hook's pursuit point on the offset line: speed x s, min, max m (0.9 / 8-25 m: 1.3 m over in 2.5 s, too slow)
   -- the side it's steered to is probed first (copSirenSteerProbe; false =
   -- no probe): level rays at kerb height (a kerb face, walls) and at
