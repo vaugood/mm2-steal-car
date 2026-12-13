@@ -1972,6 +1972,12 @@ From the disassembly (`midtown2.map` names) and runs of `player_traffic`:
   `hudMapLineMax` (30) characters gets (`length - hudMapClearChars`) x
   `hudMapSpaceRatio` (23, 1.65) trailing spaces; a longer line-1 message, and every message with the big
   map, goes mid-screen.
+- **`SetMapMode` out of mode 2 leaves the lower half stale.** After
+  `SetMapMode(2)`, `SetMapMode(1)` or `(0)` (`GetCurrentMapMode` reads the
+  new mode) the 3D view stayed the upper half: the lower half kept the big
+  map and every HUD line drawn since, the small map drawn over it
+  (`hud_map` -022901, shot `hm_off_again`). Not seen with 0 -> 1 -> 2. The
+  player's map key wasn't tried; tests should leave the big map last.
 ## Game modes (race-modes branch)
 
 - **Lua is rebuilt for every level.** The hook calls `MM2Lua::Initialize`

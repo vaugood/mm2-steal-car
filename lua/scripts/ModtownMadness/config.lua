@@ -849,6 +849,9 @@ return {
   jobRouteUturn = 60,       -- m added to a way that starts behind you (or the wrong way up a one-way street)
   jobRouteWrongWay = false, -- true: a way up a one-way street the wrong way competes with the legal one (0.3.1: "Turn round"
                             -- on a one-way street driven the legal way); false: only when there's no legal way (play-test 22)
+  jobRouteLegalSnap = 8,    -- m: of the roads this much further than the nearest, one you may drive the way you face is
+                            -- the one you're on (London's squares have each way's path up to ~13 m apart; on the
+                            -- other one the guidance said "Turn round", job_route; 0: the nearest only)
   jobRoutePastCentre = 8,   -- m past a junction's centre (it's behind you): no longer "in" it (false: as before, play-test 22)
   jobRoutePassed = 12,      -- m behind you (over 110 degrees off your heading) a turn shown is passed: the line re-routes at
                             -- once instead of waiting jobRouteHold (false: off, the 0.3.1 "Right now" 40 m past the junction)

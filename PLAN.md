@@ -3020,6 +3020,121 @@ ped_variety, wanted_busted, wanted_escape, wanted_many London, car_job
 race_mode Blitz: all finished, no RESULT FAIL, no crash. `.gitignore`
 now ignores `mods/race/` too (it named it in its comment only).
 
+### Play-test 22 fixes (play-fixes-2 branch, 2026-12-13)
+
+Eight bugs from play-test 22 (sf and London), each with a scenario in
+`playfix.lua` and a control (`cfg=` the old behaviour) that FAILs.
+
+- **One-way route guidance.** `roads.from` kept the wrong-way candidate
+  when it was 120 m+ shorter even with its u-turn penalty, so a one-way
+  street driven the legal way said "Turn round" and a total that wasn't
+  the pay distance. `R.from(.., legalOnly)`: with any legal candidate the
+  wrong-way ones are out (`jobRouteWrongWay = false`). London also has
+  one-way pairs drawn on one centre line: the pay distance (`roads.distance`)
+  took the nearest of the two, the other way's (1219 m paid, 1094 m
+  guided). `locate(.., fwd)`: of roads within 1 m of the nearest, the one
+  you may drive the way you face; taxi, delivery and getaway pass
+  `roads.carHeading()`. The guidance looks further (`jobRouteLegalSnap`,
+  8 m): round Trafalgar Square each way's path runs up to ~13 m from the
+  other, and on the other way's path the first version said "Turn round"
+  just past node 197 (job_route London: the autopilot turned round 2-7
+  times, bumped cops, and the game crashed 3 times, see Open).
+- **"Right now" after the junction.** The junction counted as "in" up to
+  ~20 m past its centre (a big junction's radius), then steady() held the
+  passed turn's "Turn round" 2 s. A junction you're leaving (8 m past its
+  centre, `jobRoutePastCentre`) no longer counts, and a shown turn 12 m+
+  behind you (`jobRoutePassed`, over 110 degrees off your heading) is
+  "passed": no hold.
+- **P after a bust or during an event.** The stats page is "info", ranked
+  under an event, so it queued (2.3 s after the bail, never during a 4 s
+  event). A page asked for with the key (`hudline.post(.., now)`,
+  `hudAskedNow`) shows at once; an event it cuts short comes back after.
+  hud_queue still passes.
+- **The lines under the HUD map.** The game centres a line with its
+  trailing spaces (docs/lua-api-notes.md "HUD lines and the HUD map"), so
+  with the small map hudline pads a line to sit left of it, line 1, line 2
+  (jobs.lua) and the stars' line alike, job lines are cut to
+  `hudMapLineMax` (30; "WANTED" dropped before the stars with a job, and
+  the car's name dropped from the route line if it still doesn't fit), a
+  longer line-1 message goes mid-screen (position 1), and so does
+  everything with the big map; back at the bottom when it's gone or the
+  map is off (checked every frame: the player's map key).
+- **The pay-off hint's old price.** The hint queued at 1 star showed
+  later at 2 stars with the 1-star price. Its price is kept with it; a
+  changed price posts it again (`payoffHintFresh`), and a queued hint is
+  dropped when the stars are gone or you leave the garage (it showed
+  after a bust).
+- **A bust undid the respray of a bought car.** `M.homePaint` (the
+  respawn's paint) is set by a respray of your home car (`shopKeepPaint`).
+- **The shop offered the car you'd just bought.** The offer moves on to
+  the next car you don't own, after buying and when browsing
+  (`shopSkipOwned`).
+- **Minor.** London's start showed the cash on both lines: line 2 leaves
+  out the cash while page 1 or the start line is up
+  (`careerLineNoRepeat`). The repair price is a whole number of $25
+  points (`math.ceil`, `shopRepairWholePoints`; $933 for 37.3 % was
+  $950). The truck you carjack doesn't honk at you
+  (`reactions.ignore`, `yieldIgnoreJacked`): you stood in front of it.
+
+
+**Evidence** (fix run, control run; RESULT lines in each run's
+`modtown_autotest.log`):
+- route_dist sf -041442 ok (0 of 16 one-way "Turn round", 0 of 39
+  totals off), London -041415 ok (0 / 0 of 40); control
+  `jobRouteWrongWay:true` London -012541 FAIL (4 of 16 "Turn round", 6
+  of 40 off). Before the heading tie-break London -012408 FAIL (RD 18:
+  pay 1219, guidance 1094 m). No shots: the scenario teleports.
+- route_overshoot -042015 ok (left line 2 at 20.8 m past; -012711 19.6
+  m), control `jobRoutePastCentre:false,jobRoutePassed:false` -013102
+  FAIL (50.2 m). Shots `ro_past20`: "turn round" (fix) against "City bus:
+  right now - docks 370 m" (control).
+- job_route London -040013, -040324, -040656: 8 of 8 words, 0 turned
+  round; control `jobRouteLegalSnap:0` -041027: "turn round - 590 m" on
+  path 591 just past node 197 (still arrived). Shot `jr_map`: "Left now -
+  910 m" left of the small map.
+- stats_now sf -013835, London -022938: start line with line 2 empty
+  (`sn_start`), page 1 0.07 / 0.02 s after P after the bail (`sn_bail`),
+  0.02 / 0.03 s during an event (`sn_event`); control
+  `hudAskedNow:false,careerLineNoRepeat:false` -014223: line 2 "Cash
+  $9000 (0 jobs)", P 2.26 s, P never (4 s).
+- hud_map -022901: all ok (padded 28-char line 2, 41-char line 1
+  mid-screen, 30-char stars' line ends ~x 598 left of the map at 622, big
+  map mid-screen); control `hudMapAvoid:false` -014831 FAIL (38-char line
+  2, position 0, 32-char stars' line). `to=probe` -012042 measured the
+  centring. Shot `hm_off_again` is stale (SetMapMode out of mode 2,
+  lua-api-notes).
+- shop_fixes sf -020848, London -021103: all ok (repair $950, hint $1000
+  at 2 stars, offers skip vpmustang99, paint kept through the bust, no
+  hint after it); controls `shopRepairWholePoints:false,payoffHintFresh:false`
+  -021531 ($933; hint "$500" at 2 stars; "B: pay off the cops ($1000)"
+  after the bust), `shopSkipOwned:false,shopKeepPaint:false` -021947
+  (vpmustang99 offered again; paint 3 after the bust, resprayed 0).
+- jack_honk -022622 ok (0 honks during the carjack, 4 held back), control
+  `yieldIgnoreJacked:false` -022834 FAIL (4 honks by the jacked #271).
+  Shot `jh_jack`: the ped braced in front of the taxi, driver getting out.
+- hud_queue sf -022216, London -022638: all ok.
+
+**Regression** (-023354 to -031506, then the route ones again after
+`jobRouteLegalSnap`, -040013 to -042737): smoke, onfoot, onfoot_keys, onfoot_traffic,
+onfoot_hit, onfoot_jump, ped_variety, wanted_busted, wanted_escape,
+wanted_many London, garage_shop sf / London, car_job, hot_order,
+taxi_fare, job_route sf, route_start, route_spawn_word, water_reset,
+readme_keys car=vpcop: finished, no RESULT FAIL. route_start -030916
+FAILed once (spot 9: the previous spot's line, then "right now", then
+"turn round"); -032439 and -041827 ok, control -032948 ok: a flake.
+
+**Open.** job_route London crashed the game 3 times (-030805, -031700,
+-033511) before `jobRouteLegalSnap`: Guru Meditation, c0000005 at
+`dgBangerInstance::Draw+0x4E` (0x44162E): the banger's data index
+(`[esi+0x14] & 0xFFF` = 0xF02) is past the data table, so its entry
+pointer is 0 and `[ebx+0x118]` faults. Each time at Trafalgar Square
+(path 375 to node 115) after the autopilot had turned round, hit cop #19
+and the siren yield was pulling traffic over (`traffic #239 stopped
+-3.00 m over`). Putting the car there and driving each road (a probe
+scenario, both configs) didn't crash, and no run since has. A game crash
+from a bad prop instance; the route fix only took the autopilot out of
+that chase. Not found in any earlier log.
+
 ## Risks and open questions
 
 - How much of the game's vehicle, pedestrian and camera code mm2hook already

@@ -463,8 +463,9 @@ local function hudMap()
         local s = state(T, "big map"); T.log("SHOT hm_big")
         T.log("RESULT %s hud_map big map: lines mid-screen (position %s)", okf(s.pos == 1), tostring(s.pos))
       end },
-    -- (2 -> 1 -> 0 as the map key cycles: straight from 2 to 0 SetMapMode left
-    -- the lower half stale in the shots, the map and old text still there)
+    -- (2 -> 1 -> 0 as the map key cycles. Either way SetMapMode out of 2
+    -- leaves the lower half stale: shot hm_off_again shows old text over
+    -- the big map; only the RESULT counts here, docs/lua-api-notes.md)
     { at = 1000, run = function(T) setMap(1) end },
     { at = 1010, run = function(T) setMap(0); api().hudMessage(LONG, 3.0) end },
     { at = 1060, run = function(T)

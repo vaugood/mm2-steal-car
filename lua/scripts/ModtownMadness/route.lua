@@ -205,7 +205,8 @@ local function compute(target, here)
   if not Tr then return nil end
   local fwd = heading()
   local t1 = os.clock()
-  local r = roads.from(Tr, here, fwd, cfg.jobRouteUturn or 60, S.lastEdge, cfg.jobRouteKeep or 4, cfg.jobRouteWrongWay ~= true)
+  local r = roads.from(Tr, here, fwd, cfg.jobRouteUturn or 60, S.lastEdge, cfg.jobRouteKeep or 4,
+                       cfg.jobRouteWrongWay ~= true and (cfg.jobRouteLegalSnap or 8))
   S.tFrom = os.clock()
   if not r then return nil end
   S.lastEdge = r.at.e

@@ -154,7 +154,7 @@ local function legalAlong(r, fwd)
   local towardB = ((b.x - a.x) * fwd.x + (b.z - a.z) * fwd.z) >= 0
   return (towardB and e.ab) or (not towardB and e.ba) or not opts.oneWay
 end
-local function locate(p, prefer, keep, near, fwd)
+local function locate(p, prefer, keep, near, fwd, tie)
   local t0 = os.clock()
   local g = graph()
   local best, pref = nil, nil
@@ -170,15 +170,6 @@ local function locate(p, prefer, keep, near, fwd)
       end
     end
   end
-  if all and best and not legalAlong(best, fwd) then
-    for _, r in ipairs(all) do
-      if r.e ~= best.e and r.score <= best.score + TIE and legalAlong(r, fwd) then
-        best = r
-        stats.ties = (stats.ties or 0) + 1
-        break
-      end
-    end
-  end
   if (not best or best.score > CELL) and not near then
     -- (nothing within a cell: the long way round, every segment)
     for _, e in ipairs(g.edges) do
@@ -189,6 +180,14 @@ local function locate(p, prefer, keep, near, fwd)
     end
   end
   if pref and best and pref.score <= best.score + (keep or 0) then best = pref end
+  -- (after the kept road too: it may be the other way's road of a pair)
+  if all and best and not legalAlong(best, fwd) then
+    local alt = nil
+    for _, r in ipairs(all) do
+      if r.e ~= best.e and r.score <= best.score + (tie or TIE) and legalAlong(r, fwd) and (not alt or r.score < alt.score) then alt = r end
+    end
+    if alt then best = alt; stats.ties = (stats.ties or 0) + 1 end
+  end
   stats.locates = stats.locates + 1
   stats.locateMs = stats.locateMs + (os.clock() - t0) * 1000
   return best
@@ -358,7 +357,9 @@ end
 -- way, and a distance other than the one R.distance pays by).
 function R.from(T, p, fwd, uturn, prefer, keep, legalOnly)
   if not T then return nil end
-  local at = locate(p, prefer, keep, true, fwd)
+  -- (guidance: London's overlapping paths round a square run up to ~13 m
+  -- apart; on the other way's path you'd be told to turn round, job_route)
+  local at = locate(p, prefer, keep, true, fwd, legalOnly and (tonumber(legalOnly) or 8) or nil)
   if not at then return nil end
   local e = at.e
   -- the edge's direction where p is (A to B)
