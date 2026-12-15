@@ -21,6 +21,7 @@
 local D = {}
 local K = require("scripts/ModtownMadness/jobkit")
 local roads = require("scripts/ModtownMadness/roads")
+local hudline = require("scripts/ModtownMadness/hudline") -- (a refusal dropped once it no longer holds)
 
 local cfg, log, H, session, rnd, hud
 local S = nil
@@ -167,7 +168,7 @@ local function updateJob(dt, here, inTruck)
         j.refusedAt = S.t
         S.stats.refused = S.stats.refused + 1
         log("delivery #%d: refused, wanted %d", j.n, H.wanted())
-        hud(cfg.carJobRefuseText or "Lose the cops first", 3.0)
+        hud(cfg.carJobRefuseText or "Lose the cops first", 3.0, nil, hudline.when("job-wanted", function() return H.wanted() > 0 end))
       end
       return
     end

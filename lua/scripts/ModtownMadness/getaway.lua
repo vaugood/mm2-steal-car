@@ -21,6 +21,7 @@
 local G = {}
 local K = require("scripts/ModtownMadness/jobkit")
 local roads = require("scripts/ModtownMadness/roads")
+local hudline = require("scripts/ModtownMadness/hudline") -- (a refusal dropped once it no longer holds)
 
 local cfg, log, H, session, rnd, hud
 local S = nil
@@ -140,7 +141,7 @@ local function updateJob(dt, here)
         j.refusedAt = S.t
         S.stats.refused = S.stats.refused + 1
         log("getaway #%d: at the drop-off with %d star(s): refused", j.n, w)
-        hud(cfg.carJobRefuseText or "Lose the cops first", 3.0)
+        hud(cfg.carJobRefuseText or "Lose the cops first", 3.0, nil, hudline.when("job-wanted", function() return H.wanted() > 0 end))
       end
       return
     end
@@ -181,7 +182,8 @@ function G.update(dt, here, blocked)
   end
 end
 
--- HUD line 2 while not wanted (nil: none); offer = true for an offer
+-- HUD line 2 while not wanted (nil: none); offer = true for an offer,
+-- then the offer's age (s) and your distance from the contact (m)
 function G.lineText(here, place)
   local j = S and S.job
   if not j then return nil end

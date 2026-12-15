@@ -70,12 +70,20 @@ local function hud(text, seconds, kind, key)
   if S then S.lastText, S.lastTextAt = text, S.t end
 end
 
-local function refuse(kind, text, seconds)
+-- holds: (foot-polish) the refusal's reason, checked while it waits for
+-- line 1; dropped once it's gone (hudline.when: "Lose the cops first"
+-- came up after the stars were cleared, over the offer, gs_offer4)
+local function refuse(kind, text, seconds, holds)
   stats[kind] = (stats[kind] or 0) + 1
   stats.lastRefusal = { kind = kind, text = text }
   log("shop: refused (%s): %s", kind, text)
-  hud(text, seconds or 2.5)
+  hud(text, seconds or 2.5, nil, holds and hudline.when("shop-" .. kind, holds) or nil)
 end
+
+-- the reasons, for refuse()
+local function isWanted() return H.wanted() > 0 end
+local function notWanted() return H.wanted() <= 0 end
+local function tooFast() return not H.onFoot() and H.carSpeed() > (cfg.shopMaxSpeed or 2.0) end
 
 -- the nearest garage within shopRadius, or nil (and the distance)
 local function garageHere(here)
@@ -135,13 +143,14 @@ local function repair(g, here)
   if not cfg.shopRepair then return end
   local amount, raw, max = damage()
   if amount < (cfg.shopRepairFrom or 0.5) then
-    return refuse("refusedNoDamage", cfg.shopNoDamageText or "Nothing to repair")
+    return refuse("refusedNoDamage", cfg.shopNoDamageText or "Nothing to repair", nil,
+                  function() return not H.onFoot() and damage() < (cfg.shopRepairFrom or 0.5) end)
   end
   if H.carSpeed() > (cfg.shopMaxSpeed or 2.0) then
-    return refuse("refusedSpeed", "Stop at the garage first")
+    return refuse("refusedSpeed", "Stop at the garage first", nil, tooFast)
   end
   if H.wanted() > 0 and copClose(here) then
-    return refuse("refusedCops", "Not with the cops this close")
+    return refuse("refusedCops", "Not with the cops this close", nil, function() return isWanted() and copClose(H.playerPos()) ~= nil end)
   end
   local cost = repairPrice(amount)
   if not persist.spend("repair", cost) then
@@ -302,7 +311,7 @@ end
 
 local function nextCar()
   if not cfg.shopBuy then return end
-  if H.wanted() > 0 then return refuse("refusedWanted", cfg.shopWantedText or "Lose the cops first") end
+  if H.wanted() > 0 then return refuse("refusedWanted", cfg.shopWantedText or "Lose the cops first", nil, isWanted) end
   S.offer = (S.offer or 0) % math.max(1, #carList()) + 1
   showOffer("next")
   S.hintIn = cfg.shopHintEvery or 8.0
@@ -310,7 +319,7 @@ end
 
 local function buy(g, here)
   if not cfg.shopBuy then return end
-  if H.wanted() > 0 then return refuse("refusedWanted", cfg.shopWantedText or "Lose the cops first") end
+  if H.wanted() > 0 then return refuse("refusedWanted", cfg.shopWantedText or "Lose the cops first", nil, isWanted) end
   local o = offer(S.offer or 1)
   if not o then return end
   if haveIt(o.basename) then return showOffer("next") end  -- (you have that one: the next is shown instead)
@@ -353,12 +362,15 @@ end
 local function respray(g, here)
   if not cfg.shopRespray then return end
   local stars = H.wanted()
-  if stars <= 0 then return refuse("refusedNotWanted", cfg.shopNoHeatText or "No heat on this car") end
-  if H.carSpeed() > (cfg.shopMaxSpeed or 2.0) then return refuse("refusedSpeed", "Stop at the garage first") end
-  if copClose(here) then return refuse("refusedCops", "Not with the cops this close") end
+  if stars <= 0 then return refuse("refusedNotWanted", cfg.shopNoHeatText or "No heat on this car", nil, notWanted) end
+  if H.carSpeed() > (cfg.shopMaxSpeed or 2.0) then return refuse("refusedSpeed", "Stop at the garage first", nil, tooFast) end
+  if copClose(here) then
+    return refuse("refusedCops", "Not with the cops this close", nil, function() return isWanted() and copClose(H.playerPos()) ~= nil end)
+  end
   local need, have = cfg.shopResprayUnseen or 10, unseen()
   if have < need then
-    return refuse("refusedSeen", string.format("They saw you: wait %.0f s", math.max(1, math.ceil(need - have))))
+    return refuse("refusedSeen", string.format("They saw you: wait %.0f s", math.max(1, math.ceil(need - have))), nil,
+                  function() return isWanted() and unseen() < need end)
   end
   local cost = cfg.shopResprayPrice or 750
   if not persist.spend("respray", cost) then
@@ -445,7 +457,8 @@ function Sh.update(dt)
     S.at = nil
     if keyPay or keyNext then
       stats.notHere = stats.notHere + 1
-      hud(cfg.shopNotHereText or "Only at a garage", 2.0)
+      hud(cfg.shopNotHereText or "Only at a garage", 2.0, nil,
+          hudline.when("shop-notHere", function() return H.playerPos() ~= nil and garageHere(H.playerPos()) == nil end))
     end
     return
   end

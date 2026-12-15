@@ -490,6 +490,8 @@ return {
   hudAskedNow = true,     -- a key's answer (P: the stats) goes up at once over anything (false: it queued, play-test 22)
   hudSameKeyDrop = true,  -- a newer message from the same source (key) drops the one it replaces, up or queued
                           -- (false: a cut hint came back over its newer one, the shop's old offer, play-test 23)
+  hudRefuseDrop = true,   -- a refusal waiting for the line is dropped once its reason is gone ("Lose the cops first"
+                          -- after the stars were cleared, garage_shop gs_offer4; false: it showed late, the old way)
   -- the HUD map (play-test 22): the small map (mode 1, bottom right) covers
   -- the right end of both lines. The game centres a line with its trailing
   -- spaces, so a padded line sits left of the map; a longer line-1 message,

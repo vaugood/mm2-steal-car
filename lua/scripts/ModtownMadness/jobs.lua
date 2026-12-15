@@ -462,7 +462,8 @@ local function updateZone(dt, here, onFoot)
     if not z.warned then
       z.warned = true
       log("car jobs: a taxi fare or cargo is aboard")
-      hud(taxi.busy() and "Drop your fare off first" or "Drop your cargo off first", 3.0)
+      hud(taxi.busy() and "Drop your fare off first" or "Drop your cargo off first", 3.0, nil,
+          hudline.when("job-aboard", function() return taxi.busy() or delivery.busy() end))
     end
   elseif model ~= o.model then
     if not z.warned then
@@ -485,7 +486,10 @@ local function updateZone(dt, here, onFoot)
       S.stats.refused = S.stats.refused + 1
       log("car jobs: refused, wanted %d", H.wanted())
       -- (with the pay-off on offer here: "Lose the cops or B: pay off $500")
-      hud(payoff.refuseText() or cfg.carJobRefuseText or "Lose the cops first", 3.0)
+      -- (foot-polish: dropped while it waits for line 1 once the stars are
+      -- gone; it came up over "Delivered!", hudline.when)
+      hud(payoff.refuseText() or cfg.carJobRefuseText or "Lose the cops first", 3.0, nil,
+          hudline.when("job-wanted", function() return H.wanted() > 0 end))
     end
   else
     deliver()
