@@ -50,10 +50,12 @@ local function on() return cfg and cfg.jobRoutes ~= false end
 local function key(p) return string.format("%d,%d,%d", math.floor(p.x * 2), math.floor(p.y), math.floor(p.z * 2)) end
 
 -- the way you face: the car's heading when you drive, the ped's own on foot
--- (foot-polish: it was the camera's, which swings round behind the ped for
--- a second after a turn, so the word changed after you'd stopped: "Left
--- now", "Turn round", "U-turn now" standing still, play-test 23 p26 / p27;
--- jobRouteFootHeading false: the camera's, the old way)
+-- (foot-polish: it was the camera's. Thought to swing behind the ped after
+-- a turn and flip the word standing still, play-test 23 p26 / p27; measured,
+-- the camera's matrix faces the heading within 0.02 s of stopping, and the
+-- flips were the hold and line 2's two jobs. Read directly now, so no
+-- camera (free, look-back) changes it; jobRouteFootHeading false: the
+-- camera's, the old way)
 local function heading()
   local ok, f = pcall(function()
     local m

@@ -1742,12 +1742,21 @@ Tested with `job_probe` (sf) and `car_job`:
   texts use the car's own matrix (`Player.Car.Instance:GetMatrix()`) while
   you drive (`carJobDirFromCar`): with the camera looking back or a free
   camera the camera-based word was wrong (`job_probe` turns a free camera
-  90 degrees right and checks the word stays "ahead"). On foot the orbit
-  camera swings round behind the ped for about a second after the ped
-  turns, so a camera-based word keeps changing after you've stopped
-  (play-test 23 p26 / p27): since foot-polish on foot the route word and
-  "ahead / left" use the ped's own heading (the mod's `heading`, handed to
-  jobs.lua as `H.footFwd`; `jobRouteFootHeading`).
+  90 degrees right and checks the word stays "ahead"). On foot,
+  `CurrentCamera:GetMatrix()` faces the ped's heading (the mod's
+  `heading`; updateCamera sets `Azimuth` every frame) within 0.02 s of the
+  ped stopping: measured 0 degrees off after in-place turns, a walk and a
+  running turn (foot_route_word, foot-polish). So the play-fixes-3 guess
+  that "the camera swings behind the ped for a second after a turn" and
+  that this changed the route word standing still was wrong for what the
+  code reads; the changes in play-test 23 p26 / p27 were the guidance's
+  2 s hold catching up with a turn made before you stopped, and line 2
+  taking turns between the getaway offer and the car order. Since
+  foot-polish the route word and "ahead / left" on foot read the ped's
+  heading directly anyway (`H.footFwd`, `jobRouteFootHeading`): no
+  dependence on the camera (free camera, look-back). The ped's body
+  doesn't turn while you steer standing still (only `TravelTo` turns it);
+  the camera and the word do.
 - Damage: `Player.Car.CarDamage.DamageAmount` / `.MaxDamage`;
   `CarDamage:AddDamage(x)` adds damage the game's way (used by the test).
   **The units are huge**: vpbullet's `MaxDamage` is 343750, `MedDamage`
