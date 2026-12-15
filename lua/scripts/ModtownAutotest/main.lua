@@ -2497,6 +2497,48 @@ local function playCommand(id, cmd)
     -- (run a few frames: a paused game doesn't redraw, the shot would be stale)
     ROOT.Paused = false
     play.busy = { endAt = os.clock() + 0.3 }
+  elseif verb == "near" then
+    -- play-test 24 shortcut: the car put `m` m (default 120) before a job's
+    -- pick-up or drop-off on its approach lane, to play the end of a job
+    -- without driving the whole way: near <taxi|cargo|getaway> <pick|drop> [m]
+    local CJ = require("scripts/ModtownAutotest/carjobs").h
+    local jobs = onfootApi().jobs
+    local which = (words[2] or "taxi"):lower()
+    local st = (which == "cargo" and jobs.delivery.state()) or (which == "getaway" and jobs.getaway.state()) or jobs.taxi.state()
+    local j = st and (st.fare or st.job)
+    local s = j and (((words[3] or "drop"):lower() == "pick") and j.spot or j.dest)
+    local back = tonumber(words[4]) or 120
+    if s and s.kerb and s.fwd and s.walk then
+      local lane, dir = CJ.approachLine({ pos = s.kerb, fwd = s.fwd, walk = s.walk })
+      play.nearAt = { lane - dir * back, dir }
+      pcall(CJ.placeCar, play.nearAt[1], play.nearAt[2])
+      log("play: car put %.0f m before the %s %s", back, which, words[3] or "drop")
+    else
+      log("play: near: no %s spot (%s)", which, st and tostring(st.phase) or "no job")
+    end
+    ROOT.Paused = false
+    play.busy = { endAt = os.clock() + 1.2, again = os.clock() + 0.4 }
+  elseif verb == "tip" then
+    -- play-test 24: the car laid on its side where it stands (left side
+    -- down; "right": right side down), not held: what E does then
+    pcall(function()
+      local m = Player.Car.Instance:GetMatrix()
+      local p, f = m:GetRow(3), m:GetRow(2)
+      local b = Vector3(f.x, 0, f.z)
+      local l = math.sqrt(b.x * b.x + b.z * b.z)
+      b = Vector3(b.x / l, 0, b.z / l)
+      local side = Vector3(-b.z, 0, b.x)
+      if (words[2] or ""):lower() == "right" then side = side * -1.0 end
+      local up = side
+      local r = Vector3(up.y * b.z - up.z * b.y, up.z * b.x - up.x * b.z, up.x * b.y - up.y * b.x)
+      local ics = Player.Car:GetICS()
+      ics:SetMatrix(Matrix34(r.x, r.y, r.z, up.x, up.y, up.z, b.x, b.y, b.z, p.x, p.y + 0.6, p.z))
+      ics.Velocity = Vector3(0, 0, 0)
+      ics.AngVelocity = Vector3(0, 0, 0)
+    end)
+    log("play: car tipped on its side")
+    ROOT.Paused = false
+    play.busy = { endAt = os.clock() + 1.0 }
   elseif verb == "cash" then
     -- play-test helper: set the career's cash (to try the shop and the pay-off)
     pcall(function() onfootApi().persist.data().cash = tonumber(words[2]) or 0 end)
@@ -2532,6 +2574,10 @@ local function playTick(T)
     return
   end
   if play.busy then
+    if play.busy.again and now >= play.busy.again and play.nearAt then
+      play.busy.again = nil
+      pcall(require("scripts/ModtownAutotest/carjobs").h.placeCar, play.nearAt[1], play.nearAt[2])
+    end
     if play.busy.releaseAt and now >= play.busy.releaseAt then log("KEYS release"); play.busy.releaseAt = nil end
     if now >= play.busy.endAt then playFinish() end
     return
@@ -3770,6 +3816,10 @@ require("scripts/ModtownAutotest/crashhunt").register(scenarios, T, {
 -- play-test 23 (playtest23.lua): pt23_stale_hint, pt23_next_offer, pt23_garage_line
 require("scripts/ModtownAutotest/playtest23").register(scenarios, T, {
   onfootApi = onfootApi, modCfg = modCfg, CJ = require("scripts/ModtownAutotest/carjobs").h,
+})
+-- play-test 24 (playtest24.lua): pt24_e_choice, pt24_long_label
+require("scripts/ModtownAutotest/playtest24").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg, CJ = require("scripts/ModtownAutotest/carjobs").h,
 })
 -- player-traffic (ptraffic.lua): player_traffic [to=none]
 require("scripts/ModtownAutotest/ptraffic").register(scenarios, T, {
