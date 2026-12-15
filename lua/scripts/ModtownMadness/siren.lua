@@ -41,7 +41,7 @@ local S = {}
 
 local cfg = nil
 local log = function() end
-local opts = {}  -- copOnDuty(i) -> bool (not a stolen cop), playerPos() -> Vector3
+local opts = {}  -- copOnDuty(i) -> bool (not a stolen cop), playerPos() -> Vector3, wanted() -> stars
 
 local stats = nil
 local capped = {}  -- [traffic index] = true: slowed for the siren this frame
@@ -390,6 +390,9 @@ local function findSources(onFoot)
                    range = cfg.sirenYieldRange, speed = 99, v = math.max(0, dot(ics.Velocity, fwd)) }
   end
   if not cfg.copSirenYield or hookOk == false then return end
+  -- (play-test 24) only a chase with stars: the game's own chase at 0 stars
+  -- (a traffic offence) kept traffic pulled over beside a parked cop
+  if cfg.copSirenYieldStarsOnly ~= false and opts.wanted and opts.wanted() <= 0 then return end
   local okP, me = pcall(function() return opts.playerPos and opts.playerPos() or Player.Car:GetICS():GetPosition() end)
   if not okP or me == nil then return end
   local cops = {}
@@ -1466,6 +1469,7 @@ end
 
 -- tests: the cars yielding now
 function S.yielding() return yielding end
+function S.sources() return sources end  -- (tests: this frame's sirens)
 -- tests: cops steering by offset now (per cop key), and whether the hook can
 function S.copSteer() return steerState, offsetHook end
 

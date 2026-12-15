@@ -241,6 +241,8 @@ return {
   -- the way yield to a cop (an inner-lane car stopping in front of it would
   -- block it). false = the control
   copSirenYield = true,
+  copSirenYieldStarsOnly = true, -- (play-test 24) only while you have stars (false: any cop in pursuit,
+                                 -- the game's own 0-star chase too: traffic stayed pulled over for minutes)
   copSirenNear = 250.0,   -- m from you: only cops this close count (traffic farther off isn't simulated closely anyway)
   copSirenMaxCops = 6,    -- the nearest this many cops count (5 stars: 6 chasing)
   copSirenScan = 0.2,     -- s between scans for traffic ahead of the cops (cops x traffic distance checks; ~3 ms each)
@@ -597,6 +599,15 @@ return {
   bustFootMovingRate = 0.35,
   copStallTime = 6.0,     -- s a chasing cop may go without getting 10 m closer to a still player before it's re-sent
   copCooldown = 20.0,     -- s cops ignore you after you're busted or escape
+  -- (play-test 24) at 0 stars the game's own police chase you for its own
+  -- traffic offences (speeding, the wrong way, reversing, off the road in a
+  -- cop's view): not crimes here, and nothing ended such a chase (a cop sat
+  -- beside you with its siren on for 3+ minutes). After this long the cop
+  -- is called off and cools down. nil or negative: never (the old way)
+  stockChaseEnd = 6.0,    -- s
+  -- s the cop then ignores you (copCooldown's 20 s: parked in its view it
+  -- chased again every ~26 s, pt24_cop_chase)
+  stockChaseCooldown = 60.0,
   starEvery = 40.0,       -- s of chase before the wanted level goes up a star
   -- how chasing cops drive near you (needs the modtown hook; on the stock
   -- hook: the game's own chase, which aims at your car and rams it)
