@@ -3505,6 +3505,83 @@ in those runs took "left" (the old spot). Also garage_shop London
   Not changed; the ped's own heading on foot would steady it.
 - The exit spot's fallback when no side is clear is the old spot.
 
+### Crash logging (crash-log branch, 2026-12-14)
+
+Goal: catch crash A (a freeze or Guru Meditation at `vglBegin+0x45`,
+about 3 in 45 `cop_yield to=curve_side0_at301` runs, sometimes after
+"CollideSegment: Primitive too large") with a passive log, then fix it.
+**Found and fixed.** Details in `docs/lua-api-notes.md` ("Renderer crash").
+
+- **Added (hook, `modtownCrashLogHandler`, `mm2hook/modtown.patch`):**
+  - On "Primitive too large" (the `Errorf` call at 0x45AF97): the segment
+    (start, end, length, rooms), the Collect state, the return addresses
+    up the stack named from the map / MM2Hook.pdb, the camera (class,
+    position), the car, the last 8 Lua probes (`PHYS:Collide` /
+    `CollideMask`, ms ago), the Lua traceback and the mod's notes
+    (`ModtownCrashNotes`: on foot or in a car, stars, cops near / in
+    pursuit, camera; the autotest's scenario and free camera). First 6
+    in full, then a count.
+  - Every `vglBindTexture`: a texture whose BindIndex isn't 0..32 is
+    reported once (page, room, texture number, the memory around it,
+    the attribute words, the stack) and not bound: drawn untextured
+    instead of crashing (safety net).
+  - The city's texture count (at load).
+  - Tools: `tools\run-with-hook.ps1` (a batch with another hook DLL under
+    one lock hold, test bed DLL and PDB put back and checked);
+    `crashlog_probe [to=lua|side|cam|none]`.
+- **Hunt: about 52 runs** before the cause was named (26 cop_yield
+  side0/side1 `_at301` and water_probe near/drop_cops/shove runs on the
+  first logging DLL, 9 more with the texture guard, 8 crashlog_probe).
+  `cop_yield to=curve_side0_at301` now fails to find its traffic car in
+  200 s (2 of 2, -200341, -201238), so most of the hunt used water_probe.
+  - -194952 `water_probe to=shove`: crash A (Guru at `vglBegin+0x45`,
+    EDX a vertex coordinate) with **no** Primitive line: the error isn't
+    the cause.
+  - -200712 `water_probe to=shove` (guard DLL): six "Primitive too large"
+    from **siren.lua `probeSide`**: 115 m level rays at y 65 by
+    (-375, -510) (a cop asked to move ~110 m sideways); 100 ms later
+    textures #300, #309, #310 had coordinates for BindIndex, bound about
+    1000 times; the guard kept the game running.
+  - `crashlog_probe to=side` (those six rays): 3 bad textures in every run
+    (-202848, -202924); the 1505 m vertical probe (`to=lua`) 1 bad
+    texture (-195745, -202942); `to=none` none (-202906).
+  - Debug-register watches on those textures (-203510, -203530) caught the
+    writer: `sdlPoly::SetFlatTri+0xcb/+0x148` and `SetWall+0x47`, inside
+    `sdlPage16::Collect` by `CollideSegment`.
+- **Cause:** `sdlPoly::SetFlatTri`/`SetWall`/`SetQuad`... append made-up
+  vertices to the city's vertex array at `sdlPoly::sm_Count`, counting
+  `sm_Available` (0x62B080) down without a check. The array has 512
+  spare vertices; the six side rays need 728 (-204643), so the rest goes
+  over the next heap blocks: the city's `gfxTexture` objects.
+- **Fix (two):**
+  - Mod: `copSirenSteerProbeReachMax` (8 m) caps probeSide's reach (the
+    cop moves 6 m at most anyway).
+  - Hook: 0x8000 spare vertices (patches at 0x45C0F6, 0x45B0BF,
+    0x45BCAF, 0x45BE2C), and before each Collect (0x45AECC, 0x45AF81,
+    0x45B124) the made-up vertices start over when half are used. Logs
+    "a probe has made up N vertices" past 512 and any overrun.
+  - Proof: `crashlog_probe to=side` on the stock v4 hook crashed 2 of 2
+    (-203934, -204021: Guru at `vglBegin+0x45` from
+    `psdl_draw_slivers_thing`, EDX c4224cbb = -649.2); on the fix DLL
+    passed 3 of 3 with no bad texture and textured buildings in the shots
+    (-204130, -204149, -204643), plus `to=lua`, `to=cam`, `to=none`,
+    water_probe shove (-204205 .. -204254).
+- **DLL (v5 candidate):** `hook-build\dinput.dll` (git-ignored), MD5
+  44ac29710480175ab85f8c925c9f1067, source
+  `..\mm2hook-src\crash-log`. Regression on it (all PASS, RESULT lines
+  read, no bad texture, no made-up-vertex line): smoke, onfoot,
+  onfoot_keys, onfoot_traffic, onfoot_hit, onfoot_jump, ped_variety
+  (-204701 .. -204838), wanted_busted, wanted_escape, wanted_many
+  london, break_eject london, job_route london, water_probe shove
+  (-205011 .. -205406). Recommended as v5.
+- **Open:** the hook's Lua `sdlPolyCollection:BeginCollect` sets
+  `sm_Count` to 0 (made-up vertices over the city's first ones; unused by
+  the mod). `CollideSegment` copies the hit polygon into the segment's
+  cache from the last batch, not the hit's (stale corners on multi-batch
+  probes; harmless so far). cop_yield `_at301` can't find its car now.
+  Other long probes in the game itself (camAICS::MakeActive's 1505 m,
+  ped snap) are covered by the hook fix only.
+
 ## Risks and open questions
 
 - How much of the game's vehicle, pedestrian and camera code mm2hook already

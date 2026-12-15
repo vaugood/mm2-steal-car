@@ -326,6 +326,12 @@ return {
   -- the offset stops copSirenSteerClear m short of the nearest
   copSirenSteerProbe = true,
   copSirenSteerProbeEvery = 0.2,   -- s between probes per cop
+  -- (crash-log) m the side probe reaches at most past the cop's side. It
+  -- got 115 m once (a cop asked to move ~110 m: water_probe -200712), and
+  -- such long probes made the game write made-up vertices past the city's
+  -- vertex array into its textures (the renderer crash at vglBegin+0x45;
+  -- docs/lua-api-notes.md). The cop moves 6 m at most anyway.
+  copSirenSteerProbeReachMax = 8.0,
   copSirenSteerClear = 0.4,        -- m kept from what the probe finds
   copSirenSteerBlockedSpeed = 4.0, -- m/s faster than the car at most when the probe leaves too little room to pass
   -- (cop-steer-2) the line the hook's offset is measured from

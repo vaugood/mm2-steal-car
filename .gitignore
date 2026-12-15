@@ -93,3 +93,6 @@ desktop.ini
 # Saved progress (persist.lua): the player's save and its .bak / .tmp /
 # .corrupt, the test save and the save scenarios' own files
 /modtown_save*.txt*
+
+# crash-log: hook builds kept in a worktree (tools\run-with-hook.ps1 -Dll hook-build\dinput.dll)
+/hook-build/

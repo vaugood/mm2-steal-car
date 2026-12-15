@@ -635,6 +635,7 @@ end
 -- curve, a "kerb/wall 30 m ahead" 0.24 m off)
 local function probeSide(s, dir, reach, span, skip, pts)
   local half, clear = cfg.copSirenSteerHalf, cfg.copSirenSteerClear
+  reach = math.min(reach, cfg.copSirenSteerProbeReachMax or reach)  -- (crash-log: never a long probe)
   local room, what = reach, nil
   local len = reach + half + clear
   local function limit(dist, name)

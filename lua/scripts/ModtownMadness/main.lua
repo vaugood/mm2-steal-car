@@ -2910,6 +2910,29 @@ M.deserialize = function(data)
   if type(data) == "table" then M.persist.restore(data.career) end
 end
 
+-- crash-log: the hook (modtown crash-log build) calls every function in the
+-- global ModtownCrashNotes when the game reports "CollideSegment: Primitive
+-- too large" and logs what it returns: where you are and who is around
+ModtownCrashNotes = ModtownCrashNotes or {}
+ModtownCrashNotes.mod = function()
+  local pos = playerPosition()
+  local near, chasing = 0, 0
+  forEachCop(function(_, cop)
+    if cop.Car.Instance:GetMatrix():GetRow(3):Dist(pos) < 60 then near = near + 1 end
+    if (cop.PoliceState or 0) ~= 0 then chasing = chasing + 1 end
+  end)
+  local cam = "other"
+  for _, name in ipairs({ "NearCam", "FarCam", "IndCam", "DashCam", "PovCam", "XCam", "FreeCam", "PointCam" }) do
+    local ok, yes = pcall(function() return Player.CamView:IsCurrentCamera(Player[name]) end)
+    if ok and yes then cam = name; break end
+  end
+  local carPos = Player.Car.Instance:GetMatrix():GetRow(3)
+  return string.format("%s at (%.1f, %.1f, %.1f), car at (%.1f, %.1f, %.1f), stars %d, cops %d (%d within 60 m, %d with PoliceState ~= 0), camera %s%s%s%s",
+    onFoot and "on foot" or "in a car", pos.x, pos.y, pos.z, carPos.x, carPos.y, carPos.z, wanted, AIMAP.NumPolice, near, chasing,
+    cam, Player.CamView.IsTransitioning and " (in transition)" or "", cameraOverride and ", left to the test" or "",
+    respawn and (", respawn pending: " .. tostring(respawn.kind)) or "")
+end
+
 -- game modes (modes.lua): off in multiplayer and in the modes config.lua
 -- turns off; wraps the hooks above and adds onModLoaded and api.modeInfo
 require("scripts/ModtownMadness/modes").guard(M, cfg, log)
