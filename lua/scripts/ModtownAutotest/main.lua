@@ -569,11 +569,15 @@ local function aimFreecam(pos, target)
   local up = Vector3(back.y * side.z - back.z * side.y, back.z * side.x - back.x * side.z, back.x * side.y - back.y * side.x)
   local cam = Player.FreeCam
   cam.Speed, cam.RotationSpeed = 0, 0
+  local switched = false
   if not Player.CamView:IsCurrentCamera(cam) then
     if not freecamUnsafe then cam:SetMatrix(Matrix34(1, 0, 0, 0, 1, 0, 0, 0, 1, 20000, 0, 20000)) end
     Player.CamView:SetCam(cam)
+    switched = true
   end
   cam:SetMatrix(Matrix34(side.x, side.y, side.z, up.x, up.y, up.z, back.x, back.y, back.z, pos.x, pos.y, pos.z))
+  -- (crash-log: for the hook's "Primitive too large" report)
+  T.freecamNote = { at = os.clock(), pos = pos, switchedAt = switched and os.clock() or (T.freecamNote and T.freecamNote.switchedAt) }
 end
 
 scenarios.traffic_remove = {
@@ -3767,6 +3771,8 @@ require("scripts/ModtownAutotest/playfix").register(scenarios, T, {
 require("scripts/ModtownAutotest/crashhunt").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, aimFreecam = aimFreecam, modCfg = modCfg,
 })
+-- crash-log (crashlog.lua): crashlog_probe
+require("scripts/ModtownAutotest/crashlog").register(scenarios, T, { placeOnOpenRoad = placeOnOpenRoad })
 -- play-test 23 (playtest23.lua): pt23_stale_hint, pt23_next_offer, pt23_garage_line
 require("scripts/ModtownAutotest/playtest23").register(scenarios, T, {
   onfootApi = onfootApi, modCfg = modCfg, CJ = require("scripts/ModtownAutotest/carjobs").h,
@@ -6348,6 +6354,20 @@ scenarios.race_mode = {
 local frame = 0
 local nextStep = 1
 local started = false
+
+-- crash-log: the hook (modtown crash-log build) calls every function in the
+-- global ModtownCrashNotes when the game reports "CollideSegment: Primitive
+-- too large" and logs what it returns, with the probe and its callers
+ModtownCrashNotes = ModtownCrashNotes or {}
+ModtownCrashNotes.autotest = function()
+  local f = T.freecamNote
+  local cam = "free camera not used"
+  if f then
+    cam = string.format("free camera last aimed %.2f s ago at (%.1f, %.1f, %.1f)%s", os.clock() - f.at, f.pos.x, f.pos.y, f.pos.z,
+      f.switchedAt and string.format(", switched to %.2f s ago", os.clock() - f.switchedAt) or "")
+  end
+  return string.format("scenario %s, frame %d, %s", tostring(scenarioName), frame, cam)
+end
 
 local function quitGame()
   os.remove(GM.FLAG)

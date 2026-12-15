@@ -1,3 +1,47 @@
+diff --git a/MM2Hook.vcxproj b/MM2Hook.vcxproj
+index 9ede3a5..7d46fd2 100644
+--- a/MM2Hook.vcxproj
++++ b/MM2Hook.vcxproj
+@@ -158,6 +158,7 @@
+     <ClInclude Include="src\handlers\bugfix_handlers\aiPedestrianHandler.h" />
+     <ClInclude Include="src\handlers\bugfix_handlers\aiPoliceForceHandler.h" />
+     <ClInclude Include="src\handlers\bugfix_handlers\aiVehicleAmbientHandler.h" />
++    <ClInclude Include="src\handlers\bugfix_handlers\modtownCrashLogHandler.h" />
+     <ClInclude Include="src\handlers\bugfix_handlers\aiVehicleInstanceHandler.h" />
+     <ClInclude Include="src\handlers\bugfix_handlers\aiVehiclePhysicsHandler.h" />
+     <ClInclude Include="src\handlers\bugfix_handlers\asMeshCardInfoHandler.h" />
+@@ -678,6 +679,7 @@
+     <ClCompile Include="src\handlers\bugfix_handlers\aiPedestrianHandler.cpp" />
+     <ClCompile Include="src\handlers\bugfix_handlers\aiPoliceForceHandler.cpp" />
+     <ClCompile Include="src\handlers\bugfix_handlers\aiVehicleAmbientHandler.cpp" />
++    <ClCompile Include="src\handlers\bugfix_handlers\modtownCrashLogHandler.cpp" />
+     <ClCompile Include="src\handlers\bugfix_handlers\aiVehicleInstanceHandler.cpp" />
+     <ClCompile Include="src\handlers\bugfix_handlers\aiVehiclePhysicsHandler.cpp" />
+     <ClCompile Include="src\handlers\bugfix_handlers\asMeshCardInfoHandler.cpp" />
+diff --git a/MM2Hook.vcxproj.filters b/MM2Hook.vcxproj.filters
+index ccd3c75..64691dd 100644
+--- a/MM2Hook.vcxproj.filters
++++ b/MM2Hook.vcxproj.filters
+@@ -1017,6 +1017,9 @@
+     <ClInclude Include="src\handlers\bugfix_handlers\aiVehicleAmbientHandler.h">
+       <Filter>Source Files\handlers\bugfix_handlers</Filter>
+     </ClInclude>
++    <ClInclude Include="src\handlers\bugfix_handlers\modtownCrashLogHandler.h">
++      <Filter>Source Files\handlers\bugfix_handlers</Filter>
++    </ClInclude>
+     <ClInclude Include="src\handlers\bugfix_handlers\mmHudMapHandler.h">
+       <Filter>Source Files\handlers\bugfix_handlers</Filter>
+     </ClInclude>
+@@ -2215,6 +2218,9 @@
+     <ClCompile Include="src\handlers\bugfix_handlers\aiVehicleAmbientHandler.cpp">
+       <Filter>Source Files\handlers\bugfix_handlers</Filter>
+     </ClCompile>
++    <ClCompile Include="src\handlers\bugfix_handlers\modtownCrashLogHandler.cpp">
++      <Filter>Source Files\handlers\bugfix_handlers</Filter>
++    </ClCompile>
+     <ClCompile Include="src\handlers\bugfix_handlers\mmHudMapHandler.cpp">
+       <Filter>Source Files\handlers\bugfix_handlers</Filter>
+     </ClCompile>
 diff --git a/lua/modsystem.lua b/lua/modsystem.lua
 index 23dbb59..1065cff 100644
 --- a/lua/modsystem.lua
@@ -12,6 +56,30 @@ index 23dbb59..1065cff 100644
            if not ok then
              Error("  onModLoaded failed, mod will not be loaded")
              Error(loadResult)
+diff --git a/src/handlers/bugfix_handlers.cpp b/src/handlers/bugfix_handlers.cpp
+index 8bfb3f8..48c22f4 100644
+--- a/src/handlers/bugfix_handlers.cpp
++++ b/src/handlers/bugfix_handlers.cpp
+@@ -9,6 +9,7 @@ static init_handler g_bugfix_handlers[] = {
+     CreateHandler<aiPoliceOfficerHandler>("aiPoliceOfficer"),
+     CreateHandler<aiCTFRacerHandler>("aiCTFRacer"),
+     CreateHandler<aiVehicleAmbientHandler>("aiVehicleAmbient"),
++    CreateHandler<modtownCrashLogHandler>("modtownCrashLog"), // modtown (crash-log)
+     CreateHandler<aiVehicleInstanceHandler>("aiVehicleInstance"),
+     CreateHandler<aiVehiclePhysicsHandler>("aiVehiclePhysicsHandler"),
+     CreateHandler<aiGoalAvoidPlayerHandler>("aiGoalAvoidPlayer"),
+diff --git a/src/handlers/bugfix_handlers.h b/src/handlers/bugfix_handlers.h
+index 3a9bb14..2f113bb 100644
+--- a/src/handlers/bugfix_handlers.h
++++ b/src/handlers/bugfix_handlers.h
+@@ -9,6 +9,7 @@
+ #include "bugfix_handlers/aiPedestrianHandler.h"
+ #include "bugfix_handlers/aiPoliceForceHandler.h"
+ #include "bugfix_handlers/aiVehicleAmbientHandler.h"
++#include "bugfix_handlers/modtownCrashLogHandler.h"
+ #include "bugfix_handlers/aiVehicleInstanceHandler.h"
+ #include "bugfix_handlers/aiVehiclePhysicsHandler.h"
+ #include "bugfix_handlers/asMeshCardInfoHandler.h"
 diff --git a/src/handlers/bugfix_handlers/aiVehicleAmbientHandler.cpp b/src/handlers/bugfix_handlers/aiVehicleAmbientHandler.cpp
 index c1e1abb..59ba654 100644
 --- a/src/handlers/bugfix_handlers/aiVehicleAmbientHandler.cpp
@@ -80,6 +148,363 @@ index 3203eef..4a138d3 100644
      static void Install();
  };
 \ No newline at end of file
+diff --git a/src/handlers/bugfix_handlers/modtownCrashLogHandler.cpp b/src/handlers/bugfix_handlers/modtownCrashLogHandler.cpp
+new file mode 100644
+index 0000000..23024fd
+--- /dev/null
++++ b/src/handlers/bugfix_handlers/modtownCrashLogHandler.cpp
+@@ -0,0 +1,328 @@
++#include "modtownCrashLogHandler.h"
++#include <modules\core\output.h>
++#include <modules\data\stack.h>
++#include <modules\mmgame\gameman.h>
++#include <modules\phys\segment.h>
++
++using namespace MM2;
++
++/*
++    modtown (crash-log): "CollideSegment: Primitive too large, raise maxPolys"
++
++    sdlPage16::CollideSegment (0x45AE90) gathers a page's polygons into a
++    256-poly stack buffer with sdlPage16::Collect (0x455830) and prints that
++    error (Errorf at 0x45AF97) when Collect stops making progress. Some of
++    those calls were followed by a renderer crash (vglBegin+0x45). We replace
++    that one Errorf call: the line is printed as before, then (for the first
++    few) a report of where the probe came from.
++
++    CollideSegment's frame at the call (ebp):
++      [ebp+4]  return address      [ebp+8]  const Vector4* (page vertices)
++      [ebp+0C] lvlSegment&         [ebp+14] float, [ebp+18] float
++      [ebp-08] Collect's resume state, [ebp-0C] the state before it
++      [ebp-10] sdlPage16* this
++*/
++
++namespace
++{
++    struct LuaProbe
++    {
++        const char* kind;
++        Vector3 start, end;
++        DWORD tick;
++    };
++
++    const int kProbeRing = 8;
++    LuaProbe g_probes[kProbeRing];
++    unsigned int g_probeCount = 0;
++
++    int g_reports = 0;
++    const int kDetailedReports = 6;
++
++    DWORD g_exeLo, g_exeHi, g_dllLo, g_dllHi;
++
++    void TextRange(HMODULE mod, DWORD& lo, DWORD& hi)
++    {
++        lo = hi = 0;
++        if (mod == NULL) return;
++        auto base = reinterpret_cast<BYTE*>(mod);
++        auto dos = reinterpret_cast<IMAGE_DOS_HEADER*>(base);
++        auto nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
++        auto sec = IMAGE_FIRST_SECTION(nt);
++        for (int i = 0; i < nt->FileHeader.NumberOfSections; i++, sec++)
++        {
++            if (sec->Characteristics & IMAGE_SCN_MEM_EXECUTE)
++            {
++                DWORD a = reinterpret_cast<DWORD>(base) + sec->VirtualAddress;
++                DWORD b = a + sec->Misc.VirtualSize;
++                if (lo == 0 || a < lo) lo = a;
++                if (b > hi) hi = b;
++            }
++        }
++    }
++
++    void InitRanges()
++    {
++        if (g_exeLo != 0) return;
++        TextRange(GetModuleHandleA(NULL), g_exeLo, g_exeHi);
++        HMODULE self = NULL;
++        GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
++                           reinterpret_cast<LPCSTR>(&InitRanges), &self);
++        TextRange(self, g_dllLo, g_dllHi);
++    }
++
++    bool InText(DWORD r)
++    {
++        return (r >= g_exeLo + 8 && r < g_exeHi) || (r >= g_dllLo + 8 && r < g_dllHi);
++    }
++
++    // r is a return address if the bytes before it are a call
++    bool IsCallReturn(DWORD r)
++    {
++        if (!InText(r)) return false;
++        auto p = reinterpret_cast<const BYTE*>(r);
++        if (p[-5] == 0xE8) return true;                                // call rel32
++        if (p[-6] == 0xFF && ((p[-5] >> 3) & 7) == 2) return true;     // call [disp32] / [reg+disp32]
++        if (p[-7] == 0xFF && ((p[-6] >> 3) & 7) == 2) return true;     // call [sib+disp32]
++        if (p[-3] == 0xFF && ((p[-2] >> 3) & 7) == 2) return true;     // call [reg+disp8]
++        if (p[-4] == 0xFF && ((p[-3] >> 3) & 7) == 2) return true;     // call [sib+disp8]
++        if (p[-2] == 0xFF && ((p[-1] >> 3) & 7) == 2) return true;     // call reg / [reg]
++        return false;
++    }
++
++    void Flush()
++    {
++        auto stream = datOutput::sm_Stream.get();
++        if (stream != nullptr) stream->Flush();
++    }
++
++    void ReportSegment(DWORD* frame)
++    {
++        auto page = reinterpret_cast<void*>(frame[-4]);
++        auto seg = reinterpret_cast<lvlSegment*>(frame[3]);
++        float f14 = *reinterpret_cast<float*>(&frame[5]);
++        float f18 = *reinterpret_cast<float*>(&frame[6]);
++        DWORD state = frame[-2], prevState = frame[-3];
++
++        if (seg == nullptr)
++        {
++            Displayf("[crashlog] segment: (null)");
++            return;
++        }
++        Vector3 a = seg->StartPos, b = seg->EndPos;
++        float dx = b.X - a.X, dy = b.Y - a.Y, dz = b.Z - a.Z;
++        float len = sqrtf(dx * dx + dy * dy + dz * dz);
++        Displayf("[crashlog] segment (%.2f, %.2f, %.2f) -> (%.2f, %.2f, %.2f), length %.2f m, InvLength %g, vertical %d, info %p",
++                 a.X, a.Y, a.Z, b.X, b.Y, b.Z, len, seg->InvLength, int(seg->IsVertical), seg->SegmentInfo);
++        if (seg->SegmentInfo != nullptr)
++        {
++            Displayf("[crashlog] segment info: rooms %d -> %d, cached poly %p",
++                     seg->SegmentInfo->StartRoomId, seg->SegmentInfo->EndRoomId, seg->SegmentInfo->Polygon);
++        }
++        Displayf("[crashlog] page %p, vertices %p, args %g %g, Collect state 0x%X (before 0x%X: attribute word %u, sub %u)",
++                 page, reinterpret_cast<void*>(frame[2]), f14, f18, state, prevState, state >> 11, state & 0x7FF);
++    }
++
++    void ReportStack(DWORD* frame)
++    {
++        char buf[512];
++        InitRanges();
++
++        datStack::LookupAddress(buf, static_cast<int>(frame[1]));
++        Displayf("[crashlog] CollideSegment called from %s", buf);
++
++        // every return address above CollideSegment's frame (a scan, not a
++        // frame walk: the game's code doesn't keep frame pointers everywhere)
++        auto tib = reinterpret_cast<NT_TIB*>(NtCurrentTeb());
++        DWORD* top = reinterpret_cast<DWORD*>(tib->StackBase);
++        DWORD* p = frame + 1;
++        DWORD* limit = frame + 0x4000; // 64 KB
++        if (limit > top) limit = top;
++        int found = 0;
++        for (; p < limit && found < 40; p++)
++        {
++            DWORD r = *p;
++            if (!IsCallReturn(r)) continue;
++            datStack::LookupAddress(buf, static_cast<int>(r));
++            Displayf("[crashlog]   stack +0x%04X: %s", unsigned((p - frame) * 4), buf);
++            found++;
++        }
++        if (found == 0) Displayf("[crashlog]   (no return addresses found)");
++    }
++
++    const char* CameraClass(camCarCS* cam)
++    {
++        __try
++        {
++            const char* name = cam->GetClassName();
++            return name != nullptr ? name : "?";
++        }
++        __except (EXCEPTION_EXECUTE_HANDLER)
++        {
++            return "(GetClassName faulted)";
++        }
++    }
++
++    void ReportCamera()
++    {
++        char buf[512];
++        auto mgr = mmGameManager::Instance.get();
++        auto game = (mgr != nullptr) ? mgr->getGame() : nullptr;
++        auto player = (game != nullptr) ? game->GetPlayer() : nullptr;
++        if (player == nullptr)
++        {
++            Displayf("[crashlog] no player");
++            return;
++        }
++        auto view = player->GetCamView();
++        auto cam = (view != nullptr) ? view->getCurrentCamera() : nullptr;
++        if (cam == nullptr)
++        {
++            Displayf("[crashlog] camera: none");
++        }
++        else
++        {
++            Vector3 c = cam->GetPosition();
++            Displayf("[crashlog] camera %s %p (vtable %08X), at (%.2f, %.2f, %.2f)%s", CameraClass(cam), cam,
++                     *reinterpret_cast<unsigned*>(cam), c.X, c.Y, c.Z, view->isTransitioning() ? ", in transition" : "");
++        }
++        auto car = player->GetCar();
++        if (car != nullptr && car->GetICS() != nullptr)
++        {
++            Vector3 c = car->GetICS()->GetPosition();
++            Displayf("[crashlog] player car at (%.2f, %.2f, %.2f)", c.X, c.Y, c.Z);
++        }
++    }
++
++    void ReportLuaProbes()
++    {
++        DWORD now = GetTickCount();
++        unsigned n = g_probeCount < kProbeRing ? g_probeCount : kProbeRing;
++        Displayf("[crashlog] last Lua probes (%u in all, newest first):", g_probeCount);
++        for (unsigned i = 0; i < n; i++)
++        {
++            const LuaProbe& q = g_probes[(g_probeCount - 1 - i) % kProbeRing];
++            float dx = q.end.X - q.start.X, dy = q.end.Y - q.start.Y, dz = q.end.Z - q.start.Z;
++            Displayf("[crashlog]   %u ms ago %s (%.2f, %.2f, %.2f) -> (%.2f, %.2f, %.2f), %.2f m",
++                     unsigned(now - q.tick), q.kind, q.start.X, q.start.Y, q.start.Z, q.end.X, q.end.Y, q.end.Z,
++                     sqrtf(dx * dx + dy * dy + dz * dz));
++        }
++    }
++
++    // the Lua call stack (empty when the probe didn't come from Lua) and the
++    // mods' notes: ModtownCrashNotes = { name = function() return "..." end }
++    void ReportLua()
++    {
++        if (!MM2Lua::IsInitialized()) return;
++        lua_State* L = MM2Lua::GetState();
++        int top = lua_gettop(L);
++
++        // (line by line: long lines with tabs came out garbled in mm2.log)
++        luaL_traceback(L, L, "Lua stack:", 0);
++        const char* tb = lua_tostring(L, -1);
++        char line[256];
++        while (tb != nullptr && *tb != 0)
++        {
++            size_t n = 0;
++            while (tb[n] != 0 && tb[n] != '\n') n++;
++            size_t m = 0;
++            for (size_t i = 0; i < n && m < sizeof(line) - 1; i++)
++                line[m++] = (tb[i] == '\t') ? ' ' : tb[i];
++            line[m] = 0;
++            Displayf("[crashlog]   %s", line);
++            tb += n;
++            if (*tb == '\n') tb++;
++        }
++        lua_settop(L, top);
++
++        if (lua_getglobal(L, "ModtownCrashNotes") == LUA_TTABLE)
++        {
++            lua_pushnil(L);
++            while (lua_next(L, -2) != 0)
++            {
++                const char* name = (lua_type(L, -2) == LUA_TSTRING) ? lua_tostring(L, -2) : "?";
++                if (lua_isfunction(L, -1))
++                {
++                    lua_pushvalue(L, -1);
++                    if (lua_pcall(L, 0, 1, 0) == LUA_OK)
++                        Displayf("[crashlog] note %s: %s", name, luaL_tolstring(L, -1, nullptr));
++                    else
++                        Displayf("[crashlog] note %s failed: %s", name, lua_tostring(L, -1));
++                    lua_settop(L, top + 3); // table, key, value
++                }
++                lua_pop(L, 1); // value; keep the key
++            }
++        }
++        lua_settop(L, top);
++    }
++
++    void Report(DWORD* frame)
++    {
++        Displayf("[crashlog] Primitive too large #%d (tick %u)", g_reports, GetTickCount());
++        ReportSegment(frame);
++        Flush();
++        ReportStack(frame);
++        Flush();
++        ReportCamera();
++        ReportLuaProbes();
++        Flush();
++        ReportLua();
++        Displayf("[crashlog] end of report #%d", g_reports);
++    }
++
++    void ReportSafely(DWORD* frame)
++    {
++        __try
++        {
++            Report(frame);
++        }
++        __except (EXCEPTION_EXECUTE_HANDLER)
++        {
++            Displayf("[crashlog] the report itself faulted");
++        }
++    }
++
++    void __cdecl OnPrimitiveTooLarge(DWORD* frame, LPCSTR message)
++    {
++        Errorf("%s", message); // the game's own line
++        g_reports++;
++        if (g_reports <= kDetailedReports)
++            ReportSafely(frame);
++        else if (g_reports % 50 == 0)
++            Displayf("[crashlog] Primitive too large #%d (reports only for the first %d)", g_reports, kDetailedReports);
++        Flush();
++    }
++
++    // replaces `call Errorf` at 0x45AF97 (cdecl, one argument: the message);
++    // ebp is still CollideSegment's frame here
++    __declspec(naked) void PrimitiveTooLargeStub()
++    {
++        __asm {
++            mov eax, [esp + 4]
++            push eax
++            push ebp
++            call OnPrimitiveTooLarge
++            add esp, 8
++            ret
++        }
++    }
++}
++
++void ModtownNoteLuaProbe(const char* kind, const Vector3& start, const Vector3& end)
++{
++    LuaProbe& q = g_probes[g_probeCount % kProbeRing];
++    q.kind = kind;
++    q.start = start;
++    q.end = end;
++    q.tick = GetTickCount();
++    g_probeCount++;
++}
++
++void modtownCrashLogHandler::Install()
++{
++    InstallCallback("sdlPage16::CollideSegment", "modtown: log where a 'Primitive too large' probe came from",
++        &PrimitiveTooLargeStub, {
++            cb::call(0x45AF97), // Errorf("CollideSegment: Primitive too large, raise maxPolys")
++        }
++    );
++}
+diff --git a/src/handlers/bugfix_handlers/modtownCrashLogHandler.h b/src/handlers/bugfix_handlers/modtownCrashLogHandler.h
+new file mode 100644
+index 0000000..3a74da5
+--- /dev/null
++++ b/src/handlers/bugfix_handlers/modtownCrashLogHandler.h
+@@ -0,0 +1,17 @@
++#pragma once
++#include "common.h"
++#include "patch.h"
++#include "mm2.h"
++
++// modtown (crash-log): when sdlPage16::CollideSegment reports "Primitive too
++// large, raise maxPolys", log the segment, the return addresses up the stack,
++// the camera, the last Lua probes and the mods' crash notes (Lua global table
++// ModtownCrashNotes: name -> function returning a string). Passive: the
++// game's own Errorf line is still printed and nothing else changes.
++class modtownCrashLogHandler {
++public:
++    static void Install();
++};
++
++// the last Lua probes (PHYS:Collide / CollideMask), kept for the report
++void ModtownNoteLuaProbe(const char* kind, const MM2::Vector3& start, const MM2::Vector3& end);
 diff --git a/src/handlers/feature_handlers/gfxPipelineHandler.cpp b/src/handlers/feature_handlers/gfxPipelineHandler.cpp
 index 56310e3..4c16a06 100644
 --- a/src/handlers/feature_handlers/gfxPipelineHandler.cpp
@@ -2105,10 +2530,28 @@ index 13486c6..66cae49 100644
          void UpdateAnimation();
          void Update();
 diff --git a/src/modules/phys/physmgr.cpp b/src/modules/phys/physmgr.cpp
-index ed7949d..6ecb829 100644
+index ed7949d..57fa89a 100644
 --- a/src/modules/phys/physmgr.cpp
 +++ b/src/modules/phys/physmgr.cpp
-@@ -252,7 +252,21 @@ int dgPhysManager::collideLua(lua_State* L, Vector3 start, Vector3 end)
+@@ -9,6 +9,9 @@
+ 
+ using namespace MM2;
+ 
++// modtown (crash-log): the last Lua probes, for the "Primitive too large" report
++void ModtownNoteLuaProbe(const char* kind, const Vector3& start, const Vector3& end);
++
+ LPCSTR lastCollidedInstance = "(null)";
+ LPCSTR lastCollidedInstance2 = "(null)";
+ 
+@@ -236,6 +239,7 @@ static int physTotalProbes = 0;
+ 
+ int dgPhysManager::collideLua(lua_State* L, Vector3 start, Vector3 end)
+ {
++    ModtownNoteLuaProbe("PHYS:Collide", start, end);
+     lvlSegment segment;
+     lvlIntersection isect;
+     segment.Set(start, end, 0, nullptr);
+@@ -252,7 +256,22 @@ int dgPhysManager::collideLua(lua_State* L, Vector3 start, Vector3 end)
      }
      return 1;
  }
@@ -2116,6 +2559,7 @@ index ed7949d..6ecb829 100644
 +
 +int dgPhysManager::collideMaskLua(lua_State* L, Vector3 start, Vector3 end, int instFlags, int excludeFlags)
 +{
++    ModtownNoteLuaProbe("PHYS:CollideMask", start, end);
 +    lvlSegment segment;
 +    lvlIntersection isect;
 +    segment.Set(start, end, 0, nullptr);
@@ -2131,7 +2575,7 @@ index ed7949d..6ecb829 100644
  PhysicsStats dgPhysManager::GetStats()
  {
      // make stats struct
-@@ -898,6 +912,7 @@ void dgPhysManager::BindLua(LuaState L) {
+@@ -898,6 +917,7 @@ void dgPhysManager::BindLua(LuaState L) {
  
          //functions
          .addFunction("Collide", &collideLua)
