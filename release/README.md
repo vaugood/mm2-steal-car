@@ -6,6 +6,16 @@ pedestrian, take other cars, and get chased by the police.
 
 Version and build details are in `build-info.txt`.
 
+New in 0.3.4: fixes a rare crash (the city's textures got overwritten by
+long collision checks during police chases; the bundled hook is updated);
+E gets you into the car you face, not your own car behind you; a police
+car that starts its own chase at 0 stars gives up after a few seconds and
+traffic no longer pulls over for it; the route word follows the way you
+face on foot and switches at once when the turn flips sides; line 2 stays
+on the order you're driving instead of swapping with a getaway offer;
+long car names fit on screen; "Lose the cops first" no longer shows up
+after the cops are gone.
+
 New in 0.3.3: fixes a crash when a hard hit knocked a part off a London
 cab or Mini in traffic (run `install.cmd` again over 0.3.x to get it);
 getting out of a car lying on its side no longer puts you inside a
