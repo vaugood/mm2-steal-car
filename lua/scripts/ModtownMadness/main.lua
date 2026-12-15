@@ -1427,7 +1427,45 @@ local function updateWanted(dt)
       copsCooling[i] = left
     end
   end
-  if wanted == 0 then return end
+  -- (play-test 24) At 0 stars the game's own police still chase you for its
+  -- own traffic offences (DetectPerpetrator: speeding, the wrong way or
+  -- reversing in a cop's view, off the road). The stars don't know of such
+  -- a chase, so nothing ended it: no bust, no escape, and the cop stays
+  -- inside its 250 m ChaseRange. It rammed you, then sat beside you with
+  -- its siren on for minutes while traffic stayed pulled over for it. Those
+  -- offences aren't crimes here (a ram at copRamSpeed+ is: cop_ram, stars),
+  -- so after stockChaseEnd s the cop is called off and cools down.
+  if wanted == 0 then
+    local sc = wantedStats.stockChase or {}
+    wantedStats.stockChase = sc
+    local limit = cfg.stockChaseEnd
+    if limit and limit >= 0 then
+      local carAt = Player.Car.Instance:GetMatrix():GetRow(3)
+      forEachCop(function(i, cop)
+        local fc = cop.InPursuit and cop.FollowedCar or nil
+        local onYou = false
+        if fc ~= nil then
+          local ok, d = pcall(function() return fc:GetICS():GetPosition():Dist(carAt) end)
+          onYou = ok and d < 1.0
+        end
+        if not onYou then sc[i] = nil return end
+        sc[i] = (sc[i] or 0) + dt
+        if sc[i] >= limit then
+          sc[i] = nil
+          if copHook then pcall(function() cop:ClearChaseTarget(); cop:ClearSpeedCap() end) end
+          cop:CancelPursuit()
+          pcall(function() cop:StopSiren() end)
+          cop.ChasePlayers = false
+          copsCooling[i] = cfg.stockChaseCooldown or cfg.copCooldown
+          if copRange[i] then cop.ChaseRange = copRange[i]; copRange[i] = nil end
+          wantedStats.stockEnded = (wantedStats.stockEnded or 0) + 1
+          log("cop #%d: the game's own chase at 0 stars called off after %.1f s", i, limit)
+        end
+      end)
+    end
+    return
+  end
+  wantedStats.stockChase = nil
 
   local here = playerPosition()
   local still = playerStill()
@@ -1686,6 +1724,7 @@ local function nearestEnterableCar(jackable)
     if len > 0.01 then
       local cosA = (to.x * fwd.x + to.z * fwd.z) / len
       score = score + (cfg.enterFacingPenalty or 0) * (1 - cosA) / 2
+      c.cosA = cosA
     end
     if (c.speed or 0) > 0.3 then score = score + (cfg.enterMovingPenalty or 0) end
     c.dist, c.score = d, score
@@ -1745,6 +1784,21 @@ local function nearestEnterableCar(jackable)
   end
   table.sort(cands, function(a, b) return a.score < b.score end)
   local best = cands[1]
+  -- (play-test 24) your own car behind you doesn't get its bonus against a
+  -- car you face: standing between the two, facing the other one, E took
+  -- your own car behind you (own 0.44 m, score -0.12; traffic 0.58 m, 0.59)
+  if best and cfg.enterFaceOverride and (best.kind == "own" or best.kind == "parked")
+     and (best.cosA or 1) < (cfg.enterOwnBehindCos or -0.25) then
+    local without = best.score + (cfg.enterOwnBonus or 0)
+    for n = 2, #cands do
+      local c = cands[n]
+      if c.kind ~= "own" and c.kind ~= "parked" and (c.cosA or -1) >= (cfg.enterFaceAheadCos or 0.5) and c.score <= without then
+        c.faced = true
+        best = c
+        break
+      end
+    end
+  end
   return best, best and best.dist, own, tooFast, cands
 end
 
@@ -2256,7 +2310,7 @@ local function enterCar(instant)
       local c = cands[k]
       parts[#parts + 1] = string.format("%s%s %.2f m (score %.2f)", c.kind, c.index and ("#" .. c.index) or "", c.dist, c.score)
     end
-    log("E: %s", table.concat(parts, ", "))
+    log("E: %s%s", table.concat(parts, ", "), target.faced and string.format("; took %s, the car you face (your car behind you)", target.kind) or "")
   end
   if target.kind == "police" then
     if jackRules then return startJack(target) end
@@ -2667,7 +2721,7 @@ local function onStateBegin()
   carjack.init(cfg, log)
   carjack.reset()
   siren.init(cfg, log, { copOnDuty = function(i) return not copStolen[i] end, playerPos = playerPosition,
-                         parkedCars = function() return parked end })
+                         parkedCars = function() return parked end, wanted = function() return wanted end })
   siren.reset()
   jack = nil
   copStolen, lastEnterChoice, copPlaced = {}, nil, nil

@@ -1557,6 +1557,15 @@ needed):
   `CarDamage.Name` is a police model (`IsPerpACop`), unless it already has
   chasers. The mod's wanted level sends cops with `ChaseVehicle` itself, so
   stars work the same in a stolen police car.
+- **The game's own police chase at 0 stars** (play-fixes-4): with
+  `ChasePlayers` on, `DetectPerpetrator` starts a chase (`ChaseVehicle`)
+  on a player within 75 m in a cop's forward half who is off the road,
+  speeding (limit + 5 m/s) or going the wrong way / reversing at 10 mph+
+  (`IsPerpBreakingTheLaw`). Nothing in the game ends it while you stay
+  within its `ChaseRange` (250 m): it rams, then sits beside you, siren on
+  (`pt24_cop_chase` control: 40 s+, play-test 24: 3+ minutes). The mod
+  calls such a chase off after `stockChaseEnd` at 0 stars; a `CancelPursuit`
+  then leaves the cop standing where it was (`PoliceState` 0).
 - **Cops that never had physics can stand inside the city.** A cop is
   only simulated while a player is within 250 m; before that it stands
   where its spawn data put it. London cop #19 (261, -0.1, -123) stands on

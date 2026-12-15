@@ -51,6 +51,14 @@ return {
   enterOwnBonus = 1.0,    -- m; your own car and the cars you left count as this much nearer
   enterFacingPenalty = 0.6, -- m added for a car straight behind you (less the more you face it)
   enterMovingPenalty = 0.5, -- m added for a car that's still rolling (over 0.3 m/s)
+  -- (play-test 24) your own car (or one you left) behind you, over
+  -- enterOwnBehindCos off the way you face, gets no enterOwnBonus against a
+  -- car within enterFaceAheadCos of the way you face: between the two, E
+  -- takes the one you face when it's about as near. With your car beside or
+  -- ahead of you, or the other car not ahead, the bonus counts as before.
+  enterFaceOverride = true, -- false: the bonus always counts (E took your car behind you)
+  enterOwnBehindCos = -0.25, -- cos of the angle: your car is "behind you" past ~105 degrees
+  enterFaceAheadCos = 0.5,  -- ...and the other car "ahead" within 60 degrees
   enterMaxHeight = 3.0,   -- m between your feet and a car's centre, up or down; reach is
                           -- flat, so without this E took cars on the street above a Tube platform
   footRawPedals = true,   -- on foot read the pedals unswapped (a car left in reverse swaps
@@ -233,6 +241,8 @@ return {
   -- the way yield to a cop (an inner-lane car stopping in front of it would
   -- block it). false = the control
   copSirenYield = true,
+  copSirenYieldStarsOnly = true, -- (play-test 24) only while you have stars (false: any cop in pursuit,
+                                 -- the game's own 0-star chase too: traffic stayed pulled over for minutes)
   copSirenNear = 250.0,   -- m from you: only cops this close count (traffic farther off isn't simulated closely anyway)
   copSirenMaxCops = 6,    -- the nearest this many cops count (5 stars: 6 chasing)
   copSirenScan = 0.2,     -- s between scans for traffic ahead of the cops (cops x traffic distance checks; ~3 ms each)
@@ -589,6 +599,15 @@ return {
   bustFootMovingRate = 0.35,
   copStallTime = 6.0,     -- s a chasing cop may go without getting 10 m closer to a still player before it's re-sent
   copCooldown = 20.0,     -- s cops ignore you after you're busted or escape
+  -- (play-test 24) at 0 stars the game's own police chase you for its own
+  -- traffic offences (speeding, the wrong way, reversing, off the road in a
+  -- cop's view): not crimes here, and nothing ended such a chase (a cop sat
+  -- beside you with its siren on for 3+ minutes). After this long the cop
+  -- is called off and cools down. nil or negative: never (the old way)
+  stockChaseEnd = 6.0,    -- s
+  -- s the cop then ignores you (copCooldown's 20 s: parked in its view it
+  -- chased again every ~26 s, pt24_cop_chase)
+  stockChaseCooldown = 60.0,
   starEvery = 40.0,       -- s of chase before the wanted level goes up a star
   -- how chasing cops drive near you (needs the modtown hook; on the stock
   -- hook: the game's own chase, which aims at your car and rams it)
@@ -892,6 +911,11 @@ return {
   jobRouteHold = 2.0,       -- s a new instruction must last before it replaces the one shown (0: at once)
   jobRouteHoldMove = 8,     -- m: ...but at once once you've passed the junction it named and moved this far
   jobRouteHoldJump = 20,    -- m between two guides (0.25 s): a teleport / respawn, no hold
+  jobLineKeepName = true,   -- (play-test 24) a route line too long drops the order's car, then the distance, before the
+                            -- garage / drop-off name (false: "Turn round - 2040 m", neither car nor garage)
+  carJobWrongFit = true,    -- (play-test 24) "Wrong car: ..." shortened to fit line 1 (false: 44 characters wrapped)
+  jobRouteHoldFlip = true,  -- (play-test 24) "Left/Right now" onto your road flipped to the other side: at once, no hold
+                            -- (false: held 2 s, "Right now" while the way was 77 degrees to the left)
   jobRouteUturn = 60,       -- m added to a way that starts behind you (or the wrong way up a one-way street)
   jobRouteWrongWay = false, -- true: a way up a one-way street the wrong way competes with the legal one (0.3.1: "Turn round"
                             -- on a one-way street driven the legal way); false: only when there's no legal way (play-test 22)

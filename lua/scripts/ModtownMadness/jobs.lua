@@ -471,7 +471,18 @@ local function updateZone(dt, here, onFoot)
       session.wrongCar = session.wrongCar + 1
       S.stats.wrongCar = S.stats.wrongCar + 1
       log("car jobs: wrong car '%s' (the order is '%s')", model, o.model)
-      hud(string.format("Wrong car: they want %s", aLabel(o.label)), 3.0)
+      -- (play-test 24: "Wrong car: they want a Ford Mustang Fastback", 44
+      -- characters, wrapped and "Fastback" was drawn over line 2: the
+      -- longest of these that fits line 1, jobLineMax)
+      local text = string.format("Wrong car: they want %s", aLabel(o.label))
+      if cfg.carJobWrongFit ~= false then
+        local max = cfg.jobLineMax or 40
+        for _, t in ipairs({ text, "Wrong car: they want " .. o.label, "Wrong car: want " .. o.label,
+                             "Wrong car: " .. o.label, "Wrong car" }) do
+          if #t <= max then text = t break end
+        end
+      end
+      hud(text, 3.0)
     end
   elseif spent then
     if not z.warned then
