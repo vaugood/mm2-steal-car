@@ -1030,7 +1030,11 @@ see a difference). Checked with `hook_probe` and `traffic_yield`.
   drop, drop_cops, near: a chasing cop put at the kerb above, shove:
   driven off the pavement at 15 m/s) and 825 vertical 1505 m probes over
   the bay (`to=long`, the free camera's probe) gave no line and no crash.
-  The trigger is still unknown. Also wrong before: the "garbled `Error:`
+  The trigger is still unknown. (Found, crash-log 2026-12-14: the mod's
+  own cop steering, `siren.lua` `probeSide`, cast 115 m level rays when
+  a cop was asked to move ~110 m sideways; any probe that long makes the
+  game write made-up vertices past the city's vertex array into its
+  textures. See "Renderer crash" below.) Also wrong before: the "garbled `Error:`
   line" taken as a sign of memory corruption. Every mm2.log has 3 stack
   bytes pasted into the same lines (99, 187, 256, ~332) in clean runs too:
   a logging quirk, not corruption.
@@ -1217,17 +1221,51 @@ see a difference). Checked with `hook_probe` and `traffic_yield`.
     to y = -5 at the free camera's *current* x/z (still where it was last
     put). At some spots in sf (e.g. x -509, z -613, the downtown blocks
     39/41, ~880 attributes each) that probe hits `sdlPage16::CollideSegment`'s
-    "CollideSegment: Primitive too large, raise maxPolys" case, and memory
-    is corrupted in that same call: the `Error:` line itself comes out
-    garbled in `mm2.log`, then a city page's texture lookup returns
-    vertex data and the next draw of that texture crashes. Which write
-    inside CollideSegment/`Collect` (0x455830) does it is not pinned.
+    "CollideSegment: Primitive too large, raise maxPolys" case. (Corrected,
+    crash-log 2026-12-14:) that error is a symptom of a long probe, not
+    the corruption itself (crash A happened once without it, water_probe
+    -194952). The texture lookup doesn't return vertex data: the
+    `gfxTexture` object itself gets overwritten.
+  - **Cause (pinned with debug-register watches, crash-log hook):**
+    `sdlPoly::SetFlatTri` / `SetWall` / `SetQuad`... (0x447300..0x447E50),
+    called from `sdlPage16::Collect`, append the vertices they make up (a
+    wall cut at a height, a flat roof's corners) to the city's own vertex
+    array (`sdlPoly::sm_Verts` 0x62B088) at `sdlPoly::sm_Count`
+    (0x62B09C), counting `sm_Available` (0x62B080) down without ever
+    checking it. `lvlSDL::LoadBinary` allocates the array with only 0x200
+    vertices to spare (0x45C0F3, `3n + 0x600` dwords) and
+    `lvlSDL::CollideProbe` / `CollidePolyToLevel` reset the count once per
+    probe. A long probe gathers a sphere half its length across, so
+    Collect runs over page after page, 256 polygons at a time (again
+    after "Primitive too large"), and the made-up vertices run past the
+    spare ones into the next heap blocks: in sf the city's `gfxTexture`
+    objects (textures #300, #301, #309, #310, 458 in all). Their first
+    dword, `BindIndex`, then holds a coordinate (-649.199, 38.59...);
+    `vglBindTexture` keeps that as the slot and `vglBegin+0x45` (or
+    `+0x6a`) faults on the next draw of that texture, often a second
+    later when the camera turns to it. The watch caught
+    `sdlPoly::SetFlatTri+0xcb/+0x148` and `SetWall+0x47` writing
+    -649.199 / 38.59 / 45.59 into textures #300/#301/#309/#310 inside one
+    Collect by `sdlPage16::CollideSegment` (run -203510).
+  - Repro: `crashlog_probe to=side` (the six 115 m level probes siren.lua
+    made at (-375, 65, -510) in water_probe -200712): on the stock v4 hook
+    2 of 2 crashed (Guru Meditation at `vglBegin+0x45` from
+    `psdl_draw_slivers_thing`, EDX = c4224cbb = -649.2); `to=none` never.
+  - Fixed twice: the mod caps that probe (`copSirenSteerProbeReachMax`,
+    8 m), and the crash-log hook gives 0x8000 spare vertices and starts
+    the made-up ones over before a Collect when half are used
+    (`modtownCrashLogHandler`, `mm2hook/modtown.patch`). The hook's Lua
+    `sdlPolyCollection:BeginCollect` sets `sm_Count` to 0, i.e. made-up
+    vertices would overwrite the city's first ones: don't use it.
   - `render_crash to=unsafe` / `to=nocops_unsafe` (the old way) crashed every
     time in sf (4 of 4 with cops, 2 of 2 without, 2 of 2 with the mod's
     `onUpdate` switched off), always on the switch after the camera had
     sat at that spot. Only switching (never moving the camera): no crash.
     Not writing `Speed`/`RotationSpeed`, or `SetMatrix` only once: still
     crashes. The free camera's per-frame probe (40 m down) is harmless.
+    (crash-log:) Lua's `FreeCam:SetMatrix` is the hook's plain
+    `camBaseCS::SetMatrix` (a field write), not `camAICS::SetMatrix`
+    (0x520AE0): it probes nothing; only the switch (`MakeActive`) does.
   - Fix (autotest `aimFreecam`): park the free camera far outside the
     city (20000, 0, 20000) before `SetCam`, so MakeActive's probe hits
     nothing, then set the wanted matrix. Since then: see `render_crash`
@@ -1255,8 +1293,9 @@ What `copsight.lua` uses, checked with `sight_probe` and `foot_hide`:
   polygons into a 256-poly stack buffer through `sdlPage16::Collect`
   (0x455830, which itself has two 0xC00-byte stack buffers), and reports
   "Primitive too large, raise maxPolys" when one primitive doesn't fit.
-  That case is the one that corrupted memory in the renderer crash above
-  (a 1505 m vertical probe). The mod probes sight lines in pieces of at
+  (Corrected, crash-log:) what corrupts memory is not that case but the
+  made-up vertices a long probe adds past the city's vertex array (see
+  "Renderer crash" above); the error just goes with long probes. The mod probes sight lines in pieces of at
   most `sightProbeStep` (10 m). No such error and no crash in: 6000 city-
   wide lines (`sight_probe to=lines`), 400 90-m lines at the spot that
   crashed the free camera (-509, -613), ~22 000 vertical 20 m ground
