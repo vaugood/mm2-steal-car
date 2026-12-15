@@ -188,8 +188,8 @@ function G.lineText(here, place)
   local target = j.phase == "offer" and j.spot.kerb or j.dest.kerb
   local d = flat(here, target)
   if j.phase == "offer" then
-    if d < (cfg.getawayPickupRadius or 10) then return "Getaway job: stop here", true end
-    return place(target, "", "Getaway job"), true
+    if d < (cfg.getawayPickupRadius or 10) then return "Getaway job: stop here", true, S.t - j.offeredAt, d end
+    return place(target, "", "Getaway job"), true, S.t - j.offeredAt, d
   end
   if d < (cfg.getawayDropRadius or 12) then return "Getaway: stop here" end
   return place(target, "Getaway: ", "drop-off")

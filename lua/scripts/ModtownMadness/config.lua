@@ -856,7 +856,14 @@ return {
   carJobMapIcon = true,     -- the garage as a triangle on the HUD map (when the map is shown)
   carJobMapIconIndex = 3,   -- which of the map's icon colours (the hook's HudmapIconColors)
   carJobDirFromCar = true,  -- "ahead left" from the car's heading when you drive (false: from the camera, as on foot)
-  carJobLineCycle = 4.0,    -- s; a getaway offer and the car order take turns on line 2
+  carJobLineCycle = 4.0,    -- s; a getaway offer and the car order take turns on line 2 (only with carJobOfferLine false)
+  -- (foot-polish) line 2 keeps the route of the job you're following (the
+  -- car order): a getaway offer takes it for carJobOfferLine s when it's
+  -- made, and again once you're within carJobOfferNear m of the contact;
+  -- otherwise the offer is its map triangle. With no order the offer has
+  -- the line. false: the old way, the two took turns every carJobLineCycle s
+  carJobOfferLine = 6.0,
+  carJobOfferNear = 40.0,
   jobGarageClear = 30.0,    -- m; fares, cargo and getaway spots are kept this far from the garages
   jobDestSnapMax = 200.0,   -- m; a cargo / getaway drop-off is at most this far from the random point it was looked for at
 
