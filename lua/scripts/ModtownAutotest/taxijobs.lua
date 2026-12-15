@@ -380,7 +380,9 @@ local function fareTick()
       local line = tostring(jobs().state().line)
       T.log("SHOT tf_aboard_%d", C.round)
       fareState("aboard")
-      if not (line:find("^Drop%-off") or (isRouteLine(line) and line:find("drop%-off"))) then return fail("HUD line 2 is '%s', not 'Drop-off ...'", line) end
+      -- (with the small HUD map a long route line drops its label: "Keep left in 200 m - 1340 m", foot-polish)
+      if not (line:find("^Drop%-off") or (isRouteLine(line) and line:find("drop%-off"))
+              or (isRouteLine(line) and #line <= (H.modCfg.hudMapLineMax or 30))) then return fail("HUD line 2 is '%s', not 'Drop-off ...'", line) end
       local want, edge, deg = carSector(f.dest.kerb)
       local got = lineWord(line)
       if got == want or edge or got == "route" then
