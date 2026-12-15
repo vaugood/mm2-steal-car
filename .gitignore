@@ -96,3 +96,4 @@ desktop.ini
 
 # crash-log: hook builds kept in a worktree (tools\run-with-hook.ps1 -Dll hook-build\dinput.dll)
 /hook-build/
+/dinput.dll.*-backup
