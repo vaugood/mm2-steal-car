@@ -3691,6 +3691,147 @@ offer_line -210319, refusal_drop -210352 all ok.
 - "Nothing to repair" is dropped from the queue if the car takes a knock
   while it waits (garage_shop: driving off at once); then U shows nothing.
 
+### Play-test 24 fixes (play-fixes-4 branch, 2026-12-14)
+
+Four bugs from play-test 24 (logs `logs\playtest-24\` of the main folder;
+scenarios in `playtest24.lua`). Runs on the test bed; the hook changed from
+v4 (37048b39...) to v5 (44ac2971...) between the first two runs: the first
+`pt24_e_choice` (-210541) ran on v4, everything after on v5. Master
+(foot-polish, 354da77) merged in after the first batch.
+
+**1. E took your own car behind you over the car you face.** Standing
+between your own car and a stopped traffic car, facing it, E put you in
+your own car (`E: own 0.44 m (score -0.12), traffic#274 0.58 m (score
+0.59)`): `enterOwnBonus` (1 m) beats the most `enterFacingPenalty` adds
+(0.6 m). The bonus exists for `onfoot_parked` (cop-steal branch): walking
+up to your parked car, queued traffic beside it 0.64 m off won over your
+car 1.15 m off about 1 run in 3. Fix (`enterFaceOverride`): your own car
+(or one you left) more than ~105 degrees off the way you face
+(`enterOwnBehindCos` -0.25) gets no bonus against a car within 60 degrees
+of it (`enterFaceAheadCos` 0.5) that scores no worse without the bonus.
+Your car beside or ahead of you, or the other car not ahead: as before.
+- `pt24_e_choice` -210541 (v4): `RESULT ok E facing a traffic car 0.73 m
+  away took 'traffic' (your own car 0.69 m away, behind you)`; shot
+  `ec_after`: driving the traffic van, your car ahead of it. Control
+  `cfg=enterFaceOverride:false` -210602: `RESULT FAIL ... took 'own'`;
+  shot: in your own car. Regression -212242: ok.
+- `onfoot_parked` -212710 (`RESULT ok: stole 'va_eurovan_f', 'vpbullet'
+  left parked`), `carjack_light` -212015, `onfoot_keys` -211746: pass.
+
+**2. A stock cop chased at 0 stars for minutes.** At 0 stars the game's own
+police AI (`aiPoliceOfficer::DetectPerpetrator`) still starts chases for
+its own traffic offences: speeding, the wrong way or reversing at 10 mph+,
+off the road, within 75 m in a cop's view. The mod's wanted level knows
+nothing of such a chase: `updateWanted` returns at 0 stars, so no bust, no
+escape, no long-chase star, and the cop never leaves its 250 m ChaseRange
+of a player who stays near. Hence the 3+ minute chases, ramming, then
+parking beside you with the siren on, and (copSirenYield reacts to any
+cop `InPursuit`) traffic pulled over the whole time.
+- Decision: **end it** rather than give stars. The stars are the mod's
+  crime rules (PLAN "Wanted stars"): speeding, the wrong way and off-road
+  driving were deliberately not crimes ("Stock speeding pursuits ...
+  aren't a crime"), and a real ram (4 m/s+ at a cop) is already `cop_ram`
+  (stars, seen or not). Giving stars for the game's offence checks would
+  make a slow bump or a reverse a 1-star crime. So at 0 stars a cop chasing
+  your car is called off after `stockChaseEnd` (6 s: lights for a moment)
+  and ignores you for `stockChaseCooldown` (60 s; with `copCooldown`'s
+  20 s a cop that sees you parked off the road chased again every ~26 s,
+  -210620). Only chases of the player's car (its `FollowedCar` on your
+  car), only at 0 stars; any star takes over as before.
+- Traffic yields to chasing cops only while you have stars
+  (`copSirenYieldStarsOnly`; siren.lua's `opts.wanted`).
+- `pt24_cop_chase` (new): your car 25 m ahead of the nearest idle cop; in
+  sf that's cop #0 on the waterfront pier, the play-test's spot. The chase
+  began the frame the real DOWN went down, the car still standing (off the
+  road in its view), not from the reverse itself. Fix -212732: `RESULT ok
+  the game's own chase at 0 stars: cop #0 chased 4.0 s (stockChaseEnd
+  6.0); stars max 0` (4.0 s of the scenario's watch; the mod's 6 s started
+  at the chase), `RESULT ok traffic yielding ... 0 frames`. Shots
+  (free camera above): `cc_chase` the cop by your car with red/blue lights
+  on, `cc_after` (12 s) and `cc_late` lights off, the cop standing.
+  Also -211211 (same). Controls: `cfg=stockChaseEnd:-1` -211303 `RESULT
+  FAIL ... chased 40.0 s and still chases` (and `RESULT ok ... 0 frames`:
+  40 s of a 0-star chase, never a siren source with the yield fix on);
+  `cfg=copSirenYieldStarsOnly:false` -211355 `RESULT FAIL traffic yielding
+  to cop #0 at 0 stars: 0 car(s), the cop a siren traffic yields to in 239
+  frames` (a siren source for its 6 s; no traffic happened to be near on
+  the pier); both off (the old mod) -210713: chased 40.0 s, FAIL.
+  With the camera shots, both off -212905: `RESULT FAIL ... chased 40.0 s
+  and still chases`, `RESULT FAIL ... a siren traffic yields to in 2305
+  frames`; shot `cc_late`: the cop parked beside your car, lights still
+  on at 40 s (the play-test's picture).
+
+**3. The route word contradicted the map for ~2 s after reversing.**
+`held 'right@road' over 'left@road'`: "Right now" onto your road (the
+"across" word, `jobRouteAcross`) kept by the 2 s `jobRouteHold` after you
+turned so the road's way was 77 degrees to the left. Fix
+(`jobRouteHoldFlip`): a Left/Right onto your road on the other side
+replaces the shown one at once (each is 45 degrees+ off your heading, so
+it's a 90 degrees+ swing, not a flicker). Only the "@road" word: in a
+junction the hold stays.
+- `pt24_route_flip` (new): order to the farthest garage, the car turned 70
+  degrees off its road (3 s), then 70 degrees the other way on the spot.
+  Fix -211129: `RESULT ok line 2 0.75 s after turning to the other side:
+  '... right now - north 2060 m' (right, right@road; was left ...)`, shown
+  at +0.53 s (line 2 refreshes every 0.5 s); shot `rf_flip` "VW New
+  Beetle: right now", the road to the car's right. Control
+  `cfg=jobRouteHoldFlip:false` -211151: `RESULT FAIL ... 'City bus: left
+  now ...'`, changed at +2.57 s; shot shows "left now". The first try at
+  the spot was inside a junction (`left@40`), so the scenario moves 20 m
+  along the road. Regression -212825: ok.
+
+**4. Long order labels broke both HUD lines** (`pt24_long_label`).
+- Line 1: "Wrong car: they want a Ford Mustang Fastback" (44) wrapped,
+  "Fastback" over line 2. Now the longest of "...they want a X", "...they
+  want X", "Wrong car: want X", "Wrong car: X", "Wrong car" that fits
+  `jobLineMax` (40) (`carJobWrongFit`). Line 1 over `hudMapLineMax` goes
+  mid-screen with the small map anyway (hudline.lua).
+- Line 2: `Rt.place` fell back to "Turn round - 2040 m" (neither car nor
+  garage). With `jobLineKeepName` the candidates keep the name: the pre
+  ("Ford Mustang Fastback: ") goes first, then the total distance, and the
+  bare way only if even "Left 80 m - docks" doesn't fit. Taxi / cargo
+  lines too: `taxi_fare` -212553 now reads "Keep left 200 m - drop-off"
+  under the small map (was "Keep left in 200 m - 1340 m").
+- Fix: -211448 (no map), -211504 (`to=map1`, room 30), -211519 (`to=map2`):
+  `RESULT ok line 2 on the way: 'Turn round - north 2040 m' (25
+  characters...)`, `RESULT ok line 1 'Wrong car: want Ford Mustang
+  Fastback': 37 characters`. London -212331: 'Turn round - backstreet
+  1070 m'. Shots: `ll_wrong` no map: both lines clean at the bottom;
+  small map: both lines mid-screen, clear of the map; big map: mid-screen
+  above it; -212315 `ll_line2` (small map): "Turn round - north 2040 m"
+  left of the map. Controls `cfg=jobLineKeepName:false,carJobWrongFit:false`
+  -211534 and `to=map1` -211550: `RESULT FAIL line 2 on the way: 'Turn
+  round - 2040 m' ... names neither`, `RESULT FAIL line 1 ... 44
+  characters`; shot `ll_wrong`: "Fastback" drawn over line 2.
+- The scenario now shoots line 2 before moving the car to the garage
+  (the shot comes after the step), and takes `to=map1` / `to=map2`.
+
+**Regression** (all hook v5 44ac29710480175ab85f8c925c9f1067, all PASS,
+RESULT lines read, no RESULT FAIL): smoke -211710, onfoot -211722,
+onfoot_keys -211746, onfoot_traffic -211807, onfoot_hit -211820,
+onfoot_jump -211837 (peak 0.80 m), ped_variety -211853, wanted_busted
+-211911, wanted_escape -211938, wanted_many London -212000, carjack_light
+-212015, siren_yield -212039, cop_yield -212102 (`RESULT ok cop_yield:
+pulled over for the cop`), job_route -212125, pt24_e_choice -212242,
+pt24_long_label -212259 / map1 -212315 / London -212331, offer_line
+-212347, refusal_drop -212419, foot_route_word -212452, taxi_fare -212553,
+onfoot_parked -212710, pt24_cop_chase -212732, pt24_route_flip -212825.
+
+**Open.**
+- The stock chase in `pt24_cop_chase` starts from standing off the road
+  in the cop's view, not from the reverse; a reverse on a road (WrongWay)
+  or a slow bump wasn't reproduced separately. Any 0-star chase of your car
+  ends the same way, whatever started it.
+- At 0 stars a stock cop still lights up for 6 s and may ram you in that
+  time (no stars, no crime). A shorter `stockChaseEnd`, or
+  `ChasePlayers = false` at 0 stars (no stock chases at all), are options.
+- The cop's 0-star yield of traffic is shown only as a siren source (no
+  traffic on the pier); the yield itself at 0 stars wasn't watched.
+- The route word's hold still applies to opposite words at one junction
+  (in-junction words; turning there is a toss-up by design).
+- "New order: a big SUV" in the `pt24_long_label` shots is the scenario's
+  random order before it renames it, not a mod message.
+
 ## Risks and open questions
 
 - How much of the game's vehicle, pedestrian and camera code mm2hook already
