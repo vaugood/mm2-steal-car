@@ -343,8 +343,15 @@ local function steady(k, g, here)
       S.stats.passedBehind = (S.stats.passedBehind or 0) + 1
     end
   end
+  -- (play-test 24) "Right now" onto the road you're on, kept 2 s after you
+  -- reversed round so that it's now to the left (77 degrees): a word onto
+  -- your road on the opposite side to the new one goes at once (across
+  -- jobRouteAcross either way: a real 90 degrees+ swing, not a flicker)
+  local flip = cfg.jobRouteHoldFlip ~= false and st.g and g and st.g.turnNode == "road" and g.turnNode == "road"
+               and sideKey(st.g.word) ~= sideKey(g.word)
+  if flip then S.stats.flipped = (S.stats.flipped or 0) + 1 end
   if st.cand ~= sig then st.cand, st.candAt = sig, S.t end
-  if passed or S.t - st.candAt >= hold then
+  if passed or flip or S.t - st.candAt >= hold then
     if not passed then S.stats.waited = S.stats.waited + 1 end
     S.steady[k] = { sig = sig, g = g, here = here, shownAt = here }
     return g
@@ -406,8 +413,19 @@ function Rt.place(target, pre, label, dirFn, maxLen)
     local bare = short  -- (no room even so, the small HUD map on: the way without the car)
     if pre ~= "" then instr, short = lowerFirst(instr), lowerFirst(short) end
     local lab, dist = lowerFirst(label), metres(g.total)
-    text = fit(maxLen, pre .. instr .. " - " .. lab .. " " .. dist, pre .. short .. " - " .. lab .. " " .. dist,
-               pre .. instr .. " - " .. dist, pre .. short .. " - " .. dist, bare .. " - " .. dist)
+    if cfg.jobLineKeepName ~= false and lab ~= "" then
+      -- (play-test 24) a long order ("Ford Mustang Fastback: ") ran out of
+      -- room down to the last one, "Turn round - 2040 m": neither the car
+      -- nor the garage. The name stays: the pre goes first, then the
+      -- total distance; the bare way only when even "Left 80 m - docks"
+      -- doesn't fit
+      text = fit(maxLen, pre .. instr .. " - " .. lab .. " " .. dist, pre .. short .. " - " .. lab .. " " .. dist,
+                 bare .. " - " .. lab .. " " .. dist, pre .. short .. " - " .. lab, bare .. " - " .. lab,
+                 pre .. instr .. " - " .. dist, pre .. short .. " - " .. dist, bare .. " - " .. dist)
+    else
+      text = fit(maxLen, pre .. instr .. " - " .. lab .. " " .. dist, pre .. short .. " - " .. lab .. " " .. dist,
+                 pre .. instr .. " - " .. dist, pre .. short .. " - " .. dist, bare .. " - " .. dist)
+    end
   else
     local d = g and g.total or flat(here, target)
     local dir = dirFn and dirFn(target) or nil

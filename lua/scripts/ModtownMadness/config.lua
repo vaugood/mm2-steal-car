@@ -911,6 +911,11 @@ return {
   jobRouteHold = 2.0,       -- s a new instruction must last before it replaces the one shown (0: at once)
   jobRouteHoldMove = 8,     -- m: ...but at once once you've passed the junction it named and moved this far
   jobRouteHoldJump = 20,    -- m between two guides (0.25 s): a teleport / respawn, no hold
+  jobLineKeepName = true,   -- (play-test 24) a route line too long drops the order's car, then the distance, before the
+                            -- garage / drop-off name (false: "Turn round - 2040 m", neither car nor garage)
+  carJobWrongFit = true,    -- (play-test 24) "Wrong car: ..." shortened to fit line 1 (false: 44 characters wrapped)
+  jobRouteHoldFlip = true,  -- (play-test 24) "Left/Right now" onto your road flipped to the other side: at once, no hold
+                            -- (false: held 2 s, "Right now" while the way was 77 degrees to the left)
   jobRouteUturn = 60,       -- m added to a way that starts behind you (or the wrong way up a one-way street)
   jobRouteWrongWay = false, -- true: a way up a one-way street the wrong way competes with the legal one (0.3.1: "Turn round"
                             -- on a one-way street driven the legal way); false: only when there's no legal way (play-test 22)
