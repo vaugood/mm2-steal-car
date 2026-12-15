@@ -49,7 +49,8 @@
 --     the roads (roads.lua);
 --   * one job at a time besides the car order: a job running blocks the
 --     others' offers; HUD line 2 shows the running job, else the offer
---     (a getaway offer and the car order take turns, carJobLineCycle s);
+--     (a getaway offer and the car order took turns, carJobLineCycle s;
+--     foot-polish: the order keeps it, carJobOfferLine);
 --     while you're wanted the line after the stars names a getaway's
 --     drop-off or a hot order's garage (main.lua's starsText asks
 --     J.wantedText).
@@ -176,6 +177,11 @@ local SECTORS = { "ahead", "ahead right", "right", "behind right", "behind", "be
 local function direction(p)
   local ok, f, r, c = pcall(function()
     local m
+    -- (foot-polish) on foot the ped's own heading, as route.lua's
+    if H.onFoot() and cfg.jobRouteFootHeading ~= false and H.footFwd then
+      local fw = H.footFwd()
+      return fw, v(-fw.z, 0, fw.x), H.playerPos()
+    end
     if cfg.carJobDirFromCar ~= false and not H.onFoot() then m = Player.Car.Instance:GetMatrix()
     else m = Player.CamView.CurrentCamera:GetMatrix() end
     local back = m:GetRow(2)
@@ -221,15 +227,26 @@ local function orderText(here)
 end
 
 -- what line 2 shows: a running job (or a taxi / cargo offer, made only in
--- that vehicle), else a getaway offer taking turns with the car order
+-- that vehicle), else the car order, with a getaway offer only for a while.
+-- (foot-polish) The offer and the order used to take turns every
+-- carJobLineCycle s, each with its own turn word (220 m / 920 m): you
+-- couldn't follow either. The order is the job you're on, so its route
+-- keeps the line; the offer has it for carJobOfferLine s when it's made
+-- (with its line-1 news), when you're within carJobOfferNear m of the
+-- contact (going for it), and when there's no order. Its map triangle
+-- stays all along.
 local function lineText(here)
   local t = taxi.lineText(here, place)
   if t then return t end
   t = delivery.lineText(here, place)
   if t then return t end
-  local g, offer = getaway.lineText(here, place)
+  local g, offer, age, dist = getaway.lineText(here, place)
   if g and not offer then return g end
   local o = orderText(here)
+  if g and cfg.carJobOfferLine ~= false then
+    if not S.order or (age or 0) < (tonumber(cfg.carJobOfferLine) or 6) or (dist or 1e9) < (cfg.carJobOfferNear or 40) then return g end
+    return o
+  end
   if g and (o == "" or math.floor(S.t / (cfg.carJobLineCycle or 4.0)) % 2 == 0) then return g end
   return o
 end
@@ -445,7 +462,8 @@ local function updateZone(dt, here, onFoot)
     if not z.warned then
       z.warned = true
       log("car jobs: a taxi fare or cargo is aboard")
-      hud(taxi.busy() and "Drop your fare off first" or "Drop your cargo off first", 3.0)
+      hud(taxi.busy() and "Drop your fare off first" or "Drop your cargo off first", 3.0, nil,
+          hudline.when("job-aboard", function() return taxi.busy() or delivery.busy() end))
     end
   elseif model ~= o.model then
     if not z.warned then
@@ -468,7 +486,10 @@ local function updateZone(dt, here, onFoot)
       S.stats.refused = S.stats.refused + 1
       log("car jobs: refused, wanted %d", H.wanted())
       -- (with the pay-off on offer here: "Lose the cops or B: pay off $500")
-      hud(payoff.refuseText() or cfg.carJobRefuseText or "Lose the cops first", 3.0)
+      -- (foot-polish: dropped while it waits for line 1 once the stars are
+      -- gone; it came up over "Delivered!", hudline.when)
+      hud(payoff.refuseText() or cfg.carJobRefuseText or "Lose the cops first", 3.0, nil,
+          hudline.when("job-wanted", function() return H.wanted() > 0 end))
     end
   else
     deliver()

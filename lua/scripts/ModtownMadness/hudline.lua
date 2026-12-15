@@ -240,6 +240,41 @@ function L.drop(key)
   return n
 end
 
+-- (foot-polish) A refusal that holds only while its reason does ("Lose the
+-- cops first" while you're wanted): `key` for it, and `holds()` checked
+-- every frame while it waits in the queue; once it's false the message is
+-- dropped (L.drop). In garage_shop the U refusal while wanted waited 2.1 s
+-- and came up after the stars were gone, over the offer (gs_offer4).
+-- Returns the key to post it with (nil with hudRefuseDrop false: the old
+-- way, no key, nothing dropped). The one up stays.
+function L.when(key, holds)
+  if not S or (cfg and cfg.hudRefuseDrop == false) then return nil end
+  S.watch = S.watch or {}
+  S.watch[key] = { holds = holds, at = S.t }
+  return key
+end
+
+local function watchTick()
+  local w = S.watch
+  if not w then return end
+  for key, e in pairs(w) do
+    local waiting = false
+    for _, m in ipairs(S.queue) do if m.key == key then waiting = true break end end
+    if not waiting then
+      -- (shown already, or gone: forgotten after a moment)
+      if S.t - e.at > 0.5 then w[key] = nil end
+    else
+      local ok, still = pcall(e.holds)
+      if ok and not still then
+        local n = L.drop(key)
+        w[key] = nil
+        stats.refusalsDropped = (stats.refusalsDropped or 0) + n
+        log("HUD line 1: dropped %d queued '%s' message(s): no longer so", n, key)
+      end
+    end
+  end
+end
+
 -- the map switched (the player's key) or a mid-screen message ran out: the
 -- lines where they belong now
 local function mapTick()
@@ -263,6 +298,7 @@ function L.update(dt)
   if not S then return end
   S.t = S.t + dt
   if avoid() then mapTick() end
+  watchTick()
   local q = S.queue
   if #q == 0 then return end
   -- too old to be worth showing

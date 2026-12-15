@@ -3582,6 +3582,115 @@ about 3 in 45 `cop_yield to=curve_side0_at301` runs, sometimes after
   Other long probes in the game itself (camAICS::MakeActive's 1505 m,
   ped snap) are covered by the hook fix only.
 
+### On-foot route and HUD polish (foot-polish branch, 2026-12-14)
+
+Three items left open after play-test 23, each with a scenario in
+`footpolish.lua` and a control (`cfg=` the old behaviour).
+
+- **The route word on foot.** route.lua's "way you face" on foot (and
+  jobs.lua's old "ahead left") is now the ped's own heading (main.lua's
+  `heading`, handed in as `H.footFwd`) instead of the camera's matrix
+  (`jobRouteFootHeading`). Finding: the cause play-fixes-3 named doesn't
+  hold for what the code reads. `foot_route_word` logs the angle between
+  `CurrentCamera:GetMatrix()` and the ped's heading once the ped stops:
+  0 degrees within 0.02 s after every turn (in place 180 / 90 degrees, a
+  0.6 s LEFT tap as in play p26, a 1.5 s running turn as in p23). So the
+  control (`jobRouteFootHeading:false`) passes too: the change only takes
+  the camera out of it (free camera, look-back). What changed the word in
+  play while standing still was (a) the guidance's 2 s hold catching up
+  with a turn made just before you stopped (`held 'round@173' over
+  'left@173'`, then "Left now") and (b) line 2 taking turns between the
+  getaway offer and the car order (item 2). Corrected in
+  docs/lua-api-notes.md. Also seen: the ped's body doesn't turn while you
+  steer standing still (only TravelTo turns it); the camera and the word do
+  (shot `frw_1_a`: the camera already looks back along the road, the ped
+  side-on).
+- **Line 2 with two jobs.** Rule chosen: line 2 keeps the car order's
+  route (the job you're on: an order is always running, a getaway is only
+  offered); a getaway offer has line 2 for `carJobOfferLine` (6) s when
+  it's made (with its line-1 news "Getaway job: meet the contact"), again
+  once you're within `carJobOfferNear` (40) m of the contact (you're going
+  for it; "stop here" included), and whenever there's no order. Its map
+  triangle stays all along. Why: the simplest rule with one steady route
+  line that still tells you about the offer; following the nearer target
+  or "the last one you moved toward" would flip again as distances change.
+  A running getaway, taxi fare or cargo still takes the line as before.
+  `carJobOfferLine = false` is the old 4 s cycle.
+- **Refusals after their reason is gone.** `hudline.when(key, holds)`: a
+  refusal posted with that key is dropped from line 1's queue (L.drop) as
+  soon as `holds()` is false (checked every frame while it waits; the one
+  up stays). `hudRefuseDrop = false` is the old way. Keyed refusals:
+  shop "Lose the cops first" (U / N on foot while wanted; holds while
+  wanted), "No heat on this car" (holds while not wanted), "Stop at the
+  garage first" (while moving), "Not with the cops this close" (while
+  wanted and a chasing cop is near), "They saw you: wait N s" (while
+  wanted and not yet unseen long enough), "Nothing to repair" (while in
+  the car with no damage), "Only at a garage" (while not at one);
+  pay-off "Stop at the garage first", "Not with the cops this close",
+  "Pay-offs only at a garage" (all also need the stars); the car order's
+  garage "Lose the cops first" / "Lose the cops or B: pay off $X", the
+  getaway and cargo drop-offs' "Lose the cops first" (key `job-wanted`,
+  while wanted), "Drop your fare / cargo off first" (while one is aboard).
+  Not keyed (the reason doesn't go away by itself while it waits, or it's
+  news): cash refusals, "No room at the kerb", "Wrong car", "Already
+  delivered", "Wait for the loading / for them to get in".
+
+**Evidence** (run ids in `logs\`, RESULT lines in each
+`modtown_autotest.log`):
+- foot_route_word -195628 (and -184515, 3 parts): 5 x `RESULT ok part N`
+  (standing still 5 s the answer changed 0 times; line 2 changed at most
+  once, the hold catching up after 1.2-2.1 s, 0 flip-backs; at the end
+  line 2 is the answer for the ped's heading), 2 x `RESULT ok turning
+  round changed the word` ("right@174" -> "round@174" and back). Control
+  `jobRouteFootHeading:false` -191550: the same, all ok (camera 0 degrees
+  off): no control fails, see above. Shots `frw_1_a` (0.3 s after turning
+  round: the camera behind, line 2 still the old "slight right" for the
+  hold), `frw_5_b` ("Box truck: turn round - docks 440 m" after the
+  running turn).
+- offer_line -185325: `RESULT ok` the offer on line 2 at +0.1 s, changed
+  job 1 time in 16 s (offer, then the order at +6.3 s), the order steady
+  for the last 8 s, 25 m before the contact the offer back after 0.1 s.
+  Control `carJobOfferLine:false` -185617: FAIL, changed job 3 times
+  (order, offer +4.2 s, order +8.3 s, offer +12.3 s). Shots `ol_offer`
+  ("Getaway job: meet the contact" / "Right in 100 m - getaway job
+  160 m"), `ol_late` (fix: "Cadillac Eldorado: right now - 360 m";
+  control: the getaway line back at 15 s).
+- refusal_drop -185405, -201923: all ok (part 1: the shop's refusal waited
+  in the queue, 0 "Lose the cops" after the stars were cleared, the Mini
+  Cooper offer up after N; part 2: the garage's refusal waited, 0 after
+  the clear, delivered; 2 queued refusals dropped). Control
+  `hudRefuseDrop:false` -185650: FAIL in both parts ("+1.5 s 'Lose the
+  cops first' (0 stars)", "+4.2 s 'Lose the cops or B: pay off $500'
+  (0 stars)"). Shots `rd_offer`: "Mini Cooper $2000: U buy, N next" (fix)
+  against "Lose the cops first" with no stars (control, as gs_offer4).
+- garage_shop -204532: shot `gs_offer4` now shows "Mustang GT $4500: U
+  buy, N next"; mm2.log "dropped 1 queued 'shop-refusedWanted'".
+
+**Regression** (-202016 to -210003): smoke, onfoot, onfoot_keys,
+onfoot_traffic, onfoot_hit, onfoot_jump, ped_variety, wanted_escape,
+wanted_many London, hud_queue, hud_map, shop_fixes, garage_shop, car_job,
+hot_order, job_route, route_overshoot, pt23_next_offer, pt23_stale_hint:
+finished, no RESULT FAIL. wanted_busted -203735 was KILLED: Guru Meditation at `vglBegin+0x45`
+(psdl_draw_buildings_thing, drawing the city; shot `at_kill`) while the
+car stood waiting for the cop, no "Primitive too large" line: the
+crash-hunt's open crash A site, not in any code this branch touches;
+-210102 and -210130 passed. taxi_fare -205714 FAILed its own check: with
+the small HUD map line 2 drops the label ("Keep left in 200 m - 1340 m",
+36 characters with it, play-fixes-2's cut), which the check didn't
+accept; taxijobs.lua now accepts a route line within hudMapLineMax, and
+-210200 passed (that line accepted as route guidance). Also London:
+offer_line -210319, refusal_drop -210352 all ok.
+
+**Open.**
+- The 2 s hold still changes the word once after you stop from a turn
+  (by design: no flicker in junctions). A rule to show a new word at once
+  when your own heading changed a lot since the shown one would remove
+  that, but needs route_start to=foot to show it doesn't bring the
+  junction flicker back.
+- The ped doesn't turn its body while you steer standing still.
+- "Nothing to repair" is dropped from the queue if the car takes a knock
+  while it waits (garage_shop: driving off at once); then U shows nothing.
+
 ## Risks and open questions
 
 - How much of the game's vehicle, pedestrian and camera code mm2hook already

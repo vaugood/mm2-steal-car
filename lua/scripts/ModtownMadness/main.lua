@@ -2689,6 +2689,8 @@ local function onStateBegin()
     switches = function() return eStats.switches or 0 end,
     setWanted = function(n, why, label) setStars(math.min(n, maxStars()), why, label) end,
     lostBy = function() return wantedStats.lostBy end,
+    -- the ped's own heading on foot (route words, foot-polish), flat unit
+    footFwd = function() return forwardFromHeading(heading) end,
   })
   -- saved progress and the pay-off (persist.lua, payoff.lua)
   M.persist.init(cfg, log, {

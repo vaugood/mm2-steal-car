@@ -496,6 +496,8 @@ return {
   hudAskedNow = true,     -- a key's answer (P: the stats) goes up at once over anything (false: it queued, play-test 22)
   hudSameKeyDrop = true,  -- a newer message from the same source (key) drops the one it replaces, up or queued
                           -- (false: a cut hint came back over its newer one, the shop's old offer, play-test 23)
+  hudRefuseDrop = true,   -- a refusal waiting for the line is dropped once its reason is gone ("Lose the cops first"
+                          -- after the stars were cleared, garage_shop gs_offer4; false: it showed late, the old way)
   -- the HUD map (play-test 22): the small map (mode 1, bottom right) covers
   -- the right end of both lines. The game centres a line with its trailing
   -- spaces, so a padded line sits left of the map; a longer line-1 message,
@@ -862,7 +864,14 @@ return {
   carJobMapIcon = true,     -- the garage as a triangle on the HUD map (when the map is shown)
   carJobMapIconIndex = 3,   -- which of the map's icon colours (the hook's HudmapIconColors)
   carJobDirFromCar = true,  -- "ahead left" from the car's heading when you drive (false: from the camera, as on foot)
-  carJobLineCycle = 4.0,    -- s; a getaway offer and the car order take turns on line 2
+  carJobLineCycle = 4.0,    -- s; a getaway offer and the car order take turns on line 2 (only with carJobOfferLine false)
+  -- (foot-polish) line 2 keeps the route of the job you're following (the
+  -- car order): a getaway offer takes it for carJobOfferLine s when it's
+  -- made, and again once you're within carJobOfferNear m of the contact;
+  -- otherwise the offer is its map triangle. With no order the offer has
+  -- the line. false: the old way, the two took turns every carJobLineCycle s
+  carJobOfferLine = 6.0,
+  carJobOfferNear = 40.0,
   jobGarageClear = 30.0,    -- m; fares, cargo and getaway spots are kept this far from the garages
   jobDestSnapMax = 200.0,   -- m; a cargo / getaway drop-off is at most this far from the random point it was looked for at
 
@@ -892,6 +901,8 @@ return {
   jobRoutePastCentre = 8,   -- m past a junction's centre (it's behind you): no longer "in" it (false: as before, play-test 22)
   jobRoutePassed = 12,      -- m behind you (over 110 degrees off your heading) a turn shown is passed: the line re-routes at
                             -- once instead of waiting jobRouteHold (false: off, the 0.3.1 "Right now" 40 m past the junction)
+  jobRouteFootHeading = true, -- on foot "the way you face" is the ped's own heading (also the old "ahead left");
+                            -- false: the camera's (it faces the same way within 0.02 s of stopping: foot-polish)
   jobRouteKeep = 4,         -- m: the road you're on is kept while it's within this of the nearest (no flicker at junctions)
   jobRouteOffRoad = 40,     -- m from the nearest road beyond which the old text is shown
   jobRouteRefresh = 0.25,   -- s a guide is reused for (the stars' line asks every frame)

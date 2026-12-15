@@ -122,7 +122,8 @@ function Y.update(dt)
     end
     if key then
       stats.notHere = stats.notHere + 1
-      hud(cfg.payoffNotHereText or "Pay-offs only at a garage", 2.5)
+      hud(cfg.payoffNotHereText or "Pay-offs only at a garage", 2.5, nil, hudline.when("payoff-notHere", function()
+        return H.wanted() > 0 and H.playerPos() ~= nil and garageHere(H.playerPos()) == nil end))
     end
     return
   end
@@ -149,14 +150,18 @@ function Y.update(dt)
   local speed = H.onFoot() and 0 or H.carSpeed()
   if speed > (cfg.payoffMaxSpeed or 2.0) then
     stats.refusedSpeed = stats.refusedSpeed + 1
-    hud("Stop at the garage first", 2.5)
+    -- (foot-polish: these refusals are dropped while they wait for line 1
+    -- once they no longer hold, the stars gone or stopped; hudline.when)
+    hud("Stop at the garage first", 2.5, nil, hudline.when("payoff-speed", function()
+      return H.wanted() > 0 and not H.onFoot() and H.carSpeed() > (cfg.payoffMaxSpeed or 2.0) end))
     return
   end
   local cop = copClose(here)
   if cop then
     stats.refusedCops = stats.refusedCops + 1
     log("pay-off refused: a chasing cop %.0f m away", cop)
-    hud(cfg.payoffCopsText or "Not with the cops this close", 2.5)
+    hud(cfg.payoffCopsText or "Not with the cops this close", 2.5, nil, hudline.when("payoff-cops", function()
+      return H.wanted() > 0 and H.playerPos() ~= nil and copClose(H.playerPos()) ~= nil end))
     return
   end
   if not persist.spend("payoff", cost) then

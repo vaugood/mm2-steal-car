@@ -3827,6 +3827,10 @@ require("scripts/ModtownAutotest/playtest23").register(scenarios, T, {
 require("scripts/ModtownAutotest/playtest24").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg, CJ = require("scripts/ModtownAutotest/carjobs").h,
 })
+-- foot-polish (footpolish.lua): foot_route_word, offer_line, refusal_drop
+require("scripts/ModtownAutotest/footpolish").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg, CJ = require("scripts/ModtownAutotest/carjobs").h,
+})
 -- player-traffic (ptraffic.lua): player_traffic [to=none]
 require("scripts/ModtownAutotest/ptraffic").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, aimFreecam = aimFreecam, laneOf = laneOf,
