@@ -1686,6 +1686,7 @@ local function nearestEnterableCar(jackable)
     if len > 0.01 then
       local cosA = (to.x * fwd.x + to.z * fwd.z) / len
       score = score + (cfg.enterFacingPenalty or 0) * (1 - cosA) / 2
+      c.cosA = cosA
     end
     if (c.speed or 0) > 0.3 then score = score + (cfg.enterMovingPenalty or 0) end
     c.dist, c.score = d, score
@@ -1745,6 +1746,21 @@ local function nearestEnterableCar(jackable)
   end
   table.sort(cands, function(a, b) return a.score < b.score end)
   local best = cands[1]
+  -- (play-test 24) your own car behind you doesn't get its bonus against a
+  -- car you face: standing between the two, facing the other one, E took
+  -- your own car behind you (own 0.44 m, score -0.12; traffic 0.58 m, 0.59)
+  if best and cfg.enterFaceOverride and (best.kind == "own" or best.kind == "parked")
+     and (best.cosA or 1) < (cfg.enterOwnBehindCos or -0.25) then
+    local without = best.score + (cfg.enterOwnBonus or 0)
+    for n = 2, #cands do
+      local c = cands[n]
+      if c.kind ~= "own" and c.kind ~= "parked" and (c.cosA or -1) >= (cfg.enterFaceAheadCos or 0.5) and c.score <= without then
+        c.faced = true
+        best = c
+        break
+      end
+    end
+  end
   return best, best and best.dist, own, tooFast, cands
 end
 
@@ -2256,7 +2272,7 @@ local function enterCar(instant)
       local c = cands[k]
       parts[#parts + 1] = string.format("%s%s %.2f m (score %.2f)", c.kind, c.index and ("#" .. c.index) or "", c.dist, c.score)
     end
-    log("E: %s", table.concat(parts, ", "))
+    log("E: %s%s", table.concat(parts, ", "), target.faced and string.format("; took %s, the car you face (your car behind you)", target.kind) or "")
   end
   if target.kind == "police" then
     if jackRules then return startJack(target) end

@@ -51,6 +51,14 @@ return {
   enterOwnBonus = 1.0,    -- m; your own car and the cars you left count as this much nearer
   enterFacingPenalty = 0.6, -- m added for a car straight behind you (less the more you face it)
   enterMovingPenalty = 0.5, -- m added for a car that's still rolling (over 0.3 m/s)
+  -- (play-test 24) your own car (or one you left) behind you, over
+  -- enterOwnBehindCos off the way you face, gets no enterOwnBonus against a
+  -- car within enterFaceAheadCos of the way you face: between the two, E
+  -- takes the one you face when it's about as near. With your car beside or
+  -- ahead of you, or the other car not ahead, the bonus counts as before.
+  enterFaceOverride = true, -- false: the bonus always counts (E took your car behind you)
+  enterOwnBehindCos = -0.25, -- cos of the angle: your car is "behind you" past ~105 degrees
+  enterFaceAheadCos = 0.5,  -- ...and the other car "ahead" within 60 degrees
   enterMaxHeight = 3.0,   -- m between your feet and a car's centre, up or down; reach is
                           -- flat, so without this E took cars on the street above a Tube platform
   footRawPedals = true,   -- on foot read the pedals unswapped (a car left in reverse swaps
