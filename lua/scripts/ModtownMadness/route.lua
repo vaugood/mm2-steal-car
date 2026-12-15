@@ -49,11 +49,17 @@ local function on() return cfg and cfg.jobRoutes ~= false end
 
 local function key(p) return string.format("%d,%d,%d", math.floor(p.x * 2), math.floor(p.y), math.floor(p.z * 2)) end
 
--- the way you face: the car's heading when you drive, the camera's on foot
+-- the way you face: the car's heading when you drive, the ped's own on foot
+-- (foot-polish: it was the camera's, which swings round behind the ped for
+-- a second after a turn, so the word changed after you'd stopped: "Left
+-- now", "Turn round", "U-turn now" standing still, play-test 23 p26 / p27;
+-- jobRouteFootHeading false: the camera's, the old way)
 local function heading()
   local ok, f = pcall(function()
     local m
-    if H.onFoot and H.onFoot() then m = Player.CamView.CurrentCamera:GetMatrix()
+    if H.onFoot and H.onFoot() then
+      if cfg.jobRouteFootHeading ~= false and H.footFwd then return H.footFwd() end
+      m = Player.CamView.CurrentCamera:GetMatrix()
     else m = Player.Car.Instance:GetMatrix() end
     local back = m:GetRow(2)
     return v(-back.x, 0, -back.z)
@@ -494,7 +500,18 @@ function Rt.countDraw() if S then S.stats.mapDraws = S.stats.mapDraws + 1 end en
 -- tests: the state, and a guide computed now for a point
 function Rt.state()
   if not S then return nil end
-  return { shown = S.shownGuide, history = S.history, stats = S.stats, lastText = S.lastText, err = S.err }
+  return { shown = S.shownGuide, history = S.history, stats = S.stats, lastText = S.lastText, err = S.err,
+           shownSig = S.shownGuide and sigOf(S.shownGuide) or nil }
+end
+-- tests: the answer the guidance would give now, before the hold (nothing
+-- shown or held is touched): { word, sig } or nil
+function Rt.peek(target)
+  if not S or not target or not H.playerPos() then return nil end
+  local keep = S.lastEdge
+  local ok, g = pcall(compute, target, H.playerPos())
+  S.lastEdge = keep
+  if not ok then return nil end
+  return { word = g and g.word, sig = sigOf(g), fwd = g and g.fwd }
 end
 function Rt.guideNow(target)
   if not S then return nil end

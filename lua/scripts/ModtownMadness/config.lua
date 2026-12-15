@@ -886,6 +886,9 @@ return {
   jobRoutePastCentre = 8,   -- m past a junction's centre (it's behind you): no longer "in" it (false: as before, play-test 22)
   jobRoutePassed = 12,      -- m behind you (over 110 degrees off your heading) a turn shown is passed: the line re-routes at
                             -- once instead of waiting jobRouteHold (false: off, the 0.3.1 "Right now" 40 m past the junction)
+  jobRouteFootHeading = true, -- on foot "the way you face" is the ped's own heading (also the old "ahead left");
+                            -- false: the camera's, which swings round behind the ped for a second after a
+                            -- turn, so the word changed standing still (play-test 23 p26 / p27)
   jobRouteKeep = 4,         -- m: the road you're on is kept while it's within this of the nearest (no flicker at junctions)
   jobRouteOffRoad = 40,     -- m from the nearest road beyond which the old text is shown
   jobRouteRefresh = 0.25,   -- s a guide is reused for (the stars' line asks every frame)

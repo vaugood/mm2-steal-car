@@ -1742,7 +1742,12 @@ Tested with `job_probe` (sf) and `car_job`:
   texts use the car's own matrix (`Player.Car.Instance:GetMatrix()`) while
   you drive (`carJobDirFromCar`): with the camera looking back or a free
   camera the camera-based word was wrong (`job_probe` turns a free camera
-  90 degrees right and checks the word stays "ahead").
+  90 degrees right and checks the word stays "ahead"). On foot the orbit
+  camera swings round behind the ped for about a second after the ped
+  turns, so a camera-based word keeps changing after you've stopped
+  (play-test 23 p26 / p27): since foot-polish on foot the route word and
+  "ahead / left" use the ped's own heading (the mod's `heading`, handed to
+  jobs.lua as `H.footFwd`; `jobRouteFootHeading`).
 - Damage: `Player.Car.CarDamage.DamageAmount` / `.MaxDamage`;
   `CarDamage:AddDamage(x)` adds damage the game's way (used by the test).
   **The units are huge**: vpbullet's `MaxDamage` is 343750, `MedDamage`

@@ -176,6 +176,11 @@ local SECTORS = { "ahead", "ahead right", "right", "behind right", "behind", "be
 local function direction(p)
   local ok, f, r, c = pcall(function()
     local m
+    -- (foot-polish) on foot the ped's own heading, as route.lua's
+    if H.onFoot() and cfg.jobRouteFootHeading ~= false and H.footFwd then
+      local fw = H.footFwd()
+      return fw, v(-fw.z, 0, fw.x), H.playerPos()
+    end
     if cfg.carJobDirFromCar ~= false and not H.onFoot() then m = Player.Car.Instance:GetMatrix()
     else m = Player.CamView.CurrentCamera:GetMatrix() end
     local back = m:GetRow(2)
