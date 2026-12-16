@@ -129,6 +129,14 @@ local function cycleTick(T, c)
     if st then
       c.saw = true
       c.kind, c.spot, c.len, c.lastT = st.kind, st.plan.name, st.len, st.t
+      if not c.first and st.t > 0 then
+        -- the frame after the cut (the camera reads as it was drawn last frame): there already, no blend?
+        c.first = true
+        local cam, at, tr = camNow()
+        c.firstErr = at and math.sqrt((at.x - st.plan.cam.x) ^ 2 + (at.y - st.plan.cam.y) ^ 2 + (at.z - st.plan.cam.z) ^ 2) or 99
+        T.log("%s second frame of the cut (%.3f s in): camera %s %.2f m from its spot%s", c.tag, st.t, cam, c.firstErr,
+              tr and " (in transition)" or "")
+      end
       if not c.mid and st.t >= (c.midAt or 0.3) then
         c.mid = true
         T.log("SHOT %s_mid", c.tag)
@@ -405,7 +413,8 @@ local function starsScenario()
       T.log("ecam_stars: wanted %d, enterCamShotWantedTime %s", api().getWanted(), tostring(H.modCfg.enterCamShotWantedTime))
     end,
     function()
-      return { newCycle("es_out", { check = check }), newCycle("es_in", { check = check }) }
+      local mid = wantShot() and math.min(0.3, H.modCfg.enterCamShotWantedTime / 2) or nil
+      return { newCycle("es_out", { check = check, midAt = mid }), newCycle("es_in", { check = check, midAt = mid }) }
     end, { name = "ecam_stars" })
 end
 

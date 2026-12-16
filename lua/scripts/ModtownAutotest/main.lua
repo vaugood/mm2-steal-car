@@ -1000,6 +1000,8 @@ scenarios.onfoot_parked = {
         pk.jack0 = onfootApi().jackStats().started
         T.log("SHOT at_old_car"); T.log("KEYS tap E")
       end
+      -- (enter-camera: the E's camera shot still running: wait for it, the steps after move with it)
+      if pk.arrived and f == pk.arrived + 80 and onfootApi().entryCam().busy() then pk.arrived = pk.arrived + 1 end
       if pk.arrived and f == pk.arrived + 80 then
         local js = onfootApi().jackStats()
         local ch = onfootApi().lastEnterChoice and onfootApi().lastEnterChoice()
@@ -1391,6 +1393,8 @@ scenarios.exit_speed = {
         api.placePed(car:GetRow(3) - car:GetRow(0) * 2.2)
         T.log("KEYS tap E")
         es.phase, es.until_ = "getting_in", f + 50
+      elseif es.phase == "getting_in" and f >= es.until_ and api.entryCam().busy() then
+        es.until_ = f + 1  -- (enter-camera: the camera shot over getting in still runs)
       elseif es.phase == "getting_in" and f >= es.until_ then
         if api.isOnFoot() then T.log("RESULT FAIL exit_speed: couldn't get back in"); es.phase = "done"; return end
         -- back on the open road for the next round
@@ -5245,6 +5249,8 @@ end
 local function ehPlacePed(T)
   local api = onfootApi()
   if not api.isOnFoot() or not eh.walk then return end
+  -- not while a camera shot over getting in or out owns the ped (placing it drops the shot)
+  if api.entryCam and api.entryCam().busy() then return end
   local m = Player.Car:GetICS():GetMatrix()
   local c, side = m:GetRow(3), m:GetRow(0)
   local half = Player.Car.CarSim.Size.x / 2 + 0.7

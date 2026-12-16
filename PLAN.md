@@ -3832,6 +3832,96 @@ onfoot_parked -212710, pt24_cop_chase -212732, pt24_route_flip -212825.
 - "New order: a big SUV" in the `pt24_long_label` shots is the scenario's
   random order before it renames it, not a mod message.
 
+## Enter/exit camera shot (enter-camera branch, 2026-12-16)
+
+**Goal.** Hide the ped popping into and out of the car: on E the camera cuts
+to a fixed low shot from the car's far side for ~0.8 s while the ped turns
+and steps to the door (in) or from it (out), then the normal driving or
+on-foot camera. A carjack's shot fills its existing pause, no second delay.
+
+**Built** (`lua/scripts/ModtownMadness/entrycam.lua`, new module; main.lua
+gains no top-level locals, everything goes through `M.entrycam` and a hook
+table passed to `init`).
+- The shot is `Player.XCam` used as a fixed camera (see the api notes):
+  camera at C, a kept target matrix at the look point, re-aimed each frame.
+  `SetCam` both ways is a hard cut, no blend.
+- Spot search, all rays a few metres: far side (3.5 m out, 1.0 m along),
+  then the far front and far back corners (2.5 m out, 1.5 m past the
+  bumper). A spot is refused for a wall between the car and it (both ray
+  directions, and again 1.4 m higher for overhangs), ground missing or more
+  than 1 m off the road, anything within 0.8 m round it (ring of six rays:
+  a building face once filled the view though the other rays were clear),
+  no sight of the look point or either end of the car, another car body
+  within 1.2 m, or another car on the line of sight. No spot: no shot,
+  instant swap as before.
+- Skipped at 1+ stars (`enterCamShotWantedTime` 0), for police cars, for
+  exits other than left/right, and when `enterCamShot=false`. E or a fresh
+  accelerator press ends a shot at once (it still finishes the swap). The
+  car moving 0.4 m during an entry ends it: in if the door is still in
+  reach, else cancelled on foot. Stars rising mid-shot end it. Respawn,
+  level end, reset and a test `placePed` cancel it. While it runs the ped
+  and driving are frozen (wanted, parked cars and reactions still update).
+- Exit: the ped is put at the door facing the exit spot, walks there after
+  0.15 s, then turns to the car's heading; the on-foot orbit camera takes
+  over at the end.
+- Tunables: the `enterCam*` / `exitCam*` block in config.lua.
+
+**Scenarios** (`lua/scripts/ModtownAutotest/entrycam.lua`): `ecam_open`,
+`ecam_wall [to=skip]`, `ecam_stars`, `ecam_skip [to=up]`, `ecam_hit
+[to=far]`, `ecam_jack [to=gone|pass]`. Each does out then in with real E
+taps, checks the camera's spot on the cut's second frame (0.00 m in every
+run), shoots `<tag>_mid` and `<tag>_after`.
+
+**Results** (hook v5 44ac29710480175ab85f8c925c9f1067, no crashlog lines,
+no bad textures). sf: ecam_open -092104 (far side, 0.78/0.80 s), off
+`cfg=enterCamShot:false` -092121 (swap 0.000 s), ecam_wall -092136 (far
+front corner), to=skip -092153 (no clear spot, instant), ecam_stars -092208
+(skipped: wanted), `cfg=enterCamShotWantedTime:0.3` -092515 (0.28 s shot),
+ecam_skip -092237 (E, 0.40 s) / to=up -092253, ecam_hit -092308 (car moved
+0.4 m, in, NearCam) / to=far -092324 (out of reach, on foot, walks after),
+ecam_jack -092704 (in 0.58 s after E, pause 0.60) / to=gone -092721 (jack
+aborted, on-foot camera) / to=pass -092738. London: ecam_open -092531,
+ecam_wall -092547 (corner), to=skip -092604, ecam_stars -092618, ecam_skip
+-092632, ecam_hit -092647, ecam_jack -092755.
+Shots: `eo_out_mid` side view of the car with the ped at the door;
+`ew_out_mid` corner view, building on one side, car clear; `ej_jack_mid`
+the van hides the ped; `ej_jack_after` on-foot camera after the abort.
+
+Screenshots looked at: `ecam_open` -092104 `eo_out_mid` (sf: side view,
+ped at the far door), `ecam_wall` -092547 `ew_out_mid` (London: corner
+view, wall on a quarter of the right edge, car and ped clear), `ecam_jack`
+-092755 `ej_jack_mid` (London: ped and driver at the far door behind the
+car).
+
+**Regression** (all PASS, RESULT lines read, no RESULT FAIL): smoke
+-092812, onfoot -092823, onfoot_keys -092847, onfoot_traffic -092903,
+onfoot_hit -092916, onfoot_jump -092934, ped_variety -092950,
+wanted_busted -093009, wanted_escape -093035, wanted_many London -093059,
+pt24_e_choice -093113, pt23_exit_side -093130, onfoot_parked -093152,
+exit_speed -093211, copsteal_stopped -093239, carjack_light -093308,
+e_hammer -093501 (30/30, held: 1 toggle) and `to=30_cam` -093553,
+parked_hill -093703, walk_into_car -093800, carjack_moving -093820,
+parked_menu -093833, foot_bust -093845, cop_hit -093916, respawn_busted
+-093932, copsteal_london -094010.
+
+**Test fixes.** `api.placePed` now drops a running shot, so scenarios that
+place the ped every frame wait while `entryCam().busy()` (`e_hammer`), and
+frame-counted checks wait out the shot (`onfoot_parked`, `exit_speed`).
+
+**Play-test** (`play.ps1`, -084542 and -091830). The cut reads well and
+is a short beat; 0.8 s is acceptable. A first exit shot sat 0.6 m from a
+parked car that filled half the frame: hence the 1.2 m car gap and the
+line-of-sight check. The exit's hand-over from the side view to the
+behind-the-ped camera is a big jump (by design a cut, but noticeable).
+
+**Open.**
+- The "car hit" case is simulated (a 6 m/s shove for 6 frames, or a
+  teleport); a real crash into the car mid-shot wasn't staged.
+- No scenario for the camera beside another parked car (found in play).
+- Whether PHYS faces are one-sided wasn't tested; spot rays go both ways.
+- The mod's own log stops at a garbled "ped hits: watched" line in
+  mm2.log (on master too), so scenarios read state through the api.
+
 ## Risks and open questions
 
 - How much of the game's vehicle, pedestrian and camera code mm2hook already

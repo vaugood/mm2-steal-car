@@ -95,8 +95,8 @@ local function blocked(a, b) return PHYS:Collide(a, b) or PHYS:Collide(b, a) end
 -- Is the camera spot `p` clear? (nil, or why not.) `from` is over the car's
 -- centre at the camera's height, `look` the point it aims at, `ends` the
 -- car's front and back at the same height, `road` the road's height under
--- the car. All rays a few metres at most.
-local function spotProblem(p, from, look, ends, road)
+-- the car, `carC` its centre. All rays a few metres at most.
+local function spotProblem(p, from, look, ends, road, carC)
   local d = p - from
   local len = math.sqrt(d.x * d.x + d.y * d.y + d.z * d.z)
   local clear = cfg.enterCamClearance or 0.5
@@ -122,8 +122,13 @@ local function spotProblem(p, from, look, ends, road)
   for _, e in ipairs(ends) do
     if blocked(p, e) then return "no sight of the whole car" end
   end
-  -- no other car there
-  if H.carAt(p, cfg.enterCamCarGap or 0.6) then return "a car there" end
+  -- no other car there, none in the way (the car being entered doesn't count)
+  if H.carAt(p, cfg.enterCamCarGap or 1.2, carC) then return "a car there" end
+  local to = look - p
+  local n = math.max(2, math.floor(math.sqrt(to.x * to.x + to.z * to.z) / 0.5))
+  for k = 1, n - 1 do
+    if H.carAt(p + to * (k / n), cfg.enterCamCarLineGap or 0.2, carC) then return "a car in the way" end
+  end
   return nil
 end
 
@@ -157,7 +162,7 @@ function EC.plan(m, front, back, half, side)
   local ends = { at(0, front, lh), at(0, -back, lh) }
   local tried = {}
   for _, k in ipairs(cands) do
-    local why = spotProblem(k[2], from, look, ends, road)
+    local why = spotProblem(k[2], from, look, ends, road, c)
     if not why then
       return { cam = k[2], look = look, door = door, name = k[1], tried = table.concat(tried, "; "), road = road,
                side = side, fw = fw, ax = ax, c = c }

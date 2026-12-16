@@ -2907,10 +2907,15 @@ M.entrycam.init(cfg, log, {
     if moving and ownSnap() then setPedPos(ped:GetMatrix():GetRow(3)) end
     pedPos = ped:GetMatrix():GetRow(3)
   end,
-  -- a car body (any: yours, one you left, traffic, police) within `gap` of `p`
-  carAt = function(p, gap)
+  -- a car body (any: yours, one you left, traffic, police) within `gap` of
+  -- `p`, but not the one centred within 1 m of `skip`
+  carAt = function(p, gap, skip)
     local found = false
     local function test(m, front, back, side)
+      if skip then
+        local c = m:GetRow(3)
+        if (c.x - skip.x) ^ 2 + (c.z - skip.z) ^ 2 < 1.0 then return end
+      end
       local d = carContact(p, m, front, back, side)
       if d and d < gap then found = true end
     end
@@ -2958,7 +2963,12 @@ M.api = {
   getPedName = function() return pedName end,
   setVirtualInput = function(inp) virtualInput = inp end,
   -- tests: put the on-foot player somewhere
-  placePed = function(pos, h) if onFoot then placePed(pos, h or heading) end end,
+  -- (a camera shot over getting in or out is dropped first: the ped is somewhere else now)
+  placePed = function(pos, h)
+    if not onFoot then return end
+    if M.entrycam.busy() then M.entrycam.cancel("ped placed") end
+    placePed(pos, h or heading)
+  end,
   -- tests: the pedScriptedPed itself (teleport-crash checks)
   getPed = function() return ped end,
   ownGroundSnap = function() return ownSnap() end,

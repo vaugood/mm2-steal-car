@@ -87,7 +87,9 @@ return {
   enterCamRoom = 0.8,       -- m ...and all round it (a building's corner next to it filled the view)
   enterCamHighCheck = 1.4,  -- m above the camera the car-to-spot ray is checked again (overhangs)
   enterCamMaxStep = 1.0,    -- m the ground under the camera may differ from the road under the car
-  enterCamCarGap = 0.6,     -- m; no shot from a spot this close to another car's body
+  enterCamCarGap = 1.2,     -- m; no shot from a spot this close to another car's body (one 0.6 m
+                            -- off filled half the screen, play-test)...
+  enterCamCarLineGap = 0.2, -- m ...nor with another car's body this close to its line of sight
   enterCamDoorGap = 0.45,   -- m out from the car's side where the ped stands at the door...
   enterCamDoorForward = 0.3, -- m ...and this far ahead of the car's centre
   enterCamJackDoorGap = 1.0, -- m; a carjack on the driver's side: the ped stops this far out (the driver gets out there)

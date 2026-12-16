@@ -200,6 +200,25 @@ Limits found in the C++ source:
   player's own binding: while on foot, watch for the game switching
   `Player.CamView.CurrentCamera` (which happens when the player presses
   change view) and treat that as "toggle first/third person".
+- **(enter-camera, confirmed in game) `Player.XCam` makes a fixed shot too.**
+  For a camera at point `C` looking at point `T`: `Target` = a kept matrix
+  at `T`, `Azimuth = math.atan(C.x - T.x, C.z - T.z)`, `Distance` = the
+  flat distance, `Height = C.y - T.y`, `Incline = 0`. It looks straight at
+  `T` (the car is centred in every shot) and sits exactly at `C`:
+  `CurrentCamera:GetMatrix()` row 3 read 0.00 m from `C` mid-shot in every
+  `ecam_*` run, sf and London. No easing anywhere: rewriting XCam's
+  settings while it's up, `SetCam(XCam)` from NearCam (getting out) and
+  `SetCam(NearCam)` back are hard cuts, `IsTransitioning` stays false
+  (screenshots `*_mid` / `*_after` of the `ecam_*` runs). `PointCam`
+  (`camPointCS`) wasn't needed; its `MakeActive` / `Update` weren't read.
+- **A camera spot's clear rays don't promise a clear view.** A corner spot
+  beside a building (sf, camera at (-489.8, 21.0, -647.7)) passed a ray
+  from the car to 0.5 m past it, a ground probe and a sight ray to the
+  door, yet a building face filled the screen (`ecam_wall` -085100,
+  `ew_out_mid`). A ring of six 0.8 m rays round the spot rejects it
+  (entrycam.lua `enterCamRoom`). The mod casts its spot rays both ways
+  (a ray starting inside a building might not hit its walls; not tested
+  either way).
 
 ## Input
 
