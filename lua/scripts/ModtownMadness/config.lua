@@ -64,6 +64,39 @@ return {
   footRawPedals = true,   -- on foot read the pedals unswapped (a car left in reverse swaps
                           -- them: UP walked backwards); false = the old reading (tests)
 
+  -- (enter-camera) a fixed camera shot over getting in and out, as MM2 has no
+  -- door animations: the camera cuts to a low spot on the far side of the
+  -- car so its body hides the door while the ped steps to it (in) or from it
+  -- (out); then the swap and the usual camera (entrycam.lua). The far side
+  -- is tried first, then its front and back corners; none clear: no shot.
+  -- A carjack / police car steal has its own pause (carjackPause): the shot
+  -- runs over it, no extra wait.
+  enterCamShot = true,      -- false: no shot, in and out at once as before
+  enterCamShotTime = 0.8,   -- s; getting into your own car or one you left
+  exitCamShotTime = 0.8,    -- s; getting out
+  enterCamShotWantedTime = 0, -- s at 1+ wanted stars (in or out); 0 = no shot then (chases stay quick)
+  enterCamSkipKeys = true,  -- E or a fresh press of the accelerator ends a shot at once (in / out now)
+  enterCamDistance = 3.5,   -- m out from the car's far side...
+  enterCamAlong = 1.0,      -- m ...this far towards its front (a three-quarter view)...
+  enterCamHeight = 1.1,     -- m ...and this high above the road (low: the car's body hides the door)
+  enterCamLookHeight = 1.0, -- m above the road the camera aims at...
+  enterCamLookSide = 0.5,   -- ...this far (x half the car's width) from its centre towards the door
+  enterCamCornerOut = 2.5,  -- m out from the far side for the corner spots...
+  enterCamCornerAlong = 1.5, -- m ...and this far past the front / back bumper
+  enterCamClearance = 0.5,  -- m of open space needed behind the camera spot (not against a wall)...
+  enterCamRoom = 0.8,       -- m ...and all round it (a building's corner next to it filled the view)
+  enterCamHighCheck = 1.4,  -- m above the camera the car-to-spot ray is checked again (overhangs)
+  enterCamMaxStep = 1.0,    -- m the ground under the camera may differ from the road under the car
+  enterCamCarGap = 1.2,     -- m; no shot from a spot this close to another car's body (one 0.6 m
+                            -- off filled half the screen, play-test)...
+  enterCamCarLineGap = 0.2, -- m ...nor with another car's body this close to its line of sight
+  enterCamDoorGap = 0.45,   -- m out from the car's side where the ped stands at the door...
+  enterCamDoorForward = 0.3, -- m ...and this far ahead of the car's centre
+  enterCamJackDoorGap = 1.0, -- m; a carjack on the driver's side: the ped stops this far out (the driver gets out there)
+  enterCamMoveLimit = 0.4,  -- m the car may move during the shot; more: in at once if still in reach, else cancelled
+  exitCamWalkDelay = 0.15,  -- s the ped stands at the door before it steps out
+  exitCamStepAhead = 0.6,   -- m; it steps out to the exit spot this far ahead (if clear), out from behind the car
+
   -- carjacking traffic cars (main.lua "carjack", carjack.lua): only a
   -- stopped or crawling car can be taken; its driver gets out at the door,
   -- stands shocked, maybe falls, runs off and walks on. false = the old
