@@ -6,6 +6,12 @@ pedestrian, take other cars, and get chased by the police.
 
 Version and build details are in `build-info.txt`.
 
+New in 0.3.5: getting in and out of a car now cuts to a short camera shot
+from the far side of the car, so the car hides the moment you reach the
+door. Next to walls it uses a corner of the car or skips the shot; it is
+skipped while you're wanted, and E or the accelerator cuts it short.
+Turn it off with `enterCamShot = false` in config.lua.
+
 New in 0.3.4: fixes a rare crash (the city's textures got overwritten by
 long collision checks during police chases; the bundled hook is updated);
 E gets you into the car you face, not your own car behind you; a police
