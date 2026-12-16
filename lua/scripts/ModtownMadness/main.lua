@@ -43,6 +43,9 @@ M.persist = require("scripts/ModtownMadness/persist")
 M.payoff = require("scripts/ModtownMadness/payoff")
 M.shop = require("scripts/ModtownMadness/shop") -- repairs, cars for sale, resprays at the garages (garage-shop)
 M.hudline = require("scripts/ModtownMadness/hudline") -- HUD line 1 shared out: kinds, a queue (play-fixes)
+-- the fixed camera shot over getting in and out (enter-camera; a field of M:
+-- this file is at Lua's 200-local limit)
+M.entrycam = require("scripts/ModtownMadness/entrycam")
 
 -------------------------------------------------------------------------------
 -- state
@@ -1632,7 +1635,7 @@ end
 -------------------------------------------------------------------------------
 -- getting out and in
 -------------------------------------------------------------------------------
-local function exitCar()
+local function exitCar(shot)
   if onFoot then return false end
   local speed = carSpeed(Player.Car)
   if speed > cfg.maxExitSpeed then
@@ -1655,6 +1658,8 @@ local function exitCar()
   firstPerson = false
   parkCar(true)
   useOnFootCamera()
+  -- (the real E: the camera shot from the far side, the ped steps out from the door: entrycam.lua)
+  if shot then M.entrycam.startExit(mtx, Player.Car.CarSim.Size, spot, side) end
   log("got out at %.1f, %.1f, %.1f (%s%s)", spot.x, spot.y, spot.z, side, (refused ~= "" and ("; refused " .. refused)) or "")
   return true
 end
@@ -2028,6 +2033,9 @@ local function startJack(target)
   end
   jack = { target = target, t = 0, carPos = c, driver = driver,
            pause = police and (cfg.copStealPause or cfg.carjackPause) or cfg.carjackPause }
+  -- the camera shot over the pause (entrycam.lua)
+  M.entrycam.startJack({ what = police and "police car" or "carjack", front = front, back = back, half = half,
+                         matrix = function() return (jackCarBox(target)) end, driverSide = driverSide(), pause = jack.pause })
   local stats = police and copStealStats or jackStats
   stats.started = stats.started + 1
   stats.last = { basename = target.basename, speed = target.speed, index = target.index, carPos = c,
@@ -2049,6 +2057,7 @@ local function finishEnter(kind, dist)
 
   onFoot = false
   parkCar(false)
+  M.entrycam.jackEnded("in")
   restoreCamera()
   log("got in (%s, %.1f m)", kind, dist or 0)
 end
@@ -2075,11 +2084,12 @@ local function updateJack(dt)
     stats.lastAbort = why
     if police then unretireCop(target.index) end
     ped:Stop()
+    M.entrycam.jackEnded("jack aborted")
     log("%s aborted: %s", police and "police car steal" or "carjack", why)
     return
   end
   if not police then holdCar(target.amb) end
-  ped:Update()
+  if not M.entrycam.ownsPed() then ped:Update() end  -- (the camera shot steps the ped to the door)
   if jack.t >= jack.pause then
     local t = jack.target
     jack = nil
@@ -2093,6 +2103,7 @@ local function updateJack(dt)
       stats.aborted = stats.aborted + 1
       if police then unretireCop(t.index) end
       ped:Stop()
+      M.entrycam.jackEnded("takeover failed")
     end
   end
 end
@@ -2319,10 +2330,34 @@ local function enterCar(instant)
     copStealStats.done = copStealStats.done + 1
   end
   if target.kind == "traffic" and jackRules then return startJack(target) end
-  if target.kind == "traffic" and not takeOverTrafficCar(target, false) then return false end
-  if target.kind == "parked" then takeParkedCar(target) end
-  finishEnter(target.kind, dist)
-  return true
+  local function swap()
+    if target.kind == "traffic" and not takeOverTrafficCar(target, false) then return false end
+    if target.kind == "parked" then takeParkedCar(target) end
+    finishEnter(target.kind, dist)
+    return true
+  end
+  -- the real E: a camera shot first while the ped steps to the door, then
+  -- the swap (entrycam.lua; no shot: at once, as before)
+  if not instant and target.kind ~= "police" then
+    local e = target.parked
+    local car = (target.kind == "own" and Player.Car) or (e and e.car) or nil
+    local o = { what = target.kind, finish = swap }
+    if car then
+      local s = car.CarSim.Size
+      o.front, o.back, o.half = s.z / 2, s.z / 2, s.x / 2
+      o.matrix = function() return (target.kind == "own") and Player.Car.Instance:GetMatrix() or car:GetICS():GetMatrix() end
+      o.reach = function() return distanceToCar(pedPos, o.matrix(), o.front, o.back, o.half) <= cfg.enterReach + 0.5 end
+    else  -- traffic, carjack off: the old takeover after the shot, the car held meanwhile
+      local amb = target.amb
+      o.front, o.back, o.half = amb.FrontBumperDistance, amb.BackBumperDistance, math.max(amb.LSideDistance, amb.RSideDistance)
+      o.matrix = function() return amb:GetMatrix() end
+      o.hold = function() holdCar(amb) end
+      o.gone = function() return amb.Instance.Flags == 0 end
+      o.reach = function() return distanceToCar(pedPos, amb:GetMatrix(), o.front, o.back, o.half) <= cfg.enterReach + 0.5 end
+    end
+    if M.entrycam.startEnter(o) then return true end
+  end
+  return swap()
 end
 
 -------------------------------------------------------------------------------
@@ -2595,6 +2630,7 @@ local function onUpdate()
       end
       jack = nil
     end
+    M.entrycam.cancel("respawn")
     if ePressed then eIgnored("respawning") end
     updateRespawn(dt)
     if onFoot and not cameraOverride then updateCamera() end
@@ -2603,12 +2639,27 @@ local function onUpdate()
 
   if jack then
     -- reaching for the door: no control, can't be hit
-    if ePressed then eIgnored("busy (carjack)") end
+    if M.entrycam.busy() then
+      -- the camera shot over it: E (or the accelerator) gets you in now
+      if M.entrycam.update(dt, ePressed) then jack.t = jack.pause end
+      if ePressed then eStats.handled = eStats.handled + 1 end
+    elseif ePressed then eIgnored("busy (carjack)") end
     updateJack(dt)
     updateWanted(dt)
     if #parked > 0 then updateParkedCars(playerPosition()) end
     reactions.setPlayer(onFoot and pedPos or nil)
-    if onFoot and not cameraOverride then updateCamera() end
+    if onFoot and not cameraOverride and not M.entrycam.busy() then updateCamera() end
+    return
+  end
+
+  if M.entrycam.busy() then
+    -- the camera shot over getting in or out (entrycam.lua): no control,
+    -- can't be hit; E (or the accelerator) ends it
+    if ePressed then eStats.handled = eStats.handled + 1 end
+    M.entrycam.update(dt, ePressed)
+    updateWanted(dt)
+    if #parked > 0 then updateParkedCars(playerPosition()) end
+    reactions.setPlayer(onFoot and pedPos or nil)
     return
   end
 
@@ -2617,7 +2668,7 @@ local function onUpdate()
       eIgnored(action and ("busy (" .. tostring(action.kind or "action") .. ")") or "in the air")
     else
       local ok
-      if onFoot then ok = enterCar() else ok = exitCar() end
+      if onFoot then ok = enterCar() else ok = exitCar(true) end
       if ok then eStats.handled = eStats.handled + 1 else eIgnored(onFoot and "can't get in" or "can't get out") end
     end
   end
@@ -2724,6 +2775,7 @@ local function onStateBegin()
                          parkedCars = function() return parked end, wanted = function() return wanted end })
   siren.reset()
   jack = nil
+  M.entrycam.reset()
   copStolen, lastEnterChoice, copPlaced = {}, nil, nil
   world.init(cfg, log)
   world.reset()
@@ -2815,6 +2867,7 @@ end
 -- Take the cars left behind out of the level's rooms before it is torn down,
 -- so the level doesn't hold instances that Lua owns.
 local function onStateEnd()
+  M.entrycam.cancel("level end")
   jobs.stop()
   M.persist.stop()  -- (saves)
   for _, e in ipairs(parked) do pcall(hideStandIn, e) end
@@ -2824,12 +2877,55 @@ end
 local function onReset()
   respawn = nil
   jack = nil
+  M.entrycam.cancel("reset")
   if onFoot then
     onFoot = false
     parkCar(false)
     restoreCamera()
   end
 end
+
+-- the camera shot over getting in and out (entrycam.lua): what it needs of
+-- the on-foot state here (closures, no new locals: the 200-local limit)
+M.entrycam.init(cfg, log, {
+  cameraOverride = function() return cameraOverride end,
+  wanted = function() return wanted end,
+  readInput = function() return readInput() end,
+  driverSide = function() return driverSide() end,
+  ped = function() return ped end,
+  pedPos = function() return pedPos end,
+  moving = function() return moving end,
+  setMoving = function(m) moving = m end,
+  placePed = function(pos, h) placePed(pos, h) end,
+  -- the body turned to the heading (placePed only moves it)
+  orient = function()
+    ped:SetMatrix(lookAtMatrix(pedPos, pedPos + forwardFromHeading(heading)))
+    setPedPos(pedPos)
+  end,
+  -- after a step: the feet on the ground, our copy of the position
+  syncPed = function()
+    if moving and ownSnap() then setPedPos(ped:GetMatrix():GetRow(3)) end
+    pedPos = ped:GetMatrix():GetRow(3)
+  end,
+  -- a car body (any: yours, one you left, traffic, police) within `gap` of `p`
+  carAt = function(p, gap)
+    local found = false
+    local function test(m, front, back, side)
+      local d = carContact(p, m, front, back, side)
+      if d and d < gap then found = true end
+    end
+    local s = Player.Car.CarSim.Size
+    test(Player.Car.Instance:GetMatrix(), s.z / 2, s.z / 2, s.x / 2)
+    for _, e in ipairs(parked) do
+      local z = e.car.CarSim.Size
+      test(e.car:GetICS():GetMatrix(), z.z / 2, z.z / 2, z.x / 2)
+    end
+    forEachCarNear(p, 12, function(_, m, _, front, back, side) test(m, front, back, side) end)
+    return found
+  end,
+  -- the on-foot camera back at once (a shot ended on foot)
+  cameraBack = function() if onFoot and not cameraOverride then updateCamera() end end,
+})
 
 -------------------------------------------------------------------------------
 -- API for other mods and automated tests
@@ -2945,6 +3041,8 @@ M.api = {
   clearWanted = function(message) if wanted > 0 then clearWanted(message or "test") end end,
   -- tests: cars you changed into (takeovers and respawns)
   carSwitches = function() return eStats.switches or 0 end,
+  -- the camera shot over getting in and out (entrycam.lua): busy(), state(), stats(), plan()
+  entryCam = function() return M.entrycam end,
 }
 
 M.onUpdate = onUpdate
