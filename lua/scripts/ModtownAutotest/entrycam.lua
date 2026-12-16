@@ -282,7 +282,13 @@ end
 -- A spot for the car with its left side 0.9-1.3 m from a wall, where the
 -- mod's plan (door on the right, camera on the left: the wall) gives `want`
 -- ("corner": a corner spot; "skip": none).
-local function findWallSpot(T, want)
+-- the mod's own exit-side choice (world.lua, the loaded copy) is the right side
+local function exitsRight(m)
+  local _, side = require("scripts/ModtownMadness/world").exitSpot(m)
+  return side == "right"
+end
+
+local function findWallSpot(T, want, bad)
   local e = ec()
   local size = Player.Car.CarSim.Size
   local half, len = size.x / 2, size.z / 2
@@ -314,8 +320,13 @@ local function findWallSpot(T, want)
           local c = wall - dir * (half + 1.1)
           c = v(c.x, 0, c.z)
           local gc = groundNear(c, g)
-          if gc and math.abs(gc - g) < 0.5 then
+          if gc and math.abs(gc - g) >= 0.5 then gc = nil end
+          if gc then
             c = v(c.x, gc + 0.6, c.z)
+            -- not a spot the car was shoved off before (a prop PHYS doesn't see)
+            for _, b in ipairs(bad or {}) do if flat(b, c) < 1.5 then gc = nil end end
+          end
+          if gc then
             -- forward along the wall, either way; left (-row 0) towards the wall
             for _, sgn in ipairs({ 1, -1 }) do
               local f = v(-dir.z * sgn, 0, dir.x * sgn)
@@ -333,13 +344,23 @@ local function findWallSpot(T, want)
                 if clearRight and clearLen and level then
                   local plan, why = e.plan(m, len, len, half, 1)
                   local got = plan and (plan.name:find("corner") and "corner" or "side") or "skip"
-                  -- the same with the car 0.25 m off in each direction (it settles a little)
-                  local same = got == want
-                  for _, dd in ipairs({ f * 0.25, f * -0.25, m:GetRow(0) * 0.25, m:GetRow(0) * -0.25 }) do
+                  -- the same with the car 0.25 m off in each direction or turned
+                  -- 4 degrees (it settles a little), and the mod gets out on the
+                  -- right every time: the plan is for a door on the right (once a
+                  -- building's corner let the mod's exit ray past the wall, the ped
+                  -- got out on the left and the camera rightly went right)
+                  local same = got == want and exitsRight(m)
+                  local r0 = m:GetRow(0)
+                  local turned = function(deg)
+                    local a = math.rad(deg)
+                    return v(f.x * math.cos(a) - f.z * math.sin(a), 0, f.x * math.sin(a) + f.z * math.cos(a))
+                  end
+                  for _, alt in ipairs({ { f * 0.25, f }, { f * -0.25, f }, { r0 * 0.25, f }, { r0 * -0.25, f },
+                                         { v(0, 0, 0), turned(4) }, { v(0, 0, 0), turned(-4) } }) do
                     if same then
-                      local p2 = plan and plan.name
-                      local q = e.plan(carMatrix(c + dd, f), len, len, half, 1)
-                      same = (q and q.name) == p2
+                      local m2 = carMatrix(c + alt[1], alt[2])
+                      local q = e.plan(m2, len, len, half, 1)
+                      same = (q and q.name) == (plan and plan.name) and exitsRight(m2)
                     end
                   end
                   if same then
@@ -362,14 +383,18 @@ end
 local function wall()
   local want = (to():find("skip") and "skip") or "corner"
   local WS = {}
+  function WS.place(T)
+    local m = findWallSpot(T, want, WS.bad)
+    if not m then T.log("RESULT FAIL set-up: no %s spot", want); return false end
+    WS.m = m
+    local ics = Player.Car:GetICS()
+    ics:SetMatrix(m)
+    ics.Velocity, ics.AngVelocity = v(0, 0, 0), v(0, 0, 0)
+    T.log("SHOT ew_car")
+  end
   return runner(function(T)
-      local m = findWallSpot(T, want)
-      if not m then T.log("RESULT FAIL set-up: no %s spot", want); return false end
-      WS.m = m
-      local ics = Player.Car:GetICS()
-      ics:SetMatrix(m)
-      ics.Velocity, ics.AngVelocity = v(0, 0, 0), v(0, 0, 0)
-      T.log("SHOT ew_car")
+      WS.bad, WS.moves = {}, 0
+      return WS.place(T)
     end,
     function()
       local function check(T, c)
@@ -383,7 +408,28 @@ local function wall()
         end
       end
       return {
-        newCycle("ew_out", { check = function(T, c)
+        newCycle("ew_out", { before = function(T, c)
+          -- what the settled car gives: the mod's exit side and the plan for it
+          local m = Player.Car.Instance:GetMatrix()
+          local size = Player.Car.CarSim.Size
+          local _, side, refused = require("scripts/ModtownMadness/world").exitSpot(m)
+          local p, why = ec().plan(m, size.z / 2, size.z / 2, size.x / 2, side == "right" and 1 or -1)
+          local moved = flat(m:GetRow(3), WS.m:GetRow(3))
+          T.log("ew_out: settled car %s (%.2f m from the spot); exit side '%s' (refused %s); plan %s",
+                vs(m:GetRow(3)), moved, tostring(side), tostring(refused),
+                p and (p.name .. "; refused " .. p.tried) or tostring(why))
+          -- shoved off the spot at placing (London: 3 m along the kerb by
+          -- something PHYS doesn't see; the plan was for the spot, not where
+          -- it ended up): another spot
+          if moved > 0.4 then
+            WS.moves = WS.moves + 1
+            if WS.moves > 4 then T.log("RESULT FAIL set-up: the car moved off %d spots", WS.moves - 1); return false end
+            T.log("ew_out: the car moved %.2f m off its spot at placing: another spot", moved)
+            WS.bad[#WS.bad + 1] = WS.m:GetRow(3)
+            if WS.place(T) == false then return false end
+            c.beforeDone, c.beforeWait = false, 1.5
+          end
+        end, check = function(T, c)
           check(T, c)
           local st = api().inputStats()
           T.log("%s: exit side '%s' (refused %s)", c.tag, tostring(st.exitSide), tostring(st.exitRefused))

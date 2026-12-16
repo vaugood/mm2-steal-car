@@ -3904,6 +3904,22 @@ parked_hill -093703, walk_into_car -093800, carjack_moving -093820,
 parked_menu -093833, foot_bust -093845, cop_hit -093916, respawn_busted
 -093932, copsteal_london -094010.
 
+**ecam_wall fix (after the merge).** London `ecam_wall` -094839 (master)
+and -095313 / -095330 failed with "camera spot 'far side' (a corner
+wanted)". Cause: the car was shoved 3.03 m along the kerb at placing
+(settled at (158.57, 262.54), planned at (158.58, 265.57)), by something
+PHYS doesn't see; at the settled spot the mod's exit ray met no wall, the
+ped got out on the wall side and the camera rightly took the open side.
+The mod was right; the scenario's plan was for a spot the car wasn't at.
+The scenario now (1) takes only spots where the mod's own
+`world.exitSpot` gets out on the right, for the spot and for copies 0.25 m
+off and turned 4 degrees, (2) logs the settled car's exit side and plan
+before E, (3) if the car settled over 0.4 m off, finds another spot (up to
+4 times; this path didn't come up in the reruns, the spot above is now
+rejected by (1)). Reruns, all no RESULT FAIL: London -095601, -095617,
+-095634, -095651, -095707, -095724; sf -095741, -095758, -095815;
+`to=skip` sf -095832, London -095846.
+
 **Test fixes.** `api.placePed` now drops a running shot, so scenarios that
 place the ped every frame wait while `entryCam().busy()` (`e_hammer`), and
 frame-counted checks wait out the shot (`onfoot_parked`, `exit_speed`).
