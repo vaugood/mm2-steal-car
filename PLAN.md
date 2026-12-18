@@ -4059,7 +4059,7 @@ Mustang knocked the ped down in the middle of it (not related).
 ## Play-test 25 (playtest-25 branch, 2026-12-17)
 
 0.3.5 (master 6e78dad), hook v5 44ac29710480175ab85f8c925c9f1067 (every
-run). Five `play.ps1` sessions (logs `logs61217-212135-play` sf,
+run). Five `play.ps1` sessions (logs `logs\20261217-212135-play` sf,
 `-212701-play` London, `-213634-play` sf, `-215630-play` London,
 `-220340-play` sf, in the playtest-25 worktree); scenarios in
 `playtest25.lua`. No mod code changed.
