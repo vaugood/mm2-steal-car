@@ -62,21 +62,40 @@ end
 -- 0.4 m past it hits nothing (PHYS:Collide sees the city, not cars) and
 -- the ground there is within exitMaxStep of the road under the car.
 -- An upright car whose left is clear gives the old spot exactly.
--- Returns the spot, which side, and the sides refused (text).
+-- (play-fixes-5) A spot must also be dry: see W.wetSpot. A car with no
+-- road under it (its nose over a pier's edge) still gets the old spot if
+-- that is dry; else the sides are tried from the car's own height. No dry
+-- spot at all: nil (main.lua's exitCar refuses to get out).
+-- Returns the spot (or nil), which side, and the sides refused (text).
 function W.exitSpot(m)
   local c = m:GetRow(3)
   local x, up, z = m:GetRow(0), m:GetRow(1), m:GetRow(2)
   local side = cfg.exitSideOffset or 2.2
   local old = c - x * side
   if cfg.exitSafeSpot == false then return old, "left (unchecked)", "" end
-  local under = PHYS:Collide(c + v(0, 1.0, 0), c - v(0, 4, 0))
-  if not under then return old, "left (no road under the car)", "" end
-  local road = under.Point.y
   local function level(a, s)
     local dx, dz = a.x * s, a.z * s
     local l = math.sqrt(dx * dx + dz * dz)
     if l < 0.5 then return nil end
     return v(dx / l, 0, dz / l)
+  end
+  local fw, ax = level(z, -1), level(x, 1)
+  -- around a spot: out from the car, along it (the exit shot's step
+  -- ahead) and across it (the ped may step any way)
+  local function around(d)
+    return { d, fw, fw and v(-fw.x, 0, -fw.z) or nil, ax, ax and v(-ax.x, 0, -ax.z) or nil }
+  end
+  local tried = {}
+  local road
+  local under = PHYS:Collide(c + v(0, 1.0, 0), c - v(0, 4, 0))
+  if under then
+    road = under.Point.y
+  else
+    local g = PHYS:Collide(old + v(0, 1.0, 0), old - v(0, 3, 0))
+    local wet = W.wetSpot(g and v(old.x, g.Point.y + 0.05, old.z) or old, around(level(x, -1)), c)
+    if not wet then return old, "left (no road under the car)", "" end
+    tried[#tried + 1] = "no road under the car, left: " .. wet
+    road = c.y - (cfg.exitNoRoadDrop or 0.5)
   end
   local ends = cfg.exitEndOffset or 3.2
   local cands = {
@@ -86,7 +105,6 @@ function W.exitSpot(m)
   }
   local h = cfg.exitCheckHeight or 0.8
   local from = v(c.x, road + h, c.z)
-  local tried = {}
   for _, k in ipairs(cands) do
     local name, d, dist = k[1], k[2], k[3]
     if d then
@@ -102,14 +120,67 @@ function W.exitSpot(m)
         elseif math.abs(g.Point.y - road) > (cfg.exitMaxStep or 1.0) then
           why = string.format("ground %+.1f m", g.Point.y - road)
         else
-          if name == "left" and up.y >= 0.7 then return old, name, table.concat(tried, "; ") end
-          return v(p.x, g.Point.y + 0.05, p.z), name, table.concat(tried, "; ")
+          local spot = v(p.x, g.Point.y + 0.05, p.z)
+          why = W.wetSpot(spot, around(d), c)
+          if not why then
+            if name == "left" and up.y >= 0.7 and under then return old, name, table.concat(tried, "; ") end
+            return spot, name, table.concat(tried, "; ")
+          end
         end
       end
       tried[#tried + 1] = name .. ": " .. why
     end
   end
+  -- (play-fixes-5) nothing clear: the old spot as before, unless it's in the water
+  local wet = W.wetSpot(old, around(level(x, -1)), c)
+  if wet then return nil, "none dry", table.concat(tried, "; ") end
   return old, "left (none clear)", table.concat(tried, "; ")
+end
+
+-- (play-fixes-5) The water level of the room at `p` (nil: not a water
+-- room). Its own lookup with no room hint: the hints below belong to the
+-- ped and the car.
+local function roomWater(p)
+  local ok, lvl = pcall(function()
+    local room = Level:FindRoomId(p, -1)
+    if not room or room <= 0 then return nil end
+    local info = Level:GetRoomInfo(room)
+    if info == nil or (info.Flags & 4) == 0 then return nil end
+    return Level:GetWaterLevel(room)
+  end)
+  return ok and lvl or nil
+end
+
+-- (play-fixes-5, play-test 25) Is a getting-out spot `p` (the feet) wet?
+-- The sf pier's lip is 0.05-0.1 m under the bay's level (-1.9) and the
+-- ped drowns there ("DROWNED": main.lua drowns you after drownTime with
+-- the feet under a HasWater room's level, W.updateWater, the same test
+-- the game uses for a car). The room under a spot right at the edge can
+-- be the pier's (not flagged) while the bay's is a step further on, so
+-- the highest water level of the rooms at `p`, exitWaterProbe m round it
+-- along `dirs` (out from the car, along it and across it: the ped may step
+-- any way) and at `extra` (the car) counts for all of them; the ground
+-- at each point (a short ray) must be exitWaterMargin over it. Returns why
+-- not (text) or nil when dry. exitDry false: never wet (the old way).
+function W.wetSpot(p, dirs, extra)
+  if cfg.exitDry == false then return nil end
+  local r = cfg.exitWaterProbe or 0.6
+  local pts = { p }
+  for _, d in pairs(dirs or {}) do pts[#pts + 1] = v(p.x + d.x * r, p.y, p.z + d.z * r) end
+  local lvl = nil
+  local function look(q) local l = roomWater(q); if l and (lvl == nil or l > lvl) then lvl = l end end
+  for _, q in ipairs(pts) do look(q) end
+  if extra then look(extra) end
+  if lvl == nil then return nil end
+  local margin = cfg.exitWaterMargin or 0.3
+  for i, q in ipairs(pts) do
+    local g = PHYS:Collide(q + v(0, 1.5, 0), q - v(0, 3, 0))
+    if not g then return string.format("no ground by the water (level %.2f)", lvl) end
+    if g.Point.y < lvl + margin then
+      return string.format("water (ground %.2f%s, water level %.2f)", g.Point.y, i > 1 and string.format(" %.1f m off", r) or "", lvl)
+    end
+  end
+  return nil
 end
 
 -------------------------------------------------------------------------------
@@ -200,14 +271,17 @@ local function flat(a, b) local dx, dz = a.x - b.x, a.z - b.z; return math.sqrt(
 -- Water over the car's origin at `p` (nil: not a water room). Its own room
 -- hint: the on-foot one above belongs to the ped.
 local function carDepth(p)
+  carWater.waterRoom = false
   local ok, depth = pcall(function()
     local room = Level:FindRoomId(p, carWater.room or -1)
     carWater.room = (room and room > 0) and room or nil
     if not carWater.room then return nil end
     local info = Level:GetRoomInfo(room)
-    if info == nil or (info.Flags & 4) == 0 then return nil end
+    carWater.waterRoom = info ~= nil and (info.Flags & 4) ~= 0
+    if not carWater.waterRoom then return nil end
     return Level:GetWaterLevel(room) - p.y
   end)
+  if not ok then carWater.waterRoom = false end
   return ok and depth or nil
 end
 
@@ -219,8 +293,31 @@ function W.setResetSpot(car, pos, fwd)
   if fwd then sim.ResetRotation = math.atan(-fwd.x, -fwd.z) end
 end
 
--- Each frame in a car. `hooks`: findSpot(p) -> { kerb, fwd } or nil,
--- hudFix() puts the HUD's lines back at the bottom.
+-- (play-fixes-5, play-test 25) The car's origin can dip under the level
+-- for a moment without sinking (its nose over the sf pier's edge, rocking
+-- on the lip, in the car or parked after you got out): the game shows its
+-- message and moves the lines up, but there is no reset, so the fix above
+-- never came and line 2 stayed mid-screen for good, on foot too. With
+-- waterHudWatch every dip the mod sees (checked each frame while the car
+-- is over a water room) puts the lines back waterHudMsgTime s later, once
+-- the game's message is gone (its own timer: there is no way to read the
+-- HUD's position from Lua), reset or not, in the car or on foot. A later
+-- dip starts the wait again.
+local function hudWatch() return cfg.waterHudWatch ~= false end
+
+-- Seconds since the car last dipped under a water level (nil: none in the
+-- last 20 s, or the game reset it since). The hook's EscapeDeepWater,
+-- ~4.9 s after a dip that ended dry, puts the car's camera back with
+-- CamView:SetCam even while you're on foot (waterCamKeep, main.lua).
+function W.sinceDip()
+  local t = carWater.wetFor
+  if t and t > 0 then return t end
+  return nil
+end
+
+-- Each frame in a car (with waterHudWatch on foot too: the car you left).
+-- `hooks`: findSpot(p) -> { kerb, fwd } or nil, hudFix() puts the HUD's
+-- lines back at the bottom.
 function W.updateCar(dt, car, hooks)
   local cw = carWater
   local p = car:GetICS():GetPosition()
@@ -247,8 +344,9 @@ function W.updateCar(dt, car, hooks)
   if cw.wetFor > 0 then cw.wetFor = cw.wetFor + dt; if cw.wetFor > 20 then cw.wetFor = 0 end end
   cw.checkIn = cw.checkIn - dt
   if cw.checkIn > 0 then return end
-  cw.checkIn = cfg.waterCheckEvery or 0.25
   local depth = carDepth(p)
+  -- (over a water room: every frame, a dip can be short)
+  cw.checkIn = (cw.waterRoom and hudWatch()) and 0 or (cfg.waterCheckEvery or 0.25)
   if not (depth and depth > 0) then
     -- dry: where it went in from, if it does
     local up = car:GetICS():GetMatrix():GetRow(1)
@@ -262,6 +360,11 @@ function W.updateCar(dt, car, hooks)
   s.entered = s.entered + 1
   local from = cw.dry or p
   log("water: the car is %.2f m under at %.1f, %.1f, %.1f (went in from %.1f, %.1f)", depth, p.x, p.y, p.z, from.x, from.z)
+  if hudWatch() then
+    -- the lines back once the game's message is gone, reset or not
+    cw.hudIn = cfg.waterHudMsgTime or 4.0
+    s.hudTimed = (s.hudTimed or 0) + 1
+  end
   if not cfg.waterResetToRoad or not hooks.findSpot then return end
   local ok, spot = pcall(hooks.findSpot, from)
   if not ok or not spot then log("water: no kerb found near %.0f, %.0f: the reset spot stays", from.x, from.z); return end

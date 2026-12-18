@@ -233,6 +233,21 @@ Limits found in the C++ source:
   (entrycam.lua `enterCamRoom`). The mod casts its spot rays both ways
   (a ray starting inside a building might not hit its walls; not tested
   either way).
+- **(play-fixes-5) The orbit camera won't come nearer than ~0.5 m (flat)
+  to its target.** Asked for `Distance` 0.14 m by a wall, XCam's real
+  position (`CurrentCamera:GetMatrix()` row 3) sat 0.5 m from the target,
+  i.e. inside the wall behind the ped. So the mod no longer shortens the
+  distance below `camMinDistance` (0.6 m): it moves the look point ahead
+  of the ped by what's missing and lifts the camera instead (footwall.lua
+  `FW.camera`). With that, the real camera read within 0.03 m of the mod's
+  spot in `pf5_cam` (sf inside corner, 390 frames).
+- **(play-fixes-5) A ring of rays round a body near a building's corner
+  meets the side face at a glancing angle.** Taking that hit's face normal
+  as an endless wall plane stops a ped walking past the corner (sf (-444,
+  16, -710), `pf5_corner`: stopped 0.53 m short of the corner with no wall
+  in front). The mod keeps a face's plane only when the ray met it within
+  ~25 degrees of square, else a contact at the hit point pushing straight
+  back along the ray.
 
 ## Input
 
@@ -606,6 +621,13 @@ Limits found in the C++ source:
   on the centre line while the car drove into them at 22 m/s
   (`logs61209-100022-stars_run`, one run; elsewhere the rays hit
   building walls). Props (trees, posts) seem invisible to rays.
+  **Correction (play-fixes-5):** invisible to `PHYS:Collide`, but
+  `PHYS:CollideMask(.., 2, 8)` (bangers) stops at lamp posts and signal
+  poles: `pf5_props` found 18 such rays (6 m, at 1.5 m) on a 5 m grid round
+  sf's start and 26 in London, and the on-foot camera's pull-in now uses
+  it (`camProps`; shot `pfp_cam`: camera in front of a pole, control
+  `camProps:false` behind it with the pole across the screen). Trees not
+  checked separately.
 - **Traffic lanes** (`traffic_yield`): a traffic car drives on its path's
   lane vertex line (0.0-0.5 m off it); `amb.CurrentRoadId` is the
   `AIMAP:Path` index and `amb.CurrentLane` the lane index on its side
@@ -1704,6 +1726,28 @@ needed):
   the job line) doesn't touch +0xA20, so after the water the stars stayed
   mid-screen until the mod's next line-1 message. Any `SetMessage(.., 0)`
   (even `""` with 0 s: no timer, line 1 blank) puts them back.
+  **(play-fixes-5) Timing and the pier:** "Sleep with the fishes!" shows
+  from the dip to ~3 s after it (`pf5_water_hud` shots a second apart: up
+  at +1, +2 and +3 s, gone at +4 s); the game resets the car ~4.9 s after
+  the dip only if its origin is still under the level, so a car that
+  rocks back onto the pier's lip is never reset and the old reset-only fix
+  never ran (play-test 25 bug 2). The mod now times every dip of the car
+  (in it or on foot beside it) and puts the lines back `waterHudMsgTime`
+  (4 s) on. The position at +0xA20 still can't be read from Lua. The room
+  under a point at the pier's end depends on the hint given to
+  `FindRoomId` (the unflagged pier room or the bay, 397); the mod's exit
+  check asks with hint -1 and takes the highest water level among the
+  spot, the probes round it and the car.
+- **(play-fixes-5) The hook's water handler takes the camera, on foot
+  too.** When the dip ends dry, `mmSingleRoamHandler::EscapeDeepWater`
+  (hook source, ~4.9 s after the dip) clears the splash state and calls
+  `CamView:SetCam(player->GetCurrentCameraPtr())`: the car's camera, even
+  while the mod's XCam is up for the ped. The mod read that as the
+  change-view key and went first person (`pf5_water_hud to=foot`: the real
+  camera 0.25 m from the ped at eye height, the ped gone from the shots).
+  Within `waterCamKeepTime` of a dip it now just takes XCam back.
+  `Player.CamView.CurrentCamera == Player.XCam` is false even while XCam
+  is up (a fresh wrapper each read); use `CamView:IsCurrentCamera(cam)`.
 - **Cars crest sf's hills without "launching"**: at 30-36 m/s the car
   leaves the road at crests, but it climbs no higher than the speed it
   left with explains (vy^2 / 2g); the old `stars_run` check, 2.5 m above

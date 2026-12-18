@@ -2498,6 +2498,28 @@ local function playCommand(id, cmd)
     end
     ROOT.Paused = false
     play.busy = { endAt = os.clock() + 0.5 }
+  elseif verb == "goto" then
+    -- play-fixes-5 shortcut: goto <x> <z> [heading deg]: the car (or the
+    -- ped, on foot) put on the ground there, facing (sin h, cos h)
+    local x, z, h = tonumber(words[2]), tonumber(words[3]), math.rad(tonumber(words[4]) or 0)
+    if x and z then
+      -- (short rays only, crash A: 4 m steps down from 80 m)
+      local y = 0
+      for top = 80, -20, -4 do
+        local hit = PHYS:Collide(Vector3(x, top, z), Vector3(x, top - 4, z))
+        if hit then y = hit.Point.y; break end
+      end
+      local api = onfootApi()
+      if api.isOnFoot() then
+        pcall(api.placePed, Vector3(x, y, z), h)
+      else
+        local CJ = require("scripts/ModtownAutotest/carjobs").h
+        pcall(CJ.placeCar, Vector3(x, y + 0.5, z), Vector3(math.sin(h), 0, math.cos(h)))
+      end
+      log("play: put at %.1f, %.1f, %.1f facing %.0f deg", x, y, z, math.deg(h))
+    end
+    ROOT.Paused = false
+    play.busy = { endAt = os.clock() + 0.8 }
   elseif verb == "map" then
     -- the HUD map as the player's map key shows it: 0 off, 1 small, 2 big
     local mode = tonumber(words[2]) or 1
@@ -3836,6 +3858,10 @@ require("scripts/ModtownAutotest/playtest24").register(scenarios, T, {
 require("scripts/ModtownAutotest/playtest25").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg, CJ = require("scripts/ModtownAutotest/carjobs").h,
   aimFreecam = aimFreecam,
+})
+-- play-test 25 fixes (playfixes5.lua): pf5_wall, pf5_corner, pf5_cam, pf5_exit_water, pf5_water_hud
+require("scripts/ModtownAutotest/playfixes5").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg, CJ = require("scripts/ModtownAutotest/carjobs").h,
 })
 -- enter-camera (entrycam.lua): ecam_open, ecam_wall, ecam_stars, ecam_skip, ecam_hit, ecam_jack
 require("scripts/ModtownAutotest/entrycam").register(scenarios, T, {
