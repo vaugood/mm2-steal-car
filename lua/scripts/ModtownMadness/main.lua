@@ -283,8 +283,15 @@ local function updateCamera()
   local view = Player.CamView
   local cam = Player.XCam
   if not view.IsTransitioning and not view:IsCurrentCamera(cam) then
-    firstPerson = not firstPerson
-    log("camera: %s person", firstPerson and "first" or "third")
+    -- (not the change-view key: the hook's water handler put the car's
+    -- camera back a few seconds after the car you left dipped, play-fixes-5)
+    local dip = cfg.waterCamKeep ~= false and world.sinceDip()
+    if dip and dip < (cfg.waterCamKeepTime or 8.0) then
+      log("camera: taken back from the game's water handler (%.1f s after the car's dip)", dip)
+    else
+      firstPerson = not firstPerson
+      log("camera: %s person", firstPerson and "first" or "third")
+    end
     useOnFootCamera()
   end
 
@@ -2726,7 +2733,7 @@ local function onUpdate()
   updateStolenPlacement(dt)
   -- a car in deep water: its reset spot on the nearest road, the HUD after the reset (world.lua)
   -- (play-fixes-5: on foot too, the car you left dipping its nose in: waterHudWatch)
-  if (not onFoot or cfg.waterHudWatch ~= false) and M.carWaterHooks then world.updateCar(dt, Player.Car, M.carWaterHooks) end
+  if (not onFoot or cfg.waterHudWatch ~= false or cfg.waterCamKeep ~= false) and M.carWaterHooks then world.updateCar(dt, Player.Car, M.carWaterHooks) end
   updateCrimeWatch(dt)
   updateWanted(dt)
   updateStarsHud(dt)

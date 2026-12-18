@@ -64,6 +64,11 @@
 --       end. RESULT FAIL unless the mod saw a dip and its HUD fix ran by the
 --       end (shot pfh_end: line 2 at the bottom). cfg=waterHudWatch:false
 --       is the control.
+--   pf5_props
+--       The camera's pull-in and props (camProps): a lamp post or sign near
+--       the start (a PHYS:CollideMask banger ray stops short of the plain
+--       one), the ped 1.6 m in front of it facing away; RESULT FAIL when the
+--       camera sits beyond the prop. cfg=camProps:false is the control.
 -------------------------------------------------------------------------------
 local P = {}
 local T, H
@@ -812,19 +817,112 @@ local function pfWaterHud()
         local m = Player.Car.Instance:GetMatrix()
         T.log("+%.2f s car %s on foot %s | water: entered %d hudTimed %d hudFixed %d | hud pos %s", t, vs(m:GetRow(3)), tostring(api().isOnFoot()),
               ws.entered, ws.hudTimed or 0, ws.hudFixed, hl and tostring(hl.pos) or "?")
+        if api().isOnFoot() then
+          local okc, lc = pcall(function() return api().footWall().stats().lastCam end)
+          local okx, isX = pcall(function() return Player.CamView:IsCurrentCamera(Player.XCam) end)
+          T.log("   ped %s camera %s (%s) | mod: d %s h %s", vs(api().getPosition()), vs(camPos()), (okx and isX) and "XCam" or "other",
+                okc and lc and string.format("%.2f", lc.d) or "-", okc and lc and string.format("%.2f", lc.h) or "-")
+        end
       end
       if t >= S.n + 1 and S.n < 6 then S.n = S.n + 1; T.log("SHOT pfh_%d", S.n) end
       if foot and t > 1.5 and not S.e then S.e = true; T.log("KEYS tap E") end
       if t < 9.5 then return "wait" end
       T.log("SHOT pfh_end")
       local entered, fixed = ws.entered - S.ws0.entered, ws.hudFixed - S.ws0.fixed
-      T.log("RESULT %s the HUD lines put back after the water message (%s): dips seen %d, HUD fixes %d, resets %d", okf(entered > 0 and fixed > 0),
-            foot and "on foot" or "in the car", entered, fixed, ws.resets)
+      T.log("RESULT %s the HUD lines put back after the water message (%s): dips seen %d, HUD fixes %d, resets %d%s", okf(entered > 0 and fixed > 0),
+            foot and "on foot" or "in the car", entered, fixed, ws.resets,
+            ws.resets > 0 and " (the game reset the car: the old after-reset fix ran, not a test of waterHudWatch)" or "")
+      if foot then
+        -- (the hook's water handler puts the car's camera back ~4.9 s after
+        -- the dip; the mod used to take that for change-view: first person)
+        local cd = flat(camPos(), api().getPosition())
+        T.log("RESULT %s the on-foot camera behind the ped after the water handler: %.2f m from it (2+ wanted; waterCamKeep %s)",
+              okf(cd > 2.0), cd, tostring(H.modCfg.waterCamKeep))
+      end
       return 1.0
     end,
   }
   -- (a car order, so HUD line 2 shows its route: where the lines are)
   return machine(steps, { name = "pf5_water_hud", begins = function() H.modCfg.carJobFirstDelay = 1.0 end })
+end
+
+-------------------------------------------------------------------------------
+-- pf5_props
+-------------------------------------------------------------------------------
+-- Props for the camera's pull-in (camProps): rays 8 m long at 1.0-2.0 m
+-- round the start, every 10 degrees, with PHYS:Collide and with
+-- PHYS:CollideMask(.., 2, 8) (bangers, not vehicles); the props are where
+-- the mask's ray stops 0.3 m+ short of the plain one. The ped is put 1.6 m
+-- in front of the nearest such prop facing away from it, so the orbit
+-- camera's way runs through it; 1 s later shot pfp_cam, the camera's
+-- distance and whether the prop is between the camera and the ped. RESULT
+-- FAIL (camProps on) when the camera sits beyond the prop.
+local function pfProps()
+  local steps = {
+    function(T, S) return apiExit(T, S) end,
+    function(T, S)
+      -- origins on a 5 m grid 60 m round the start (on the ground), 6 m
+      -- rays at 1.5 m, 12 ways; 12 origins a frame
+      if not S.grid then
+        local p0 = api().getPosition()
+        S.grid, S.gi, S.count, S.p0 = {}, 1, 0, p0
+        for dx = -60, 60, 5 do for dz = -60, 60, 5 do S.grid[#S.grid + 1] = v(p0.x + dx, p0.y, p0.z + dz) end end
+      end
+      for _ = 1, 12 do
+        local q = S.grid[S.gi]
+        if not q then break end
+        S.gi = S.gi + 1
+        local g = PHYS:Collide(q + v(0, 6, 0), q - v(0, 6, 0))
+        if g and g.Normal.y > 0.7 then
+          local o = g.Point + v(0, 1.5, 0)
+          for k = 0, 11 do
+            local a = k * math.pi / 6
+            local dir = v(math.sin(a), 0, math.cos(a))
+            local e = o + dir * 6
+            local ok, m = pcall(function() return PHYS:CollideMask(o, e, 2, 8) end)
+            local c = PHYS:Collide(o, e)
+            local dm = ok and m and m.NormalizedDistance * 6 or nil
+            local dc = c and c.NormalizedDistance * 6 or 6
+            -- (2 m+ off, open ground behind where the ped goes)
+            if dm and dm < dc - 0.3 and dm > 2.0 and not PHYS:Collide(o, o - dir * 3) then
+              S.count = S.count + 1
+              local d0 = flat(m.Point, S.p0)
+              if not S.prop or d0 < S.prop.d0 then S.prop = { d0 = d0, p = m.Point, dir = dir } end
+            end
+          end
+        end
+      end
+      if S.grid[S.gi] then return "wait" end
+      T.log("props round %s: %d rays stopped by a banger before the city%s", vs(S.p0), S.count,
+            S.prop and string.format("; nearest the start at %s", vs(S.prop.p)) or "")
+      if not S.prop then T.log("RESULT FAIL set-up: no prop within 60 m of the start"); return "stop" end
+      return nil
+    end,
+    placeStep(function(S)
+      local q = S.prop.p
+      local u = S.prop.dir * -1.0  -- facing away from the prop (it was ahead of the start)
+      local p = v(q.x, 0, q.z) + u * 1.6
+      local g = PHYS:Collide(v(p.x, q.y + 2, p.z), v(p.x, q.y - 4, p.z))
+      return v(p.x, g and g.Point.y or q.y - 1, p.z), u
+    end),
+    function(T, S)
+      S.t0 = S.t0 or os.clock()
+      if os.clock() - S.t0 < 1.0 then return "wait" end
+      local c = camPos()
+      local p = api().getPosition()
+      local q = S.prop.p
+      local camD, propD = flat(c, p), flat(q, p)
+      T.log("SHOT pfp_cam")
+      T.log("camera %.2f m from the ped, the prop %.2f m (camProps %s) | %s", camD, propD, tostring(H.modCfg.camProps), fwText())
+      if H.modCfg.camProps ~= false then
+        T.log("RESULT %s the camera stayed on the ped's side of the prop (%.2f m against %.2f m)", okf(camD < propD), camD, propD)
+      else
+        T.log("RESULT ok control (camProps off): camera %.2f m, prop %.2f m", camD, propD)
+      end
+      return 1.0
+    end,
+  }
+  return machine(steps, { name = "pf5_props" })
 end
 
 function P.register(scenarios, t, helpers)
@@ -834,6 +932,7 @@ function P.register(scenarios, t, helpers)
   scenarios.pf5_cam = pfCam()
   scenarios.pf5_exit_water = pfExitWater()
   scenarios.pf5_water_hud = pfWaterHud()
+  scenarios.pf5_props = pfProps()
 end
 
 return P

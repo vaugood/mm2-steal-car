@@ -4135,6 +4135,94 @@ are too easy (15 s beyond 144 m at 3 stars, cops far); on foot too hard
 (wall stops, slow turns, cops arrive in ~10 s). Cars roll easily: a taxi
 went onto two wheels on the kerb at 16 m/s and rode a building's wall.
 
+## Play-test 25 fixes (play-fixes-5 branch, 2026-12-17)
+
+Hook v5 44ac29710480175ab85f8c925c9f1067 (every run). Lua only; new
+`footwall.lua` (walls on foot, the on-foot camera by walls), scenarios in
+`playfixes5.lua` (`pf5_*`, docs/testing.md). main.lua still has 196
+top-level locals. Every ray is short (6 m at most, most under 1 m).
+
+**1. Drowning on exit at the pier** (`exitDry`, `exitWaterMargin` 0.3,
+`exitWaterProbe` 0.6, `exitNoRoadDrop` 0.5). Root cause: `world.exitSpot`
+checked walls and ground, never water; the pier's lip and the bay floor
+beside it (-2.0) are under the bay's level (-1.9). Now every candidate
+(left, right, ahead, behind, the last-resort left spot, also when there's
+no road under the car) is checked by `world.wetSpot`: the ground at the
+spot and 0.6 m round it must be 0.3 m+ over the highest water level found
+there (rooms asked with hint -1, the car's too). No dry side: you stay in,
+"No dry ground to get out on" (the refusal path, `exitInfo().water`). The
+exit shot's step-ahead goal gets the same check (entrycam `exitPlan`; a
+camera over water is fine). `pt25_pier_hud to=0.5` 3/3 alive (got out
+behind, -233354/-233423/-233452); control `cfg=exitDry:false` 3/3 drowned
+(-231240, -233732, -233800). `pf5_exit_water to=one` 3/3 out on the dry
+side (shot `pfx_one`); `to=both` (forced: no real spot has no dry side)
+refused with the message (`pfx_both`). **Open:** in 1 of 4 later
+`pt25_pier_hud to=0.8` runs (-235130) the car sat ~0.3 m under the pier's
+top and every side was refused (behind: "wall at 3.2 m", the pier's lip:
+with no road under the car the side rays start from the car's height less
+`exitNoRoadDrop`). Safe (you stay in, reverse off) but stricter than it
+should be; the behind check could start its rays from the pier's top.
+
+**2. HUD lines mid-screen after "Sleep with the fishes!"**
+(`waterHudWatch`, `waterHudMsgTime` 4.0). Root cause: the fix ran only
+after the game's reset, and a car that rocks back onto the lip is never
+reset; on foot the car wasn't watched at all. Now each dip (checked every
+frame over a water room, also for the car you left) puts the lines back 4
+s later (the message shows ~3 s). `pt25_pier_hud to=0.8` 3/3 ok
+(-233521/-233549/-233618); control `cfg=waterHudWatch:false` 3/3 FAIL.
+`pf5_water_hud to=foot` ok, control FAIL; `to=car` mostly sinks deep
+enough for the game's reset (the old path), so its control passes too.
+**Found on the way:** ~4.9 s after a dip that ends dry, the hook's
+`EscapeDeepWater` puts the car's camera back (`SetCam`) while you're on
+foot; the mod took it for the change-view key and went first person (ped
+gone from view, `pfh_end` before the fix). `waterCamKeep` (8 s,
+`waterCamKeepTime`) takes the on-foot camera back instead; control FAILs
+(camera 0.25 m from the ped).
+
+**3. Ped half inside walls, camera in the building** (`footWall`,
+`footWallRays` 8, `footWallReach` 0.45, `footWallContact` 0.15,
+`footWallSlideMin` 0.3; `camWall`, `camWallGap` 0.4, `camSideProbe` 0.4,
+`camMinDistance` 0.6, `camNearLift` 1.5, `camGrowRate` 4.0, `camProps`).
+Root cause: one 0.8 m ray straight ahead (`blockedByWall`) was the only
+wall check, so a glancing run met the wall only with the body in it and
+any contact was a dead stop; the camera had one pull-in ray along the
+face. Now a ring of 8 rays (at `wallCheckHeight`, `pedRadius` + 0.45 m)
+finds walls; the walk direction is projected along any wall within
+contact (stops only when under 0.3 of the speed is left, near head-on, or
+in an inside corner), and after the move a sweep ray and the ring push
+the body back to `pedRadius`. A ray meeting a face far off square (a
+building's corner seen from beside it) counts as a point contact, not an
+endless plane (it stopped the ped short of outside corners). Camera:
+three pull-in rays (centre, ±0.4 m), both ways, plus `CollideMask` props
+(lamp posts, signal poles); kept 0.4 m off walls; under 0.6 m it moves
+the look point ahead and lifts instead (the orbit camera won't come
+nearer than ~0.5 m, lua-api-notes). `pt25_foot_cam_wall` 3/3 ok (body 0.49-
+0.50 m, camera never within 0.3 m; -233244/-233309/-233332), control
+`cfg=footWall:false,camWall:false` 3/3 FAIL (0.04 m). `pf5_wall` 5, 20,
+35, 60 degrees slide 10-14 m in 2 s, 80 stops at the wall, body 0.39-0.49
+m (sf and London); control FAILs (0.07-0.26 m). `pf5_corner` outside
+(sf, London) goes round it, inside slides in and stops 0.37-0.41 m from
+both faces (sf; London has no inside corner within 90 m of its start:
+unverified there). `pf5_cam` wall / corner: camera never within 0.33 m of
+a plane, the ped always in sight; control 0.00-0.03 m. `pf5_props`: camera
+stays in front of a pole (sf, London); control has the pole across the
+screen. Trees weren't checked on their own.
+
+**Regression** (all PASS, no RESULT FAIL, no `[crashlog]` beyond the city
+texture table line): the CLAUDE.md set plus onfoot_parked, walk_into_car,
+foot_route_word, ff_blend, ff_turn, ff_corner, ecam_open / wall / jack
+in both cities, pt24_e_choice, pt23_exit_side (-231948 to -232726).
+
+**Play** (`play.ps1`, new `goto x z [deg]` verb): sf shop fronts at 33
+and 56 degrees into the wall: slides, no sticking, camera outside; a 1-star
+escape on foot (ran 150 m along a building at ~32 degrees, sliding the
+whole way, "You lost the cops" after ~30 s; the escape count stayed
+0/10 while the search ran out); London's front at (182, 170) slid 15 m
+along ornate arches. With the back to a wall the camera has no room
+behind: it goes up and ahead and the ped leaves the frame (reads as a
+short first-person view). Feel: much better than play-test 25; running
+along fronts is smooth, turning in place by a wall is the weak spot.
+
 ## Risks and open questions
 
 - How much of the game's vehicle, pedestrian and camera code mm2hook already

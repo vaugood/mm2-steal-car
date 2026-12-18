@@ -305,6 +305,16 @@ end
 -- dip starts the wait again.
 local function hudWatch() return cfg.waterHudWatch ~= false end
 
+-- Seconds since the car last dipped under a water level (nil: none in the
+-- last 20 s, or the game reset it since). The hook's EscapeDeepWater,
+-- ~4.9 s after a dip that ended dry, puts the car's camera back with
+-- CamView:SetCam even while you're on foot (waterCamKeep, main.lua).
+function W.sinceDip()
+  local t = carWater.wetFor
+  if t and t > 0 then return t end
+  return nil
+end
+
 -- Each frame in a car (with waterHudWatch on foot too: the car you left).
 -- `hooks`: findSpot(p) -> { kerb, fwd } or nil, hudFix() puts the HUD's
 -- lines back at the bottom.

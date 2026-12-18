@@ -11,6 +11,7 @@
     tools\play.ps1 tap LSHIFT 1            jump, then watch 1 s
     tools\play.ps1 look                    describe + screenshot, no time passes
     tools\play.ps1 api raiseWanted
+    tools\play.ps1 goto -406 -652 90       put the car (or the ped) there, heading in degrees
     tools\play.ps1 quit                    end the game; logs go to logs\
 
   Keys: UP DOWN LEFT RIGHT SPACE(run/handbrake) LSHIFT(jump) LCTRL(dive)

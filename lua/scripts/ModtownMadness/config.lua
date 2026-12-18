@@ -523,6 +523,12 @@ return {
   -- once the message is gone, reset or not, in the car or on foot
   waterHudWatch = true,   -- false: only after the game's reset, only in a car (the old way)
   waterHudMsgTime = 4.0,  -- s after a dip: the game's message is gone by then
+  -- (play-fixes-5) ~4.9 s after a dip that ended dry the hook's
+  -- EscapeDeepWater puts the car's camera back, on foot too; the mod took
+  -- that for the change-view key and went first person. Within this long
+  -- of a dip it just takes the on-foot camera back
+  waterCamKeep = true,    -- false: the old way (flips to first person)
+  waterCamKeepTime = 8.0, -- s after the car's dip
   hitMinSpeed = 3.0,      -- m/s; slower cars just nudge past
   hitPedRadius = 0.4,     -- m; added to the car's own size
   hitDamagePerMps = 4.0,  -- health lost per m/s of the car's speed
