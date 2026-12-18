@@ -3837,6 +3837,10 @@ require("scripts/ModtownAutotest/playtest25").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg, CJ = require("scripts/ModtownAutotest/carjobs").h,
   aimFreecam = aimFreecam,
 })
+-- play-test 25 fixes (playfixes5.lua): pf5_wall, pf5_corner, pf5_cam, pf5_exit_water, pf5_water_hud
+require("scripts/ModtownAutotest/playfixes5").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg, CJ = require("scripts/ModtownAutotest/carjobs").h,
+})
 -- enter-camera (entrycam.lua): ecam_open, ecam_wall, ecam_stars, ecam_skip, ecam_hit, ecam_jack
 require("scripts/ModtownAutotest/entrycam").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg, CJ = require("scripts/ModtownAutotest/carjobs").h,

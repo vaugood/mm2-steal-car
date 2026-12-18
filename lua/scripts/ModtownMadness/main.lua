@@ -47,6 +47,7 @@ M.hudline = require("scripts/ModtownMadness/hudline") -- HUD line 1 shared out: 
 -- this file is at Lua's 200-local limit)
 M.entrycam = require("scripts/ModtownMadness/entrycam")
 M.footturn = require("scripts/ModtownMadness/footturn") -- turning on foot: ramp and rates (foot-feel)
+M.footwall = require("scripts/ModtownMadness/footwall") -- walls on foot: sliding, the camera off walls (play-fixes-5)
 
 -------------------------------------------------------------------------------
 -- state
@@ -289,6 +290,7 @@ local function updateCamera()
 
   local fwd = forwardFromHeading(heading)
   local target, dist, height, incline
+  local az = heading + math.pi  -- behind us
   if firstPerson then
     -- orbit a point just ahead of the eyes from behind, so the camera sits
     -- at the eyes looking forward
@@ -298,17 +300,26 @@ local function updateCamera()
   else
     target = pedPos + v(0, cfg.camLookHeight, 0)
     dist, height, incline = cfg.camDistance, cfg.camHeight - cfg.camLookHeight, 0.0
-    -- pull the camera in if a wall is between it and the pedestrian
-    local hit = PHYS:Collide(target, target + v(0, height, 0) - fwd * dist)
-    if hit then dist = dist * math.max(0.1, hit.NormalizedDistance - 0.05) end
+    if M.footwall.camOn() then
+      -- (play-fixes-5) three pull-in rays, kept off walls: footwall.lua
+      local c, look = M.footwall.camera(target, fwd, dist, height, M.footDt)
+      target = look
+      local dx, dz = c.x - target.x, c.z - target.z
+      dist, height = math.sqrt(dx * dx + dz * dz), c.y - target.y
+      if dist > 0.05 then az = math.atan(dx, dz) end
+    else
+      -- pull the camera in if a wall is between it and the pedestrian
+      local hit = PHYS:Collide(target, target + v(0, height, 0) - fwd * dist)
+      if hit then dist = dist * math.max(0.1, hit.NormalizedDistance - 0.05) end
+    end
   end
   aimCamera(cam, target)
-  cam.Azimuth = heading + math.pi  -- behind us
+  cam.Azimuth = az
   cam.Distance, cam.Height, cam.Incline = dist, height, incline
   -- where it is (the exit shot's blend eases to it: entrycam.lua)
   local o = M.orbitAim or {}
   M.orbitAim = o
-  o.target, o.cam = target, target + v(math.sin(heading + math.pi) * dist, height, math.cos(heading + math.pi) * dist)
+  o.target, o.cam = target, target + v(math.sin(az) * dist, height, math.cos(az) * dist)
 end
 -------------------------------------------------------------------------------
 -- pedestrian
@@ -398,6 +409,7 @@ local function placePed(pos, h)
   setPedPos(pos)
   ped:Stop()
   moving = nil
+  M.footwall.reset()  -- (the camera doesn't ease out from where it was)
 end
 
 local function blockedByWall(from, dir)
@@ -559,7 +571,11 @@ local function updateWalking(dt)
   end
 
   if dir then dir = slideAlongCars(pedPos, dir) end
-  if dir and blockedByWall(pedPos, dir) then dir = nil end
+  -- (play-fixes-5) slide along walls, stop head-on: footwall.lua
+  local wallsOn = M.footwall.walkOn()
+  if dir and wallsOn then dir = M.footwall.walkDir(pedPos, dir)
+  elseif dir and blockedByWall(pedPos, dir) then dir = nil end
+  local before = pedPos
 
   if dir then
     local want = inp.run and "run" or "walk"
@@ -583,6 +599,14 @@ local function updateWalking(dt)
   -- and use the matrix (snapped to the ground) for height
   local m = ped:GetMatrix()
   pedPos = m:GetRow(3)
+  -- never into a wall: back out of anything nearer than pedRadius
+  if wallsOn then
+    local out = M.footwall.keepOut(before, pedPos)
+    if out then
+      setPedPos(out)
+      pedPos = ped:GetMatrix():GetRow(3)
+    end
+  end
   -- a step that still got into a car (or a slow car moved into us)
   local out, pushed = pushOutOfCars(pedPos)
   if pushed then
@@ -1658,6 +1682,13 @@ local function exitCar(shot)
   -- (play-test 23: a spot on the open side, at road height, not inside a wall)
   local spot, side, refused = world.exitSpot(mtx)
   eStats.exitSide, eStats.exitRefused = side, refused  -- (tests)
+  if spot == nil then
+    -- (play-fixes-5) water all round (the end of sf's pier): stay in
+    eStats.exitWater = (eStats.exitWater or 0) + 1
+    log("can't get out here: no dry spot (%s)", refused)
+    hudMessage("No dry ground to get out on", 2.0, "event", "exit")
+    return false
+  end
 
   if cfg.sirenOffOnExit then siren.off("got out", "offOnExit") end
   if ped == nil or cfg.newPedEachExit then pickPed() end
@@ -2612,6 +2643,7 @@ local function onUpdate()
   local now = os.clock()
   local dt = lastClock and math.min(now - lastClock, 0.1) or (1 / 60)
   lastClock = now
+  M.footDt = dt  -- (the on-foot camera's ease: footwall.lua)
 
   if homeCar == nil then homeCar = MMSTATE.VehicleName or Player.Car.CarDamage.Name end
   M.hudline.update(dt)  -- (messages waiting for line 1)
@@ -2693,7 +2725,8 @@ local function onUpdate()
 
   updateStolenPlacement(dt)
   -- a car in deep water: its reset spot on the nearest road, the HUD after the reset (world.lua)
-  if not onFoot and M.carWaterHooks then world.updateCar(dt, Player.Car, M.carWaterHooks) end
+  -- (play-fixes-5: on foot too, the car you left dipping its nose in: waterHudWatch)
+  if (not onFoot or cfg.waterHudWatch ~= false) and M.carWaterHooks then world.updateCar(dt, Player.Car, M.carWaterHooks) end
   updateCrimeWatch(dt)
   updateWanted(dt)
   updateStarsHud(dt)
@@ -2790,6 +2823,7 @@ local function onStateBegin()
   siren.reset()
   jack = nil
   M.entrycam.reset()
+  M.footwall.init(cfg, log)
   copStolen, lastEnterChoice, copPlaced = {}, nil, nil
   world.init(cfg, log)
   world.reset()
@@ -3070,6 +3104,10 @@ M.api = {
   carSwitches = function() return eStats.switches or 0 end,
   -- the camera shot over getting in and out (entrycam.lua): busy(), state(), stats(), plan()
   entryCam = function() return M.entrycam end,
+  -- walls on foot (footwall.lua): stats(), walls(), walkDir(feet, dir), camera(...)
+  footWall = function() return M.footwall end,
+  -- (play-fixes-5) the last getting-out spot check: { side, refused, water }
+  exitInfo = function() return { side = eStats.exitSide, refused = eStats.exitRefused, water = eStats.exitWater } end,
 }
 
 M.onUpdate = onUpdate

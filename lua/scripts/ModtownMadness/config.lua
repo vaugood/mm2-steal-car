@@ -46,6 +46,17 @@ return {
   exitEndOffset = 3.2,    -- m from the car's centre ahead / behind
   exitCheckHeight = 0.8,  -- m above the road for the ray
   exitMaxStep = 1.0,      -- m the ground at the spot may differ from the road under the car
+  -- (play-fixes-5, play-test 25) the spot must be dry: getting out at the
+  -- end of sf's pier put the ped on the lip, 0.1 m under the bay's level,
+  -- and it drowned. A spot whose ground (or the ground exitWaterProbe m
+  -- round it) is under the water level of a water room there plus
+  -- exitWaterMargin is refused like a wall; the other side and the rest
+  -- are tried; none dry: you stay in ("No dry ground to get out on"). The
+  -- exit shot's step ahead is checked the same way (world.wetSpot)
+  exitDry = true,         -- false: water isn't checked (the old way: you could drown getting out)
+  exitWaterMargin = 0.3,  -- m the ground must be above the water level
+  exitWaterProbe = 0.6,   -- m round the spot also checked (out from the car, ahead, behind)
+  exitNoRoadDrop = 0.5,   -- m under the car's centre taken as the road when there's none under it (nose over an edge)
   -- which car E takes when several are within enterReach: the lowest
   -- "distance to its body + penalties - bonus" (main.lua nearestEnterableCar)
   enterOwnBonus = 1.0,    -- m; your own car and the cars you left count as this much nearer
@@ -448,8 +459,20 @@ return {
   footTurnBody = true,    -- standing and steering turns the body too (false: only the camera turns, as before)
   lookAhead = 2.0,        -- m; how far ahead the walk target is placed
   inputDeadzone = 0.15,   -- ignore throttle/brake/steering below this
-  wallCheckDistance = 0.8, -- m; stop when a wall is closer than this
+  wallCheckDistance = 0.8, -- m; stop when a wall is closer than this (footWall off, jumps)
   wallCheckHeight = 1.0,  -- m above the feet to cast the wall ray
+  -- (play-fixes-5, play-test 25) walls on foot: running along shop fronts
+  -- at a shallow angle the ped went half into the wall and stopped dead
+  -- (one ray straight ahead). Now a ring of short rays round the body finds
+  -- the walls; a step into one the body touches slides along it, nearly
+  -- head-on or into an inside corner it stops; after each step the body is
+  -- pushed out of anything nearer than pedRadius (footwall.lua)
+  footWall = true,        -- false: the old single ray ahead, no sliding
+  footWallRays = 8,       -- rays in the ring (pedRadius + footWallReach long)
+  footWallReach = 0.45,   -- m past the body the ring looks
+  footWallContact = 0.15, -- m past the body a wall counts as touched (the step slides)
+  footWallSlideMin = 0.3, -- slide unless less than this (0..1) of the step is left along the
+                          -- wall: then stop, head on (0.3: within ~17 degrees of straight at it)
   -- true: the mod puts the feet on the ground itself (SnapToGround off);
   -- false: the hook's own snap. The hook's snap crashed the game in some
   -- places (sf's apron at (-427, 1120)) until the snapfix build (DLL MD5
@@ -494,6 +517,12 @@ return {
   waterResetJump = 40.0,  -- m in one frame, after the water: the game's reset
   waterHudFixDelay = 1.0, -- s after that reset: HUD lines back at the bottom (the
                           -- game's "Sleep with the fishes!" moves them mid-screen)
+  -- (play-fixes-5, play-test 25) a car that only dips its origin under
+  -- the level (nose over the pier's edge) gets the message but no reset:
+  -- the lines stayed mid-screen for good. Each dip now also puts them back
+  -- once the message is gone, reset or not, in the car or on foot
+  waterHudWatch = true,   -- false: only after the game's reset, only in a car (the old way)
+  waterHudMsgTime = 4.0,  -- s after a dip: the game's message is gone by then
   hitMinSpeed = 3.0,      -- m/s; slower cars just nudge past
   hitPedRadius = 0.4,     -- m; added to the car's own size
   hitDamagePerMps = 4.0,  -- health lost per m/s of the car's speed
@@ -1185,6 +1214,19 @@ return {
   camDistance = 4.5,      -- m behind the pedestrian
   camHeight = 2.0,        -- m above the feet
   camLookHeight = 1.2,    -- m above the feet the camera aims at
+  -- (play-fixes-5, play-test 25) the camera behind a ped running along a
+  -- wall sat 0.26 m from it and showed the city from inside the walls: its
+  -- one pull-in ray ran along the face. Now three pull-in rays (to the
+  -- camera and camSideProbe to either side of it), the camera camWallGap
+  -- short of what they hit and pushed off walls nearer than that round it
+  -- (footwall.lua)
+  camWall = true,         -- false: the old single pull-in ray
+  camWallGap = 0.4,       -- m the camera keeps from walls
+  camSideProbe = 0.4,     -- m either side of the camera the extra pull-in rays aim
+  camMinDistance = 0.6,   -- m; pulled in nearer the ped than this (its back to a wall)...
+  camNearLift = 1.5,      -- ...the camera rises this much per m missing, looking down on it
+  camGrowRate = 4.0,      -- m/s the camera eases back out after a pull-in (in: at once)
+  camProps = true,        -- the pull-in rays also see props (lamp posts, signs: PHYS:CollideMask bangers)
 
   -- first-person camera
   eyeHeight = 1.65,       -- m above the feet

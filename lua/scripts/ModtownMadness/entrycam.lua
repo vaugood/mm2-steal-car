@@ -415,6 +415,15 @@ function EC.exitPlan(m, size, spot, sideName)
     local a = spot + plan.fw * ahead
     local k = v(0, cfg.exitCheckHeight or 0.8, 0)
     if not PHYS:Collide(spot + k, a + k) then goal = v(a.x, spot.y, a.z) end
+    -- (play-fixes-5) not into the water: the exit spot was checked dry,
+    -- the step ahead of it must be too (the pier's lip)
+    if goal ~= spot then
+      local okW, wet = pcall(function() return require("scripts/ModtownMadness/world").wetSpot(goal, { plan.fw }, nil) end)
+      if okW and wet then
+        goal = spot
+        plan.goalWet = wet
+      end
+    end
   end
   plan.goal = goal
   plan.spot = spot
