@@ -176,6 +176,12 @@ local function cycleTick(T, c)
       T.log("%s 1 s on: %s, camera %s%s%s", c.tag, a.isOnFoot() and "on foot" or "in the car", cam,
             camPed and string.format(" %.1f m from the ped", camPed) or "",
             c.pedCar and string.format("; ped %.2f m from the car's centre", c.pedCar) or "")
+      -- (foot-feel) the exit shot's hand-over to the on-foot camera
+      local bl = ec().stats().blend and ec().stats().blend.last
+      if c.foot1 and not c.foot0 and bl then
+        T.log("%s hand-over: %s", c.tag, bl.refused and ("cut (blend refused: " .. bl.refused .. ")")
+              or string.format("blend %s, ended '%s'", bl.lifted and "over the roof" or "straight", tostring(bl.ended)))
+      end
       if c.check then c.check(T, c) end
       c.phase = "done"
     end

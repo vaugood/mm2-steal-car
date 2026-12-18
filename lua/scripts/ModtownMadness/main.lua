@@ -46,6 +46,7 @@ M.hudline = require("scripts/ModtownMadness/hudline") -- HUD line 1 shared out: 
 -- the fixed camera shot over getting in and out (enter-camera; a field of M:
 -- this file is at Lua's 200-local limit)
 M.entrycam = require("scripts/ModtownMadness/entrycam")
+M.footturn = require("scripts/ModtownMadness/footturn") -- turning on foot: ramp and rates (foot-feel)
 
 -------------------------------------------------------------------------------
 -- state
@@ -304,6 +305,10 @@ local function updateCamera()
   aimCamera(cam, target)
   cam.Azimuth = heading + math.pi  -- behind us
   cam.Distance, cam.Height, cam.Incline = dist, height, incline
+  -- where it is (the exit shot's blend eases to it: entrycam.lua)
+  local o = M.orbitAim or {}
+  M.orbitAim = o
+  o.target, o.cam = target, target + v(math.sin(heading + math.pi) * dist, height, math.cos(heading + math.pi) * dist)
 end
 -------------------------------------------------------------------------------
 -- pedestrian
@@ -541,10 +546,9 @@ end
 
 local function updateWalking(dt)
   local inp = readInput()
-  local steer = inp.steering or 0
-  if math.abs(steer) > cfg.inputDeadzone then
-    heading = heading - steer * cfg.turnRate * dt
-  end
+  -- (foot-feel: a ramp and a lower rate unless running; footturn.lua)
+  local turned = M.footturn.turn(cfg, inp.steering or 0, dt, inp.run and (inp.throttle or 0) > cfg.inputDeadzone)
+  heading = heading + turned
 
   local fwd = forwardFromHeading(heading)
   local dir = nil
@@ -564,6 +568,12 @@ local function updateWalking(dt)
   elseif moving then
     ped:Stop()
     moving = nil
+  end
+  -- standing and steering: the body turns with the heading (only TravelTo
+  -- turns it otherwise, so it stood still while the camera swung round)
+  if not dir and turned ~= 0 and cfg.footTurnBody ~= false then
+    ped:SetMatrix(lookAtMatrix(pedPos, pedPos + forwardFromHeading(heading)))
+    setPedPos(pedPos)
   end
 
   ped:Update()
@@ -2639,6 +2649,7 @@ local function onUpdate()
 
   if jack then
     -- reaching for the door: no control, can't be hit
+    M.entrycam.dropBlend("carjack")
     if M.entrycam.busy() then
       -- the camera shot over it: E (or the accelerator) gets you in now
       if M.entrycam.update(dt, ePressed) then jack.t = jack.pause end
@@ -2716,7 +2727,10 @@ local function onUpdate()
       respawn = { kind = "wasted", t = 0 }
       hudMessage("WASTED", 3.0)
     end
-    if not cameraOverride then updateCamera() end
+    if not cameraOverride then
+      updateCamera()
+      M.entrycam.blendCamera(dt)  -- (the exit shot's hand-over, if one runs)
+    end
   end
   -- pedestrians dive out of the way of a sprinting player, and of cops
   -- chasing you (peddodge.lua)
@@ -2930,6 +2944,9 @@ M.entrycam.init(cfg, log, {
   end,
   -- the on-foot camera back at once (a shot ended on foot)
   cameraBack = function() if onFoot and not cameraOverride then updateCamera() end end,
+  -- (foot-feel) where updateCamera put the orbit camera last ({ target, cam }); first person?
+  orbit = function() return M.orbitAim end,
+  firstPerson = function() return firstPerson end,
 })
 
 -------------------------------------------------------------------------------

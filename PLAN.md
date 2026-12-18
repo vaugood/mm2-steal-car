@@ -3687,7 +3687,8 @@ offer_line -210319, refusal_drop -210352 all ok.
   when your own heading changed a lot since the shown one would remove
   that, but needs route_start to=foot to show it doesn't bring the
   junction flicker back.
-- The ped doesn't turn its body while you steer standing still.
+- ~~The ped doesn't turn its body while you steer standing still.~~ Fixed
+  in foot-feel (`footTurnBody`).
 - "Nothing to repair" is dropped from the queue if the car takes a knock
   while it waits (garage_shop: driving off at once); then U shows nothing.
 
@@ -3937,6 +3938,123 @@ behind-the-ped camera is a big jump (by design a cut, but noticeable).
 - Whether PHYS faces are one-sided wasn't tested; spot rays go both ways.
 - The mod's own log stops at a garbled "ped hits: watched" line in
   mm2.log (on master too), so scenarios read state through the api.
+
+## Exit camera blend and on-foot turning (foot-feel branch, 2026-12-17)
+
+**Goal.** Two feel fixes from play: (1) the exit shot ended with a hard
+cut from the low side view to the camera behind the ped, the one jarring
+moment of getting out; (2) turning on foot felt twitchy. Each has its own
+switch.
+
+**Exit blend** (`entrycam.lua`, `exitCamBlend*` in config.lua). When the
+exit shot ends (on time, by a key or by stars), the camera glides from the
+shot's spot to where the on-foot orbit camera is, over
+`exitCamBlendTime` 0.45 s, smoothstep-eased: position along a quadratic
+curve, aim from the shot's look point to the orbit camera's. The orbit
+camera's spot comes from main.lua's `updateCamera` (it now leaves
+`M.orbitAim = { target, cam }`); `EC.blendCamera(dt)` runs right after it
+each frame and overrides XCam with the fixed-shot settings. The ped is the
+player's all the while (main.lua isn't `busy()`); the curve's end follows
+the orbit camera each frame, so walking or turning moves the end and
+nothing fights. The shot looks across the car and the orbit camera is on
+the ped's side, so the straight way crosses the car in every open-road
+exit seen: the curve's middle is then lifted to the roof +
+`exitCamBlendLift` 0.6 m (more in 0.5 m steps up to
+`exitCamBlendMaxLift` 2.0), a short crane over the roof. Checked before it
+starts: 16 points on the curve against the car's box (+ `exitCamBlendCarGap`
+0.6 m; roof = the higher of body centre + half height and road + height)
+and other cars, and the 16 short segments between them both ways against
+the city (each well under a metre: no long rays, crash A). Any problem:
+the old cut, reason logged and counted. Checked again each frame: the
+step from the last frame's spot (a few dm) against the city and the car's
+box: a cut at once. Also ended by: first person (change view), a new shot,
+a carjack starting, `EC.cancel` (respawn, reset, test placePed), frames
+missing for 1 s. With 0.3 m the curve skimmed 0.3-0.4 m over the roof and
+the car filled half the screen (`ffb_open_mid1` -214255); 0.6 m clears it.
+`exitCamBlend = false`: the cut as before.
+
+**On-foot turning** (`footturn.lua`, new module `M.footturn`; `footTurn*`).
+Measured first: `Input:GetSteering` on keys already ramps (~0.13 a frame,
+full in ~0.13 s, ~3 frames back to 0 after release); with turnRate 2.6 an
+80 ms tap turned 5-8 degrees and a 1 s hold ~145-150. The first version
+lowered the top rate to 2.0 standing (hold 103 degrees); play-test 25 then
+found the opposite problem (a U-turn already takes over a second with a
+cop on you), so the top rate went *up* a little and the "less twitchy"
+part comes only from a ramp: a turn starts at `footTurnStart` 0.25 of the
+top rate and reaches `footTurnRate` 3.1 rad/s after `footTurnRamp` 0.25 s
+of steering one way (`footTurnRunRamp` 0.15 s running, `footTurnRunRate`
+3.1); letting go or reversing restarts it. Standing and steering now turns
+the body (`footTurnBody`: `ped:SetMatrix` to the heading each frame it
+turns; before, only `TravelTo` turned it and it stood 156-166 degrees off
+after a 1 s turn). In the air the old `turnRate` still applies.
+`footTurnFeel = false`: the old constant rate.
+
+| ff_turn (real keys, sf) | old (feel off) | new |
+|---|---|---|
+| standing tap (80 ms) | 5.3-7.3 deg | 3.8-5.4 deg |
+| standing 1 s hold | 143-151 deg | 163-172 deg |
+| standing U-turn (180 deg) | 1.40 s | 1.25-1.27 s |
+| running tap | 6.8-10.0 deg | 4.7-8.7 deg |
+| running 1 s hold | 137-150 deg | 149-175 deg |
+| body off heading after standing turn | 156-166 deg | 0.0 deg |
+| ff_corner: 90 deg running | 0.60-0.73 s, 3.1-3.4 m on | 0.62-0.67 s, 2.4-3.1 m on |
+
+**Scenarios** (`lua/scripts/ModtownAutotest/footfeel.lua`): `ff_blend
+[to=move|wall|shots]`, `ff_turn`, `ff_corner` (docs/testing.md). The ecam_*
+scenarios now log each exit's `hand-over` (blend / cut and why).
+
+**Results** (hook 44ac29710480175ab85f8c925c9f1067 in every run, no
+`[crashlog]` lines beyond the usual "city texture table" note, no bad
+textures). ff_blend sf -223851 (over the roof, ended done, biggest
+camera step 0.47 m, never inside the car), `to=shots` sf -214637, London
+-223022 (0.46 m). Control `cfg=exitCamBlend:false` -221414: no blend,
+one 8.31 m step (today's cut). Forced refusal
+`cfg=exitCamBlendMaxLift:-1` -215556: "the car in the way, even over its
+roof", 8.31 m cut. `to=move` -223148: blend done, ped walked 0.93 m and
+turned 60 degrees during it. `to=wall` -221426: no spot within 120 m of
+sf's open road where a wall refuses the blend (2902 car placements: 2800
+blend, 97 no shot, 4 refused for passing traffic, 1 for a wall that didn't
+hold under the 0.25 m / 4 degree check); London -220235 found only
+passing-traffic refusals. Next to a wall: `ecam_wall` sf -215610 (far
+front corner, blend over the roof), London -220217 (far back corner,
+blend straight). In the wild: London `ecam_open` -220937 got "another car
+in the way": cut. ff_turn sf -223050, London -223113, old -221851 /
+London -222847; ff_corner -223134, old -221949, London -222946 / old
+-222931.
+
+Screenshots looked at: `ffb_open_mid1` -214255 (0.3 m gap: the car fills
+the lower half), `ffb_open_mid1` / `_mid2` -214637 (0.6 m: over the
+bonnet towards the ped, then nearly behind her), London -223022 (`mid1`
+over the bonnet with the ped at the door, `mid2` behind the ped), 
+`ffb_move_after` -214829, `fft_stand_hold` -214554 (ped seen from behind,
+facing the heading), play -223207 `p1`, `p4`, `p8`.
+
+**Regression** (final code, all PASS, RESULT lines read, no RESULT FAIL):
+smoke -223321, onfoot -223333, onfoot_keys -223356, onfoot_traffic
+-223412, onfoot_hit -223425, onfoot_jump -223443, ped_variety -223459,
+wanted_busted -223518, wanted_escape -223544, wanted_many London -223607,
+ecam_open -223622, ecam_wall -223638, ecam_jack -223655, pt24_e_choice
+-223712, pt23_exit_side -223729, foot_route_word -223751. Earlier in the
+branch (blend code final, turn rate 2.0-2.9): ecam_open London -220937,
+ecam_wall `to=skip` -220952, ecam_stars -221008, ecam_skip -221022 /
+`to=up` -221038, ecam_hit -221053 / `to=far` -221109, ecam_jack London
+-221142 / `to=gone` -221200 / `to=pass` -221217, ecam_wall London
+-220217.
+
+**Play-test** (`play.ps1`, -223207). Getting out: the shot, then the
+camera rises over the roof and settles behind the ped; no jump. Taps of
+LEFT barely move the view (1.7 degrees, then less for a very short tap);
+a 1.2 s hold swings round ~150 degrees with the body turning on the spot.
+Running with UP SPACE LEFT for 0.7 s turned ~158 degrees. A traffic
+Mustang knocked the ped down in the middle of it (not related).
+
+**Open.**
+- No natural spot was found where a wall refuses the blend; the cut path
+  is covered by the forced refusal and by passing traffic.
+- The play client can't see the 0.45 s blend itself (its screenshots land
+  after it); the paused `to=shots` runs stand in for that.
+- Walking into a wall at a shallow angle stops dead half inside it and the
+  camera runs along the wall face (play-test 25): left to its own branch.
 
 ## Risks and open questions
 

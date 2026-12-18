@@ -3836,6 +3836,10 @@ require("scripts/ModtownAutotest/playtest24").register(scenarios, T, {
 require("scripts/ModtownAutotest/entrycam").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg, CJ = require("scripts/ModtownAutotest/carjobs").h,
 })
+-- foot-feel (footfeel.lua): ff_blend [to=move|wall], ff_turn, ff_corner
+require("scripts/ModtownAutotest/footfeel").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg,
+})
 -- foot-polish (footpolish.lua): foot_route_word, offer_line, refusal_drop
 require("scripts/ModtownAutotest/footpolish").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg, CJ = require("scripts/ModtownAutotest/carjobs").h,

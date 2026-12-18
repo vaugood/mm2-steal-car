@@ -53,7 +53,8 @@ local function flatDist(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.z - b.z) ^ 2
 local function vs(p) return p and string.format("(%.1f, %.1f, %.1f)", p.x, p.y, p.z) or "nil" end
 
 local function newStats()
-  return { enter = 0, exit = 0, jack = 0, done = 0, keySkips = 0, skipped = {}, ended = {}, last = nil, log = {} }
+  return { enter = 0, exit = 0, jack = 0, done = 0, keySkips = 0, skipped = {}, ended = {}, last = nil, log = {},
+           blend = { started = 0, refused = {}, ended = {}, last = nil } }
 end
 
 function EC.init(config, logFn, hooks)
@@ -165,7 +166,7 @@ function EC.plan(m, front, back, half, side)
     local why = spotProblem(k[2], from, look, ends, road, c)
     if not why then
       return { cam = k[2], look = look, door = door, name = k[1], tried = table.concat(tried, "; "), road = road,
-               side = side, fw = fw, ax = ax, c = c }
+               side = side, fw = fw, ax = ax, c = c, front = front, back = back, half = half }
     end
     tried[#tried + 1] = k[1] .. ": " .. why
   end
@@ -174,13 +175,12 @@ end
 
 -- The orbit camera on the shot: Target at the look point, the camera at
 -- the spot (Azimuth: it sits at (sin, cos) of it from the target).
-local function aim(plan)
+local function aimAt(p, t)
   local cam = Player.XCam
   if camTarget == nil then
     camTarget = Matrix34()
     keep[#keep + 1] = camTarget
   end
-  local t, p = plan.look, plan.cam
   camTarget.m30, camTarget.m31, camTarget.m32 = t.x, t.y, t.z
   cam.Target = camTarget
   cam.AzimuthLock = true
@@ -191,11 +191,152 @@ local function aim(plan)
   local view = Player.CamView
   if not view:IsCurrentCamera(cam) and not view.IsTransitioning then view:SetCam(cam) end
 end
+local function aim(plan) aimAt(plan.cam, plan.look) end
+
+-------------------------------------------------------------------------------
+-- the exit shot's hand-over to the on-foot camera (foot-feel)
+-------------------------------------------------------------------------------
+-- Instead of a cut from the shot's spot to the orbit camera behind the ped,
+-- the camera eases there over exitCamBlendTime: its position along a curve
+-- from the shot's spot to where the orbit camera is this frame (lifted over
+-- the car's roof when the straight way crosses the car: the shot looks
+-- across the car, the orbit camera is on the ped's side), its aim from the
+-- shot's look point to the orbit camera's. The ped is the player's all the
+-- while; main.lua's updateCamera places the orbit camera as usual each frame
+-- and EC.blendCamera then overrides it, so a ped that walks or turns moves
+-- the blend's end with it and nothing fights. Checked before it starts (the
+-- whole curve, short rays between its points): a wall, the car or another
+-- car on the way gives the old hard cut. Checked again each frame (the
+-- step since the last frame): a cut the moment it would go into something.
+local blend = nil
+local function blendOn() return cfg and cfg.exitCamBlend ~= false and (cfg.exitCamBlendTime or 0) > 0 end
+
+-- inside the car's box (grown by `gap`), roof included?
+local function inCar(plan, p, gap)
+  local d = p - plan.c
+  local lx = d.x * plan.ax.x + d.z * plan.ax.z
+  local lz = d.x * plan.fw.x + d.z * plan.fw.z
+  return math.abs(lx) < plan.half + gap and lz < plan.front + gap and lz > -(plan.back + gap) and p.y < plan.roof + gap
+end
+
+local function bez(a, p, b, e)
+  local u = 1 - e
+  return a * (u * u) + p * (2 * u * e) + b * (e * e)
+end
+
+-- the curve from `a` to `b` for the car in `plan`: its control point, or nil and why
+local function blendCurve(plan, a, b)
+  local gap = cfg.exitCamBlendCarGap or 0.6
+  local n = 16
+  local function carOnWay(p)
+    for k = 1, n - 1 do
+      local q = bez(a, p, b, k / n)
+      if inCar(plan, q, gap) then return "the car" end
+      if q.y < plan.road + 2.5 and H.carAt(q, gap, plan.c) then return "another car" end
+    end
+  end
+  local mid = (a + b) * 0.5
+  local ctl, why = mid, carOnWay(mid)
+  if why == "the car" then
+    -- over the roof: the curve's middle (0.25 a + 0.5 ctl + 0.25 b) this high
+    local top = plan.roof + (cfg.exitCamBlendLift or 0.6)
+    ctl = nil
+    for extra = 0, (cfg.exitCamBlendMaxLift or 2.0), 0.5 do
+      local c = v(mid.x, 2 * (top + extra) - mid.y, mid.z)
+      why = carOnWay(c)
+      if not why then ctl = c; break end
+    end
+    if not ctl then return nil, "the car in the way, even over its roof" end
+  elseif why then
+    return nil, why .. " in the way"
+  end
+  -- walls: short rays between the curve's points (a few metres in all)
+  local last = a
+  for k = 1, n do
+    local q = bez(a, ctl, b, k / n)
+    if blocked(last, q) then return nil, string.format("a wall on the way (%.0f%%)", 100 * k / n) end
+    last = q
+  end
+  return ctl
+end
+
+local function blendEnd(how)
+  local b = blend
+  blend = nil
+  if not b then return end
+  stats.blend.ended[how] = (stats.blend.ended[how] or 0) + 1
+  b.ended = how
+  log("exit camera blend ended (%s) after %.2f s", how, b.t)
+end
+
+-- the exit shot is over and the orbit camera was just placed: blend to it
+-- (true) or leave the cut (false)
+local function startBlend(s)
+  blend = nil
+  if not blendOn() then return false end
+  local o = H.orbit and H.orbit()
+  local why
+  if H.cameraOverride() then why = "camera left to a test"
+  elseif not o or not o.cam then why = "no on-foot camera"
+  elseif H.firstPerson and H.firstPerson() then why = "first person" end
+  local ctl
+  if not why then ctl, why = blendCurve(s.plan, s.plan.cam, o.cam) end
+  if why then
+    stats.blend.refused[why] = (stats.blend.refused[why] or 0) + 1
+    stats.blend.last = { refused = why, clock = os.clock() }
+    log("exit camera blend refused (%s): a cut", why)
+    return false
+  end
+  blend = { t = 0, len = cfg.exitCamBlendTime, a = s.plan.cam, lookA = s.plan.look, ctl = ctl, b0 = o.cam,
+            plan = s.plan, last = s.plan.cam, tick = os.clock(), lifted = ctl.y > (s.plan.cam.y + o.cam.y) / 2 + 0.05 }
+  stats.blend.started = stats.blend.started + 1
+  stats.blend.last = blend
+  aimAt(s.plan.cam, s.plan.look)  -- (this frame still the shot: cameraBack put the orbit camera up)
+  log("exit camera blend: %.2f s from %s to %s%s", blend.len, vs(blend.a), vs(o.cam), blend.lifted and " over the roof" or "")
+  return true
+end
+
+-- main.lua, each frame on foot right after it placed the orbit camera
+-- (not while a test owns the camera)
+function EC.blendCamera(dt)
+  local b = blend
+  if not b then return end
+  local now = os.clock()
+  -- (frames skipped: in a car, respawning; the game paused counts too, so
+  -- not too short: a pause shouldn't end it)
+  if now - b.tick > 1.0 then blendEnd("stale"); return end
+  if H.firstPerson and H.firstPerson() then blendEnd("first person"); return end
+  b.tick = now
+  b.t = b.t + dt
+  local k = b.t / b.len
+  if k >= 1 then blendEnd("done"); return end  -- (the orbit camera is up already)
+  local o = H.orbit()
+  if not o or not o.cam then blendEnd("no on-foot camera"); return end
+  local e = k * k * (3 - 2 * k)
+  -- the curve's end follows the orbit camera (the ped may walk or turn)
+  local ctl = b.ctl + (o.cam - b.b0) * e
+  local p = bez(b.a, ctl, o.cam, e)
+  local look = b.lookA + (o.target - b.lookA) * e
+  if blocked(b.last, p) then blendEnd("wall"); return end
+  if inCar(b.plan, p, 0.1) then blendEnd("car"); return end
+  b.last, b.pos, b.look, b.k = p, p, look, e
+  -- (never straight above the look point: the orbit camera needs a direction)
+  if flatDist(p, look) < 0.4 then
+    local d = flatUnit(b.a - look) or v(0, 0, 1)
+    look = v(p.x - d.x * 0.4, look.y, p.z - d.z * 0.4)
+  end
+  aimAt(p, look)
+end
+
+function EC.blending() return blend end
+-- main.lua: something else has the camera now (a carjack)
+function EC.dropBlend(why) if blend then blendEnd(why) end end
 
 -------------------------------------------------------------------------------
 -- starting a shot
 -------------------------------------------------------------------------------
 local function begin(s)
+  if blend then blendEnd("new shot") end
   state = s
   s.t = 0
   s.throttleHeld = (H.readInput().throttle or 0) > (cfg.inputDeadzone or 0.2)
@@ -255,13 +396,18 @@ end
 -- E in the car (main.lua exitCar): `spot` / `sideName` from world.exitSpot.
 -- Puts the ped at the door on that side and returns true (a shot started),
 -- or false: place the ped at the spot as before.
-function EC.startExit(m, size, spot, sideName)
-  local len, why = shotLength("exit")
-  if not len then return skip("exit", why) end
+-- the exit shot's plan for the car at `m` (CarSim.Size `size`), the exit
+-- spot and side from world.exitSpot (plan.goal: where the ped steps to), or
+-- nil and why. (Tests use it to find spots.)
+function EC.exitPlan(m, size, spot, sideName)
   local side = (sideName == "left" and -1) or (sideName == "right" and 1) or nil
-  if not side then return skip("exit", "exit side '" .. tostring(sideName) .. "'") end
+  if not side then return nil, "exit side '" .. tostring(sideName) .. "'" end
   local plan, no = EC.plan(m, size.z / 2, size.z / 2, size.x / 2, side)
-  if not plan then return skip("exit", no) end
+  if not plan then return nil, no end
+  -- the roof (the blend after the shot goes over it): from the body's
+  -- centre or from the road, whichever is higher (where the car's origin
+  -- sits in its box isn't known)
+  plan.roof = math.max(plan.c.y + size.y / 2, plan.road + size.y)
   -- the ped's way out: from the door to the exit spot, a little ahead if clear
   local ahead = cfg.exitCamStepAhead or 0.6
   local goal = spot
@@ -272,10 +418,21 @@ function EC.startExit(m, size, spot, sideName)
   end
   plan.goal = goal
   plan.spot = spot
+  return plan
+end
+
+-- tests: the blend's curve from `a` to `b` for an exit plan (its control point, or nil and why)
+function EC.blendCheck(plan, a, b) return blendCurve(plan, a, b) end
+
+function EC.startExit(m, size, spot, sideName)
+  local len, why = shotLength("exit")
+  if not len then return skip("exit", why) end
+  local plan, no = EC.exitPlan(m, size, spot, sideName)
+  if not plan then return skip("exit", no) end
   local s = { kind = "exit", len = len, plan = plan, what = "exit", carAt = m:GetRow(3) }
   begin(s)
   -- the ped at the door, facing the way out
-  H.placePed(plan.door, math.atan(goal.x - plan.door.x, goal.z - plan.door.z))
+  H.placePed(plan.door, math.atan(plan.goal.x - plan.door.x, plan.goal.z - plan.door.z))
   return true
 end
 
@@ -373,6 +530,7 @@ local function exitNow(s, how)
   H.placePed(at, math.atan(p.fw.x, p.fw.z))  -- facing the car's way, as before
   H.orient()
   H.cameraBack()
+  startBlend(s)  -- (or the cut, as before)
 end
 
 -- Each frame while busy() (main.lua's onUpdate; for a jack before
@@ -426,6 +584,7 @@ end
 -- respawn, a reset, the level's end: drop the shot (the on-foot camera,
 -- or whatever the caller puts up)
 function EC.cancel(why)
+  if blend then blendEnd(why or "cancelled") end
   if not state then return end
   local s = state
   finished(why or "cancelled")
@@ -436,7 +595,7 @@ function EC.cancel(why)
 end
 
 function EC.reset()
-  state = nil
+  state, blend = nil, nil
   stats = newStats()
 end
 

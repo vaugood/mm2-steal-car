@@ -96,6 +96,15 @@ return {
   enterCamMoveLimit = 0.4,  -- m the car may move during the shot; more: in at once if still in reach, else cancelled
   exitCamWalkDelay = 0.15,  -- s the ped stands at the door before it steps out
   exitCamStepAhead = 0.6,   -- m; it steps out to the exit spot this far ahead (if clear), out from behind the car
+  -- (foot-feel) the exit shot's end eases into the on-foot camera instead of
+  -- a cut: the camera glides from the shot's spot to behind the ped, over
+  -- the car's roof when the car is in the straight way; you have control
+  -- all the while. A wall or a car on the way: the cut, as before.
+  exitCamBlend = true,      -- false: the hard cut from the shot to the on-foot camera
+  exitCamBlendTime = 0.45,  -- s the glide takes
+  exitCamBlendLift = 0.6,   -- m over the car's roof the curve's middle passes, at least...
+  exitCamBlendMaxLift = 2.0, -- m ...and at most this much higher again; no clear curve: the cut
+  exitCamBlendCarGap = 0.6, -- m the curve keeps from the car's body and other cars (0.3: it skimmed the roof, the car filled the view)
 
   -- carjacking traffic cars (main.lua "carjack", carjack.lua): only a
   -- stopped or crawling car can be taken; its driver gets out at the door,
@@ -425,7 +434,18 @@ return {
   parkHold = true,        -- parked cars hold on hills (brakes on all four wheels); false = old behaviour
 
   -- walking
-  turnRate = 2.6,         -- radians per second at full steering
+  turnRate = 2.6,         -- radians per second at full steering (footTurnFeel false: always; else in the air)
+  -- (foot-feel) taps turned the ped 6-8 degrees: hard to aim. A short ramp
+  -- makes a tap a small turn; the top rate is a little over the old one so
+  -- a held turn (a U-turn with a cop on you) is a little quicker than before
+  -- (play-test 25: 1 s+ for a U-turn was already too slow). footturn.lua.
+  footTurnFeel = true,    -- false: the old constant turnRate
+  footTurnRate = 3.1,     -- rad/s at the top of the ramp, standing or walking...
+  footTurnRunRate = 3.1,  -- ...and running (UP + run key)
+  footTurnStart = 0.25,   -- share of the top rate a turn starts at...
+  footTurnRamp = 0.25,    -- ...rising to all of it over this many s of steering one way
+  footTurnRunRamp = 0.15, -- s, the same running
+  footTurnBody = true,    -- standing and steering turns the body too (false: only the camera turns, as before)
   lookAhead = 2.0,        -- m; how far ahead the walk target is placed
   inputDeadzone = 0.15,   -- ignore throttle/brake/steering below this
   wallCheckDistance = 0.8, -- m; stop when a wall is closer than this
