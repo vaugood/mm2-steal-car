@@ -211,6 +211,20 @@ Limits found in the C++ source:
   `SetCam(NearCam)` back are hard cuts, `IsTransitioning` stays false
   (screenshots `*_mid` / `*_after` of the `ecam_*` runs). `PointCam`
   (`camPointCS`) wasn't needed; its `MakeActive` / `Update` weren't read.
+- **(foot-feel, confirmed in game) XCam re-aimed every frame makes a smooth
+  move too.** Writing the fixed-shot settings above each frame for a point
+  moving along a curve gives a glide with no lag of its own:
+  `CurrentCamera:GetMatrix()` row 3 read exactly the position written the
+  frame before (`ff_blend`, "planned (last frame)" 0.00 m off), and handing
+  back to the orbit settings (`Target` on the ped, `Azimuth = heading +
+  pi`, ...) on the last frame is seamless when the curve ends where the
+  orbit camera is. Camera steps per frame over the exit blend: 0.2-0.5 m,
+  0.9 m on a frame the runner's screenshot stalled. The camera's near
+  plane: a curve 0.3-0.4 m over the roof had the car fill half the screen
+  (`ffb_open_mid` -214255); 0.6 m clear looks right. `ROOT.Paused`
+  freezes the picture mid-move for a screenshot (the autotest's step runs
+  while paused when the scenario has `paused = true`); a `SHOT` taken
+  while the camera moves lands 0.1-0.3 s late.
 - **A camera spot's clear rays don't promise a clear view.** A corner spot
   beside a building (sf, camera at (-489.8, 21.0, -647.7)) passed a ray
   from the car to 0.5 m past it, a ground probe and a sight ray to the
@@ -294,6 +308,15 @@ Limits found in the C++ source:
   works is pulses: hold the key for a share of a short period (the
   autopilot: |wanted steering| of each 0.18 s, at least ~2 frames) and
   release, never the opposite key as a correction.
+- **(foot-feel) On foot `Input:GetSteering()` ramps too** (the car is parked
+  with `SetDrivable(false, 3)`): LEFT held, standing, read -0.05, -0.16,
+  -0.27, -0.40, -0.54, -0.68, -0.83, -0.98, -1.00 frame by frame (~0.13 a
+  frame at 60 fps, full in ~0.13 s), and after the key goes up it falls
+  back over ~3 frames (-0.68, -0.41, ...). Running (SPACE held, the
+  handbrake) the first frames were the same in one run and slower (-0.05,
+  -0.12, -0.19, ...) in another. An 80 ms tap peaks at 0.54-0.83. So a
+  keyboard turn already has a short ramp; the mod's own (`footturn.lua`)
+  sits on top of it (`ff_turn` STEER lines).
 - **When a key really reached the game**: `ioKeyboard.GetKey(DIK_UP /
   DIK_DOWN / DIK_LEFT / DIK_RIGHT)` (the `DIK_*` arrow constants exist)
   turns true / false the frame the game sees it. `stars_run` measures the
@@ -1822,8 +1845,11 @@ Tested with `job_probe` (sf) and `car_job`:
   foot-polish the route word and "ahead / left" on foot read the ped's
   heading directly anyway (`H.footFwd`, `jobRouteFootHeading`): no
   dependence on the camera (free camera, look-back). The ped's body
-  doesn't turn while you steer standing still (only `TravelTo` turns it);
-  the camera and the word do.
+  didn't turn while you steer standing still (only `TravelTo` turns it;
+  `ff_turn` with `footTurnBody` off: 158 degrees off the heading after a
+  1 s turn); since foot-feel the mod sets its matrix to the heading each
+  frame it turns standing (`ped:SetMatrix(lookAt)`, 0.0 degrees off), the
+  STAND animation plays on.
 - Damage: `Player.Car.CarDamage.DamageAmount` / `.MaxDamage`;
   `CarDamage:AddDamage(x)` adds damage the game's way (used by the test).
   **The units are huge**: vpbullet's `MaxDamage` is 343750, `MedDamage`
