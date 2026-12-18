@@ -3832,6 +3832,11 @@ require("scripts/ModtownAutotest/playtest24").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg, CJ = require("scripts/ModtownAutotest/carjobs").h,
   aimFreecam = aimFreecam,
 })
+-- play-test 25 (playtest25.lua): pt25_foot_cam_wall
+require("scripts/ModtownAutotest/playtest25").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg, CJ = require("scripts/ModtownAutotest/carjobs").h,
+  aimFreecam = aimFreecam,
+})
 -- enter-camera (entrycam.lua): ecam_open, ecam_wall, ecam_stars, ecam_skip, ecam_hit, ecam_jack
 require("scripts/ModtownAutotest/entrycam").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg, CJ = require("scripts/ModtownAutotest/carjobs").h,

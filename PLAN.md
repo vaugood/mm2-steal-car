@@ -4056,6 +4056,85 @@ Mustang knocked the ped down in the middle of it (not related).
 - Walking into a wall at a shallow angle stops dead half inside it and the
   camera runs along the wall face (play-test 25): left to its own branch.
 
+## Play-test 25 (playtest-25 branch, 2026-12-17)
+
+0.3.5 (master 6e78dad), hook v5 44ac29710480175ab85f8c925c9f1067 (every
+run). Five `play.ps1` sessions (logs `logs61217-212135-play` sf,
+`-212701-play` London, `-213634-play` sf, `-215630-play` London,
+`-220340-play` sf, in the playtest-25 worktree); scenarios in
+`playtest25.lua`. No mod code changed.
+
+**Bugs found (repeatable, with scenarios).**
+1. **Getting out at the end of the sf waterfront pier drowns you**
+   (`pt25_pier_hud to=0.5`, 3 of 3: `RESULT FAIL getting out at the
+   pier's end: health 0 2.0 s after getting out`; mm2.log "got out at
+   -648.0, -1.8, -824.7 (left)", "DROWNED at -647.9, -2.0, -825.2 (water
+   level -1.90, 0.10 m deep)", shot `ph_foot` WASTED). The exit spot on
+   the pier's lip is 0.1 m under the bay's level; `world.exitSpot` checks
+   walls and ground height, not water. Same spot in play (session 3 p15,
+   ped at y -2.00) survived: it depends on where the car stops.
+2. **The water message leaves the HUD lines mid-screen** (`pt25_pier_hud
+   to=0.8`, 2 of 2): driving to the pier's edge dips the car's origin
+   under the water level, the game shows "Sleep with the fishes!" (shot
+   `ph_water`, play p13) and moves both lines up, but the car climbs back
+   and is never reset; `hudFix` runs only after the reset jump, so line 2
+   stays mid-screen for good, on foot and driving (`ph_back`, play
+   p15-p21). `carWaterStats` entered 1, resets 0, hudFixed 0.
+3. **A ped running at a glancing angle along a wall ends up half inside it,
+   stuck, with the camera in the building** (`pt25_foot_cam_wall`, 3 of 3;
+   play sf p31-p33 and London p24, busted there twice). The walk stops only
+   on one ray straight ahead (`blockedByWall`, 0.8 m): at 3 degrees off the
+   shop fronts at (-406, 17, -650) the ray meets the wall only when the
+   body is in it (centre 0.04 m from the wall, `pedRadius` 0.35), then a
+   pillar stops it dead (12.9 m in 8 s of UP+SPACE; control
+   `to=-406.28,-649.88,90` ran 45 m, both RESULTs ok). The on-foot camera
+   behind sits 0.26 m from the wall (its one pull-in ray runs along the
+   face) and half the frame shows the city from inside the walls (`fc_run_2`
+   = play p31). There is no sliding along walls on foot: any wall contact
+   at an angle is a dead stop.
+
+**Seen once / not scripted.**
+- A tree and a lamp post filled the on-foot camera (sf, session 3 p6): the
+  pull-in ray doesn't see trees or poles (PHYS misses them).
+- Near a getaway's pick-up (8-30 m ahead) line 2 said "Turn round -
+  getaway job 740 m", and 22-60 m before the drop-off "turn round - drop-off
+  530 m", yet driving straight on started / paid the job (London, session 4
+  p32, p46). Both with the play tool's `near` placement (approach lane by
+  `driverSide`, not one-way aware): may be the tool's lane, not the route.
+- The parked car on the pier's edge reports 1-4 m/s for ~6 s while it
+  rocks on the lip (moves 0.6 m).
+
+**Enter/exit camera shot** (17 shots logged plus some lost to the garbled
+log; sf open road, beside a stopped taxi, on the pavement by a wall,
+carjacking a stopped taxi, at the police station kerb, at the pier's end;
+London open road with a Cooper behind, by a tree and lamp post). Clean
+cuts both ways; the car hid the ped at the door in most shots (a low car
+shows the ped's head and shoulders above it, London p31). E and the
+accelerator end it (logged "skipped by E / the accelerator"); at 1+ stars
+none ("skipped: wanted", in and out). Nothing inside geometry; one exit
+shot had our own parked car on a sixth of the frame (sf p15); the pier
+exit used the far back corner (far side and far front: no ground) and the
+enter shot there sat out over the water (fine to look at). The exit's
+hard cut to the behind-the-ped camera still jars a little. Not staged:
+traffic hitting the car mid-shot, night.
+
+**Checklist.** Getaway played through in London (3 stars, lost by
+distance in 25 s, "Clean getaway! $1613"; the drives to the pick-up and
+the drop-off used the play tool's `near`). Escape on foot at 1 star: not
+achieved in 3 tries (busted every time, twice against a wall: bug 3).
+3-star escapes in London: twice in ~30 s just by driving away; cops never
+came within 150 m (`raiseWanted`, so no witness nearby). Cops passing
+pulled-over traffic: London p20-p21, the cop passed a stopped car on the
+kerb side without touching it (at a red light: not conclusive). Car
+order delivery: not done (orders were a hot city bus and a DB7 / Beetle; no
+such car found in time). No ped in mid-air seen.
+
+**Feel.** On-foot turning ~130-150 deg/s (0.9 s held turned 145 deg): a
+U-turn takes over a second, slow when a cop is on you. Escapes in a car
+are too easy (15 s beyond 144 m at 3 stars, cops far); on foot too hard
+(wall stops, slow turns, cops arrive in ~10 s). Cars roll easily: a taxi
+went onto two wheels on the kerb at 16 m/s and rode a building's wall.
+
 ## Risks and open questions
 
 - How much of the game's vehicle, pedestrian and camera code mm2hook already
