@@ -6,6 +6,16 @@ pedestrian, take other cars, and get chased by the police.
 
 Version and build details are in `build-info.txt`.
 
+New in 0.3.6: after getting out, the camera rises over the car's roof into
+place behind you instead of jumping; taps turn you a little on foot for
+finer aim while holding turns as fast as before, and you face the way you
+turn when standing; on foot you slide along walls instead of sticking in
+them, and the camera stays out of buildings and in front of lamp posts;
+you can no longer get out into water (at the waterfront you get out on
+the dry side, or stay in); the route text goes back to the bottom of the
+screen after "Sleep with the fishes!"; the view no longer flips to first
+person on foot after your parked car dipped into water.
+
 New in 0.3.5: getting in and out of a car now cuts to a short camera shot
 from the far side of the car, so the car hides the moment you reach the
 door. Next to walls it uses a corner of the car or skips the shot; it is
