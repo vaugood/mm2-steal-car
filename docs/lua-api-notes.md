@@ -609,7 +609,7 @@ Limits found in the C++ source:
   is the middle of the whole road, so on a road with a median it runs down
   the median. sf's waterfront road (paths 258/259/304, half width
   17.5-22.5 m) has a grass median with palm trees every ~20 m on its centre
-  line (screenshot `logs61209-104358-stars_run\modtown_shot_close_start.png`);
+  line (screenshot `logs\20261209-104358-stars_run\modtown_shot_close_start.png`);
   its inner lanes (`GetLaneVertex(s, 0, side)`) are 5 m off the centre.
   Inner lanes 3.2 m+ off the centre and at most 0.35 of the half width
   pick out 37 of sf's 428 paths. London's wide roads put the inner lanes
@@ -619,7 +619,7 @@ Limits found in the C++ source:
 - `PHYS:Collide` didn't report sf's median palm trees: rays at 0.7 m above
   the centre line, 15 m pieces along the route, never reported one ahead
   on the centre line while the car drove into them at 22 m/s
-  (`logs61209-100022-stars_run`, one run; elsewhere the rays hit
+  (`logs\20261209-100022-stars_run`, one run; elsewhere the rays hit
   building walls). Props (trees, posts) seem invisible to rays.
   **Correction (play-fixes-5):** invisible to `PHYS:Collide`, but
   `PHYS:CollideMask(.., 2, 8)` (bangers) stops at lamp posts and signal

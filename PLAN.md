@@ -2081,7 +2081,7 @@ London, race_mode Blitz sf / Checkpoint London / Cruise /
 `modes=fakemp:true` (mod off, E did nothing), cop_yield sf (1.78 m over,
 drove on 3.1 s after), red_hold London (held 8 s on red, 0.00 m), car_size
 London (0 stale), carjack_light (driver handed off, "phase now ambient").
-Logs `logs61209-2223*` to `-2308*` in the hook-cleanup worktree.
+Logs `logs\20261209-2223*` to `-2308*` in the hook-cleanup worktree.
 
 Open:
 - Real multiplayer still untested; `GameKind` "multi" is read from the
@@ -3404,7 +3404,7 @@ traffic car on a straight lane found in 200 s`, the known slow search
 
 ### Play-test 23 fixes (play-fixes-3 branch, 2026-12-13)
 
-Four bugs from play-test 23 (logs `playtest-2361213-120824-play` sf,
+Four bugs from play-test 23 (logs `playtest-23\20261213-120824-play` sf,
 `-122838-play` London), each with a scenario in `playtest23.lua` and a
 control (`cfg=` the old behaviour) that FAILs.
 
