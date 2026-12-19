@@ -1062,6 +1062,8 @@ return {
                             -- garage / drop-off name (false: "Turn round - 2040 m", neither car nor garage)
   jobLineKeepDist = true,   -- (chase-fixes, play-test 26) before that drops the distance, the turn word is cut ("Left -
                             -- drop-off 1640 m", "Right" for "Sharp right", "U-turn"); false: "Left 80 m - drop-off"
+  jobLineKeepCargo = true,  -- (loose-ends) a cargo line too long keeps the condition as "75%: keep left 50 m - drop-off
+                            -- 830 m" (false: "Fragile 75%: " dropped whole, "Keep left 50 m - drop-off 830 m")
   carJobWrongFit = true,    -- (play-test 24) "Wrong car: ..." shortened to fit line 1 (false: 44 characters wrapped)
   jobRouteHoldFlip = true,  -- (play-test 24) "Left/Right now" onto your road flipped to the other side: at once, no hold
                             -- (false: held 2 s, "Right now" while the way was 77 degrees to the left)

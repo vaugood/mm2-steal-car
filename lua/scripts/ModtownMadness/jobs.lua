@@ -196,7 +196,8 @@ local function direction(p)
 end
 
 -- HUD line 2 for a target (route.lua: the next turn, or the old direction word)
-local function place(target, pre, label, maxLen) return route.place(target, pre, label, direction, maxLen) end
+-- (keep: route.place's short pre that stays, the cargo's "75%: ")
+local function place(target, pre, label, maxLen, keep) return route.place(target, pre, label, direction, maxLen, keep) end
 
 -- (play-test 23) line 2 at the order's garage in another car: cut to the
 -- line's room as place() cuts the route lines ("Hot box truck: you're at
