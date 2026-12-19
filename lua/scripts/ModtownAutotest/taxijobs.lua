@@ -232,6 +232,8 @@ end
 -- the direction word is replaced by the next turn (checked by job_route)
 local function isRouteLine(line)
   return line:find("%a %d+ m %- ") ~= nil or line:find("now %- ") ~= nil or line:find("[Tt]urn round %- ") ~= nil
+         -- (chase-fixes: the turn word cut to keep the distance, "Right - drop-off 1250 m")
+         or line:find("^[%a%-]+ ?[%a%-]* %- [%a%- ]+ %d+ m$") ~= nil
 end
 local function lineWord(line)
   if isRouteLine(line) then return "route" end

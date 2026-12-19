@@ -199,7 +199,10 @@ local function deliveryTick()
       local l = line()
       T.log("SHOT dj_loaded_%d", C.round)
       jobState("loaded")
-      if not (l:find("^Fragile 100%%: drop%-off") or (TJ.isRouteLine(l) and l:find("^Fragile 100%%: "))) then return fail("HUD line 2 is '%s', not 'Fragile 100%%: drop-off ...'", l) end
+      -- (chase-fixes: play-test 24's jobLineKeepName drops the "Fragile 100%: "
+      -- when the line with it is over 40 characters, "Turn round - drop-off 1880 m")
+      local dropped = TJ.isRouteLine(l) and #("Fragile 100%: " .. l) > (H.modCfg.jobLineMax or 40)
+      if not (l:find("^Fragile 100%%: drop%-off") or (TJ.isRouteLine(l) and l:find("^Fragile 100%%: ")) or dropped) then return fail("HUD line 2 is '%s', not 'Fragile 100%%: drop-off ...'", l) end
       local ok, txt = wordCheck(l, j.dest.kerb)
       if not ok then return fail("loaded line %s", txt) end
       T.log("RESULT ok loaded line %s", txt)
@@ -215,7 +218,10 @@ local function deliveryTick()
       jobState("knock")
       if cond < 0.70 or cond > 0.76 then return fail("condition %.0f %% after 5 %% damage (limit 20 %%), expected 75 %%", cond * 100) end
       if not msg:find("^Careful! Cargo 7%d%%") then return fail("no 'Careful! Cargo 75%%' message (last '%s')", msg) end
-      if not l:find("^Fragile 7%d%%") then return fail("HUD line 2 is '%s', not 'Fragile 75%% ...'", l) end
+      -- (chase-fixes: as above, the "Fragile 75%: " goes when the line with it is too long)
+      local dropped = TJ.isRouteLine(l) and #("Fragile 75%: " .. l) > (H.modCfg.jobLineMax or 40)
+      if dropped then T.log("line 2 '%s': 'Fragile 75%%: ' dropped (%d characters with it)", l, #("Fragile 75%: " .. l)) end
+      if not (l:find("^Fragile 7%d%%") or dropped) then return fail("HUD line 2 is '%s', not 'Fragile 75%% ...'", l) end
       T.log("RESULT ok knock: condition %.0f %%, message '%s', line '%s'", cond * 100, msg, l)
       CJ.setMap(1)
     end
