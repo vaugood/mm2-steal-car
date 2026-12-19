@@ -154,26 +154,107 @@ local function driveStart(pos, fwd, walk, label)
   return { g = g, lane = lane, dir = dir, phase = "place", t = os.clock(), tries = 0, label = label }
 end
 
+-- (loose-ends) the road `dist` m back from `from` along -dir, followed in
+-- 1 m steps from the kerb's height (each step looks 2 m up and down from
+-- the last): on a hill it climbs or drops with the road, on a
+-- split-level road it stays on the kerb's deck. nil where the road ends.
+local function traceBack(from, dir, dist)
+  local hit = PHYS:Collide(from + v(0, 2.0, 0), from - v(0, 3.0, 0))
+  if not hit then return nil, string.format("no ground at the lane %s", vs(from)) end
+  local y = hit.Point.y
+  -- (1 m steps, 2 m up or down each; a step with no ground is skipped, up
+  -- to 6 in a row, the next looking 1 m further up and down per step
+  -- missed: sf's (-301, -448) hill has a ~4 m gap in the road's
+  -- collision at its crest, nothing even 18 m down)
+  local n, miss = math.ceil(dist), 0
+  for k = 1, n do
+    local q = from - dir * (dist * k / n)
+    local h = PHYS:Collide(v(q.x, y + 2.0 + miss, q.z), v(q.x, y - 2.0 - miss, q.z))
+    if h then
+      y, miss = h.Point.y, 0
+    else
+      miss = miss + 1
+      if miss > 6 or k == n then
+        -- (the ground along the way, first hit from 8 m above to 10 m below the kerb, every 2 m)
+        local prof = {}
+        for s = 0, dist, 2 do
+          local p = from - dir * s
+          local g = PHYS:Collide(v(p.x, from.y + 8, p.z), v(p.x, from.y - 10, p.z))
+          prof[#prof + 1] = string.format("%d:%s", s, g and string.format("%.1f", g.Point.y - from.y) or "-")
+        end
+        return nil, string.format("no road %.1f m back (from y %.1f); ground vs the lane: %s", dist * k / n, y, table.concat(prof, " "))
+      end
+    end
+  end
+  local q = from - dir * dist
+  return v(q.x, y, q.z)
+end
+
+-- the car on the traced road (CJ.placeCar takes the first ground from 5 m
+-- above: on a split-level road maybe the deck below)
+local function placeAt(p, d)
+  local r = v(-d.z, 0, d.x)
+  local ics = Player.Car:GetICS()
+  ics:SetMatrix(Matrix34(r.x, 0, r.z, 0, 1, 0, -d.x, 0, -d.z, p.x, p.y + 0.6, p.z))
+  ics.Velocity = v(0, 0, 0)
+  ics.AngVelocity = v(0, 0, 0)
+end
+
+-- The approach: 35 m back along the road's way, else 35 m from the other
+-- way (the drop-off only asks for a stop within its radius), then 15 m
+-- each way; D.way is the first to try (a failed drive moves it on: sf's
+-- (-301, -448) by Coit Tower is a road end, the way in from one side is a
+-- grass bank up to barriers). None traced, or testTraceApproach false
+-- (the control run): the old placing, 35 m back from the kerb's height.
+local WAYS = { { 1, 35 }, { -1, 35 }, { 1, 15 }, { -1, 15 } }
+local function placeApproach(D)
+  D.at = nil
+  D.dir0 = D.dir0 or D.dir
+  if H.modCfg.testTraceApproach ~= false then
+    for i = D.way or 1, #WAYS do
+      local d, back = D.dir0 * WAYS[i][1], WAYS[i][2]
+      local at, why = traceBack(D.lane, d, back)
+      if at then
+        D.way, D.dir, D.back, D.at = i, d, back, at
+        T.log("approach traced: %.0f m back %s, %.1f m %s the kerb", back, WAYS[i][1] > 0 and "along the road" or "from the other way",
+              math.abs(at.y - D.g.pos.y), at.y < D.g.pos.y and "below" or "above")
+        placeAt(at, d)
+        return
+      end
+      T.log("approach %d not traced: %s", i, tostring(why))
+    end
+  end
+  D.dir, D.back = D.dir0, 35
+  CJ.placeCar(D.lane - D.dir * 35, D.dir)
+end
+
 local function driveTick(D, wantCar)
   local now = os.clock()
   local dt = now - D.t
   local a = api()
   if D.phase == "place" then
     D.tries = D.tries + 1
-    CJ.placeCar(D.lane - D.dir * 35, D.dir)
-    T.log("car put 35 m before the %s on its lane, facing %s (try %d)", D.label, vs(D.dir), D.tries)
+    placeApproach(D)
+    T.log("car put %d m before the %s on its lane, facing %s (try %d)%s", D.back or 35, D.label, vs(D.dir), D.tries,
+          D.at and string.format(", on the road traced from the kerb (%.1f m %s it)", math.abs(D.at.y - D.g.pos.y),
+                                 D.at.y < D.g.pos.y and "below" or "above") or "")
     D.phase, D.t, D.replaced = "settle", now, false
   elseif D.phase == "settle" then
     -- (placed again once there: far from where it was, the ground under it
     -- may not have been there to find yet; a drop-off on the Golden Gate
     -- bridge put the car in the bay below)
-    if dt > 0.4 and not D.replaced then D.replaced = true; CJ.placeCar(D.lane - D.dir * 35, D.dir) end
+    if dt > 0.4 and not D.replaced then D.replaced = true; placeApproach(D) end
     if dt > 1.2 then
       -- (fell off: a kerb spot whose pavement line is on the road side, as
       -- on the Golden Gate bridge, puts "the lane" outside the railing:
       -- the other side of the kerb spot instead)
+      -- (loose-ends: measured from the traced road, not the kerb: on a hill
+      -- 35 m back is 4-6 m below the kerb, and that sent the car to "the
+      -- other side", onto the pavement: taxi_fare failed ~1 run in 2)
       local p = Player.Car:GetICS():GetPosition()
-      if math.abs(p.y - D.g.pos.y) > 3 and not D.mirrored then
+      local wantY = D.at and D.at.y or D.g.pos.y
+      if D.at then T.log("car %.1f m from the traced road after placing", p.y - D.at.y) end
+      if math.abs(p.y - wantY) > 3 and not D.mirrored then
         D.mirrored = true
         D.lane = v(2 * D.g.pos.x - D.lane.x, D.lane.y, 2 * D.g.pos.z - D.lane.z)
         T.log("car %.1f m below the %s's kerb after placing: the lane on its other side", D.g.pos.y - p.y, D.label)
@@ -207,8 +288,10 @@ local function driveTick(D, wantCar)
       return "stopped"
     elseif dt > 20 or s < -10 or (speed < 0.3 and dt > 6 and s > brake + 4) then
       keys(nil)
-      if D.tries >= 3 then D.fail = string.format("never stopped at the %s (%.0f m before it, %.1f m/s)", D.label, s, speed) return end
+      if D.tries >= (D.at and #WAYS or 3) then D.fail = string.format("never stopped at the %s (%.0f m before it, %.1f m/s)", D.label, s, speed) return end
       T.log("drive failed (%.0f m before the %s, %.1f m/s after %.0f s): again", s, D.label, speed, dt)
+      -- (loose-ends: traced, the next way in)
+      if D.at then D.way = (D.way or 1) + 1 end
       D.phase = "place"
     end
   elseif D.phase == "stopped" then
@@ -231,6 +314,8 @@ end
 -- a route guidance line (job-routes: "Left in 80 m - drop-off 640 m"):
 -- the direction word is replaced by the next turn (checked by job_route)
 local function isRouteLine(line)
+  -- (loose-ends: the cargo's condition before the way, "75%: u-turn - drop-off 830 m")
+  line = line:gsub("^Fragile ", ""):gsub("^%d+%%: ", "")
   return line:find("%a %d+ m %- ") ~= nil or line:find("now %- ") ~= nil or line:find("[Tt]urn round %- ") ~= nil
          -- (chase-fixes: the turn word cut to keep the distance, "Right - drop-off 1250 m")
          or line:find("^[%a%-]+ ?[%a%-]* %- [%a%- ]+ %d+ m$") ~= nil

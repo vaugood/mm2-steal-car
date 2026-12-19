@@ -4470,6 +4470,86 @@ is already beside you; the stars line keeps the distance; the order's car
 was easy to find. Not checked in play: London's wall case (the cops there
 came in anyway), the water-reset grace (scenario only).
 
+## Loose ends (loose-ends branch, 2026-12-19)
+
+Hook v5 44ac29710480175ab85f8c925c9f1067 (every run). Lua only; main.lua
+untouched (199 top-level locals). Scenarios in `looseends.lua`.
+
+**1. The cargo's condition cut from line 2.** Root cause: play-test 24's
+`jobLineKeepName` drops the pre first when a route line is over the room,
+and for cargo the pre "Fragile 75%: " is the condition. Now
+(`jobLineKeepCargo`, route.lua `Rt.place`'s new `keep`): the cargo line
+passes a short form "75%: " that is tried, in the same order as before,
+before any line without the pre ("75%: right 200 m - drop-off 1470 m",
+small map "75%: right - drop-off 1460 m", "75%: u-turn - drop-off 2050 m");
+only if even "75%: u-turn - 830 m" doesn't fit do the old bare lines come.
+`le_cargo_line` (new) -124942: `RESULT ok cargo line keeps the condition:
+23 distinct drop-off lines with it, 0 without (72 samples)`; shots `lc_3`
+("75%: right 200 m - drop-off 1470 m" at the bottom), `lc_3_map` ("75%:
+right - drop-off 1460 m" left of the small map). Control
+`cfg=jobLineKeepCargo:false` -125245: `RESULT FAIL ... 0 distinct drop-off
+lines with it, 25 without` ("Right 200 m - drop-off 1460 m", shot `lc_3`).
+`delivery_job` now accepts "100%: ..." / "75%: ..." and allows the dropped
+prefix only with the switch off; taxijobs `isRouteLine` reads past a
+"75%: " prefix. delivery_job -135729 PASS (`'100%: keep left 70 m -
+drop-off 1010 m': 'Fragile ' cut, the condition kept (46 characters with
+it)`); pt24_long_label -135912 PASS (`'Turn round - north 2040 m'`, `'Wrong
+car: want Ford Mustang Fastback': 37 characters`).
+
+**2. taxi_fare flake.** Not a split level: both failing drop-offs were on
+hills. The test driver put the car 35 m back at the kerb's height; the
+ground there was 4.6 m (-035403) / 6.1 m (-034423) off the kerb, so its
+"fell off" check (> 3 m from the kerb) moved the car to "the lane on the
+other side": the pavement / a grass bank, where it stuck. Fix (taxijobs.lua,
+test only; switch `testTraceApproach`, not in config.lua): `traceBack`
+follows the road from the kerb's lane in 1 m steps (2 m up/down each, up to
+6 steps with no ground skipped: sf's (-301, -448) has a ~4 m hole in the
+road's collision at its crest), the car goes on the traced road, and the
+"fell off" check is against it. A failed drive then tries 35 m from the
+other way, then 15 m each way ((-301, -448) by Coit Tower is a road end:
+the approach from +z is a grass bank up to barriers). `le_drop_drive`
+(new; the two kerbs via `jobs.setGarage`): fix -132854 `RESULT ok test
+driver stopped at 2 of 2` (point 1 on the second way, 4.1 m; shot
+`dd_1_stop` on the road by the tower); control
+`cfg=testTraceApproach:false` -132202 / -125613 `RESULT FAIL ... 1 of 2:
+missed point 1 (never stopped ... 32 m before it, 0.2 m/s)` (shot: on the
+grass bank). taxi_fare 6 of 6 PASS in a row (-132959, -134038, -134307,
+-134904, -135210, -135545; drop-off approaches traced 0.7-4.6 m off the
+kerb's height, -132959 the 4.6 m-below hill that used to fail).
+
+**3. "Inert" InPursuit cop at 0 stars.** Not reproduced as a bug. The
+play-test 26 sightings (playtest-26 logs -004425 p4, -012209 p47/p57/
+p81-p83, -014358 p12-p14) are all the game's own 0-star chase in
+play-fixes-4's `stockChaseEnd` window: each ends with "cop #N: the game's
+own chase at 0 stars called off after 6.0 s" in mm2.log (-014358: cop #10
+at 7-16 m, the car standing, InPursuit until the call-off at p15; -012209
+p47/p48 were `goto` teleports inside such a window). Every way to 0 stars
+goes through `clearWanted`, which cancels every pursuit. Four tries, all
+0.0 s of 0-star pursuit in 30 s parked: `le_zero_chase` (new) clear1
+-130017 (2 chasing before), clear3 -130328 (4 chasing incl. backup), bust
+-130622 (3 chasing; busted, respawned); plus pt24_cop_chase -130920 (stock
+chase from standing, called off after 4.0 s of watch, `RESULT ok`). No
+code change.
+
+**Regression** (all PASS, RESULT lines read, no RESULT FAIL, DLL 44ac2971
+every run, only `[crashlog]` line the city texture table): smoke -135945,
+onfoot -140042, onfoot_keys -140210, onfoot_traffic -140320, onfoot_hit
+-140517, onfoot_jump -140603 (peak 0.79 / 0.80 m), ped_variety -140732,
+wanted_busted -140843, wanted_escape -140944, wanted_many London -141033,
+getaway_job -141106, wanted_busted London -141323; delivery_job, taxi_fare
+x6, pt24_long_label above. No chase, heat or escape tunable changed.
+
+**Open.**
+- The 0-star stock chase still lights a cop for up to `stockChaseEnd` (6 s)
+  while you stand: it reads as "chasing" in that window. A shorter
+  `stockChaseEnd`, or `ChasePlayers = false` at 0 stars, would remove it;
+  both change how the stock police feel (chase difficulty), so not done.
+- `le_cargo_line` runs in sf only, and wasn't played by hand.
+- `le_drop_drive`'s shot `dd_1_stop` shows "U: repair $75": the test's
+  `setGarage` makes the kerb a garage (shop offer); a test artefact.
+- The driver's other-way approach drives the wrong side of the road; the
+  jobs only ask for a stop within their radius, so the tests don't care.
+
 ## Risks and open questions
 
 - How much of the game's vehicle, pedestrian and camera code mm2hook already

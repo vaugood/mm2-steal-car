@@ -396,9 +396,12 @@ end
 -- HUD line 2 for a target: pre .. "Left in 80 m - " .. label .. " 640 m",
 -- or pre .. label .. " 640 m ahead right" (no turn left, routes off, off the
 -- roads). dirFn(p): the direction word. maxLen: the room on the line.
-function Rt.place(target, pre, label, dirFn, maxLen)
+-- keep: a short form of pre that must stay on the line ("75%: " for
+-- "Fragile 75%: ", jobLineKeepCargo): tried before any line without pre.
+function Rt.place(target, pre, label, dirFn, maxLen, keep)
   maxLen = maxLen or hudline.lineMax(cfg.jobLineMax or 40)  -- (fewer with the small HUD map on)
   pre = pre or ""
+  if keep == "" or pre == "" then keep = nil end
   local here = H.playerPos and H.playerPos()
   if not here or not target then return pre .. label end
   local g = (S and on()) and guide(target, here) or nil
@@ -430,10 +433,23 @@ function Rt.place(target, pre, label, dirFn, maxLen)
       if pre ~= "" then p1, p2 = lowerFirst(w1), lowerFirst(w2) end
       local tail = " - " .. lab .. " " .. dist
       if cfg.jobLineKeepDist == false then p1, p2, w1, w2 = short, short, bare, bare end
-      text = fit(maxLen, pre .. instr .. tail, pre .. short .. tail, bare .. tail,
-                 pre .. p1 .. tail, w1 .. tail, pre .. p2 .. tail, w2 .. tail,
-                 pre .. short .. " - " .. lab, bare .. " - " .. lab,
-                 pre .. instr .. " - " .. dist, pre .. short .. " - " .. dist, bare .. " - " .. dist)
+      if keep then
+        -- (loose-ends) the pre went first, and with "Fragile 75%: " the
+        -- cargo's condition: "Keep left 50 m - drop-off 830 m". Its short
+        -- form ("75%: ") stays on every line tried before the bare ones
+        -- (pre .. p1 etc. are lower-case already: pre isn't "")
+        text = fit(maxLen, pre .. instr .. tail, pre .. short .. tail, keep .. short .. tail,
+                   pre .. p1 .. tail, keep .. p1 .. tail, pre .. p2 .. tail, keep .. p2 .. tail,
+                   pre .. short .. " - " .. lab, keep .. short .. " - " .. lab, keep .. p2 .. " - " .. lab,
+                   pre .. instr .. " - " .. dist, pre .. short .. " - " .. dist,
+                   keep .. short .. " - " .. dist, keep .. p2 .. " - " .. dist,
+                   bare .. tail, w1 .. tail, w2 .. tail, bare .. " - " .. lab, bare .. " - " .. dist)
+      else
+        text = fit(maxLen, pre .. instr .. tail, pre .. short .. tail, bare .. tail,
+                   pre .. p1 .. tail, w1 .. tail, pre .. p2 .. tail, w2 .. tail,
+                   pre .. short .. " - " .. lab, bare .. " - " .. lab,
+                   pre .. instr .. " - " .. dist, pre .. short .. " - " .. dist, bare .. " - " .. dist)
+      end
     else
       text = fit(maxLen, pre .. instr .. " - " .. lab .. " " .. dist, pre .. short .. " - " .. lab .. " " .. dist,
                  pre .. instr .. " - " .. dist, pre .. short .. " - " .. dist, bare .. " - " .. dist)
@@ -443,7 +459,11 @@ function Rt.place(target, pre, label, dirFn, maxLen)
     local dir = dirFn and dirFn(target) or nil
     -- (to 10 m: the stars' line is redrawn whenever its text changes)
     local tail = metres(d) .. (dir and (" " .. dir) or "")
-    text = fit(maxLen, pre .. label .. " " .. tail, pre .. tail, label .. " " .. tail, tail)
+    if keep then
+      text = fit(maxLen, pre .. label .. " " .. tail, pre .. tail, keep .. label .. " " .. tail, keep .. tail, label .. " " .. tail, tail)
+    else
+      text = fit(maxLen, pre .. label .. " " .. tail, pre .. tail, label .. " " .. tail, tail)
+    end
   end
   if S then S.byText[text] = g or false end
   return text

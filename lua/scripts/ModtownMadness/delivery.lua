@@ -225,7 +225,10 @@ function D.lineText(here, place)
   end
   local cond = math.floor(condition(j) * 100 + 0.5)
   if d < (cfg.deliveryDropRadius or 12) then return string.format("Fragile %d%%: stop here", cond) end
-  return place(target, string.format("Fragile %d%%: ", cond), "drop-off")
+  -- (loose-ends) a long route line dropped "Fragile 75%: " and the
+  -- condition with it; jobLineKeepCargo keeps "75%: " on the line instead
+  local keep = cfg.jobLineKeepCargo ~= false and string.format("%d%%: ", cond) or nil
+  return place(target, string.format("Fragile %d%%: ", cond), "drop-off", nil, keep)
 end
 
 function D.takeLineRefresh()
