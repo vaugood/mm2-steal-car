@@ -35,6 +35,23 @@
 --       turn (the last 1.5 s), the ped is hidden or out of the view on
 --       more than half the samples. Shots cc_corner (facing the corner),
 --       cc_turned, cc_settled.
+--
+--   pt26_wall_spin [to=coast]
+--       sf play (session 3, p31-p36, logs\20261219-011409-play): at 2 stars
+--       the car got wedged nose-first against a wall at (65, 0.1, 61) facing
+--       (-0.5, -0.87). Holding UP, the wheels spun (the play tool read 4-5
+--       m/s) while the car crept ~2 m in 15 s; the escape count ran 0 ->
+--       12.5 s and "You lost the cops" came without going anywhere.
+--       main.lua's playerStill() is false while throttle is held above
+--       bustSpeed, so a car pinned against a wall counts as "moving". The
+--       scenario puts the car there, adds 2 stars (raiseWanted twice: the
+--       count rule is what is under test, not the crime), holds UP 20 s and
+--       logs the count (calmFor), the car's physics speed and how far it
+--       moved, plus the nearest chasing cop and the bust timer. Two RESULT
+--       lines: escape FAIL when the stars clear (or the count grows 5 s+)
+--       while the car moves less than 3 m; bust FAIL when a chasing cop is
+--       within 15 m (bustDistance) for 8 s+ and no bust comes. to=coast: no
+--       throttle (sitting still must neither lose the cops nor dodge them).
 -------------------------------------------------------------------------------
 local P = {}
 local T, H
@@ -294,10 +311,114 @@ local function cornerCam()
   }
 end
 
+
+-------------------------------------------------------------------------------
+-- pt26_wall_spin
+-------------------------------------------------------------------------------
+local WS = nil
+
+-- nearest police car (any) and nearest one in pursuit, from the player's car
+local function copDists(T)
+  local here, nAll, nChase, chasing = T.carPos(), 1e9, 1e9, 0
+  for i = 0, AIMAP.NumPolice - 1 do
+    local cop = AIMAP:Police(i)
+    if cop and cop.Car then
+      local d = cop.Car.Instance:GetMatrix():GetRow(3):Dist(here)
+      if d < nAll then nAll = d end
+      if cop.InPursuit then chasing = chasing + 1; if d < nChase then nChase = d end end
+    end
+  end
+  return nAll, nChase, chasing
+end
+
+local function wsTick(T)
+  local a = api()
+  local now = os.clock()
+  local dt = now - WS.t
+  local function go(ph) WS.phase, WS.t = ph, now end
+  if WS.phase == "place" then
+    pcall(H.CJ.placeCar, WS.pos, WS.dir)
+    if dt > 1.0 then
+      pcall(H.CJ.placeCar, WS.pos, WS.dir)
+      a.raiseWanted("pt26 test"); a.raiseWanted("pt26 test")
+      T.log("car put at %s facing (%.2f, %.2f); wanted %d", vs(T.carPos()), WS.dir.x, WS.dir.z, a.getWanted())
+      go("settle")
+    end
+  elseif WS.phase == "settle" then
+    if dt > 1.5 then
+      WS.start = T.carPos()
+      WS.calm0 = a.wantedInfo().calmFor
+      if not WS.coast then T.log("KEYS down UP") end
+      T.log("SHOT ws_start")
+      WS.next = now
+      go("hold")
+    end
+  elseif WS.phase == "hold" then
+    local w = a.wantedInfo()
+    if now >= WS.next then
+      WS.next = now + 1
+      local p = T.carPos()
+      local nAll, nChase, chasing = copDists(T)
+      T.log("t %.0f car %s moved %.1f m, physics speed %.1f m/s | stars %d calm %.1f/%.1f escDist %.0f sight %s | cops: nearest %.0f m, nearest chasing %.0f m (%d chasing)",
+            dt, vs(p), flat(p, WS.start), T.carSpeed(), w.stars, w.calmFor or -1, w.escapeTime, w.escapeDistance,
+            tostring(w.sight), nAll, nChase, chasing)
+      if w.calmFor and w.calmFor > WS.maxCalm then WS.maxCalm = w.calmFor end
+      if (w.bustedFor or 0) > WS.maxBusted then WS.maxBusted = w.bustedFor end
+      WS.bustTime = w.bustTime
+      if nChase < WS.closeRange then WS.copClose = WS.copClose + 1 end
+    end
+    if dt > 10 and not WS.shot then WS.shot = true; T.log("SHOT ws_mid") end
+    if w.stars == 0 and not WS.lostAt then
+      WS.lostAt = dt; WS.lostMoved = flat(T.carPos(), WS.start)
+      WS.lostBy = w.lostBy
+      T.log("stars cleared after %.1f s: lostBy %s", dt, tostring(w.lostBy))
+      T.log("SHOT ws_lost")
+    end
+    if dt > 20 or WS.lostAt then
+      if not WS.coast then T.log("KEYS up UP") end
+      local moved = WS.lostMoved or flat(T.carPos(), WS.start)
+      local grew = WS.maxCalm - (WS.calm0 or 0)
+      local escaped = WS.lostAt and WS.lostBy ~= nil -- (a bust also clears the stars, with no lostBy)
+      local bad = (escaped or grew >= 5) and moved < 3
+      T.log("RESULT %s escape while %s against the wall: %s, car moved %.1f m",
+            bad and "FAIL" or "ok", WS.coast and "sitting still (no throttle)" or "holding the throttle",
+            escaped and string.format("\"You lost the cops\" after %.1f s (%s)", WS.lostAt, tostring(WS.lostBy))
+              or WS.lostAt and string.format("stars cleared after %.1f s (busted?)", WS.lostAt)
+              or string.format("escape count grew %.1f s, stars kept", grew), moved)
+      local busted = WS.lostAt and not escaped
+      local bustBad = WS.copClose >= 8 and not busted and moved < 3
+      T.log("RESULT %s bust with a chasing cop within %d m for %d s while the car moved %.1f m: bust timer peaked at %.1f s of %.1f, %s",
+            bustBad and "FAIL" or "ok", WS.closeRange, WS.copClose, moved, WS.maxBusted, WS.bustTime or -1, busted and "busted" or "not busted")
+      go("end")
+    end
+  elseif WS.phase == "end" then
+    if dt > 1.5 then T.quit() end
+  end
+end
+
+local function wallSpin()
+  return {
+    gameBegins = function(T)
+      WS = { pos = v(65.5, 0.1, 61.0), dir = v(-0.5, 0, -0.866), coast = to() == "coast", maxCalm = 0,
+             maxBusted = 0, copClose = 0, closeRange = 15 }
+      persist().useFile(false)
+      local c = H.modCfg
+      c.carJobFirstDelay = 999
+      c.taxiFares, c.deliveries, c.getaways = false, false, false
+      return false
+    end,
+    { at = 30, run = function(T) H.placeOnOpenRoad(T) end },
+    { at = 90, run = function(T) WS.phase, WS.t = "place", os.clock() end },
+    { from = 91, to = 1e9, each = function(T) if WS.phase then wsTick(T) end end },
+    { at = 1e9, done = true },
+  }
+end
+
 function P.register(scenarios, t, helpers)
   T, H = t, helpers
   scenarios.pt26_order_census = orderCensus()
   scenarios.pt26_corner_cam = cornerCam()
+  scenarios.pt26_wall_spin = wallSpin()
 end
 
 return P
