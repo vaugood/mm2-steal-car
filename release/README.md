@@ -6,6 +6,13 @@ pedestrian, take other cars, and get chased by the police.
 
 Version and build details are in `build-info.txt`.
 
+New in 0.3.8: the "Still running" star only comes while a cop sees you or
+is close, so hiding no longer raises your stars; a cop no longer trails a
+running ped at a distance forever, it closes in (break its line of sight or
+run where cars can't go); hiding on foot away from the roads loses the cops
+even if none comes looking; near a pick-up or drop-off the job line shows
+the true distance; long delivery lines keep the cargo's condition ("75%: ").
+
 New in 0.3.7: with your back to a wall or in a tight corner the on-foot
 camera swings to the side and keeps you in view, and it no longer hides
 you behind trees; you can get out onto a ledge just above the car (the
