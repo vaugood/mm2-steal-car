@@ -4223,6 +4223,92 @@ behind: it goes up and ahead and the ped leaves the frame (reads as a
 short first-person view). Feel: much better than play-test 25; running
 along fronts is smooth, turning in place by a wall is the weak spot.
 
+## Camera polish (cam-polish branch, 2026-12-19)
+
+Tidies what play-fixes-5 left open: back to a wall, the stray pier
+refusal, trees, debug leftovers, plus play-test 26's London inside corner.
+
+**Back to a wall.** Root cause: play-fixes-5 lifted the camera up and ahead
+when there was no room behind, but XCam's pitch is its Incline only
+(Height lifts the camera level), so the high camera looked level over the
+head and the ped left the frame. Now (footwall.lua `FW.camera`, returns
+cam, look, incline; main.lua turns the incline into the orbit): when the
+room behind is short (`camSwingRoom`), the camera swings round the ped in
+`camSwingStep` steps up to `camSwingMax` to the side with room (current
+side first, the other only if a step nearer), checked with the full rays
+at the swung shape; it pulls in to `camSwingDist`, rises `camSwingLift`,
+looks `camSwingLook` ahead and tilts down (`camSwingTilt`, and never less
+than keeps the chest within `camKeepInFrame` of the picture's half size,
+using XCam's vertical FOV). It eases at `camSwingRate` (faster while
+cramped) and back the same way when the ped walks off; hysteresis
+`camSwingBackRoom`. Below `camHighFrom` m it still goes up
+(`camHighLift`), but now looks down, and the lift is refused if it would
+rise into a canopy. `camSwing = false` gives the old play-fixes-5 camera.
+
+**Pier refusal.** Root cause: with no road under the car (car below the
+pier lip at (-645.6, -824.7)), the side rays started at the car's height
+and hit the lip face, refusing every side as "wall". Now each side probes
+down from `exitLedgeRise` above the car to its spot; a flat ledge above
+the road becomes the ray base (world.lua `W.exitSpot`, `exitLedge`).
+maxStep is still checked against the road, so real walls still refuse.
+
+**Trees.** `sp_tree1_s` is a banger (flags 0x253): `CollideMask` with 2
+sees it, `Collide` does not; trunk post 0.3-0.4 m round to 2 m, canopy
+from about 2.5 m, one-sided bound (see lua-api-notes). The camProps banger
+rays already cover them; no new setting.
+
+**Debug leftovers.** `stats.lastCam` and the `pf5_close` shot are gone.
+pf5_cam now compares the drawn camera with the mod's orbit spot (new
+`api.orbit()`): 0.00 m with the fix, 0.05 m with camWall off.
+
+**Config** (config.lua): camSwing true, camSwingRoom 1.5, camSwingBackRoom
+0.5, camSwingStep 15, camSwingMax 105, camSwingRate 3.0, camSwingFast 3.0,
+camSwingDist 2.2, camSwingLift 0.3, camSwingLook 0.5, camSwingTilt 0.6,
+camKeepInFrame 0.5, camHighFrom 1.2, camHighLift 1.5, camHighDrop 0.8,
+exitLedge true, exitLedgeRise 0.6.
+
+**New scenarios** (campolish.lua): `cp_back_wall` (stand, turn, walk,
+away, along; chest and head on screen, camera off the wall, no jump),
+`cp_trees` (ped 0.6 m outside a tree's bound facing away; `to=probe`
+dumps the bound), `cp_pier_ledge` (scans car matrices round the pier
+lip with exitLedge off and on). `pt26_corner_cam` copied from
+playtest-26 (572c652).
+
+**Runs** (cam-polish logs): cp_back_wall sf -013512, London -013612 ok
+(chest within 0.66 of the half size, 0 frames off screen, head 1.31 m from
+the camera, biggest jump 0.24 m); control camSwing:false -013915 FAIL both
+cities (292 / 222 frames off screen). pt26_corner_cam London fix 3/3
+(-015517, -015610, -015706, 0 hidden), control 2/2 FAIL (-015759,
+-015851, cc_settled shows a brick wall). cp_trees ok sf -015326, London
+-015340; control camProps:false -015352, -015406 (trunk hides the ped).
+cp_pier_ledge -020020: 0-0.5 m band, 201 "behind: wall" refusals with
+exitLedge off, 0 with it on, no way out through a face. pt25_pier_hud
+to=0.8 8/8 no refusal, to=0.5 3/3 (these real runs had a road under the
+car, so they did not hit the new path; the scan does).
+
+**Regression** (-020129 to -023720): the CLAUDE.md set, pf5_wall both
+cities, pf5_corner, pf5_cam, pf5_props both cities, pf5_exit_water
+to=one, pf5_water_hud to=foot, pt25_foot_cam_wall, pt23_exit_side,
+ff_blend, ff_turn, ecam_open / wall / jack both cities, cam_view,
+onfoot_parked: all PASS, DLL MD5 44ac2971..., no `[crashlog]` beyond the
+city texture table. pf5_props' criterion changed: the camera may now swing
+past the pole if a banger ray from the chest to it is clear. ff_blend's
+biggest step is 0.85-0.94 m (unchanged from play-fixes-5).
+
+**Play** (`play.ps1`, -023810 sf, -024022 London): sf shop front with
+the back to the glass: camera beside the ped along the wall, ped in view;
+turning on the spot and walking along: smooth, over the shoulder. sf inside
+corner at (-384, -705): camera swings to the open side, ped always in
+view. London pt26 corner by hand (goto -60 76 -39, run, LEFT, run, RIGHT
+0.85 s): ped in view by the wall (was a brick wall). London lake tree at
+about (-639, -365): camera swung beside the trunk, no leaves in the
+picture; walking off eased back behind. Feel: back to a wall is now fine,
+the swing reads like a deliberate camera move rather than a glitch.
+
+Open: London's lake trees only checked at one tree; a ped standing under
+a low canopy is not tested; the pier ledge path is covered by the scan
+only.
+
 ## Risks and open questions
 
 - How much of the game's vehicle, pedestrian and camera code mm2hook already
