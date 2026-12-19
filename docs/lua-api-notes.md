@@ -203,8 +203,10 @@ Limits found in the C++ source:
 - **(enter-camera, confirmed in game) `Player.XCam` makes a fixed shot too.**
   For a camera at point `C` looking at point `T`: `Target` = a kept matrix
   at `T`, `Azimuth = math.atan(C.x - T.x, C.z - T.z)`, `Distance` = the
-  flat distance, `Height = C.y - T.y`, `Incline = 0`. It looks straight at
-  `T` (the car is centred in every shot) and sits exactly at `C`:
+  flat distance, `Height = C.y - T.y`, `Incline = 0`. It looks towards
+  `T` (the car is centred in every shot; **correction (cam-polish): only
+  in azimuth; the pitch is `Incline`, not the way to `T`**, see below) and
+  sits exactly at `C`:
   `CurrentCamera:GetMatrix()` row 3 read 0.00 m from `C` mid-shot in every
   `ecam_*` run, sf and London. No easing anywhere: rewriting XCam's
   settings while it's up, `SetCam(XCam)` from NearCam (getting out) and
@@ -241,6 +243,41 @@ Limits found in the C++ source:
   of the ped by what's missing and lifts the camera instead (footwall.lua
   `FW.camera`). With that, the real camera read within 0.03 m of the mod's
   spot in `pf5_cam` (sf inside corner, 390 frames).
+- **(cam-polish, measured) XCam's pitch is its `Incline`; `Height` only
+  lifts it level.** The drawn camera's axis (`CurrentCamera:GetMatrix()`
+  row 2, the sign that points at the target) against the way to the
+  ped's chest (`cp_back_wall`): the stock on-foot camera (Distance 4.5,
+  Height 0.8, Incline 0) had the chest 10.1 degrees off its axis in every
+  frame, exactly `atan(0.8 / 4.5)`: it looks level, not at its target.
+  Play-fixes-5's back-to-a-wall camera (Height ~2.3 over a target ~0.6 m
+  away) looked level over the ped's head: the chest 86-90 degrees off the
+  axis, the "short first-person view" from play. To look down, give the
+  pitch as `Incline` (position = target + Distance x (cos Incline along
+  the azimuth, sin Incline up) + Height, so for a spot `C`: Distance =
+  flat / cos(i), Height = C.y - T.y - Distance x sin(i)); footwall.lua
+  returns an incline and main.lua converts it so. `camBaseCS.FOV` reads
+  50 and is the vertical one: the chest's measured place in the picture
+  (y -0.38 of the half height for the stock camera, `tan(10.1)/tan(25)`)
+  matches a 4:3 picture with 50 degrees vertical.
+- **(cam-polish) Trees are bangers.** sf and London's `sp_tree1_s`
+  (flags 0x253, the same as cans, signs and awnings) are seen by
+  `PHYS:CollideMask(.., 2, 8)` (and by 0x200 / 0x40 / 0xFFFF, which include
+  their bits), never by `PHYS:Collide` or 0x400 / 0x100 (`cp_trees
+  to=probe`). The instance's origin is ~3.7 m over the ground (the
+  first probe's ray from it 3 m up to 3 m down ended above the ground), so
+  measured from the ground (`cp_trees to=probe` -014346 sf, -015124
+  London): the trunk is a post 0.3-0.4 m round up to 2 m, the canopy
+  widens from ~2.5 m (0.7-1.1 m round) to 1.3-1.9 m at 3 m and 1.9-2.8 m
+  at 4 m (8 ways in, rays from 3 m out). The bound is one-sided: rays that
+  start inside it hit nothing. So the camera's pull-in, which already casts
+  the banger mask from the look point outwards (`camProps`), stops at a
+  trunk like a lamp post (`cp_trees`: fix -015326 / -015340 camera swung
+  past the trunk, control `camProps:false` -015352 / -015406 the trunk
+  between camera and ped). A ped standing under a canopy has its look
+  point under it, and the camera (2.0-2.3 m) under it too: nothing to
+  see there; the high view (back to a wall) checks the banger mask on its
+  way up so it doesn't rise into leaves. `GetRadius()` reads 4.61 for
+  every tree.
 - **(play-fixes-5) A ring of rays round a body near a building's corner
   meets the side face at a glancing angle.** Taking that hit's face normal
   as an endless wall plane stops a ped walking past the corner (sf (-444,
@@ -627,7 +664,9 @@ Limits found in the C++ source:
   sf's start and 26 in London, and the on-foot camera's pull-in now uses
   it (`camProps`; shot `pfp_cam`: camera in front of a pole, control
   `camProps:false` behind it with the pole across the screen). Trees not
-  checked separately.
+  checked separately. **(cam-polish)** Trees are bangers too, seen by the
+  same mask (a trunk post and a canopy from ~2.5 m up): see "Trees are bangers"
+  in the Camera section.
 - **Traffic lanes** (`traffic_yield`): a traffic car drives on its path's
   lane vertex line (0.0-0.5 m off it); `amb.CurrentRoadId` is the
   `AIMAP:Path` index and `amb.CurrentLane` the lane index on its side

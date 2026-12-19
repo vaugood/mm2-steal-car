@@ -309,11 +309,18 @@ local function updateCamera()
     dist, height, incline = cfg.camDistance, cfg.camHeight - cfg.camLookHeight, 0.0
     if M.footwall.camOn() then
       -- (play-fixes-5) three pull-in rays, kept off walls: footwall.lua
-      local c, look = M.footwall.camera(target, fwd, dist, height, M.footDt)
+      local c, look, inc = M.footwall.camera(target, fwd, dist, height, M.footDt)
       target = look
       local dx, dz = c.x - target.x, c.z - target.z
       dist, height = math.sqrt(dx * dx + dz * dz), c.y - target.y
       if dist > 0.05 then az = math.atan(dx, dz) end
+      if inc and inc > 0 then
+        -- (cam-polish) looking down: the same spot, pitched by the incline
+        incline = inc
+        local flatDist = dist
+        dist = flatDist / math.cos(inc)
+        height = height - dist * math.sin(inc)
+      end
     else
       -- pull the camera in if a wall is between it and the pedestrian
       local hit = PHYS:Collide(target, target + v(0, height, 0) - fwd * dist)
@@ -326,7 +333,8 @@ local function updateCamera()
   -- where it is (the exit shot's blend eases to it: entrycam.lua)
   local o = M.orbitAim or {}
   M.orbitAim = o
-  o.target, o.cam = target, target + v(math.sin(az) * dist, height, math.cos(az) * dist)
+  local flatDist = dist * math.cos(incline)
+  o.target, o.cam = target, target + v(math.sin(az) * flatDist, height + dist * math.sin(incline), math.cos(az) * flatDist)
 end
 -------------------------------------------------------------------------------
 -- pedestrian
@@ -3113,6 +3121,8 @@ M.api = {
   entryCam = function() return M.entrycam end,
   -- walls on foot (footwall.lua): stats(), walls(), walkDir(feet, dir), camera(...)
   footWall = function() return M.footwall end,
+  -- (cam-polish) where updateCamera put the on-foot orbit camera last: { target, cam }
+  orbit = function() return M.orbitAim end,
   -- (play-fixes-5) the last getting-out spot check: { side, refused, water }
   exitInfo = function() return { side = eStats.exitSide, refused = eStats.exitRefused, water = eStats.exitWater } end,
 }
