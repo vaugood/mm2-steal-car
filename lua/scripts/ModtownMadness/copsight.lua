@@ -271,10 +271,11 @@ function S.lost(loseTime) return active and lostFor >= (loseTime or cfg.sightLos
 -- Can the cop at `cp` see the player at `here`? (rng = sight range now)
 -- Returns seen, distance, and where the line was blocked (m from the cop) or nil.
 local targetHeight = nil   -- (S.update opts: in a car, the line ends at the roof)
+local alwaysD = nil        -- (S.update opts: in a car, carSightAlways)
 local function sees(cp, here, rng)
   local d = cp:Dist(here)
   if d > rng then return false, d, nil end
-  if d < cfg.sightAlways then return true, d, nil end
+  if d < (alwaysD or cfg.sightAlways) then return true, d, nil end
   local eye = v(cp.x, cp.y + cfg.sightEyeHeight, cp.z)
   local head = v(here.x, here.y + (targetHeight or cfg.sightTargetHeight), here.z)
   local clear, at = S.lineClear(eye, head)
@@ -441,6 +442,7 @@ function S.update(dt, here, chasers, still, noneLeft, opts)
   local spotRng = rng
   if opts and opts.spotRange and everSeen and not seenNow then spotRng = math.min(rng, opts.spotRange) end
   targetHeight = opts and opts.targetHeight or nil
+  alwaysD = opts and opts.always or nil
   stats.offRoad, stats.range = offRoad, rng
 
   local seenBy, seenD = nil, nil
@@ -551,7 +553,11 @@ function S.update(dt, here, chasers, still, noneLeft, opts)
   -- Nobody chasing: if no cop can come, or you keep moving (main.lua only
   -- dispatches a far cop to a player who stands still, like in a car),
   -- the time counts as if they had searched.
-  if #chasers == 0 and (noneLeft or not still) then
+  if opts and opts.holdLost then
+    -- (chase-fixes, in a car) sitting still near where they last saw you:
+    -- the count holds (main.lua, carSightStillHold)
+    stats.held = (stats.held or 0) + dt
+  elseif #chasers == 0 and (noneLeft or not still) then
     lostFor = lostFor + dt
   elseif searched and not seenNow and (searchedClose or flat(here, lkp) > cfg.sightSearchRadius) then
     -- (a cop that got stuck short of the LKP hasn't looked there: you

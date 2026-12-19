@@ -4356,6 +4356,120 @@ Open: London's lake trees only checked at one tree; a ped standing under
 a low canopy is not tested; the pier ledge path is covered by the scan
 only.
 
+## Play-test 26 fixes (chase-fixes branch, 2026-12-19)
+
+Hook v5 44ac29710480175ab85f8c925c9f1067 (every run). Lua only; new
+`chasefix.lua` (still by displacement, the reset grace), scenarios in
+`chasefixes.lua` (`cf_water_grace`, `cf_wanted_line`) and more logging in
+`playtest26.lua`. main.lua still has 196 top-level locals; no new rays.
+
+**1. Wedged against a wall: no bust, escape without moving.** Root
+causes: (a) `playerStill()` judged a car by its physics speed and the
+throttle, and a car nose-in at a wall with UP held spins its wheels at
+3-5 m/s while creeping ~2 m in 20 s, so it counted as driving away (no
+bust; with no cop near, the escape count ran); (b) the game's own chase
+stopped 15-16 m off the wedged car (outside `bustDistance` 15), its sight
+line to the roof was cut ~1 m from its eye, copsight called it unseen
+and, being within `sightSearchRadius` of where it saw you, "searched" at
+once and drove off to a search point (up to 38 m/s), after which the
+out-of-sight count ran although the car never moved: "You lost the cops"
+by sight (car) after ~9 s. Fixes: `stillByDisplacement` (`stillWindow`
+2.0 s, `stillMoved` 1.0 m, `stillSample` 0.1 s): a car under 1 m from
+every spot of the last 2 s is still, and is busted at the full rate (not
+`bustStruggleRate`); `carSightStillHold` (`carSightStillAway` 40 m): in a
+car, sitting still within 40 m of where they last saw you holds the
+out-of-sight escape count (copsight `opts.holdLost`), as the distance rule
+already did; `carSightAlways` 20 m: a cop this close sees your car
+whatever is in the way; `copCloseIn` (`copCloseInFrom` 12, `copCloseInRange`
+80, `copCloseInPast` 0): a chasing cop 12-80 m from your still car (seen,
+or unseen while you're still where they saw you) gets `SetChaseTarget` at
+the car, under the usual braking cap (stops ~10 m off). No chase,
+heat or escape tunable changed. `pt26_wall_spin` sf, UP held: 5 of 5
+busted 3.6-6.1 s in (-025637 to -025753), sitting still 2 of 3 busted
+(3.6, 8.5 s), the third kept its stars with no escape (-025813/-025830/
+-025853). An earlier setting (3 m past, 40 m range) busted 3 of 5 with UP
+held: the cop drove off round the block. London (the shop front at (184,
+174), pf5_wall's wall): UP and no throttle busted after 15-17 s, the cop
+coming from ~300 m (-020943, -021027, -021344, -021428); the London control
+busted too (-022512, -022600): the bug doesn't show there (the cops come
+straight in). Control `cfg=stillByDisplacement:false,copCloseIn:false,
+carSightStillHold:false,carSightAlways:12` sf: UP `RESULT FAIL bust ...
+within 15 m for 20 s ... not busted` (-021520), no throttle `RESULT FAIL
+... "You lost the cops" after 9.2 s (sight (car)), car moved 0.0 m`
+(-021611); before any change -015944 / -020033 the same.
+
+**2. Car orders named models that are almost never near.** Root cause:
+`postOrder` picked uniformly among the models in AIMAP's pool. Now
+(`carJobPickWeighted`, `carJobSeenRange` 200 m, `carJobSeenWithin` 120 s,
+`carJobSeenEvery` 2 s) jobs.lua notes the models seen within 200 m of you
+every 2 s and picks weighted by cars in traffic among those seen near in
+the last 120 s (all of them while none was). Pay and rewards unchanged.
+`pt26_order_census` now also logs the mod's own pick (`jobs.pickChances`).
+sf: the ordered model within 120 m 56% / 57% of the time (uniform in the
+same runs 31% / 34%), models that never came within 120 m: 1 of 14 that
+could be named, 0.8% / 5.2% of picks (uniform: 5 of 18, 28%) (-020653,
+-023105); control `cfg=carJobPickWeighted:false` 33%, 4 never-near
+models, 22% of picks (-023321). London: 70% / 77% (uniform 56% / 63%),
+none never near (-022644, -022850); control 59% (-023527).
+
+**3. Busted ~2 s after the game's water reset.** The reset puts the car on
+the kerb by the cops. `bustResetGrace` 4.0 s, `bustResetJump` 20 m: after
+the game's water reset (world.lua's count) or any jump of the car over
+20 m in one frame (the mod's own moves too), no bust can start for 4 s
+(in the car). `cf_water_grace` (new): 3 of 3 ok, bust timer 0 for 4 s,
+then busted 5.8 s after the reset with the cop parked 6.9 m off (-020524,
+-021835, -021918); control `cfg=bustResetGrace:0` `RESULT FAIL ... BUSTED
+1.8 s after the reset` (-022000). Shot `wg_reset`: the car on the kerb,
+the cop just ahead, WANTED ***-- at the bottom.
+
+**4. Stars line without the distance.** After "WANTED ***--  " 26
+characters are left; "Left 80 m - drop-off 1640 m" didn't fit, so the
+distance went. `jobLineKeepDist`: before dropping it the turn word is cut
+("Left - drop-off 1640 m"), then "Sharp/Slight right" becomes "Right" and
+"Turn round" "U-turn". `cf_wanted_line` (new; a hot order for your own
+car, garage downtown / backstreet): sf 14-15 distinct lines all with the
+distance (-021652, -025926: "WANTED *----  Right - downtown 1260 m",
+"U-turn - downtown 870 m"; shots wl_3, wl_4 with the map on: "*----
+Right - downtown 1260 m"); London 17 ok, 1 with no room even so (map on:
+"U-turn now - backstreet") (-025512). Controls `cfg=jobLineKeepDist:false`
+FAIL: sf "Right 300 m - downtown" (-021743, shot wl_3), London "Right 70 m
+- backstreet" (-025546). The turn distance is what goes: "Right - downtown
+1260 m" doesn't say the right is 340 m off.
+
+**Tests changed.** taxijobs.lua's `isRouteLine` accepts the cut turn word
+("Right - drop-off 1250 m"); `getaway_job` and `taxi_fare` failed on it
+(-030948, -031101), pass now (-031835 getaway_job, -032028 taxi_fare
+PASS). `delivery_job` failed on "Turn round - drop-off 1880 m" (-031022)
+and "Keep left 50 m - drop-off 830 m": play-test 24's `jobLineKeepName`
+drops "Fragile 100%: " / "Fragile 75%: " when the line with it is over
+40 characters, which the test never allowed for (it hadn't run since
+2026-12-10; the same candidates come first with or without this branch).
+The test now accepts the dropped prefix and logs it; 2 of 2 pass
+(-032639, -032800). Open: the cargo's condition is then not on screen.
+
+**Regression** (all PASS, no RESULT FAIL, DLL 44ac2971 every run, the only
+`[crashlog]` line the city texture table, no bad-texture lines): the
+CLAUDE.md set, wanted_busted / wanted_escape in both cities, foot_bust,
+respawn_busted, cop_hit, copsteal_stopped, carjack_light, pt24_cop_chase,
+pt24_long_label, pt24_route_flip, foot_route_word, car_job, hot_order,
+job_route, water_reset to=bust, stars_run (-030011 to -031457), getaway_job,
+taxi_fare, delivery_job (above). `stars_climb` FAILed 1 of 3 with the
+fixes (-031539: the cop sat 8.8 m behind the car, never ahead to ram) and
+1 of 2 with every switch off (-032343): flaky, not this branch.
+
+**Play** (`play.ps1`, sf, -032929-play): rammed a cop (2 stars), drove nose
+up a shop front by the waterfront with UP held, wheels spinning, cop 9 m
+off: BUSTED within ~2 s (p4). Then the first order was a hot two-seater,
+and a two-seater was 65 m off when it was posted (p1) and parked 50 m off
+after the respawn: carjacked it, 1 star, the stars line read "WANTED
+*----  U-turn - downtown 1190 m" (p20), later "Left - downtown 1230 m"
+(p22). Drove up a corner shop front with a cop 15 m off, UP held: the cop
+pulled up 7 m off and busted me ~3 s later (p27, p28). Verdict: the wall
+spin now ends the way sitting still does, and a little fast when the cop
+is already beside you; the stars line keeps the distance; the order's car
+was easy to find. Not checked in play: London's wall case (the cops there
+came in anyway), the water-reset grace (scenario only).
+
 ## Risks and open questions
 
 - How much of the game's vehicle, pedestrian and camera code mm2hook already

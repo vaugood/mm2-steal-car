@@ -48,6 +48,7 @@ M.hudline = require("scripts/ModtownMadness/hudline") -- HUD line 1 shared out: 
 M.entrycam = require("scripts/ModtownMadness/entrycam")
 M.footturn = require("scripts/ModtownMadness/footturn") -- turning on foot: ramp and rates (foot-feel)
 M.footwall = require("scripts/ModtownMadness/footwall") -- walls on foot: sliding, the camera off walls (play-fixes-5)
+M.chasefix = require("scripts/ModtownMadness/chasefix") -- still by displacement, bust grace after a reset (chase-fixes)
 
 -------------------------------------------------------------------------------
 -- state
@@ -1285,6 +1286,14 @@ local function steerCops(chasers, here)
   -- last saw you / search around it (copsight sets c.target); seen, the
   -- game's own chase follows the car
   local carUnseen = not onFoot and copsight.isActive() and not copsight.state().seen
+  -- (chase-fixes) your car stopped where they last saw it: closing in
+  -- (copCloseIn) goes on unseen too, they know where it is (a cop 16-21 m
+  -- off lost sight of the wedged car by a wall and drove off to search)
+  local closeIn = cfg.copCloseIn and not onFoot and M.chasefix.carStill()
+  if closeIn and carUnseen then
+    local lkp = copsight.state().lkp
+    closeIn = lkp ~= nil and math.sqrt((here.x - lkp.x) ^ 2 + (here.z - lkp.z) ^ 2) < (cfg.carSightStillAway or 40)
+  end
   for _, c in ipairs(chasers) do
     if blocking and blocking[c.i] then
       -- steered by copblock
@@ -1292,6 +1301,17 @@ local function steerCops(chasers, here)
       -- c.target: where they last saw you / search (copsight), else you
       c.cop:SetChaseTarget(c.target or here)
       copSteerStats.targeted = copSteerStats.targeted + 1
+    elseif closeIn and not c.backup and c.d > (cfg.copCloseInFrom or 12) and c.d < (cfg.copCloseInRange or 40) then
+      -- (chase-fixes) your car has stopped: the game's own chase stopped
+      -- 16-18 m off it (by a wall) and sat there. Sent to a point
+      -- copCloseInPast m beyond your car instead; the braking cap below
+      -- still stops it copStopDistance m off
+      local cp = c.cop.Car.Instance:GetMatrix():GetRow(3)
+      local dx, dz = here.x - cp.x, here.z - cp.z
+      local l = math.max(0.1, math.sqrt(dx * dx + dz * dz))
+      local past = cfg.copCloseInPast or 3
+      c.cop:SetChaseTarget(v(here.x + dx / l * past, here.y, here.z + dz / l * past))
+      copSteerStats.closeIn = (copSteerStats.closeIn or 0) + 1
     elseif carUnseen and c.target then
       c.cop:SetChaseTarget(c.target)
       copSteerStats.targeted = copSteerStats.targeted + 1
@@ -1308,7 +1328,8 @@ local function steerCops(chasers, here)
       copSteerStats.capped = copSteerStats.capped + 1
     elseif cfg.copsBrake and slow and not (blocking and blocking[c.i]) and not (ram and not c.backup) then
       -- (c.td: the distance to its copsight target, when it drives to one)
-      local cap = copApproachSpeed(((onFoot or carUnseen) and c.td) or c.d, stop)
+      -- (chase-fixes: closing in on your stopped car, from its distance to it)
+      local cap = copApproachSpeed(((onFoot or (carUnseen and not closeIn)) and c.td) or c.d, stop)
       if cap < cfg.copBrakeFrom then
         c.cop:SetSpeedCap(cap)
         copSteerStats.capped = copSteerStats.capped + 1
@@ -1375,6 +1396,9 @@ end
 -- they're on it, so the car's speed alone says nothing about the player.
 local function playerStill()
   if onFoot then return moving == nil end
+  -- (chase-fixes) gone nowhere for a while: still, whatever the wheels do
+  -- (wedged against a wall with the throttle held, chasefix.lua)
+  if M.chasefix.carStill() then return true end
   local speed = carSpeed(Player.Car)
   if speed < cfg.bustSpeed then return true end
   -- (coasting fast isn't sitting still: off the throttle at 20 m/s ran the
@@ -1468,6 +1492,10 @@ function resendCop(c, drop)
 end
 
 local function updateWanted(dt)
+  -- (chase-fixes) where the car has been (still by displacement), the
+  -- game's resets of it (no bust just after one): chasefix.lua
+  M.chasefix.update(dt, not onFoot, (not onFoot) and Player.Car.Instance:GetMatrix():GetRow(3) or nil,
+                    world.carWaterStats().resets)
   -- cops whose cool-down is over go back to normal duty
   for i, left in pairs(copsCooling) do
     left = left - dt
@@ -1586,7 +1614,15 @@ local function updateWanted(dt)
     local opts = nil
     if not onFoot then
       opts = { range = perStar(cfg.carSightRange), targetHeight = cfg.carSightTargetHeight,
-               spotRange = cfg.carSpotRange and perStar(cfg.carSpotRange) or nil }
+               spotRange = cfg.carSpotRange and perStar(cfg.carSpotRange) or nil, always = cfg.carSightAlways }
+      -- (chase-fixes) sitting still where they last saw you doesn't count
+      -- towards losing them by sight, as for the distance rule below: the
+      -- count holds until you've moved carSightStillAway m off that spot
+      local lkp = copsight.state().lkp
+      if cfg.carSightStillHold and still and not noneLeft and lkp
+         and math.sqrt((here.x - lkp.x) ^ 2 + (here.z - lkp.z) ^ 2) < (cfg.carSightStillAway or 40) then
+        opts.holdLost = true
+      end
     end
     copsight.update(dt, here, chasers, still, noneLeft, opts)
   elseif copsight.isActive() then
@@ -1660,11 +1696,16 @@ local function updateWanted(dt)
     if not still then
       bustD, bustRate = cfg.bustDistanceFootMoving or bustD, cfg.bustFootMovingRate or 1.0
     end
-  elseif still and carSpeed(Player.Car) < cfg.bustSpeed then
+  elseif still and carSpeed(Player.Car) < cfg.bustSpeed and not M.chasefix.carStill() then
+    -- (chase-fixes: a car that has gone nowhere for stillWindow s is
+    -- caught at the full rate, wheels spinning or not)
     local inp = readInput()
     if (inp.throttle or 0) >= 0.1 or (inp.brake or 0) >= 0.1 then bustRate = cfg.bustStruggleRate or 1.0 end
   end
-  wantedStats.bustRate = bustRate
+  wantedStats.bustRate, wantedStats.still = bustRate, still
+  -- (chase-fixes) just after the game put the car back (its water reset,
+  -- maybe on a kerb beside the cops): no bust starts for bustResetGrace s
+  if not onFoot and M.chasefix.graceLeft() > 0 then stopped, bustedFor = false, 0 end
   if nearest < bustD and stopped then
     bustedFor = bustedFor + dt * bustRate
     if bustedFor >= cfg.bustTime * starScale(cfg.bustTimeScale) then
@@ -2839,6 +2880,7 @@ local function onStateBegin()
   jack = nil
   M.entrycam.reset()
   M.footwall.init(cfg, log)
+  M.chasefix.init(cfg, log)
   copStolen, lastEnterChoice, copPlaced = {}, nil, nil
   world.init(cfg, log)
   world.reset()
@@ -3063,6 +3105,8 @@ M.api = {
              bustTime = cfg.bustTime * starScale(cfg.bustTimeScale), calmFor = calmFor, backupOf = copBackupOf,
              bustedFor = bustedFor, bustRate = wantedStats.bustRate or 1.0, lostBy = wantedStats.lostBy,
              carSightLoseTime = (cfg.carSightLoseTime or 0) * starScale(cfg.escapeScale),
+             still = wantedStats.still, moved = M.chasefix.moved(), grace = M.chasefix.graceLeft(),
+             graceStats = M.chasefix.stats(),
              sight = copsight.isActive() and copsight.status() or "off" }
   end,
   isDown = function() return action ~= nil end,

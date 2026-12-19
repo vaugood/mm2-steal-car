@@ -322,6 +322,63 @@ local function modelsInTraffic()
   return list, seen
 end
 
+-- (chase-fixes, play-test 26) The order used to name any model in
+-- traffic with the same chance, so one with 3 cars in the city came up as
+-- often as one with 30: in sf 6 of 18 orderable models never came within
+-- 120 m of the garages or the start (pt26_order_census). Now the models
+-- seen within carJobSeenRange m of you are noted (every carJobSeenEvery
+-- s), and the pick (carJobPickWeighted) is weighted by the cars of each
+-- model in traffic, among the models seen near you in the last
+-- carJobSeenWithin s (all of them while none was).
+local function updateSeen(dt, here)
+  S.seenIn = (S.seenIn or 0) - dt
+  if S.seenIn > 0 then return end
+  S.seenIn = cfg.carJobSeenEvery or 2.0
+  local r = cfg.carJobSeenRange or 200
+  for i = 0, AIMAP.NumAmbientVehicles - 1 do
+    local amb = AIMAP:Vehicle(i)
+    if amb and amb.Instance.Flags ~= 0 then
+      local p = amb:GetMatrix():GetRow(3)
+      if math.abs(p.x - here.x) < r and math.abs(p.z - here.z) < r and flatDist(p, here) < r then
+        local b = trafficBasename(amb)
+        if b then S.seenNear[b] = S.t end
+      end
+    end
+  end
+end
+
+-- The chance of each model of `pick` (models in traffic now; `seen`:
+-- cars of each), as a list of { model, w } and the weights' total.
+local function pickWeights(pick, seen)
+  local out, total = {}, 0
+  if not cfg.carJobPickWeighted then
+    for _, m in ipairs(pick) do out[#out + 1] = { m = m, w = 1 } end
+    return out, #out
+  end
+  local within = cfg.carJobSeenWithin or 120
+  local near = {}
+  for _, m in ipairs(pick) do
+    local at = S.seenNear[m]
+    if at and S.t - at <= within then near[#near + 1] = m end
+  end
+  for _, m in ipairs(#near > 0 and near or pick) do
+    local w = math.max(1, seen[m] or 0)
+    out[#out + 1] = { m = m, w = w }
+    total = total + w
+  end
+  return out, total
+end
+
+local function pickModel(pick, seen)
+  local list, total = pickWeights(pick, seen)
+  local r = rnd() * total
+  for _, e in ipairs(list) do
+    r = r - e.w
+    if r < 0 then return e.m end
+  end
+  return list[#list].m
+end
+
 -- one of the carJobGarageChoices garages nearest to you (not the one
 -- you last delivered to, if there's a choice)
 local function pickGarage(garages)
@@ -359,7 +416,7 @@ local function postOrder(model, why, opts)
     end
     if #pick == 0 then for _, m in ipairs(list) do if m ~= S.lastModel then pick[#pick + 1] = m end end end
     if #pick == 0 then return false end
-    model = pick[rnd(#pick)]
+    model = pickModel(pick, seen)
   end
   local g = pickGarage(garages)
   local hot = cfg.carJobHot and true or false
@@ -512,7 +569,7 @@ end
 -------------------------------------------------------------------------------
 function J.init(config, logger, hooks)
   cfg, log, H = config, logger, hooks
-  S = { t = 0, orders = 0, order = nil, nextIn = cfg.carJobFirstDelay or 3.0, spent = nil, lastModel = nil,
+  S = { t = 0, orders = 0, order = nil, nextIn = cfg.carJobFirstDelay or 3.0, spent = nil, lastModel = nil, seenNear = {},
         stats = { refused = 0, putAway = 0, delivered = 0, wrongCar = 0, mapDraws = 0, heated = 0 }, active = false }
   seedRng(cfg.carJobSeed)
   log("car jobs: random seed %d%s", rngSeed, cfg.carJobSeed and " (carJobSeed)" or "")
@@ -570,6 +627,7 @@ function J.update(dt)
   local here = H.playerPos()
   if not here then return end
   updateSpent(here)
+  updateSeen(dt, here)
   if not S.order then
     S.nextIn = S.nextIn - dt
     if S.nextIn <= 0 and not postOrder(nil) then S.nextIn = 2.0 end -- (no traffic yet: again shortly)
@@ -707,6 +765,16 @@ function J.orderCarAt(g)
   return string.lower(tostring(H.carModel())) == o.model
 end
 function J.modelsInTraffic() return modelsInTraffic() end
+-- tests (pt26_order_census): the chance the next order names each model,
+-- model -> 0..1 (none of the exclusions for the last order or your car)
+function J.pickChances()
+  if not S then return {} end
+  local list, seen = modelsInTraffic()
+  local w, total = pickWeights(list, seen)
+  local out = {}
+  for _, e in ipairs(w) do out[e.m] = total > 0 and e.w / total or 0 end
+  return out
+end
 J.taxi = taxi
 J.delivery = delivery
 J.getaway = getaway

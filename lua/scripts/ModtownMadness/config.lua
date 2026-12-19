@@ -648,6 +648,50 @@ return {
   -- in a car that's slow but you're pressing throttle or reverse (pinned,
   -- against a wall, turning round) the bust timer runs at this rate
   bustStruggleRate = 0.5,
+  -- (chase-fixes, play-test 26) "still" in a car by where it has been, not
+  -- by its wheels: wedged against a wall with the throttle held, the
+  -- wheels spun at 3-5 m/s while the car crept 2 m in 20 s, and that
+  -- counted as driving away (no bust with a cop 8-14 m off; the escape
+  -- count ran). A car that has gone less than stillMoved m from every spot
+  -- of the last stillWindow s is still: busts at the full rate (not
+  -- bustStruggleRate), the escape count holds (chasefix.lua). false: by
+  -- speed and throttle only (the old way)
+  stillByDisplacement = true,
+  stillWindow = 2.0,      -- s
+  stillMoved = 1.0,       -- m
+  stillSample = 0.1,      -- s between position samples
+  -- (chase-fixes) in a car, sitting still within carSightStillAway m of
+  -- where the cops last saw you holds the out-of-sight escape count too
+  -- (it lost them "by sight" after 9 s with the car 0.0 m from where it
+  -- was seen: the cop stopped 16-18 m off unseen and drove off to search).
+  -- false: the old way (sitting still counted)
+  carSightStillHold = true,
+  carSightStillAway = 40.0, -- m
+  -- (chase-fixes) in a car, a cop this close sees it whatever is in the
+  -- way (the on-foot sightAlways is 12 m): the cop 16 m off lost sight of
+  -- the car by a wall (the line blocked 1 m from its eye), "searched"
+  -- at once (within sightSearchRadius) and drove off. nil: sightAlways
+  carSightAlways = 20.0,  -- m
+  -- (chase-fixes) a chasing cop between copCloseInFrom and copCloseInRange
+  -- m from your stopped car (still by displacement; seen, or unseen while
+  -- you're within carSightStillAway of where they saw you) is sent to a
+  -- point copCloseInPast m beyond the car's centre, so it closes in to
+  -- copStopDistance (the game's chase stopped 16-18 m off, outside
+  -- bustDistance, then lost sight and drove off to search). sf wall, UP
+  -- held: 3 m past / 40 m range busted 3 of 5 (the cop drove away round
+  -- the block twice), 0 m / 80 m 5 of 5.
+  -- false: the game's own chase (the old way)
+  copCloseIn = true,
+  copCloseInFrom = 12.0,  -- m
+  copCloseInRange = 80.0, -- m
+  copCloseInPast = 0.0,   -- m
+  -- (chase-fixes) the game's water reset put the car back on the kerb
+  -- next to the cops and you were busted ~2 s later (3 stars). For this
+  -- many s after the game puts the car back (its water reset, or any jump
+  -- of the car over bustResetJump m in a frame: the mod's own moves too)
+  -- no bust can start. 0 / false: off
+  bustResetGrace = 4.0,   -- s
+  bustResetJump = 20.0,   -- m in one frame
   escapeScale = { 1.0, 1.25, 1.5, 2.0, 2.5 }, -- times escapeTime and sightLoseTime, per star
   -- times escapeDistance, per star (was escapeScale: 240 / 300 m at 4 / 5 stars, never reached in
   -- stars_run; the far cops' cap below kept them ~90 m off at best)
@@ -963,6 +1007,15 @@ return {
     vpbug = "VW New Beetle", vpcoop = "Mini Cooper Classic", vpcab = "London Cab", vpmustang99 = "Ford Mustang GT",
     vpauditt = "Audi TT", vpdb7 = "Aston Martin DB7", vpbullet = "Ford Mustang Fastback", vpcaddie = "Cadillac Eldorado",
   },
+  -- (chase-fixes, play-test 26) the order's model weighted by its cars in
+  -- traffic, among the models seen within carJobSeenRange m of you in the
+  -- last carJobSeenWithin s (all of them while none was); scanned every
+  -- carJobSeenEvery s. false: any model in traffic, the same chance each
+  -- (the old way: in sf 6 of 18 never came within 120 m)
+  carJobPickWeighted = true,
+  carJobSeenRange = 200.0,  -- m
+  carJobSeenWithin = 120.0, -- s
+  carJobSeenEvery = 2.0,    -- s
   carJobPay = {
     default = 1000,
     va_limo_f = 2500, va_ultrasport_l = 2500, va_2sitersport_l = 2000, va_2siter_s = 1800,
@@ -1007,6 +1060,8 @@ return {
   jobRouteHoldJump = 20,    -- m between two guides (0.25 s): a teleport / respawn, no hold
   jobLineKeepName = true,   -- (play-test 24) a route line too long drops the order's car, then the distance, before the
                             -- garage / drop-off name (false: "Turn round - 2040 m", neither car nor garage)
+  jobLineKeepDist = true,   -- (chase-fixes, play-test 26) before that drops the distance, the turn word is cut ("Left -
+                            -- drop-off 1640 m", "Right" for "Sharp right", "U-turn"); false: "Left 80 m - drop-off"
   carJobWrongFit = true,    -- (play-test 24) "Wrong car: ..." shortened to fit line 1 (false: 44 characters wrapped)
   jobRouteHoldFlip = true,  -- (play-test 24) "Left/Right now" onto your road flipped to the other side: at once, no hold
                             -- (false: held 2 s, "Right now" while the way was 77 degrees to the left)
