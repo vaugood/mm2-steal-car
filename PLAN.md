@@ -4550,6 +4550,105 @@ x6, pt24_long_label above. No chase, heat or escape tunable changed.
 - The driver's other-way approach drives the wrong side of the road; the
   jobs only ask for a stop within their radius, so the tests don't care.
 
+## Play-test 27 (playtest-27 branch, 2026-12-19)
+
+0.3.7 (master 5265b86). `play.ps1` sessions in the playtest-27 worktree:
+`logs\20261219-123915-play` sf, `-131738-play` London (cab), `-132246-play`
+London, `-133118-play` sf; scenarios in `playtest27.lua`. No mod code
+changed. (Turn-based driving is clumsy: each step's keys arrive ~0.25 s
+late and a 1 s steer over-turns, so many of my chases ended in a wall;
+the autopilot numbers below are the fairer balance measure.)
+
+**Escape balance** (`stars_run to=<n>_pin_close`, stars pinned, cops put
+25 / 38 m behind; every run "lost by sight (car)", 0 lost focus):
+
+| city | 1 star | 2 stars | 3 stars |
+|---|---|---|---|
+| sf | 104 s, 79 s, 57 s (-125025, -130748, -131015; cop median 44-54 m) | 35 s, 33 s (-125327, -131227; 58-62 m) | 39 s (-125508; 81 m) |
+| London | 65 s (-125659; 67 m) | 64 s (-125901; 44 m) | 109 s (-130126; 40 m) |
+
+In sf 1 star is the hardest level (cops stay 44-54 m back, 2 stars 58-62
+m). And with the stars not pinned every one of those 1-star chases would
+have been 2 stars at 40 s (bug 1). Play: 1 star with the cops starting
+70-200 m off was lost in ~12-13 s (sf -123915 p13-p20, p40-p48); with
+them 27-41 m behind I crashed and was busted (sf p31-p38, London
+-132246 p40-p46). Getaways (2-3 stars): London busted ~35 s in (wedged by
+a building, p15-p27), sf busted / not delivered (p63-p84).
+
+**Bugs (repeatable, with scenarios).**
+1. **"Still running" adds a star while you're hidden and alone**
+   (`pt27_star_unseen`). main.lua adds a star after `starEvery` 40 s at a
+   level whatever happens. Play: at a getaway's drop-off, no cop within
+   300 m, unseen 15 s: third star (-133118 p84); hidden in the sculpture's
+   pool on foot: 1 -> 2 (-123915 p68). Scenario (sf, 1 star, car put 1.1
+   km off, every cop held where it was): `RESULT BUG ... a star added
+   (1 -> 2) 40 s in while unseen 40.0 s` (-134757, 1 of 1); control
+   `cfg=starEvery:1000` ok (-135328). (A first version let the cops move:
+   one was sent to the still car and busted it 22 s in, -134233/-134424.)
+   Any escape over 40 s ends a level up, with 25-50 % longer escape and
+   lose times: this is likely why play-test 26 never lost 1 star.
+2. **On foot in the open a cop shadows you at 12-14 m forever**
+   (`pt27_foot_open`). sf Ferry Building plaza, 1 star, sprinting (real
+   UP + SPACE, ~5.7 m/s) south-west: the chasing cop drove over the plaza
+   and sat 12-14 m behind, seeing you: too far to bust a running ped
+   (`bustDistanceFootMoving` 7 m), too close to lose. `RESULT BUG ...
+   shadowed 18 s` / 10 s / 18 s (-131407, -131528, -134627, 3 of 3);
+   the first version ran back the way it came and was busted at once by
+   turning into the cop (-130444). Control `cfg=bustDistanceFootMoving:15`
+   busted 26 s in, shadowed 6 s (-140429). Play: the same plaza, cop 11-14
+   m behind for 20 s (-123915 p62-p66); the only way out was the sculpture.
+3. **Job line distance over-states the last 50 m** (`pt27_pick_dist`).
+   London taxi, parked on the fare's approach lane: 35 m "Fare waiting 50
+   m ahead", 25 m "40 m", 15 m "30 m ahead left" (+15 m every spot);
+   driving in, 41 m along the lane read "70 m ahead left" (-140333). sf
+   getaway driving in at 20 m/s: 30 m read "Getaway job 50 m ahead", 23 m
+   "40 m" (-140105); parked it is only rounded up (+5-10 m, -135705,
+   -135848, -140226 London). Play: "Fare waiting 30 m ahead" at 10-15 m
+   (-131738 p17-p19), "Getaway job 40 m ahead" at 10-11 m (-133118 p57,
+   p60). You brake where it says 40 m and are already there or past.
+
+**Found in play, not scripted.**
+- Hiding on foot where the cop can't drive: unseen 30-45 s with the HUD
+  "lose time 6.2 s", never lost: the search only starts once a cop reaches
+  the last place it saw you, and when it did it saw and busted me (sf
+  sculpture pool, -123915 p69-p76).
+- London getaway contact (-132246 p7-p14, about (-53, 414)): "Turn round -
+  getaway job 280-300 m" with the contact 10-27 m ahead on your own side;
+  stopped 10 m from it in the lane nothing happened, it started at 7 m.
+- The bust timer ran while the car hung nose-down off the sf pier end at
+  3 stars (1.62 of 1.8 s) until the game's water reset (-133118 p28-p29);
+  after it the 4 s grace held (busted ~6 s later with the cop at 8 m).
+- E with the car nose-down over the water at the pier end: nothing, no
+  message, until the game reset the car ~4 s later and E worked there
+  (-133118 p3-p5, p8-p10). The ledge exit itself did not come up.
+- A getaway offer's line shows 6 s, then the order's line until you're
+  within 40 m (sf: offer 156 m off, 34 s parked with only "Compact: turn
+  round - docks 720 m", -133118 p45-p54); in `pt27_pick_dist` sf the line
+  went getaway (70 m) -> order (50 m) -> getaway (35 m).
+- Stars line "WANTED **---  Keep right 260 m - 1570 m": the distance, no
+  "drop-off" (-133118 p75).
+- Line 2 mid-screen for ~3 s after a water reset and E (-133118 p10; p11
+  fine).
+- E does nothing 3.7-5 m from the car centre (worked at 3.6 m and nearer),
+  no hint (-123915 p11, -133118 p16-p20).
+- `play.ps1 -Start` printed "the game is not running (crashed or quit)"
+  while the game was still loading (3 of 4 starts); the session then
+  worked.
+
+**Play notes.** Taxi London (-131738): fare paid $381 (-$38), "Fare paid"
+and the next order's line fine; stopping inside the pick-up / drop-off
+zones took 2-4 tries each. On-foot camera by walls (London -132246 p33) and
+the sf sculpture kept the ped in view. Wedged busts work (sf shop front
+-123915 p38, London grass lot -132246 p27, ~2-3 s). Cars still tip on
+kerbs (not dug into). On foot with stars: in streets the cops sit 7-16 m
+behind and any lamp post or parked car is a bust; it feels hopeless
+unless a sculpture or stairs are at hand.
+
+Not tested: delivery jobs; whether car orders now name cars nearby (sf
+orders were small SUV and compact, London compact and sports car; not
+followed up); London's lake trees; a full getaway or taxi ride driven by
+hand from pick-up to drop-off (`near` was used for the ends).
+
 ## Risks and open questions
 
 - How much of the game's vehicle, pedestrian and camera code mm2hook already
