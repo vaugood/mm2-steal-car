@@ -3875,6 +3875,10 @@ require("scripts/ModtownAutotest/campolish").register(scenarios, T, {
 require("scripts/ModtownAutotest/chasefixes").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg, CJ = require("scripts/ModtownAutotest/carjobs").h,
 })
+-- play-test 27 (playtest27.lua): pt27_foot_open, pt27_star_unseen, pt27_pick_dist
+require("scripts/ModtownAutotest/playtest27").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg, CJ = require("scripts/ModtownAutotest/carjobs").h,
+})
 -- enter-camera (entrycam.lua): ecam_open, ecam_wall, ecam_stars, ecam_skip, ecam_hit, ecam_jack
 require("scripts/ModtownAutotest/entrycam").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg, CJ = require("scripts/ModtownAutotest/carjobs").h,
