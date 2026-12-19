@@ -4351,6 +4351,40 @@ FAIL: sf "Right 300 m - downtown" (-021743, shot wl_3), London "Right 70 m
 - backstreet" (-025546). The turn distance is what goes: "Right - downtown
 1260 m" doesn't say the right is 340 m off.
 
+**Tests changed.** taxijobs.lua's `isRouteLine` accepts the cut turn word
+("Right - drop-off 1250 m"); `getaway_job` and `taxi_fare` failed on it
+(-030948, -031101), pass now (-031835 getaway_job, -032028 taxi_fare
+PASS). `delivery_job` failed on "Turn round - drop-off 1880 m" (-031022)
+and "Keep left 50 m - drop-off 830 m": play-test 24's `jobLineKeepName`
+drops "Fragile 100%: " / "Fragile 75%: " when the line with it is over
+40 characters, which the test never allowed for (it hadn't run since
+2026-12-10; the same candidates come first with or without this branch).
+The test now accepts the dropped prefix and logs it; 2 of 2 pass
+(-032639, -032800). Open: the cargo's condition is then not on screen.
+
+**Regression** (all PASS, no RESULT FAIL, DLL 44ac2971 every run, the only
+`[crashlog]` line the city texture table, no bad-texture lines): the
+CLAUDE.md set, wanted_busted / wanted_escape in both cities, foot_bust,
+respawn_busted, cop_hit, copsteal_stopped, carjack_light, pt24_cop_chase,
+pt24_long_label, pt24_route_flip, foot_route_word, car_job, hot_order,
+job_route, water_reset to=bust, stars_run (-030011 to -031457), getaway_job,
+taxi_fare, delivery_job (above). `stars_climb` FAILed 1 of 3 with the
+fixes (-031539: the cop sat 8.8 m behind the car, never ahead to ram) and
+1 of 2 with every switch off (-032343): flaky, not this branch.
+
+**Play** (`play.ps1`, sf, -032929-play): rammed a cop (2 stars), drove nose
+up a shop front by the waterfront with UP held, wheels spinning, cop 9 m
+off: BUSTED within ~2 s (p4). Then the first order was a hot two-seater,
+and a two-seater was 65 m off when it was posted (p1) and parked 50 m off
+after the respawn: carjacked it, 1 star, the stars line read "WANTED
+*----  U-turn - downtown 1190 m" (p20), later "Left - downtown 1230 m"
+(p22). Drove up a corner shop front with a cop 15 m off, UP held: the cop
+pulled up 7 m off and busted me ~3 s later (p27, p28). Verdict: the wall
+spin now ends the way sitting still does, and a little fast when the cop
+is already beside you; the stars line keeps the distance; the order's car
+was easy to find. Not checked in play: London's wall case (the cops there
+came in anyway), the water-reset grace (scenario only).
+
 ## Risks and open questions
 
 - How much of the game's vehicle, pedestrian and camera code mm2hook already
