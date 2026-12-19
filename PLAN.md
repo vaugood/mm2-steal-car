@@ -4470,6 +4470,48 @@ is already beside you; the stars line keeps the distance; the order's car
 was easy to find. Not checked in play: London's wall case (the cops there
 came in anyway), the water-reset grace (scenario only).
 
+## main.lua split (main-split branch, 2026-12-19)
+
+main.lua had 199 of Lua's 200 top-level locals (a function, the main chunk
+included, may have 200 active locals), so no feature could add one there.
+Pure refactor, no behaviour or config change: the wanted level section
+(stars and heat, crimes and witnesses, the in-car crime watch, recruiting,
+backup, steering and braking the cops, losing them, busts) moved as it was
+into a new `wanted.lua`. main.lua: 199 -> 145 top-level locals; wanted.lua
+has 73. `python tools/count-locals.py [-v] [file.lua ...]` counts them
+(comments and strings stripped, blocks tracked; `-v` lists the names; the
+default is main.lua).
+
+How it hangs together: main.lua requires it as `W` and calls `W.init` once
+at load with its helpers (`hudMessage`, `v`, `dot`, `carSpeed`,
+`readInput`, `carContact`, `forEachCarNear`, `forEachCop`,
+`playerPosition`, `M`) and getters for its on-foot state (`onFoot()`,
+`moving()`, `copStolen()`, `respawn()`, `setRespawn(r)`): those are the
+moved code's only edits (`onFoot` -> `P.onFoot()` and so on).
+`forEachCop` and `playerPosition` stayed in main.lua (they read its
+state). main.lua calls `W.reset()` (onStateBegin's old reset lines),
+`W.updateCrimeWatch` / `W.update` / `W.updateStarsHud` each frame,
+`W.forgetCop` (retireCop's chase bookkeeping), `W.lowerStars` (the shop's
+respray), `W.info()` (api.wantedInfo), and getters (`W.wanted()`,
+`W.stats()`, `W.heat()`, ...) where it read the variables. New wanted,
+crime or cop-chase code goes in wanted.lua.
+
+Verified (hook as installed in the test bed): smoke, onfoot, onfoot_keys,
+onfoot_traffic, onfoot_hit, onfoot_jump, ped_variety, wanted_busted (sf
+and London, RESULT BUSTED with the same box numbers as master's runs),
+wanted_escape, wanted_many city=london, foot_bust, foot_escape,
+respawn_busted, bust_away, stars_climb, stars_escape, stars_run,
+stars_cops, stars_unseen, cops_block, cops_box, ped_hit_car, ped_hit_cop,
+cop_hit, carjack_cop, copsteal_chasing, cf_wanted_line, cf_water_grace,
+pt26_wall_spin, garage_shop, shop_fixes, car_job, getaway_job, hot_order,
+delivery_job, ecam_stars, ecam_open, water_reset, ped_dodge_cops: all
+PASS, no Lua errors from the mod in any mm2.log. save_progress failed
+once (the test's ped, knocked down by traffic just before, took its own
+car rather than the taxi: no theft to count) and passed on the rerun.
+traffic_hit failed 2 of 3 here and 2 of 3 with master's main.lua (same
+test bed, minutes apart: "last crash none", the crash with the held car
+#296 gives no jolt): a flake of its own, not this change.
+
 ## Risks and open questions
 
 - How much of the game's vehicle, pedestrian and camera code mm2hook already
