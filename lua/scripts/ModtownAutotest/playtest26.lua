@@ -52,6 +52,9 @@
 --       while the car moves less than 3 m; bust FAIL when a chasing cop is
 --       within 15 m (bustDistance) for 8 s+ and no bust comes. to=coast: no
 --       throttle (sitting still must neither lose the cops nor dodge them).
+--       (chase-fixes) London: nose-in at the shop front at (181.7, 174.0)
+--       (pf5_wall's wall), facing (-1, 0); the log line adds the nearest
+--       chasing cop's speed, sight, goal, the bust rate and "still".
 -------------------------------------------------------------------------------
 local P = {}
 local T, H
@@ -92,6 +95,12 @@ local function ocSample(T)
   local s = OC.stats
   s.samples = s.samples + 1
   s.total = s.total + total
+  -- (chase-fixes) the mod's own pick right now: the chance of each model
+  local okP, ch = pcall(function() return api().jobs.pickChances and api().jobs.pickChances() end)
+  if okP and ch then
+    s.pickN = s.pickN + 1
+    for b, p in pairs(ch) do s.pick[b] = (s.pick[b] or 0) + p end
+  end
   for b, n in pairs(city) do
     local m = s.models[b] or { city = 0, present = 0, near = 0 }
     m.city, m.present = m.city + n, m.present + 1
@@ -130,6 +139,25 @@ local function ocReport(T)
         NEAR, 100 * sumNear / math.max(1, orderable), 100 * weighted)
   T.log("RESULT %d of %d orderable models never came within %d m at any spot (%.0f%% of uniform picks): %s",
         #never, orderable, NEAR, 100 * #never / math.max(1, orderable), table.concat(never, ", "))
+  -- (chase-fixes) the mod's pick as it is (jobs.lua pickChances, sampled
+  -- with the census: carJobPickWeighted and the seen-near filter)
+  if s.pickN > 0 then
+    local exp, neverShare, pickable, neverPickable = 0, 0, 0, {}
+    for b, sum in pairs(s.pick) do
+      local p = sum / s.pickN
+      local m = s.models[b]
+      local nearShare = m and m.near / s.samples or 0
+      exp = exp + p * nearShare
+      if p > 0 then
+        pickable = pickable + 1
+        if not m or m.near == 0 then neverShare = neverShare + p; neverPickable[#neverPickable + 1] = string.format("%s %.1f%%", b, 100 * p) end
+      end
+    end
+    T.log("RESULT the mod's pick now (carJobPickWeighted %s): the ordered model is within %d m of you %.0f%% of the time on average",
+          tostring(cfg.carJobPickWeighted), NEAR, 100 * exp)
+    T.log("RESULT the mod's pick now: %d models could be named; %d of them never came within %d m (%.1f%% of picks): %s",
+          pickable, #neverPickable, NEAR, 100 * neverShare, table.concat(neverPickable, ", "))
+  end
   if ord then T.log("current order: %s (%s), %d in traffic when posted", tostring(ord.label), tostring(ord.model), ord.inTraffic or -1) end
 end
 
@@ -160,7 +188,7 @@ end
 local function orderCensus()
   return {
     gameBegins = function(T)
-      OC = { stats = { samples = 0, total = 0, models = {} }, k = 1, per = tonumber(to()) or 25 }
+      OC = { stats = { samples = 0, total = 0, models = {}, pick = {}, pickN = 0 }, k = 1, per = tonumber(to()) or 25 }
       persist().useFile(false)
       local c = H.modCfg
       c.alertRange, c.dispatchRange = { 0, 0, 0, 0, 0 }, 0
@@ -319,16 +347,31 @@ local WS = nil
 
 -- nearest police car (any) and nearest one in pursuit, from the player's car
 local function copDists(T)
-  local here, nAll, nChase, chasing = T.carPos(), 1e9, 1e9, 0
+  local here, nAll, nChase, chasing, ci = T.carPos(), 1e9, 1e9, 0, nil
   for i = 0, AIMAP.NumPolice - 1 do
     local cop = AIMAP:Police(i)
     if cop and cop.Car then
       local d = cop.Car.Instance:GetMatrix():GetRow(3):Dist(here)
       if d < nAll then nAll = d end
-      if cop.InPursuit then chasing = chasing + 1; if d < nChase then nChase = d end end
+      if cop.InPursuit then chasing = chasing + 1; if d < nChase then nChase, ci = d, i end end
     end
   end
-  return nAll, nChase, chasing
+  return nAll, nChase, chasing, ci
+end
+
+-- (chase-fixes) what the nearest chasing cop is doing: speed, copsight's
+-- view of it (sees, line blocked where, its goal) and the blocker
+local function copWhy(ci)
+  if not ci then return "-" end
+  local cop = AIMAP:Police(ci)
+  local sp = 0
+  pcall(function() local vel = cop.Car:GetICS().Velocity; sp = math.sqrt(vel.x * vel.x + vel.z * vel.z) end)
+  local info = api().copsight.copInfo and api().copsight.copInfo(ci)
+  local _, blk = api().copblock.stats()
+  return string.format("#%d %.1f m/s sees %s hitAt %s goal %s%s", ci, sp, tostring(info and info.sees),
+                       info and info.hitAt and string.format("%.1f", info.hitAt) or "-", tostring(info and info.key),
+                       (blk and string.format(" blocker #%s %s", tostring(blk.i), tostring(blk.phase)) or "") .. string.format(" noRoom %s closeIn %s resent %s", tostring(api().copblock.stats().noRoom),
+                         tostring((api().copSteerStats() or {}).closeIn), tostring(api().wantedStats().resent)))
 end
 
 local function wsTick(T)
@@ -337,6 +380,11 @@ local function wsTick(T)
   local dt = now - WS.t
   local function go(ph) WS.phase, WS.t = ph, now end
   if WS.phase == "place" then
+    -- (chase-fixes) London: nose-in at the shop front pf5_wall found at
+    -- (181.7, 174.0), its face looking +x
+    if Level.Name == "london" and not WS.london then
+      WS.london, WS.pos, WS.dir = true, v(184.4, 0.1, 174.1), v(-1, 0, -0.04)
+    end
     pcall(H.CJ.placeCar, WS.pos, WS.dir)
     if dt > 1.0 then
       pcall(H.CJ.placeCar, WS.pos, WS.dir)
@@ -358,10 +406,10 @@ local function wsTick(T)
     if now >= WS.next then
       WS.next = now + 1
       local p = T.carPos()
-      local nAll, nChase, chasing = copDists(T)
-      T.log("t %.0f car %s moved %.1f m, physics speed %.1f m/s | stars %d calm %.1f/%.1f escDist %.0f sight %s | cops: nearest %.0f m, nearest chasing %.0f m (%d chasing)",
+      local nAll, nChase, chasing, ci = copDists(T)
+      T.log("t %.0f car %s moved %.1f m, physics speed %.1f m/s | stars %d calm %.1f/%.1f escDist %.0f sight %s | cops: nearest %.0f m, nearest chasing %.0f m (%d chasing) | bust %.1f x%.2f still %s | %s",
             dt, vs(p), flat(p, WS.start), T.carSpeed(), w.stars, w.calmFor or -1, w.escapeTime, w.escapeDistance,
-            tostring(w.sight), nAll, nChase, chasing)
+            tostring(w.sight), nAll, nChase, chasing, w.bustedFor or 0, w.bustRate or 1, tostring(w.still), copWhy(ci))
       if w.calmFor and w.calmFor > WS.maxCalm then WS.maxCalm = w.calmFor end
       if (w.bustedFor or 0) > WS.maxBusted then WS.maxBusted = w.bustedFor end
       WS.bustTime = w.bustTime

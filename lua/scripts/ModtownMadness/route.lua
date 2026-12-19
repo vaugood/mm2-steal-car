@@ -419,8 +419,20 @@ function Rt.place(target, pre, label, dirFn, maxLen)
       -- nor the garage. The name stays: the pre goes first, then the
       -- total distance; the bare way only when even "Left 80 m - docks"
       -- doesn't fit
-      text = fit(maxLen, pre .. instr .. " - " .. lab .. " " .. dist, pre .. short .. " - " .. lab .. " " .. dist,
-                 bare .. " - " .. lab .. " " .. dist, pre .. short .. " - " .. lab, bare .. " - " .. lab,
+      -- (chase-fixes, play-test 26) after the wanted stars (26 characters
+      -- left) that gave "Left 80 m - drop-off" and "Sharp right now -
+      -- drop-off": no distance. jobLineKeepDist: before the distance goes,
+      -- the turn word is cut: no "in 80 m" / "now", then "Sharp right" as
+      -- "Right" ("Slight left" as "Left"), "Turn round" as "U-turn"
+      local w1 = g.word
+      local w2 = (w1:gsub("^Sharp (%a)", string.upper):gsub("^Slight (%a)", string.upper)):gsub("^Turn round$", "U-turn")
+      local p1, p2 = w1, w2
+      if pre ~= "" then p1, p2 = lowerFirst(w1), lowerFirst(w2) end
+      local tail = " - " .. lab .. " " .. dist
+      if cfg.jobLineKeepDist == false then p1, p2, w1, w2 = short, short, bare, bare end
+      text = fit(maxLen, pre .. instr .. tail, pre .. short .. tail, bare .. tail,
+                 pre .. p1 .. tail, w1 .. tail, pre .. p2 .. tail, w2 .. tail,
+                 pre .. short .. " - " .. lab, bare .. " - " .. lab,
                  pre .. instr .. " - " .. dist, pre .. short .. " - " .. dist, bare .. " - " .. dist)
     else
       text = fit(maxLen, pre .. instr .. " - " .. lab .. " " .. dist, pre .. short .. " - " .. lab .. " " .. dist,

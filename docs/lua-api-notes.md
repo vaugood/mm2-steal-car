@@ -2178,6 +2178,27 @@ From the disassembly (`midtown2.map` names) and runs of `player_traffic`:
   map and every HUD line drawn since, the small map drawn over it
   (`hud_map` -022901, shot `hm_off_again`). Not seen with 0 -> 1 -> 2. The
   player's map key wasn't tried; tests should leave the big map last.
+### Still, wedged cars and resets (chase-fixes branch, play-test 26)
+
+- **Physics speed says nothing about a car wedged against a wall.** Nose
+  against a wall with UP held, `GetICS().Velocity` read 3-5 m/s (the
+  wheels spin, smoke) while the car crept ~2 m in 20 s (`pt26_wall_spin`,
+  sf (65, 61) and London (184, 174)). Only the position over time tells
+  that it goes nowhere: `chasefix.lua` samples it every 0.1 s and calls the
+  car still when it is under 1 m from every spot of the last 2 s.
+- **The game's own chase can sit 16-18 m from a stopped car.** With the
+  car nose-in at the sf wall the chasing cop (FollowPerpetrator, braking
+  cap to 10 m) stopped 15-16 m off and stayed there; its sight line to the
+  car's roof was then cut ~1 m from its eye (`hitAt 1.1`), so copsight
+  called it unseen and, within `sightSearchRadius` of the last known
+  position, "searched" at once and drove off to a search point at up to
+  38 m/s. `SetChaseTarget` to a point 3 m beyond the car brings a cop in
+  to ~10-12 m in 2-7 s (the ~12.5 m stop short of a target, above).
+- **The game's water reset is a jump of the car.** `world.lua` already
+  counts it (`carWaterStats().resets`); the car appears on the reset spot
+  in one frame (here 50 m), so a jump over 20 m in one frame is a usable
+  sign of any reset the game makes (the mod's own teleports jump too).
+
 ## Game modes (race-modes branch)
 
 - **Lua is rebuilt for every level.** The hook calls `MM2Lua::Initialize`
