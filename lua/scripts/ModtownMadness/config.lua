@@ -747,6 +747,12 @@ return {
   -- chased again every ~26 s, pt24_cop_chase)
   stockChaseCooldown = 60.0,
   starEvery = 40.0,       -- s of chase before the wanted level goes up a star
+  -- (pt27-fixes, play-test 27) ...counted only while they're on to you: a
+  -- cop sees you, or a chasing cop is within starChaseNear m (hidden and
+  -- alone, "Still running" added a star 40 s in). false: every second
+  -- counts, seen or not (the old way)
+  starNeedsChase = true,
+  starChaseNear = 60.0,   -- m
   -- how chasing cops drive near you (needs the modtown hook; on the stock
   -- hook: the game's own chase, which aims at your car and rams it)
   copsChaseOnFoot = true, -- on foot, cops drive to you, not to the car you left
@@ -756,6 +762,25 @@ return {
   copBrakeFrom = 40.0,    -- m/s; no cap while the curve allows more than this (far off)
   copStopDistance = 10.0, -- m between car centres where a cop stops by your car (< bustDistance)
   copStopDistanceFoot = 6.0, -- m from you on foot (car centre; its bumper is ~2.4 m nearer)
+  -- (pt27-fixes, play-test 27) on foot and moving, a chasing cop within
+  -- copFootCloseInRange m that sees you is sent copFootCloseInLead m past
+  -- you and held to your speed plus a braking curve to copFootCloseInStop
+  -- m: it keeps right behind you (inside bustDistanceFootMoving) instead
+  -- of shadowing a sprinting ped 12-14 m back for good (the game's route
+  -- stops ~12.5 m short of its target). false: sent to you (the old way)
+  copFootCloseIn = true,
+  copFootCloseInRange = 40.0, -- m
+  copFootCloseInLead = 15.0,  -- m
+  copFootCloseInStop = 5.0,   -- m (car centre)
+  -- ...at once only within copFootCloseInRoad m of a traffic lane; off
+  -- the road network (parks, the places you hide in: closing in at once it
+  -- drove in after you at speed and busted you there, foot_hide sf,
+  -- foot_seen_lost London) only once it has shadowed you, within
+  -- copFootShadowNear m and seeing you, for copFootShadowTime s.
+  -- copFootCloseInRoad nil: at once everywhere
+  copFootCloseInRoad = 15.0,  -- m
+  copFootShadowNear = 20.0,   -- m
+  copFootShadowTime = 5.0,    -- s
   -- on foot, cops have to see you (copsight.lua; needs the modtown hook):
   -- they drive to where they last saw you, search around it, and lose you
   -- after a while. Off: the in-car rule above (escapeDistance/escapeTime).
@@ -778,6 +803,12 @@ return {
   sightSearchTries = 6,     -- ...preferring (of this many random ones) a point the last known position can be seen from
   sightSearchHop = 8.0,   -- s before a searching cop picks another point
   sightLoseTime = 10.0,   -- s unseen after the search started: you've lost them
+  -- (pt27-fixes, play-test 27) on foot, unseen off the road network
+  -- (farther than sightOffRoadDistance from a lane: where cars can't go)
+  -- before any cop reached where they last saw you, the count runs anyway
+  -- at this rate (hidden in the sf sculpture's pool it never started).
+  -- false: only after the search started (the old way)
+  sightLoseOffRoad = 0.5,
   -- re-routing (copsight.lua): a cop that makes no progress towards where
   -- it's sent (held up behind a building, on a ledge, in a pocket off the
   -- road) is sent to a point on the road network instead
@@ -1081,6 +1112,17 @@ return {
   jobRouteKeep = 4,         -- m: the road you're on is kept while it's within this of the nearest (no flicker at junctions)
   jobRouteOffRoad = 40,     -- m from the nearest road beyond which the old text is shown
   jobRouteRefresh = 0.25,   -- s a guide is reused for (the stars' line asks every frame)
+  -- (pt27-fixes, play-test 27) the last stretch: within jobLineTrueNear m
+  -- (straight) of the target, with no junction turn left, the line shows
+  -- the straight distance, in 5 m steps under jobLineFineBelow m, and is
+  -- redrawn every jobLineNearRefresh s. It showed the way along the road
+  -- graph, which adds the car's and the kerb's offsets from the road's
+  -- centre line (+10-25 m), rounded to 10 m and up to ~0.75 s old: a fare
+  -- 35 m ahead read "50 m", 41 m driving in "70 m". false: the old way
+  jobLineTrue = true,
+  jobLineTrueNear = 60,     -- m
+  jobLineFineBelow = 50,    -- m
+  jobLineNearRefresh = 0.1, -- s
   jobRouteCache = 6,        -- destinations whose ways are kept planned
   jobRouteLogEvery = 60,    -- s between cost lines in the log
   jobRouteMapIcon = true,   -- the next turn as a triangle on the HUD map, pointing the way to go

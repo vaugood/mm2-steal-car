@@ -563,6 +563,14 @@ function S.update(dt, here, chasers, still, noneLeft, opts)
     -- (a cop that got stuck short of the LKP hasn't looked there: you
     -- don't lose them by staying where they last saw you)
     lostFor = lostFor + dt
+  elseif not opts and everSeen and not seenNow and not searched and cfg.sightLoseOffRoad
+         and offRoad > cfg.sightOffRoadDistance then
+    -- (pt27-fixes, play-test 27) on foot, hidden off the road network
+    -- where no car gets (the sf sculpture's pool): the cops never reached
+    -- the last known position, so the search never started and you never
+    -- lost them (unseen 30-45 s). There the count runs anyway, at this rate
+    lostFor = lostFor + dt * (tonumber(cfg.sightLoseOffRoad) or 0.5)
+    stats.offRoadLose = (stats.offRoadLose or 0) + dt
   end
 end
 
