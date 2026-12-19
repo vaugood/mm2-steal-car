@@ -19,14 +19,19 @@
 --       version ran back and forth, and turning back ran into the cop:
 --       busted at once, -130444). RESULT lines: how it ended, median / min /
 --       max distance to the nearest chasing cop, seconds seen, the longest
---       run of seconds "shadowed" (seen, cop 8-20 m off). RESULT BUG when
+--       run of seconds "shadowed" (seen, cop 8-20 m off). RESULT FAIL when
 --       shadowed 8 s+ in a row: too far to bust a running ped
 --       (bustDistanceFootMoving 7 m), too near and in view to lose.
 --       Runs: BUG 18 / 10 / 18 s (-131407, -131528, -134627); control
 --       cfg=bustDistanceFootMoving:15 busted 26 s in, 6 s (-140429).
+--       (pt27-fixes: RESULT FAIL / ok; the fix is copFootCloseIn, control
+--       cfg=copFootCloseIn:false)
 --
---   pt27_star_unseen
---       sf play (logs61219-133118-play p63-p84): a getaway (2 stars),
+--   pt27_star_unseen [to=seen]
+--       (to=seen, pt27-fixes: the other side of the rule: the car stays
+--       where it is, the cops come and stay by it, busts held off; RESULT
+--       FAIL unless a star is added within 80 s: the first cop takes ~15 s to come)
+--       sf play (logs\20261219-133118-play p63-p84): a getaway (2 stars),
 --       the car put near its drop-off with `near getaway drop` (1.1 km from
 --       the cops, none within 300 m), stopped there: unseen 15 s, then
 --       "Still running" and a third star (p84). main.lua adds a star after
@@ -39,10 +44,11 @@
 --       (-1301.9, 50.9, -155.4) and held there (velocity zeroed every frame),
 --       every police car held where it was then (so none comes near or sees
 --       you: this checks the star rule alone), 55 s. Every second: stars,
---       sight, nearest chasing cop. RESULT BUG when a star is added while
+--       sight, nearest chasing cop. RESULT FAIL when a star is added while
 --       unseen for 10 s+ with no chasing cop within 200 m. Control
 --       cfg=starEvery:1000 (no star added). Runs: BUG -134757 (1 -> 2 at
---       40.1 s, unseen 40 s), control ok -135328.
+--       40.1 s, unseen 40 s), control ok -135328. (pt27-fixes: RESULT FAIL /
+--       ok; the fix is starNeedsChase, control cfg=starNeedsChase:false)
 --
 --   pt27_pick_dist [to=taxi]
 --       Play: the line 2 distance to a waiting contact or fare is 15-30 m
@@ -60,8 +66,9 @@
 --       and 15 m before the kerb, held still 2 s at each, and reads line 2.
 --       RESULT per spot: the number shown, the straight distance to the
 --       kerb. Then driven in as in play: from 120 m (real UP), braking (real
---       DOWN) from 35 m, line 2 read every 0.25 s (DRIVE lines). RESULT BUG
---       when, within 50 m, the shown number is 15 m+ over the distance
+--       DOWN) from 35 m, line 2 read every 0.25 s (DRIVE lines). RESULT FAIL
+--       (pt27-fixes; was BUG at 15 m+ over) when, within 50 m, the shown
+--       number is more than PD_TOL (8) m off the distance
 --       along the lane, or the line says "Turn round"/"U-turn" on the
 --       approach lane. (Placed and held still the number is 5-10 m over:
 --       rounded up, -135705 / -135848; at 50 m line 2 is the car order's,
@@ -152,7 +159,9 @@ local function foTick(T, frame)
       if flat(here, FO.lastP or here) < 1.0 and t > 2 then FO.stuck = (FO.stuck or 0) + 1 else FO.stuck = 0 end
       FO.lastP = here
       if tostring(w.sight) == "seen" then FO.seen = FO.seen + 1 end
-      T.log("t %.0f at %s wanted %d sight %s bust %.2f/%.2f | nearest chasing %s", t, vs(here), w.stars, tostring(w.sight),
+      local okR, road = pcall(function() return a.copsight.roadDistance(here) end)
+      T.log("t %.0f at %s (road %s m) wanted %d sight %s bust %.2f/%.2f | nearest chasing %s", t, vs(here),
+            okR and string.format("%.0f", road) or "?", w.stars, tostring(w.sight),
             w.bustedFor or 0, w.bustTime or 0, c and string.format("#%d %.1f m", c.i, c.d) or "none")
       if FO.n == 5 or FO.n == 15 then T.log("SHOT fo_run_%d", FO.n) end
     end
@@ -169,8 +178,10 @@ local function foTick(T, frame)
             how, t, med, mn == 1e9 and -1 or mn, mx, FO.seen, FO.n, FO.maxBust, FO.stars0, a.getWanted())
       T.log("RESULT pt27_foot_open shadowed: longest %d s in a row seen with a chasing cop 8-20 m off while running", FO.maxShadow or 0)
       if (FO.maxShadow or 0) >= 8 then
-        T.log("RESULT BUG pt27_foot_open shadowed %d s: sprinting in the open, a cop sat 8-20 m behind, seeing you: too far to bust a running ped (%.0f m), never lost (%s at the end)",
+        T.log("RESULT FAIL pt27_foot_open shadowed %d s: sprinting in the open, a cop sat 8-20 m behind, seeing you: too far to bust a running ped (%.0f m), never lost (%s at the end)",
               FO.maxShadow, H.modCfg.bustDistanceFootMoving or -1, how)
+      else
+        T.log("RESULT ok pt27_foot_open: no shadowing (longest %d s); %s after %.1f s", FO.maxShadow or 0, how, t)
       end
       T.log("SHOT fo_end")
       FO.phase, FO.quitAt = "end", frame + 60
@@ -219,6 +230,7 @@ end
 local function suHold()
   local ics = Player.Car:GetICS()
   ics.Velocity, ics.AngVelocity = v(0, 0, 0), v(0, 0, 0)
+  if SU.seenMode then return end -- (to=seen: the cops come)
   -- (a first version let the cops come: the nearest one was sent to the
   -- still car and busted it 22 s in, -134233 / -134424; this isolates the
   -- star rule: every cop is held where it is, so none comes near or sees you)
@@ -245,7 +257,14 @@ local function suTick(T, frame)
   local w = a.wantedInfo()
   local c = nearestChaser(here)
   if SU.phase == "chase" then
-    if c then
+    if c and SU.seenMode then
+      -- (pt27-fixes) the other side: parked where you are, the cops come,
+      -- see you and stay by you (busts held off): a star must still be
+      -- added after starEvery s
+      H.modCfg.bustTime = 999
+      T.log("cop #%d chasing %.0f m off: the car stays here (busts held off), the cops come", c.i, c.d)
+      SU.phase, SU.t0, SU.next, SU.stars = "hold", now, now + 1, a.getWanted()
+    elseif c then
       local y = groundY(SU_FAR.x, SU_FAR.z, SU_FAR.y)
       pcall(H.CJ.placeCar, v(SU_FAR.x, y + 0.5, SU_FAR.z), v(0, 0, -1))
       T.log("cop #%d chasing %.0f m off: car put 1.1 km away at %s (ground %.1f), held there", c.i, c.d, vs(SU_FAR), y)
@@ -264,6 +283,8 @@ local function suTick(T, frame)
       T.log("STAR %d -> %d at t %.1f: sight %s, nearest chasing %s, hud '%s'", SU.stars, stars, t, tostring(w.sight),
             c and string.format("#%d %.0f m", c.i, c.d) or "none", tostring(w.hud))
       T.log("SHOT su_star")
+      SU.rose = SU.rose or string.format("%d -> %d at %.1f s (sight %s, nearest chasing %s)", SU.stars, stars, t, tostring(w.sight),
+                                         c and string.format("%.0f m", c.d) or "none")
       if unseen >= 10 and (not c or c.d > 200) then
         SU.bug = string.format("a star added (%d -> %d) %.0f s in while unseen %.1f s with the nearest chasing cop %s", SU.stars, stars, t,
                                unseen, c and string.format("%.0f m off", c.d) or "nowhere")
@@ -272,13 +293,18 @@ local function suTick(T, frame)
     end
     if now >= SU.next then
       SU.next = now + 1
-      T.log("t %.0f stars %d sight %s calm %.1f | nearest chasing %s | car %s", t, stars, tostring(w.sight), w.calmFor or 0,
+      T.log("t %.0f stars %d sight %s calm %.1f chase time %.1f (%s) | nearest chasing %s | car %s", t, stars, tostring(w.sight),
+            w.calmFor or 0, w.chaseTime or -1, w.chaseOnYou == nil and "-" or (w.chaseOnYou and "on you" or "held"),
             c and string.format("#%d %.0f m", c.i, c.d) or "none", vs(here))
     end
-    if stars == 0 or a.respawnPending() or t > 55 then
+    if stars == 0 or a.respawnPending() or t > (SU.seenMode and 80 or 55) then
       local how = a.respawnPending() == "busted" and "BUSTED" or (stars == 0 and ("LOST THEM (" .. tostring(w.lostBy) .. ")") or "STILL WANTED")
-      T.log("RESULT pt27_star_unseen: %s after %.0f s parked 1.1 km off; stars at the end %d", how, t, stars)
-      if SU.bug then T.log("RESULT BUG pt27_star_unseen: %s (starEvery %s s)", SU.bug, tostring(H.modCfg.starEvery))
+      T.log("RESULT pt27_star_unseen%s: %s after %.0f s parked %s; stars at the end %d", SU.seenMode and " seen" or "", how, t,
+            SU.seenMode and "with the cops by you" or "1.1 km off", stars)
+      if SU.seenMode then
+        if SU.rose then T.log("RESULT ok pt27_star_unseen seen: a star added with the cops on you: %s", SU.rose)
+        else T.log("RESULT FAIL pt27_star_unseen seen: no star added in %.0f s with the cops on you (starEvery %s s)", t, tostring(H.modCfg.starEvery)) end
+      elseif SU.bug then T.log("RESULT FAIL pt27_star_unseen: %s (starEvery %s s, starNeedsChase %s)", SU.bug, tostring(H.modCfg.starEvery), tostring(H.modCfg.starNeedsChase))
       else T.log("RESULT ok pt27_star_unseen: no star added while unseen and alone") end
       T.log("SHOT su_end")
       SU.phase, SU.quitAt = "end", frame + 60
@@ -291,7 +317,7 @@ end
 local function starUnseen()
   return {
     { at = 30, run = function(T)
-        SU = {}
+        SU = { seenMode = to() == "seen" }
         H.placeOnOpenRoad(T)
       end },
     { at = 60, run = function(T)
@@ -309,6 +335,9 @@ end
 -------------------------------------------------------------------------------
 local PD = nil
 local PD_BACKS = { 100, 70, 50, 35, 25, 15 }
+-- (pt27-fixes) within 50 m the number shown must be within this of the
+-- distance along the lane (5 m steps, ~0.1 s old, the kerb ~3-5 m off the lane)
+local PD_TOL = 8
 
 local function pdJob()
   local jobs = api().jobs
@@ -368,8 +397,11 @@ local function pdTick(T, frame)
     T.log("RESULT pt27_pick_dist %s %d m before (lane): line '%s' -> %s m; straight to the kerb %.1f m", PD.kind, back, line,
           shown and tostring(shown) or "(not the job's line)", straight)
     T.log("SHOT pd_%d", back)
-    if shown and back <= 50 and shown >= back + 15 then
-      PD.bugs[#PD.bugs + 1] = string.format("%d m before: '%s'", back, line)
+    if shown and back <= 50 then
+      PD.maxErr = math.max(PD.maxErr or 0, math.abs(shown - back))
+      if math.abs(shown - back) > PD_TOL then
+        PD.bugs[#PD.bugs + 1] = string.format("%d m before: '%s'", back, line)
+      end
     end
     if line:find("Turn round") or line:find("U%-turn") then
       PD.bugs[#PD.bugs + 1] = string.format("%d m before, on the approach lane: '%s'", back, line)
@@ -407,12 +439,13 @@ local function pdTick(T, frame)
       local shown = pdShown(line)
       T.log("DRIVE %.1f s: along the lane %.1f m, straight %.1f m, speed %.1f m/s, line '%s'", now - PD.t, along, flat(here, PD.kerb),
             T.carSpeed(), line)
-      if shown and shown > 0 and along > 0 and along <= 50 and shown >= along + 15 then
+      if shown and shown > 0 and along > 0 and along <= 50 then PD.driveErr = math.max(PD.driveErr or 0, math.abs(shown - along)) end
+      if shown and shown > 0 and along > 0 and along <= 50 and math.abs(shown - along) > PD_TOL then
         PD.driveBug = PD.driveBug or { n = 0 }
         PD.driveBug.n = PD.driveBug.n + 1
-        if not PD.driveBug.first or (shown - along) > PD.driveBug.worst then
+        if not PD.driveBug.first or math.abs(shown - along) > PD.driveBug.worst then
           PD.driveBug.first = PD.driveBug.first or string.format("%.0f m along the lane: '%s'", along, line)
-          PD.driveBug.worst = shown - along
+          PD.driveBug.worst = math.abs(shown - along)
           PD.driveBug.worstText = string.format("%.0f m along the lane (%.1f m/s): '%s'", along, T.carSpeed(), line)
           T.log("SHOT pd_drive_off")
         end
@@ -423,15 +456,17 @@ local function pdTick(T, frame)
       T.log("KEYS release")
       T.log("SHOT pd_drive_end")
       if PD.driveBug then
-        PD.bugs[#PD.bugs + 1] = string.format("driving in: %d samples 15 m+ over, worst %s", PD.driveBug.n, PD.driveBug.worstText)
+        PD.bugs[#PD.bugs + 1] = string.format("driving in: %d samples off by more than %d m, worst %s", PD.driveBug.n, PD_TOL, PD.driveBug.worstText)
       end
       PD.phase = "verdict"
     end
     return
   end
   if PD.phase == "verdict" then
-    if #PD.bugs > 0 then T.log("RESULT BUG pt27_pick_dist %s: %s", PD.kind, table.concat(PD.bugs, "; "))
-    else T.log("RESULT ok pt27_pick_dist %s: the distance shown is within 15 m of the way along the lane", PD.kind) end
+    T.log("RESULT pt27_pick_dist %s: within 50 m the number was off the way along the lane by at most %.1f m placed, %.1f m driving in (jobLineTrue %s)",
+          PD.kind, PD.maxErr or -1, PD.driveErr or -1, tostring(H.modCfg.jobLineTrue))
+    if #PD.bugs > 0 then T.log("RESULT FAIL pt27_pick_dist %s: %s", PD.kind, table.concat(PD.bugs, "; "))
+    else T.log("RESULT ok pt27_pick_dist %s: the distance shown is within %d m of the way along the lane", PD.kind, PD_TOL) end
     PD.phase, PD.quitAt = "end", frame + 60
     return
   end

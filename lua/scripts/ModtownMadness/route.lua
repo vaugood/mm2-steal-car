@@ -385,6 +385,12 @@ end
 -------------------------------------------------------------------------------
 local function lowerFirst(s) return s:sub(1, 1):lower() .. s:sub(2) end
 local function metres(d) return string.format("%d m", math.floor(d / 10 + 0.5) * 10) end
+-- (pt27-fixes) the distance to the target: 5 m steps under jobLineFineBelow
+local function metresTo(d)
+  local fine = cfg.jobLineTrue ~= false and tonumber(cfg.jobLineFineBelow)
+  if fine and d < fine then return string.format("%d m", math.floor(d / 5 + 0.5) * 5) end
+  return metres(d)
+end
 local function fit(maxLen, ...)
   local list = { ... }
   for _, t in ipairs(list) do
@@ -405,6 +411,19 @@ function Rt.place(target, pre, label, dirFn, maxLen, keep)
   local here = H.playerPos and H.playerPos()
   if not here or not target then return pre .. label end
   local g = (S and on()) and guide(target, here) or nil
+  -- (pt27-fixes, play-test 27) the last stretch, with no junction turn
+  -- left: the straight distance. The way along the road graph adds the
+  -- car's and the target's offsets from the road's centre line (+10-25 m
+  -- in London: a fare 35 m ahead read "50 m")
+  local straight = flat(here, target)
+  local trueNear = cfg.jobLineTrue ~= false and straight < (cfg.jobLineTrueNear or 60)
+  local function total()
+    if trueNear and (not g or not g.word or g.across) then
+      if S then S.nearAt = S.t end
+      return straight
+    end
+    return g and g.total or straight
+  end
   local text
   if g and g.word then
     -- "Left in 80 m", "Left now", "Turn round"; shorter: "Left 80 m"
@@ -415,7 +434,7 @@ function Rt.place(target, pre, label, dirFn, maxLen, keep)
     end
     local bare = short  -- (no room even so, the small HUD map on: the way without the car)
     if pre ~= "" then instr, short = lowerFirst(instr), lowerFirst(short) end
-    local lab, dist = lowerFirst(label), metres(g.total)
+    local lab, dist = lowerFirst(label), metresTo(total())
     if cfg.jobLineKeepName ~= false and lab ~= "" then
       -- (play-test 24) a long order ("Ford Mustang Fastback: ") ran out of
       -- room down to the last one, "Turn round - 2040 m": neither the car
@@ -455,10 +474,10 @@ function Rt.place(target, pre, label, dirFn, maxLen, keep)
                  pre .. instr .. " - " .. dist, pre .. short .. " - " .. dist, bare .. " - " .. dist)
     end
   else
-    local d = g and g.total or flat(here, target)
+    local d = total()
     local dir = dirFn and dirFn(target) or nil
     -- (to 10 m: the stars' line is redrawn whenever its text changes)
-    local tail = metres(d) .. (dir and (" " .. dir) or "")
+    local tail = metresTo(d) .. (dir and (" " .. dir) or "")
     if keep then
       text = fit(maxLen, pre .. label .. " " .. tail, pre .. tail, keep .. label .. " " .. tail, keep .. tail, label .. " " .. tail, tail)
     else
@@ -539,6 +558,9 @@ function Rt.init(config, logger, hooks)
         stats = { calls = 0, ms = 0, maxMs = 0, trees = 0, reroutes = 0, mapDraws = 0, slow = 0, held = 0, waited = 0, inJunction = 0 } }
 end
 function Rt.update(dt) if S then S.t = S.t + dt end end
+-- (pt27-fixes) a line in the last stretch was made within the last `within`
+-- s (0: this frame; jobs.lua redraws it every jobLineNearRefresh s then)
+function Rt.nearShown(within) return S ~= nil and S.nearAt ~= nil and S.t - S.nearAt <= (within or 0.5) end
 function Rt.stop()
   if S and S.stats.calls > 0 then
     local st = S.stats

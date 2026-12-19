@@ -293,6 +293,9 @@ local function updateLine(dt, here)
     return
   end
   local text = lineText(here)
+  -- (pt27-fixes) the last stretch to a target: more often (at 20 m/s the
+  -- 0.5 s line was 10 m behind; route.nearShown: this text was one)
+  if cfg.jobLineTrue ~= false and route.nearShown(0) then S.lineIn = math.min(S.lineIn, cfg.jobLineNearRefresh or 0.1) end
   route.shown(text)
   if text == "" and (S.line or "") == "" then return end
   pcall(function() Player.HUD:SetMessage2(hudline.pad(text)) end)  -- (clear of the HUD map)

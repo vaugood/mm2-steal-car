@@ -47,6 +47,10 @@ local copProgress = {}     -- cop index -> { best = closest distance, t = s sinc
 local copBackupOf = {}     -- backup cop index -> index of the cop whose car it's registered on (sendCop)
 local chaseRange = 250     -- m; the current star's alert range
 local resendCop            -- (defined below)
+-- (pt27-fixes) on foot: your velocity (flat, smoothed) and where you were
+-- the frame before; cops closing in on a running ped match it
+local footVel, footLast = nil, nil
+local footShadow = {}       -- cop index -> s it has been near you, seeing you, while you run (copFootShadowTime)
 
 -- How many cops may chase one car: mm2hook.ini MaximumCopsLimit (0 means
 -- unlimited). ChaseVehicle refuses any more.
@@ -58,6 +62,7 @@ local function maxChasers()
 end
 
 local function stars(n) return string.rep("*", n) end
+local function flat2(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.z - b.z) ^ 2) end
 
 -- counters for tests (recruit passes, ChaseVehicle calls, accepted chases)
 local wantedStats = { passes = 0, tries = 0, accepted = 0, dispatched = 0, resent = 0, backup = 0 }
@@ -503,9 +508,39 @@ local function steerCops(chasers, here)
     local lkp = copsight.state().lkp
     closeIn = lkp ~= nil and math.sqrt((here.x - lkp.x) ^ 2 + (here.z - lkp.z) ^ 2) < (cfg.carSightStillAway or 40)
   end
+  -- (pt27-fixes, play-test 27) on foot and moving, a cop that sees you
+  -- closes in: sent to you, the game stopped it ~12.5 m short of you (its
+  -- route's target speed is the distance less 12.5 m) and the braking
+  -- curve to a standing ped (copStopDistanceFoot) held it ~9 m back from a
+  -- sprinting one: it shadowed you 12-14 m off, seeing you, for good. Now
+  -- it's sent copFootCloseInLead m past you (a carrot, as copblock's) and
+  -- capped at your own speed plus a braking curve to copFootCloseInStop m:
+  -- it keeps right behind you, inside bustDistanceFootMoving
+  local footSpeed = footVel and math.sqrt(footVel.x * footVel.x + footVel.z * footVel.z) or 0
+  -- Off the road network (farther than copFootCloseInRoad m from a lane)
+  -- only a cop that has shadowed you (within copFootShadowNear m, seeing
+  -- you) for copFootShadowTime s: closing in there at once, it drove in
+  -- after you at speed into the places you run to hide (foot_hide sf,
+  -- foot_seen_lost London: busted there 2-7 s after you got in)
+  local footClose = P.onFoot() and cfg.copsChaseOnFoot and cfg.copFootCloseIn and P.moving() ~= nil
+                    and (not copsight.isActive() or copsight.state().seen)
+  local footOnRoad = footClose and (not cfg.copFootCloseInRoad or copsight.roadDistance(here) <= cfg.copFootCloseInRoad)
   for _, c in ipairs(chasers) do
+    c.footClose = nil
+    local near = footClose and not c.backup and c.d < (cfg.copFootShadowNear or 20)
+    footShadow[c.i] = near and (footShadow[c.i] or 0) + steerDt or nil
     if blocking and blocking[c.i] then
       -- steered by copblock
+    elseif footClose and not c.backup and c.d < (cfg.copFootCloseInRange or 40)
+           and (footOnRoad or (footShadow[c.i] or 0) >= (cfg.copFootShadowTime or 5))
+           and (c.target == nil or rawequal(c.target, here)) then
+      local cp = c.cop.Car.Instance:GetMatrix():GetRow(3)
+      local dx, dz = here.x - cp.x, here.z - cp.z
+      local l = math.max(0.1, math.sqrt(dx * dx + dz * dz))
+      local lead = cfg.copFootCloseInLead or 15
+      c.cop:SetChaseTarget(v(here.x + dx / l * lead, here.y, here.z + dz / l * lead))
+      c.footClose = true
+      copSteerStats.footClose = (copSteerStats.footClose or 0) + 1
     elseif P.onFoot() and cfg.copsChaseOnFoot then
       -- c.target: where they last saw you / search (copsight), else you
       c.cop:SetChaseTarget(c.target or here)
@@ -531,7 +566,11 @@ local function steerCops(chasers, here)
       c.cop:SetChaseTarget(here)
       copSteerStats.targeted = copSteerStats.targeted + 1
     end
-    if ram and slow and not c.backup and cfg.copRamCap and c.d < cfg.copRamCapWithin then
+    if c.footClose then
+      -- (your speed, plus a braking curve to copFootCloseInStop m off you)
+      c.cop:SetSpeedCap(footSpeed + copApproachSpeed(c.d, cfg.copFootCloseInStop or 5))
+      copSteerStats.capped = copSteerStats.capped + 1
+    elseif ram and slow and not c.backup and cfg.copRamCap and c.d < cfg.copRamCapWithin then
       -- (uncapped they came in at 45 m/s: one hit did 15000 damage)
       c.cop:SetSpeedCap(cfg.copRamCap)
       copSteerStats.capped = copSteerStats.capped + 1
@@ -757,6 +796,17 @@ local function updateWanted(dt)
   wantedStats.stockChase = nil
 
   local here = playerPosition()
+  -- (pt27-fixes) your velocity on foot (smoothed over ~0.3 s; a jump of
+  -- 5 m+ in a frame, a teleport, starts over)
+  if P.onFoot() and footLast and dt > 0 and flat2(here, footLast) < 5 then
+    local k = math.min(1, dt / 0.3)
+    local vx, vz = (here.x - footLast.x) / dt, (here.z - footLast.z) / dt
+    footVel = footVel or { x = 0, z = 0 }
+    footVel.x, footVel.z = footVel.x + (vx - footVel.x) * k, footVel.z + (vz - footVel.z) * k
+  else
+    footVel = nil
+  end
+  footLast = P.onFoot() and v(here.x, here.y, here.z) or nil
   local still = playerStill()
   local range = perStar(cfg.alertRange)
   chaseRange = range
@@ -927,7 +977,18 @@ local function updateWanted(dt)
   end
 
   -- a long chase makes it worse
-  chaseTime = chaseTime + dt
+  -- (pt27-fixes, play-test 27) only while they're on to you: a cop sees you
+  -- (copsight) or a chasing cop is within starChaseNear m. It used to count
+  -- every second at a level, so hidden and alone (no cop within 300 m,
+  -- unseen 15-40 s) "Still running" still added a star, and any escape
+  -- over starEvery s ended a level up. The count holds while they aren't.
+  -- starNeedsChase false: every second counts (the old way)
+  local onYou = true
+  if cfg.starNeedsChase ~= false then
+    onYou = nearest < (cfg.starChaseNear or 60) or (copsight.isActive() and copsight.state().seen)
+  end
+  wantedStats.chaseTime, wantedStats.chaseOnYou = chaseTime, onYou
+  if onYou then chaseTime = chaseTime + dt end
   if chaseTime >= cfg.starEvery and wanted < math.min(maxStars(), cfg.chaseStarsMax or 3) then raiseWanted("Still running") end
 end
 
@@ -941,6 +1002,7 @@ function W.reset()
   crimeWatch = { vel = nil, dmg = nil, peds = nil, pedScanIn = 0, pedHit = {},
                  pedHits = { ours = 0, others = 0, slow = 0, notDriven = 0 } }
   pedStateOk = nil
+  footVel, footLast, footShadow = nil, nil, {}
 end
 
 -- a cop whose car is being stolen (main.lua retireCop): out of the chase's
@@ -987,6 +1049,7 @@ function W.info()
            carSightLoseTime = (cfg.carSightLoseTime or 0) * starScale(cfg.escapeScale),
            still = wantedStats.still, moved = M.chasefix.moved(), grace = M.chasefix.graceLeft(),
            graceStats = M.chasefix.stats(),
+           chaseTime = chaseTime, chaseOnYou = wantedStats.chaseOnYou, footSpeed = footVel and math.sqrt(footVel.x ^ 2 + footVel.z ^ 2) or 0,
            sight = copsight.isActive() and copsight.status() or "off" }
 end
 

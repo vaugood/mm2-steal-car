@@ -1104,7 +1104,7 @@ them like walls, and in a bus the chase camera sat inside the bus.
   cooper 0.23), and they are flat-bottomed boxes. On the player car's
   suspension (the body sags ~0.1 m) the taxi drags its bound on the road
   and its bottom edge meets the kerb face. Fix: `make-traffic-tuning.ps1`
-  also writes every traffic car's bound to `modsound\` with the
+  also writes every traffic car's bound to `mods\bound\` with the
   vertices below the template's clearance lifted to it (quads split into
   triangles); `-KeepBounds` is the old way. The same file is the AI car's
   bound: knocked traffic still sits on the road (`traffic_hit` shot), as
@@ -3351,12 +3351,12 @@ reinstall (or rerunning the generator) to get them.
   break0 -1, break1 -1` / `vpcab_amb: ... break2 -1` without the files;
   82, 83 / 84 with them) and rams held vpcab_amb / vpcoop_amb cars at
   30 m/s.
-- Control (test bed as it is, no `mods	uneanger`): 5 of 5 crashed on
+- Control (test bed as it is, no `mods\tune\banger`): 5 of 5 crashed on
   the first ram, a vpcab_amb each time, Guru Meditation at
   `dgBangerInstance::Draw+0x4E` in the kill shots (-122600, -124349,
   -124426, -124500, -124535).
 - Fix (the three generated files put into the test bed's
-  `mods	uneanger` under the game lock, taken out after): 0 of 5
+  `mods\tune\banger` under the game lock, taken out after): 0 of 5
   crashed, 12 rams each (50 on cabs, 10 on coops), `RESULT ok break_eject:
   6 cars rammed (12 hits at 20 m/s+), the game still running` (-123644,
   -123742, -123839, -123936, -124030); the shots show the rammed cars.
@@ -4690,6 +4690,102 @@ car rather than the taxi: no theft to count) and passed on the rerun.
 traffic_hit failed 2 of 3 here and 2 of 3 with master's main.lua (same
 test bed, minutes apart: "last crash none", the crash with the held car
 #296 gives no jolt): a flake of its own, not this change.
+
+## Play-test 27 fixes (pt27-fixes branch, 2026-12-19)
+
+Play-test 27's three bugs, each behind a `config.lua` tunable (false: the
+old way, the control). Hook as installed in the test bed (dinput.dll md5
+44ac29710480175ab85f8c925c9f1067). `playtest27.lua`'s scenarios now say
+`RESULT ok` / `RESULT FAIL` (was BUG), so run-batch fails the controls.
+
+1. **"Still running" only while they're on to you** (`starNeedsChase`,
+   `starChaseNear` 60 m; wanted.lua). The long-chase time (`starEvery` 40
+   s) counts only while a cop sees you (copsight) or a chasing cop is
+   within 60 m; otherwise it holds (not reset). `pt27_star_unseen`: ok,
+   1 star after 55 s parked 1.1 km off, chase time 0 (-143246, -150738);
+   control `cfg=starNeedsChase:false` FAIL, 1 -> 2 at 40 s unseen 40 s
+   (-143544). New `pt27_star_unseen to=seen` (the car stays, the cops come
+   and stay by it, busts held off; FAIL unless a star is added in 80 s):
+   ok, 1 -> 2 at 66.2 s, the first cop took ~16 s to come and the count
+   ran from there (-151353); control 1 -> 2 at 40.1 s (-151524).
+   stars_climb PASS (-150844; its control FAILed at 1 star, -151027: the
+   known flake, that test holds the long-chase star off anyway); stars_run
+   1 / 2 / 4 stars lost by distance in 15.9 / 19.0 / 33.6 s (-145813,
+   -151313, -151229); stars_escape, stars_unseen, wanted_escape PASS.
+2. **On foot, a cop that sees you closes in** (`copFootCloseIn`,
+   `copFootCloseInRange` 40 m, `copFootCloseInLead` 15 m,
+   `copFootCloseInStop` 5 m, `copFootCloseInRoad` 15 m,
+   `copFootShadowNear` 20 m, `copFootShadowTime` 5 s; wanted.lua
+   steerCops). Why it shadowed: sent to you, the game's route drives at
+   `distance - 12.5` m/s (docs/lua-api-notes.md, SetChaseTarget) and the
+   braking curve to a standing ped (6 m) let it go only ~9 m behind a ped
+   doing 5.7 m/s. Now, while you run and a cop sees you within 40 m, it is
+   sent 15 m past you (a carrot, as copblock's) and capped at your own
+   speed (smoothed from your position) plus a braking curve to 5 m: it
+   keeps 4-6 m behind you, inside `bustDistanceFootMoving` 7 m, and the
+   moving bust (rate 0.35: ~5.7 s right on you) gets you unless you turn,
+   dodge round something or get where it can't drive. Within 15 m of a
+   traffic lane at once; farther off the road network only after the cop
+   has shadowed you (within 20 m, seeing you) for 5 s: closing in at once
+   everywhere it drove after you at speed into the places you run to hide
+   (foot_hide sf busted 3 of 5, foot_seen_lost London busted 2 of 2,
+   -144039 ... -144744), and with the road gate alone it shadowed again
+   on the plaza's far part (27 m off the road: 4 s at 12-14 m, -144845).
+   `pt27_foot_open`: ok, BUSTED 18.8 s and 14.2 s into the run, cop median
+   8.5 / 8.1 m, longest shadow 2 s (-145236, -145316); control
+   `cfg=copFootCloseIn:false` FAIL, shadowed 11 s, still wanted after
+   21.9 s, cop median 15.9 m (-143501).
+   Hiding where cars can't go (`sightLoseOffRoad` 0.5; copsight.lua): on
+   foot, unseen, farther than `sightOffRoadDistance` (15 m) from a lane,
+   before any cop has reached where they last saw you, the lose count runs
+   at half rate (it only ran once the search started, and in the sf
+   sculpture's pool it never started). At 1 star: 20 s unseen there loses
+   them (2 / 3 stars 25 / 30 s). Not checked by a scenario of its own
+   (the pool needs play); foot_hide below runs through it.
+3. **Job line: the true distance in the last stretch** (`jobLineTrue`,
+   `jobLineTrueNear` 60 m, `jobLineFineBelow` 50 m, `jobLineNearRefresh`
+   0.1 s; route.lua, jobs.lua, taxi.lua). Three causes: (a) the number was
+   the way along the road graph, `roads.from` total = the car's offset
+   from the path's centre line + along it + the target's offset from it
+   (London's wide road: +10-15 m, the "35 m reads 50" case); (b) line 2 is
+   redrawn every 0.5 s (10 m at 20 m/s; the "30 m reads 50 while driving"
+   case, with (a)); (c) rounded to 10 m; and the taxi's line measured to
+   the fare on the pavement, 2-5 m beyond the kerb where you stop. Now,
+   within 60 m straight of the target with no junction turn left (or only
+   "Right/Left now" onto your road), the line shows the straight distance
+   (in 5 m steps under 50 m) and is redrawn every 0.1 s; the taxi offer's
+   line measures to the kerb (as the getaway's). No lookahead was
+   involved. `pt27_pick_dist` (FAIL when, within 50 m, the number is over
+   8 m off the way along the lane): London taxi ok, off by at most 0.0 m
+   placed / 5.6 m driving in at 22-25 m/s (-143816); sf getaway ok, 0.0 /
+   2.9 m (-143851). Controls `cfg=jobLineTrue:false` FAIL: taxi 15 m
+   placed ("Fare waiting 50 m ahead" at 35 m) / 27 m driving (-143650),
+   getaway 10 m placed (-143725). (The first fix run still FAILed driving,
+   -143352 / -143427: the faster redraw was decided from the previous
+   line, so the first 0.5 s near the target stayed slow.)
+
+**Difficulty.** Easier: a level no longer climbs while you're hidden and
+alone (any escape over 40 s used to end a star up, with 25-50 % longer
+escape and lose times); a hiding place off the road loses them in 20 s at
+1 star even if no cop gets there. Harder: running from a cop in the open
+near roads is now a bust in ~10-20 s (was: shadowed 10-18 s and on, never
+resolved either way; pt27_foot_open shadowed 4 of 4 before (3 in play-test
+27, -143501), busted 2 of 2 after);
+you need to break its line of sight, turn sharply or get somewhere it
+can't drive. Real car chases unchanged (stars_run times as before; a star
+still added at 40 s of cops on you). Hiding places: foot_hide sf LOST THEM
+1 of 5 with the fix and 1 of 5 with `copFootCloseIn:false` (the rest
+busted at the spot standing, or still wanted: flaky in earlier branches
+too); London 2 of 2 both ways. foot_seen_lost London: "lost them without
+being seen first" with the fix (-145419) as with the control (-144638).
+
+Regression (all with the fix): smoke, onfoot, onfoot_keys, onfoot_traffic,
+onfoot_hit, onfoot_jump, ped_variety, wanted_busted, wanted_escape,
+wanted_many city=london PASS (-151655 ... -151942); foot_bust, foot_escape, foot_alongside, respawn_busted, wanted_busted
+city=london, taxi_fare, getaway_job, delivery_job, cf_wanted_line,
+pt26_wall_spin PASS (-152011 ... -152656), none with a RESULT FAIL. No Lua
+errors from the mod in any mm2.log (only the hook's own CoreMods
+menuLabel.lua line, as before).
 
 ## Risks and open questions
 

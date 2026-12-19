@@ -411,10 +411,13 @@ function X.lineText(here, place)
   if not f then return nil end
   if f.phase == "boarding" then return cfg.taxiBoardingText or "Fare getting in..." end
   local target = f.phase == "offer" and f.spot.walk or f.dest.kerb
+  -- (pt27-fixes) the offer's line: to the kerb beside the fare, where you
+  -- stop (as the getaway's), not to the fare on the pavement 2-5 m on
+  local lineTarget = (f.phase == "offer" and cfg.jobLineTrue ~= false and f.spot.kerb) or target
   local d = flat(here, target)
   if f.phase == "offer" then
     if math.min(d, flat(here, f.spot.kerb)) < (cfg.taxiPickupRadius or 10) then return "Fare: stop beside them" end
-    return place(target, "", "Fare waiting")
+    return place(lineTarget, "", "Fare waiting")
   end
   if d < (cfg.taxiDropRadius or 12) then return "Drop-off: stop here" end
   return place(target, "", "Drop-off")
