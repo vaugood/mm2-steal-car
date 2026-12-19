@@ -4223,6 +4223,54 @@ behind: it goes up and ahead and the ped leaves the frame (reads as a
 short first-person view). Feel: much better than play-test 25; running
 along fronts is smooth, turning in place by a wall is the weak spot.
 
+## Play-test 26 (playtest-26 branch, 2026-12-19)
+
+0.3.6 (master 7be4b38), hook v5 44ac29710480175ab85f8c925c9f1067 (every
+run). `play.ps1` sessions in the playtest-26 worktree: `logs\20261219-004425-play`
+sf, `-005934-play` London, `-011409-play` sf, `-012209-play` London (cab),
+`-014358-play` London; scenarios in `playtest26.lua`. No mod code changed.
+
+**Bugs found (repeatable, with scenarios).**
+1. **Wedged against a wall in a car, the cops neither bust you nor stay**
+   (`pt26_wall_spin`, sf (65, 0.1, 61) facing (-0.5, -0.87), 2 stars).
+   Holding UP the wheels spin (physics 3-4 m/s, smoke, car creeps 2 m in
+   20 s) so `playerStill()` says "moving": a chasing cop sat 8-14 m off
+   for 16-20 s and never busted (`RESULT FAIL bust ... bust timer peaked
+   at 1.5 s of 2.0, not busted`, 1 of 1 with the check; the 3 earlier runs
+   show the same 16 s, cop 8-14 m). In play (`-011409-play` p31-p36) the
+   nearby cop was wrecked and the distance count ran 0 -> 12.5 s while the
+   car went nowhere: "You lost the cops". Control `to=coast` (no
+   throttle): the cop stopped 16-18 m off (outside `bustDistance` 15),
+   drove away and "You lost the cops" came by **sight (car)** after 8.9 /
+   9.4 / 8.9 s, the car not having moved (3 of 3): the car-sight escape
+   ignores "sitting still doesn't count".
+2. **London inside corner: the on-foot camera stays in the wall after a
+   turn** (`pt26_corner_cam`, 2 of 2 FAIL at to=0.85; to=0.5 ok). Ped at
+   (-60, 0, 76) runs into the courtyard corner and turns right 120 deg:
+   the camera settles 0.21 m from the ped horizontally, 2.6 m up, ped 84
+   deg off the view, brick wall filling the frame for 1.5 s+ (play
+   `-005934-play` p75-p76; walking 2 m fixes it).
+3. **Car orders name models that are almost never near** (`pt26_order_census`):
+   the pick is uniform over models in AIMAP's 300-car pool. sf: the
+   ordered model is within 120 m 35% of the time (47% if weighted by
+   count); 6 of 18 orderable models never came within 120 m of any garage
+   approach or the start (va_limo_f, va_largesuv_s, vpdb7, vpcaddie, vpcoop,
+   va_wedelivertruck_f). London: 57% (67% weighted), none never. Play: an
+   sf delivery truck order not seen in ~6 min; a Cadillac order likewise.
+
+**Play notes (not scripted).** First full delivery (London, sedan to the
+Mall): ~2 min, $823 of $1000 (18% damage); stopping inside the 6 m zone
+took ~9 s of coasting/reversing. Taxi fare London (pick-up 25 m, ride ~365
+m): $238; getting out mid-ride cancels it ("Fare cancelled: they got
+out"). Getaway London: 3 stars from the start, lost by sight ~60 s later
+after ramming a cop; then the car rolled onto its side on a shop front
+and the 1.6 km drop-off was not reached. Cars roll or ride walls at 9-15
+m/s (6+ times). The ped wades across the London park lake (-660, -2, -360)
+at full run speed (shallow water, no handling). After `map 2` the lower
+half of the screen is not redrawn (`map 0`/`map 1` leave the stale map and
+doubled HUD text; through the play tool's SetMapMode, not the real key).
+On-foot turning: a ~0.3 s hold turns 40-47 deg, 0.5 s 73-80, 0.85 s 120.
+
 ## Risks and open questions
 
 - How much of the game's vehicle, pedestrian and camera code mm2hook already
