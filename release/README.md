@@ -6,6 +6,16 @@ pedestrian, take other cars, and get chased by the police.
 
 Version and build details are in `build-info.txt`.
 
+New in 0.3.7: with your back to a wall or in a tight corner the on-foot
+camera swings to the side and keeps you in view, and it no longer hides
+you behind trees; you can get out onto a ledge just above the car (the
+waterfront pier); a car wedged against a wall with the wheels spinning
+now counts as stopped, so a cop beside you busts you and sitting still no
+longer loses the cops; chasing cops close in on a stopped car; no bust in
+the first seconds after the game rescues your car from the water; car
+orders pick models that actually drive around near you; with stars
+showing, the route line keeps the distance to where you're going.
+
 New in 0.3.6: after getting out, the camera rises over the car's roof into
 place behind you instead of jumping; taps turn you a little on foot for
 finer aim while holding turns as fast as before, and you face the way you
