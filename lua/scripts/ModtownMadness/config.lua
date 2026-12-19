@@ -57,6 +57,12 @@ return {
   exitWaterMargin = 0.3,  -- m the ground must be above the water level
   exitWaterProbe = 0.6,   -- m round the spot also checked (out from the car, ahead, behind)
   exitNoRoadDrop = 0.5,   -- m under the car's centre taken as the road when there's none under it (nose over an edge)
+  -- (cam-polish) with no road under the car, a side's ray starts from the
+  -- ground at its spot when that is a ledge over the road taken (a car
+  -- slid a little off the sf pier's lip: its rays from the road taken hit
+  -- the lip, "wall at 3.2 m", and every side was refused)
+  exitLedge = true,       -- false: the rays start at the road taken, as in play-fixes-5
+  exitLedgeRise = 0.6,    -- m over the car's centre a ledge may be (higher: a wall)
   -- which car E takes when several are within enterReach: the lowest
   -- "distance to its body + penalties - bonus" (main.lua nearestEnterableCar)
   enterOwnBonus = 1.0,    -- m; your own car and the cars you left count as this much nearer
@@ -1230,9 +1236,31 @@ return {
   camWallGap = 0.4,       -- m the camera keeps from walls
   camSideProbe = 0.4,     -- m either side of the camera the extra pull-in rays aim
   camMinDistance = 0.6,   -- m; pulled in nearer the ped than this (its back to a wall)...
-  camNearLift = 1.5,      -- ...the camera rises this much per m missing, looking down on it
+  camNearLift = 1.5,      -- ...the camera rises this much per m missing, looking down on it (camSwing false only)
   camGrowRate = 4.0,      -- m/s the camera eases back out after a pull-in (in: at once)
   camProps = true,        -- the pull-in rays also see props (lamp posts, signs: PHYS:CollideMask bangers)
+  -- (cam-polish) with the ped's back to a wall the camera above had no
+  -- room: it rose, looked ahead and the ped left the frame (a short
+  -- first-person view). Now, with less than camSwingRoom behind, it swings
+  -- round the ped to the nearest way with that much room (along the wall:
+  -- over the shoulder), coming in, rising and looking ahead as it swings;
+  -- with no such way (an alcove, a doorway) and nearer than camMinDistance
+  -- it goes high and looks down at the ped. Both ease back walking off.
+  camSwing = true,        -- false: play-fixes-5's camera (up and ahead, camNearLift)
+  camSwingRoom = 1.5,     -- m of room behind (camera to ped) under which it swings
+  camSwingBackRoom = 0.5, -- m more room wanted before a swung camera comes back behind
+  camSwingStep = 15,      -- degrees between the ways tried...
+  camSwingMax = 105,      -- ...up to this far round either way
+  camSwingRate = 3.0,     -- rad/s the swing eases (90 degrees in ~0.5 s)...
+  camSwingFast = 3.0,     -- ...this many times faster while the camera has no room where it is
+  camSwingDist = 2.2,     -- m from the ped when swung 90 degrees (nearer: over the shoulder)
+  camSwingLift = 0.3,     -- m higher when swung 90 degrees
+  camSwingLook = 0.5,     -- m ahead of the ped it looks when swung 90 degrees
+  camSwingTilt = 0.6,     -- share of the way down to its look point it pitches when swung 90 degrees (0: level)
+  camKeepInFrame = 0.5,   -- the camera pitches down at least so the ped's chest is no lower in the picture than this share of its half height
+  camHighFrom = 1.2,      -- m; nearer the ped than this (no way with room: an alcove) the camera starts going high...
+  camHighLift = 1.5,      -- ...rising up to this much (at 0.2 m), pitched down at the ped
+  camHighDrop = 0.8,      -- m the look point drops then (towards the ped's waist)
 
   -- first-person camera
   eyeHeight = 1.65,       -- m above the feet

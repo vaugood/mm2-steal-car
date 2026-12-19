@@ -337,20 +337,21 @@ local function sample(S, rec, bodyDist, camDist)
   rec.last = v(p.x, p.y, p.z)
   local cd = camDist(c)
   if cd < rec.minCam then rec.minCam, rec.minCamAt = cd, vs(c) end
-  -- the real camera against where the mod put it (the orbit camera may not do as told)
-  local okc, lc0 = pcall(function() return api().footWall().stats().lastCam end)
-  if okc and lc0 and lc0.cam then
-    local dd = math.sqrt((c.x - lc0.cam.x) ^ 2 + (c.y - lc0.cam.y) ^ 2 + (c.z - lc0.cam.z) ^ 2)
-    if dd > (rec.maxOff or 0) then rec.maxOff, rec.maxOffAt = dd, string.format("real %s mod %s look %s", vs(c), vs(lc0.cam), vs(lc0.look)) end
-  end
-  if cd < 0.15 and not rec.closeShot then
-    rec.closeShot = true
-    local ok, lc = pcall(function() return api().footWall().stats().lastCam end)
-    lc = ok and lc or nil
-    T.log("camera %.2f m from the plane at %s, ped %s, heading %.0f | mod: target %s cam %s k %.2f allowed %.2f d %.2f h %.2f push %.2f",
-          cd, vs(c), vs(p), deg(a.getHeading()), lc and vs(lc.target) or "-", lc and vs(lc.cam) or "-", lc and lc.k or -1, lc and lc.allowed or -1,
-          lc and lc.d or -1, lc and lc.h or -1, lc and lc.push or -1)
-    T.log("SHOT pf5_close")
+  -- (cam-polish) the real camera against where the mod's updateCamera put
+  -- the orbit camera (main.lua M.orbitAim, written every on-foot frame,
+  -- walls code on or off): the orbit camera doesn't always do as told (it
+  -- won't come nearer its target than ~0.5 m). Measured against this
+  -- frame's and last frame's spot (which of the two the drawn camera
+  -- follows depends on the order the mods update in); the nearer counts.
+  local oka, aim = pcall(function() return a.orbit() end)
+  if oka and aim and aim.cam then
+    local q = aim.cam
+    local dd = math.sqrt((c.x - q.x) ^ 2 + (c.y - q.y) ^ 2 + (c.z - q.z) ^ 2)
+    local q0 = rec.lastAim
+    if q0 then dd = math.min(dd, math.sqrt((c.x - q0.x) ^ 2 + (c.y - q0.y) ^ 2 + (c.z - q0.z) ^ 2)) end
+    rec.offN = (rec.offN or 0) + 1
+    if dd > (rec.maxOff or 0) then rec.maxOff, rec.maxOffAt = dd, string.format("real %s mod %s", vs(c), vs(q)) end
+    rec.lastAim = v(q.x, q.y, q.z)
   end
   local look = p + v(0, H.modCfg.camLookHeight or 1.2, 0)
   if PHYS:Collide(look, c) or PHYS:Collide(c, look) then
@@ -375,17 +376,18 @@ local function sample(S, rec, bodyDist, camDist)
 end
 
 local function recText(rec)
-  return string.format("%d frames: body min %.2f m from the wall%s, crossed a face %d; camera min %.2f m%s, lost sight %d%s, a wall within 0.2 m %d; real camera off the mod's by up to %.2f m (%s)",
+  return string.format("%d frames: body min %.2f m from the wall%s, crossed a face %d; camera min %.2f m%s, lost sight %d%s, a wall within 0.2 m %d; real camera off the mod's orbit spot by up to %.2f m over %d frames (%s)",
                        rec.n, rec.minBody, rec.minBodyAt and (" at " .. rec.minBodyAt) or "", rec.crossed, rec.minCam,
                        rec.minCamAt and (" at " .. rec.minCamAt) or "", rec.camLost, rec.camLostAt and (" (" .. rec.camLostAt .. ")") or "",
-                       rec.camNear, rec.maxOff or 0, rec.maxOffAt or "-")
+                       rec.camNear, rec.maxOff or 0, rec.offN or 0, rec.maxOffAt or "-")
 end
 
 local function fwText()
   local ok, st = pcall(function() return api().footWall().stats() end)
   if not ok or not st then return "footwall: -" end
-  return string.format("footwall: slides %d stops %d corners %d pushes %d (max %.2f) sweeps %d | camera pulls %d pushes %d lifts %d props %d",
-                       st.slides, st.stops, st.corners, st.pushes, st.maxPush, st.sweeps, st.camPulls, st.camPushes, st.camLifts or 0, st.camProps)
+  return string.format("footwall: slides %d stops %d corners %d pushes %d (max %.2f) sweeps %d | camera pulls %d pushes %d lifts %d props %d trees %d swung %d high %d",
+                       st.slides, st.stops, st.corners, st.pushes, st.maxPush, st.sweeps, st.camPulls, st.camPushes, st.camLifts or 0, st.camProps,
+                       st.camTrees or 0, st.camSwung or 0, st.camHigh or 0)
 end
 
 -- place the ped at `p` facing `u`, stand 0.8 s (placed again each frame meanwhile)
@@ -818,10 +820,10 @@ local function pfWaterHud()
         T.log("+%.2f s car %s on foot %s | water: entered %d hudTimed %d hudFixed %d | hud pos %s", t, vs(m:GetRow(3)), tostring(api().isOnFoot()),
               ws.entered, ws.hudTimed or 0, ws.hudFixed, hl and tostring(hl.pos) or "?")
         if api().isOnFoot() then
-          local okc, lc = pcall(function() return api().footWall().stats().lastCam end)
+          local oka, aim = pcall(function() return api().orbit() end)
           local okx, isX = pcall(function() return Player.CamView:IsCurrentCamera(Player.XCam) end)
-          T.log("   ped %s camera %s (%s) | mod: d %s h %s", vs(api().getPosition()), vs(camPos()), (okx and isX) and "XCam" or "other",
-                okc and lc and string.format("%.2f", lc.d) or "-", okc and lc and string.format("%.2f", lc.h) or "-")
+          T.log("   ped %s camera %s (%s) | mod's orbit spot %s", vs(api().getPosition()), vs(camPos()), (okx and isX) and "XCam" or "other",
+                (oka and aim and aim.cam) and vs(aim.cam) or "-")
         end
       end
       if t >= S.n + 1 and S.n < 6 then S.n = S.n + 1; T.log("SHOT pfh_%d", S.n) end
@@ -914,8 +916,14 @@ local function pfProps()
       local camD, propD = flat(c, p), flat(q, p)
       T.log("SHOT pfp_cam")
       T.log("camera %.2f m from the ped, the prop %.2f m (camProps %s) | %s", camD, propD, tostring(H.modCfg.camProps), fwText())
+      -- (cam-polish: the camera may swing past the prop instead of pulling
+      -- in: then a banger ray from the ped's chest to it must be clear)
+      local chest = p + v(0, H.modCfg.camLookHeight or 1.2, 0)
+      local okB, hitB = pcall(function() return PHYS:CollideMask(chest, c, 2, 8) end)
+      local clear = not (okB and hitB)
       if H.modCfg.camProps ~= false then
-        T.log("RESULT %s the camera stayed on the ped's side of the prop (%.2f m against %.2f m)", okf(camD < propD), camD, propD)
+        T.log("RESULT %s the camera stayed on the ped's side of the prop or saw past it (%.2f m against %.2f m; banger ray chest to camera clear: %s)",
+              okf(camD < propD or clear), camD, propD, tostring(clear))
       else
         T.log("RESULT ok control (camProps off): camera %.2f m, prop %.2f m", camD, propD)
       end
@@ -924,6 +932,12 @@ local function pfProps()
   }
   return machine(steps, { name = "pf5_props" })
 end
+
+-- (cam-polish) the wall finder and the step machine, for campolish.lua
+P.kit = {
+  machine = machine, apiExit = apiExit, findStep = findStep, placeStep = placeStep, frame = frame, at = at,
+  camPos = camPos, newRec = newRec, sample = sample, recText = recText, fwText = fwText, headingOf = headingOf,
+}
 
 function P.register(scenarios, t, helpers)
   T, H = t, helpers

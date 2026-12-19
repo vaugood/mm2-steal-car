@@ -104,17 +104,33 @@ function W.exitSpot(m)
     { "ahead", level(z, -1), ends }, { "behind", level(z, 1), ends },
   }
   local h = cfg.exitCheckHeight or 0.8
-  local from = v(c.x, road + h, c.z)
   for _, k in ipairs(cands) do
     local name, d, dist = k[1], k[2], k[3]
     if d then
       local why = nil
+      -- (cam-polish) No road under the car: the side's ray started at the
+      -- car's height less exitNoRoadDrop, and a car sitting a little under
+      -- a ledge (slid off the sf pier's lip, its top ~0.3 m over the car's
+      -- centre) hit the ledge's edge: "wall at 3.2 m", every side refused.
+      -- Now the ground at the spot, when it is over that height and no
+      -- higher than the car's centre + exitLedgeRise (a short ray down from
+      -- there), is where the ray starts (exitCheckHeight over it). A wall
+      -- still meets that ray (it stands higher); a ledge higher than that
+      -- is a wall as before. With a road under the car: as before.
+      local base = road
+      if not under and cfg.exitLedge ~= false then
+        local q = v(c.x + d.x * dist, 0, c.z + d.z * dist)
+        local top = c.y + (cfg.exitLedgeRise or 0.6)
+        local lg = PHYS:Collide(v(q.x, top, q.z), v(q.x, road, q.z))
+        if lg and lg.Normal and lg.Normal.y > 0.7 and lg.Point.y > road then base = lg.Point.y end
+      end
+      local from = v(c.x, base + h, c.z)
       local wall = PHYS:Collide(from, from + d * (dist + 0.4))
       if wall then
         local w = wall.Point
         why = string.format("wall at %.1f m", math.sqrt((w.x - c.x) ^ 2 + (w.z - c.z) ^ 2))
       else
-        local p = v(c.x + d.x * dist, road, c.z + d.z * dist)
+        local p = v(c.x + d.x * dist, base, c.z + d.z * dist)
         local g = PHYS:Collide(p + v(0, h, 0), p - v(0, 3, 0))
         if not g then why = "no ground"
         elseif math.abs(g.Point.y - road) > (cfg.exitMaxStep or 1.0) then

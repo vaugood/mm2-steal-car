@@ -30,6 +30,11 @@
 -- camNearLift per m missing and looks down; after a pull-in it eases back
 -- out at camGrowRate. camProps: the pull-in rays also see the city's props
 -- (PHYS:CollideMask with the banger flag: lamp posts, signs...).
+-- (cam-polish, 2026-12-19) camSwing: with its back to a wall the camera
+-- had no room, rose and looked ahead, and the ped left the frame (a short
+-- first-person view). Now it swings round the ped to where there is room
+-- (along the wall: over the shoulder), or in an alcove goes high and looks
+-- down at it; both ease back when the ped walks off (FW.camera).
 -- Every ray is short (a few metres at most: long probes overran the city's
 -- vertex buffer, PLAN.md "Crash hunt").
 
@@ -47,7 +52,7 @@ local camDist = nil   -- the camera's distance last frame (eases back out)
 
 local function newStats()
   return { slides = 0, stops = 0, corners = 0, pushes = 0, sweeps = 0, maxPush = 0, camPulls = 0, camPushes = 0,
-           camProps = 0, last = nil }
+           camProps = 0, camLifts = 0, camSwung = 0, camHigh = 0, last = nil }
 end
 
 function FW.init(config, logFn)
@@ -57,7 +62,7 @@ function FW.init(config, logFn)
   walls, camDist = {}, nil
 end
 
-function FW.reset() walls, camDist = {}, nil end
+function FW.reset() walls, camDist = {}, nil; FW.resetCamera() end
 function FW.stats() return stats end
 function FW.walls() return walls end
 
@@ -209,9 +214,16 @@ end
 -------------------------------------------------------------------------------
 -- the camera
 -------------------------------------------------------------------------------
+-- (cam-polish) the swing round the ped (radians, signed: + one way round,
+-- - the other; eased) and the side it last went to (1, -1, 0: none)
+local swing, swingSide = 0, 0
+function FW.resetCamera() swing, swingSide = 0, 0 end
+
 -- the share of a -> b that is clear (1: all of it); `both`: also the
--- other way (a face is solid only from its front) and the props
-local function clearShare(a, b, both)
+-- other way (a face is solid only from its front) and the props (also
+-- the trees: they are bangers too, cam-polish); `count`: count the props
+-- that pulled it in (stats)
+local function clearShare(a, b, both, count)
   local hit = PHYS:Collide(a, b)
   local k = hit and hit.NormalizedDistance or 1
   if both then
@@ -222,64 +234,182 @@ local function clearShare(a, b, both)
       local ok, prop = pcall(function() return PHYS:CollideMask(a, b, 2, 8) end)
       if ok and prop and prop.NormalizedDistance < k then
         k = prop.NormalizedDistance
-        stats.camProps = stats.camProps + 1
+        if count then stats.camProps = stats.camProps + 1 end
       end
     end
   end
   return k
 end
 
+-- flat unit `d` turned by `a` radians
+local function turned(d, a)
+  local c, s = math.cos(a), math.sin(a)
+  return v(d.x * c - d.z * s, 0, d.x * s + d.z * c)
+end
+
+-- The room for the camera from `target` along flat unit `dir`, `dist` out
+-- and `height` up: the distance it may sit at (camWallGap short of what's
+-- there; `dist` when clear) and the share clear. `full`: also the rays
+-- camSideProbe to either side (the camera's own width).
+local function room(target, dir, dist, height, full)
+  local want = target + dir * dist + v(0, height, 0)
+  local k = clearShare(target, want, true, full)
+  if full then
+    local side = v(dir.z, 0, -dir.x)
+    local spread = cfg.camSideProbe or 0.4
+    k = math.min(k, clearShare(target, want + side * spread, false), clearShare(target, want - side * spread, false))
+  end
+  if k >= 1 then return dist, k end
+  return math.max(0.2, dist * k - (cfg.camWallGap or 0.4)), k
+end
+
+-- (cam-polish) How far out and how high the camera sits swung by `a`
+-- radians: from dist / height behind to camSwingDist / + camSwingLift at
+-- 90 degrees (and beyond); f: the share of that (0..1).
+local function swungShape(a, dist, height)
+  local f = math.min(1, math.abs(a) / (math.pi / 2))
+  return dist + ((cfg.camSwingDist or 2.2) - dist) * f, height + (cfg.camSwingLift or 0.3) * f, f
+end
+
+-- (cam-polish) The swing wanted: none with camSwingRoom of room behind
+-- (camSwingBackRoom more once swung, so it doesn't flicker at the edge);
+-- else the smallest swing, in camSwingStep steps up to camSwingMax either
+-- way, with that much room for the camera and its width (the three
+-- pull-in rays; the side it's already on first, the other side only when
+-- it is a step nearer); nowhere with that much room (an alcove, a
+-- doorway): the most room, when that beats behind by 0.3 m. Five short
+-- rays per way tried, only while the room behind is short.
+local function wantSwing(target, back, dist, height)
+  local need = cfg.camSwingRoom or 1.5
+  local r0 = room(target, back, dist, height, true)
+  if r0 >= need + (swing ~= 0 and (cfg.camSwingBackRoom or 0.5) or 0) then return 0 end
+  local step = math.rad(cfg.camSwingStep or 15)
+  local maxA = math.rad(cfg.camSwingMax or 105)
+  local sides = (swingSide < 0) and { -1, 1 } or { 1, -1 }
+  local found = {}
+  local best, bestRoom = 0, r0
+  for i, s in ipairs(sides) do
+    local a = step
+    while a <= maxA + 1e-3 do
+      local far, h = swungShape(a, dist, height)
+      local r = room(target, turned(back, s * a), far, h, true)
+      if r >= math.min(need, far) then found[i] = s * a; break end
+      if r > bestRoom then best, bestRoom = s * a, r end
+      a = a + step
+    end
+  end
+  if found[1] and found[2] then
+    if math.abs(found[2]) + step <= math.abs(found[1]) then return found[2] end
+    return found[1]
+  end
+  if found[1] or found[2] then return found[1] or found[2] end
+  if bestRoom > r0 + 0.3 then return best end
+  return 0
+end
+
+-- the swing eased towards `want` at camSwingRate rad/s (camSwingFast
+-- times that while the camera has no room where it is: it was nearer than
+-- camMinDistance last frame, so it doesn't linger high over the ped)
+local function easeSwing(want, dt)
+  local rate = cfg.camSwingRate or 3.0
+  if camDist and camDist < (cfg.camMinDistance or 0.6) then rate = rate * (cfg.camSwingFast or 3.0) end
+  local maxStep = rate * (dt or 0)
+  local d = want - swing
+  if d > maxStep then d = maxStep elseif d < -maxStep then d = -maxStep end
+  swing = swing + d
+  if math.abs(swing) < 1e-3 then swing = 0 end
+  swingSide = (swing > 0 and 1) or (swing < 0 and -1) or 0
+end
+
 -- The orbit camera for the look point `target`, behind `fwd` (flat unit)
 -- at `dist`, `height` above the look point. Returns the camera's position
--- and the point it looks at (`target`, or ahead of it with the ped's back
--- to a wall). dt: the frame (the ease back out).
+-- and the point it looks at. dt: the frame (the eases).
+-- (cam-polish, camSwing) With no room behind the ped (its back to a wall,
+-- a pole right behind it) the camera swings round it to where there is
+-- room (wantSwing; along the wall: an over-the-shoulder view), and as it
+-- swings it comes in to camSwingDist, rises camSwingLift and looks
+-- camSwingLook ahead of the ped (all in full at 90 degrees). Still nearer
+-- than camMinDistance (an alcove, a doorway): it goes high (up to
+-- camHighLift) and looks down at the ped, the look point just ahead of
+-- it and lowered (camHighDrop). Walking away, the swing eases back at
+-- camSwingRate and the distance at camGrowRate.
+-- camSwing false: play-fixes-5's camera (no swing; under camMinDistance the
+-- look point moves ahead and the camera rises camNearLift per m missing).
 function FW.camera(target, fwd, dist, height, dt)
   local back = v(-fwd.x, 0, -fwd.z)
-  local side = v(fwd.z, 0, -fwd.x)
-  local want = target + back * dist + v(0, height, 0)
-  local wallGap = cfg.camWallGap or 0.4
-  local spread = cfg.camSideProbe or 0.4
+  local swingOn = cfg.camSwing ~= false
+  if swingOn then easeSwing(wantSwing(target, back, dist, height), dt) else swing, swingSide = 0, 0 end
+  local dir = swing ~= 0 and turned(back, swing) or back
+  local far, h, f = swungShape(swing, dist, height)
+  if f > 0 then stats.camSwung = stats.camSwung + 1 end
   -- the pull-in: the nearest of three rays (to the camera and either side)
-  local k = clearShare(target, want, true)
-  k = math.min(k, clearShare(target, want + side * spread, false), clearShare(target, want - side * spread, false))
-  local allowed = dist
-  if k < 1 then
-    -- (the wall first: with the ped's back to a wall there is no room
-    -- behind it at all; the camera then goes up over its head instead)
-    allowed = math.max(0.2, dist * k - wallGap)
-    stats.camPulls = stats.camPulls + 1
-  end
+  local allowed, k = room(target, dir, far, h, true)
+  if k < 1 then stats.camPulls = stats.camPulls + 1 end
   -- ease back out after a pull-in (in at once)
   local d = allowed
   if camDist and allowed > camDist then d = math.min(allowed, camDist + (cfg.camGrowRate or 4.0) * (dt or 0)) end
   camDist = d
-  local h = height
   local near = cfg.camMinDistance or 0.6
   local look = target
-  if d < near then
-    -- closer than camMinDistance (the orbit camera itself won't come
-    -- nearer its target than ~0.5 m): the look point moves ahead of the
-    -- ped by what's missing, so the camera stays where it may be, and it
-    -- rises by camNearLift per m missing, looking down over the head
-    local missing = near - d
-    local shift = missing
-    local ahead = PHYS:Collide(target, target + fwd * (shift + 0.2))
-    if ahead then shift = math.max(0, ahead.NormalizedDistance * (shift + 0.2) - 0.2) end
-    look = target + fwd * shift
-    d = d + shift
-    local up = look + back * d + v(0, height + missing * (cfg.camNearLift or 1.5), 0)
-    if not PHYS:Collide(look, up) and not PHYS:Collide(up, look) and not PHYS:Collide(target, up) then
-      h = up.y - look.y
-      stats.camLifts = (stats.camLifts or 0) + 1
+  local cam
+  local tilt = 0  -- (the share of the way down to the look point the camera pitches)
+  if swingOn then
+    -- (over the shoulder: the look point a little ahead of the ped)
+    if f > 0 then look = target + fwd * ((cfg.camSwingLook or 0.5) * f); tilt = (cfg.camSwingTilt or 0.6) * f end
+    cam = target + dir * d + v(0, h, 0)
+    local highFrom = cfg.camHighFrom or 1.2
+    if d < highFrom then
+      -- so near the ped's head it reads as first person (and under ~0.5 m
+      -- the orbit camera won't go): high over the ped, looking down at it;
+      -- the look point ahead by what's under camMinDistance (not into a
+      -- wall) and lowered; m: how far into that (0..1, at 0.2 m)
+      local m = math.min(1, (highFrom - d) / math.max(0.05, highFrom - 0.2))
+      local shift = math.max(0, near - d)
+      if shift > 0 then
+        local ahead = PHYS:Collide(target, target - dir * (shift + 0.2))
+        if ahead then shift = math.max(0, ahead.NormalizedDistance * (shift + 0.2) - 0.2) end
+      end
+      local lift = (cfg.camHighLift or 1.5) * m
+      local low = look - dir * shift - v(0, (cfg.camHighDrop or 0.8) * m, 0)
+      -- (as high as the space above allows: a doorway's lintel, a balcony)
+      for _ = 1, 3 do
+        local up = cam + v(0, lift, 0)
+        -- (and not up into a tree's leaves: trees are bangers whose bound
+        -- widens from ~2.5 m up, cam-polish)
+        local okL, leaf = pcall(function() return PHYS:CollideMask(cam, up, 2, 8) end)
+        if not PHYS:Collide(target, up) and not PHYS:Collide(up, target) and not (okL and leaf) then
+          cam, look = up, low
+          tilt = math.max(tilt, m)
+          stats.camHigh = stats.camHigh + 1
+          break
+        end
+        lift = lift * 0.5
+      end
     end
+  else
+    local hh = height
+    if d < near then
+      local missing = near - d
+      local shift = missing
+      local ahead = PHYS:Collide(target, target + fwd * (shift + 0.2))
+      if ahead then shift = math.max(0, ahead.NormalizedDistance * (shift + 0.2) - 0.2) end
+      look = target + fwd * shift
+      d = d + shift
+      local up = look + back * d + v(0, height + missing * (cfg.camNearLift or 1.5), 0)
+      if not PHYS:Collide(look, up) and not PHYS:Collide(up, look) and not PHYS:Collide(target, up) then
+        hh = up.y - look.y
+        stats.camLifts = stats.camLifts + 1
+      end
+    end
+    cam = look + back * d + v(0, hh, 0)
   end
-  local cam = look + back * d + v(0, h, 0)
   -- off any wall closer than camWallGap round it
+  local wallGap = cfg.camWallGap or 0.4
   local push = v(0, 0, 0)
   for a = 0, 5 do
     local ang = a * math.pi / 3
-    local dir = v(math.sin(ang), 0, math.cos(ang))
-    local hit = PHYS:Collide(cam, cam + dir * wallGap)
+    local rd = v(math.sin(ang), 0, math.cos(ang))
+    local hit = PHYS:Collide(cam, cam + rd * wallGap)
     if hit then
       local n = wallNormal(hit)
       if n then
@@ -298,9 +428,28 @@ function FW.camera(target, fwd, dist, height, dt)
       stats.camPushes = stats.camPushes + 1
     end
   end
-  -- (tests: how it got there)
-  stats.lastCam = { target = target, look = look, cam = cam, k = k, allowed = allowed, d = d, h = h, push = pl }
-  return cam, look
+  -- (cam-polish) the orbit camera's pitch comes from Incline only (Height
+  -- raises it level: docs/lua-api-notes.md): looking down at the ped from
+  -- high needs an incline, `tilt` of the way to the look point
+  local incline = 0
+  if tilt > 0 then
+    local fl = math.sqrt((cam.x - look.x) ^ 2 + (cam.z - look.z) ^ 2)
+    incline = tilt * math.atan(cam.y - look.y, math.max(0.05, fl))
+  end
+  if swingOn then
+    -- and at least enough that the ped's chest (the target) is no lower in
+    -- the picture than camKeepInFrame of its half height (the camera's
+    -- FOV, camBaseCS.FOV, is the vertical one: 50 degrees)
+    local okF, fov = pcall(function() return Player.XCam.FOV end)
+    if not okF or type(fov) ~= "number" or fov < 10 or fov > 170 then fov = 50 end
+    local fl = math.sqrt((cam.x - target.x) ^ 2 + (cam.z - target.z) ^ 2)
+    local need = math.atan(cam.y - target.y, math.max(0.05, fl)) - math.atan((cfg.camKeepInFrame or 0.5) * math.tan(math.rad(fov / 2)))
+    if need > incline then incline = need end
+  end
+  return cam, look, incline
 end
+
+-- (cam-polish) the swing now, in degrees (tests and logs)
+function FW.camSwing() return math.deg(swing) end
 
 return FW
