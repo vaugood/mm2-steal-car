@@ -5111,6 +5111,17 @@ errors from the mod in any mm2.log.
 Open: the sf pool (path 388 and the rim's view); hits when you swerve
 into a close-in cop; foot_hide's lot is in view of a cop on the lot.
 
+**Master regression after the merges (2026-12-20).** 35 runs on master
+a1a0302, DLL 44ac2971 every run: all pass except `hot_order` (E got a parked
+`vpbug` near the test car; 3 of 3 ok on rerun, a test flake) and `pf6_contact`
+city=london, which failed 3 of 4 on master: 35 m from the contact ahead the
+line read "Left now - getaway job 270 m", a turn word other than "Turn round".
+Fix: `jobLineNearDetour` 60 m: near the target and ahead, any turn whose way
+is more than 60 m longer than the straight line is dropped too. 4 of 4 ok
+(logs\20261220-030852 to -031009); control `cfg=jobLineNearDetour:false` 1 of
+2 FAIL (-031034). getaway_job, taxi_fare, pt27_pick_dist, car_job,
+delivery_job, pf6_wanted_label PASS after it (-031125 to -031643).
+
 ## Risks and open questions
 
 - How much of the game's vehicle, pedestrian and camera code mm2hook already

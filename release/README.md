@@ -6,6 +6,15 @@ pedestrian, take other cars, and get chased by the police.
 
 Version and build details are in `build-info.txt`.
 
+New in 0.3.9: hiding on foot away from the roads now reliably loses the
+cops, and they wait at the road's edge instead of driving in after you;
+when every cop is far away the chase ends; cops closing in on a runner pull
+up beside you rather than running you over; 1 star in San Francisco is no
+longer harder to lose than 2; a getaway offer nearby keeps the HUD line;
+no more "Turn round" when the contact is just ahead; "Get closer to the
+car" when E is just out of reach; the stars line keeps a short destination
+name; no bust while your car hangs off a pier into the water.
+
 New in 0.3.8: the "Still running" star only comes while a cop sees you or
 is close, so hiding no longer raises your stars; a cop no longer trails a
 running ped at a distance forever, it closes in (break its line of sight or

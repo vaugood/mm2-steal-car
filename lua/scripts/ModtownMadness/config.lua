@@ -1216,6 +1216,10 @@ return {
   -- path). false: the way as planned
   jobLineNearBack = 40,     -- m
   jobLineNearBackAngle = 100, -- degrees
+  -- (round 29) also any other turn whose way is more than this much longer
+  -- than the straight distance (London: "Left now - getaway job 270 m" 35 m
+  -- from the contact ahead). false: only turn-round ways
+  jobLineNearDetour = 60,   -- m
   -- (play-fixes-6) a line too long for the room after the wanted stars kept
   -- the turn and the distance and dropped the label: "WANTED **---  Keep
   -- right 260 m - 1570 m". Before the label goes, its short form (below,

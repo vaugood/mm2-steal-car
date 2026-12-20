@@ -390,8 +390,15 @@ local function lowerFirst(s) return s:sub(1, 1):lower() .. s:sub(2) end
 -- turn round
 local function nearAhead(target, here, g)
   local near = tonumber(cfg.jobLineNearBack)
-  if not near or not (g.back or g.word == "Turn round" or g.word == "U-turn") then return false end
-  if flat(here, target) >= near then return false end
+  if not near then return false end
+  local straight = flat(here, target)
+  if straight >= near then return false end
+  -- (round 29) any turn whose way is far longer than the straight line
+  -- ("Left now - getaway job 270 m" 35 m from the contact ahead) is the
+  -- same wrong path as a "Turn round"
+  local detour = tonumber(cfg.jobLineNearDetour)
+  local long = detour and g.total and g.total > straight + detour
+  if not (g.back or g.word == "Turn round" or g.word == "U-turn" or long) then return false end
   local f = g.fwd or heading()
   if not f then return false end
   local dx, dz = target.x - here.x, target.z - here.z
