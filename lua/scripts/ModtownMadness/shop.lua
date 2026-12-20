@@ -252,7 +252,7 @@ local function nearestCar(p)
   pcall(function()
     for i = 0, AIMAP.NumAmbientVehicles - 1 do
       local amb = AIMAP:Vehicle(i)
-      if amb and amb.Instance.Flags ~= 0 then see(amb:GetMatrix():GetRow(3)) end
+      if amb and require("scripts/ModtownMadness/reactions").live(amb) then see(amb:GetMatrix():GetRow(3)) end
     end
   end)
   pcall(function()
@@ -414,6 +414,20 @@ local function hint(g)
   if H.carSpeed() > (cfg.shopMaxSpeed or 2.0) then return nil end  -- (when you've stopped)
   if stars > 0 then
     if cfg.shopRespray then
+      -- (play-fixes-7, play-test 29) not when N would be refused for it:
+      -- "N: respray $750, one star less" with $0 and a chasing cop 8-10 m
+      -- off (then N: "Not with the cops this close"). With a cop close the
+      -- hint waits (checked again in 0.5 s); without the cash, none (also
+      -- checked again)
+      if cfg.shopResprayHintCheck ~= false then
+        local here = H.playerPos()
+        if here and copClose(here) then stats.hintsHeld = (stats.hintsHeld or 0) + 1; return nil end
+        if persist.cash() < (cfg.shopResprayPrice or 750) then
+          if not S.poorLogged then S.poorLogged = true; log("shop: no respray hint: %s, it costs %s", money(persist.cash()), money(cfg.shopResprayPrice or 750)) end
+          stats.hintsPoor = (stats.hintsPoor or 0) + 1
+          return nil  -- (looked at again in 0.5 s: the hint once you have the cash)
+        end
+      end
       stats.hints = stats.hints + 1
       hud(string.format(cfg.shopResprayHintText or "N: respray %s, one star less", money(cfg.shopResprayPrice or 750)), 3.0, "hint", "shop")
       log("shop: at the %s garage, wanted %d: respray hint (unseen %.1f s)", g.name, stars, unseen())

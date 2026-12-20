@@ -534,6 +534,12 @@ return {
                            -- world origin Player:ReInit leaves, the old bug, for controls)
   waterCheckEvery = 0.25, -- s between water checks while driving
   waterResetJump = 40.0,  -- m in one frame, after the water: the game's reset
+  -- (play-fixes-7, play-test 29) also a jump of over waterResetSpotJump m
+  -- in one frame that lands within waterResetAtSpot m of the reset spot
+  -- set (waterResetToRoad): the kerb was 26 m off (sf Embarcadero), the
+  -- reset went unseen and line 2 stayed mid-screen 2-3 s. false: 40 m only
+  waterResetAtSpot = 3.0, -- m
+  waterResetSpotJump = 5.0, -- m
   waterHudFixDelay = 1.0, -- s after that reset: HUD lines back at the bottom (the
                           -- game's "Sleep with the fishes!" moves them mid-screen)
   -- (play-fixes-5, play-test 25) a car that only dips its origin under
@@ -559,6 +565,14 @@ return {
   knockPerMps = 0.25,     -- m thrown per m/s of the car's speed
   knockMax = 7.0,         -- m
   hitScanRadius = 12.0,   -- m; only cars this close are checked
+  -- (play-fixes-7, play-test 29) traffic cars the game isn't running (its
+  -- pool, filed under room 0: not drawn, frozen, a stale Speed of 3-4 m/s)
+  -- are left out of everything that treats traffic as real: getting hit,
+  -- solid cars, E (carjack), a carjack's crossing check, the order census,
+  -- the shop's kerb spot (reactions.live). sf after a bust: knocked down
+  -- by an undrawn car "at 4 m/s". false: every car with Flags set (the
+  -- old way)
+  trafficGhostSkip = true,
 
   -- wanted level: crimes add heat, heat gives 1-5 stars (main.lua "wanted
   -- level"). false = the old wanted level: stealing a car always gives a
@@ -620,6 +634,8 @@ return {
                           -- (false: a cut hint came back over its newer one, the shop's old offer, play-test 23)
   hudRefuseDrop = true,   -- a refusal waiting for the line is dropped once its reason is gone ("Lose the cops first"
                           -- after the stars were cleared, garage_shop gs_offer4; false: it showed late, the old way)
+  hudRefuseCut = true,    -- (play-fixes-7, play-test 29) such a refusal up when its reason goes gives the line up to a
+                          -- message waiting ("Not with the cops this close" held "BUSTED!" back 1.3 s; false: its full time)
   -- the HUD map (play-test 22): the small map (mode 1, bottom right) covers
   -- the right end of both lines. The game centres a line with its trailing
   -- spaces, so a padded line sits left of the map; a longer line-1 message,
@@ -1101,13 +1117,16 @@ return {
   -- calls it); only models driving in the city at the time are ordered.
   -- The vp* lines are the stock player cars in Cruise traffic
   -- (tools/make-player-traffic.ps1; their traffic copies "vpbug_amb" count
-  -- as "vpbug"), named as the car menu does
+  -- as "vpbug"), named as the car menu does. (play-fixes-7, play-test
+  -- 29) va_sedans_s "US sedan" and va_euro_l "Euro saloon" (were "sedan"
+  -- and "saloon": in London a sedan, which looks like one, was taken for
+  -- the ordered saloon)
   carJobModels = {
     va_taxi_f = "taxi", va_bus_f = "city bus", va_limo_f = "limo", va_pickup_f = "pickup",
     va_eurovan_f = "van", va_wedelivertruck_f = "delivery truck",
-    va_compact_s = "compact", va_sedans_s = "sedan", va_largesuv_s = "big SUV", va_smallsuv_s = "small SUV",
+    va_compact_s = "compact", va_sedans_s = "US sedan", va_largesuv_s = "big SUV", va_smallsuv_s = "small SUV",
     va_minivan_s = "minivan", va_diesels_s = "box truck", va_2siter_s = "two-seater",
-    va_cab_l = "black cab", va_ddbus_l = "double-decker", va_cooper_l = "mini", va_euro_l = "saloon",
+    va_cab_l = "black cab", va_ddbus_l = "double-decker", va_cooper_l = "mini", va_euro_l = "Euro saloon",
     va_eurocargo_l = "lorry", va_ug_l = "hatchback", va_ultrasport_l = "sports car", va_2sitersport_l = "roadster",
     vpbug = "VW New Beetle", vpcoop = "Mini Cooper Classic", vpcab = "London Cab", vpmustang99 = "Ford Mustang GT",
     vpauditt = "Audi TT", vpdb7 = "Aston Martin DB7", vpbullet = "Ford Mustang Fastback", vpcaddie = "Cadillac Eldorado",
@@ -1149,6 +1168,12 @@ return {
   -- "Compact: turn round - docks 720 m" for 34 s. Farther, or the garage
   -- nearer, the order has it as before. false: the 6 s / 40 m rule alone
   carJobOfferKeep = 200.0,
+  -- (play-fixes-7, play-test 29) getting into a car with an order open,
+  -- line 2 says for this many s whether it's the ordered model ("Not the
+  -- Euro saloon they want" / "Right car: to the mall garage"). London: a
+  -- sedan read "Saloon: turn round - mall 430 m" until "Wrong car" at the
+  -- garage. false: no note
+  carJobCarNote = 4.0,      -- s
   -- while kept, the order still has the line carJobOfferKeepOrder s of every
   -- carJobOfferKeepCycle s (from the end of the first carJobOfferLine s)
   carJobOfferKeepCycle = 12.0,
@@ -1220,6 +1245,11 @@ return {
   -- than the straight distance (London: "Left now - getaway job 270 m" 35 m
   -- from the contact ahead). false: only turn-round ways
   jobLineNearDetour = 60,   -- m
+  -- (play-fixes-7, play-test 29) within jobLineNearSide m (straight) the
+  -- target's side doesn't matter: a taxi's drop-off 13-16 m beside / behind
+  -- the car read "Turn round - drop-off 20 / 25 / 30 / 35 m" (sf); now
+  -- "Drop-off 15 m left" / "behind left". false: only targets ahead
+  jobLineNearSide = 40,     -- m
   -- (play-fixes-6) a line too long for the room after the wanted stars kept
   -- the turn and the distance and dropped the label: "WANTED **---  Keep
   -- right 260 m - 1570 m". Before the label goes, its short form (below,
@@ -1428,6 +1458,8 @@ return {
   shopKerbClear = 6.5,        -- m; no car (yours, a parked one, traffic, a cop) closer than this to the spot
   shopRespray = true,
   shopResprayPrice = 750,
+  shopResprayHintCheck = true, -- (play-fixes-7, play-test 29) no "N: respray" hint without the cash, nor (yet) with a
+                               -- chasing cop within shopCopRange: N would be refused ($0, a cop 8-10 m off; false: always)
   shopResprayUnseen = 6.0,    -- s since a cop last saw you (no chasing cop near, without the cop-sight hook)
 
   -- third-person camera

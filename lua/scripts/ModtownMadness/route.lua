@@ -399,6 +399,12 @@ local function nearAhead(target, here, g)
   local detour = tonumber(cfg.jobLineNearDetour)
   local long = detour and g.total and g.total > straight + detour
   if not (g.back or g.word == "Turn round" or g.word == "U-turn" or long) then return false end
+  -- (play-fixes-7, play-test 29) close enough, whatever its side: a taxi's
+  -- drop-off 13-16 m beside / behind the car read "Turn round - drop-off
+  -- 20 / 25 / 30 / 35 m" (sf): the straight distance and side instead
+  -- ("Drop-off 15 m left")
+  local anySide = tonumber(cfg.jobLineNearSide)
+  if anySide and straight < anySide then return true end
   local f = g.fwd or heading()
   if not f then return false end
   local dx, dz = target.x - here.x, target.z - here.z

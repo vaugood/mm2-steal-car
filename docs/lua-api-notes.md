@@ -472,6 +472,17 @@ Limits found in the C++ source:
   and after). Its AI keeps driving it unseen until it's recycled.
   `Instance:Detach()` is undone the next frame; moving it with
   `Instance:SetPosition` far away froze the game.
+- **Traffic the game isn't running is filed under room 0**
+  (play-fixes-7, `pt29_ghost`): `amb.Instance.CurrentRoom == 0` with
+  Flags as usual (0x2D8), `State` 0, `InAccident` false, a road and lane,
+  and its last `Speed` / `CurSpeed` (3-4 m/s) kept, while it stands frozen
+  and isn't drawn or collided (the player's car drove through one). In sf
+  ~23 of the ambients were like that from the start (466-770 m from you)
+  and stayed so for 100 s+, even with you beside them after a bust; every
+  moving car's room was the one `Level:FindRoomId` gives at its spot. So
+  `Flags ~= 0` alone doesn't mean "in the world": the mod's
+  `reactions.live(amb)` also wants `CurrentRoom ~= 0` (the pedestrians'
+  free list is filed under room 0 too, below).
 - `PHYS:Collide` rays hit the world but not cars. The on-foot ped is kept
   out of cars with a Lua box check instead (`main.lua`, "cars are solid"):
   player car and stand-ins `CarSim.Size` (full width, height, length,

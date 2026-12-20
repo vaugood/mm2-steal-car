@@ -5191,6 +5191,93 @@ hand (scenario only), 10 min free roam per city (about 25 min of mixed
 play in sf, 12 in London). Cars tipping: a taxi on its side against a
 building at (-839, 24, -470), carUp 0.35 (sf p159-p161), drove off.
 
+## Play-test 29 fixes (play-fixes-7 branch, 2026-12-20)
+
+The five play-test 29 bugs, each behind a config.lua tunable, each with a
+scenario (`playfixes7.lua`, and `pt29_ghost` in `playtest29.lua`) that
+FAILs with the tunable off. Hook md5 44ac2971... (unchanged). Run names are
+`logs\20261220-<time>-<scenario>` in the play-fixes-7 worktree.
+
+1. **Ghost traffic hits** (`trafficGhostSkip`; reactions.lua `R.live`).
+   `pt29_ghost` now logs what the game knows of each frozen car: all 23
+   (sf) were filed under **room 0** (`Instance.CurrentRoom == 0`), State
+   0, not InAccident, with a road, a lane, Flags 0x2D8 and their last
+   Speed / CurSpeed (3-4 m/s); every moving car was in the room
+   `Level:FindRoomId` gives at its spot (-132936). Room 0 is the game's
+   "not in the world" (the peds' free list is filed there too). Cars in
+   room 0 are now left out of forEachCarNear (getting hit, solid cars,
+   the cop-hit scan through it), the E/carjack candidates, the carjack's
+   crossing check, the order census (modelsInTraffic, models seen near
+   you) and the shop's kerb-spot check. `pt29_ghost to=100_bust25`: ok, 0
+   hits walking into the frozen vpdb7_amb, nothing drawn (-134229,
+   g_after); control `cfg=trafficGhostSkip:false` FAIL, knocked down "by"
+   #298 (-135232). Controls kept: `_jack` ok (E beside it does nothing,
+   -135521), `_run60` ok (0 hits in 60 s, -135804), London ok (no frozen
+   car, -140044). Not changed: wanted.lua's crash-witness scan (the car
+   that jolted yours) and siren.lua's yield loops still take every car
+   with Flags set (wanted.lua is foot-chase-3's; a ghost there can only be
+   blamed for a jolt within 12 m, or asked to pull over).
+2. **Drop-off beside / behind** (`jobLineNearSide` 40 m; route.lua
+   nearAhead). Within 40 m straight a "Turn round" / U-turn / long-detour
+   way yields to the straight distance and side whatever the target's
+   side (before: only within 100 deg of ahead). `pf7_drop_side` (the
+   play's 7 car spots by the sf drop-off, the order's garage moved there
+   for the real HUD line): ok, 'Drop-off 15 m left', '15 m behind left',
+   '30 m behind left', '15 m ahead left' (-133730, ds_1 'Van: drop 15 m
+   behind left'); control `cfg=jobLineNearSide:false` FAIL, 'Turn round -
+   drop-off 15/25/40/20/25/30/30 m' at all 7, as in play (-134739).
+3. **Is this the ordered car?** (`carJobCarNote` 4 s; jobs.lua carNote;
+   labels va_sedans_s "US sedan", va_euro_l "Euro saloon", aLabel says
+   "a Euro saloon" / "a US sedan"). Getting into a car with an order open
+   (a new car, or the same one again: main.lua counts exits), line 2 says
+   for 4 s "Not the Euro saloon they want" or "Right car: to the parkside
+   garage"; the car you sit in when the order is posted gets no note.
+   `pf7_order_car city=london` (order va_euro_l, a va_sedans_s carjacked
+   with real keys, then the order re-posted for it, out and back in with
+   real E): ok both (-134531, oc_wrong shows the note); control
+   `cfg=carJobCarNote:false` FAIL (-134635).
+4. **Respray hint / BUSTED behind the refusal** (`shopResprayHintCheck`,
+   `hudRefuseCut`; shop.lua hint, hudline.lua cutStale). No "N: respray"
+   hint without the cash or with a chasing cop within shopCopRange (both
+   looked at again every 0.5 s, so it comes once they're not so; the
+   "They saw you: wait" check is left to N, it's a wait). A refusal posted
+   with `hudline.when` that is up when its reason goes gives the line to
+   a message waiting. `pf7_respray` (sf docks, 2 stars, a chasing cop
+   held 150 m or 9 m off): $0 no hint, cop near no hint, cash and cop far
+   the hint, N with the cop near refused then busted: "BUSTED!" at 0.00 s
+   (-134850, rs_bust); control
+   `cfg=shopResprayHintCheck:false,hudRefuseCut:false` FAIL: hints at $0
+   and with the cop near, BUSTED 1.11 s late (-135010).
+5. **Line 2 mid-screen after a water reset** (`waterResetAtSpot` 3 m,
+   `waterResetSpotJump` 5 m; world.lua updateCar). The remaining path: the
+   mod's own reset spot (the kerb nearest where the car went in) can be
+   closer than `waterResetJump` (40 m): on the sf Embarcadero it was 26 m
+   (play mm2.log: dips at (-289, -776), then the car at the kerb
+   (-283.7, -749.8) with no "game reset the car" line), so the fix after
+   the reset never ran and only the dip's own 4 s wait put the lines
+   back. A jump of 5 m+ in a frame onto the reset spot now counts as the
+   reset. `pf7_water_short` (the car put in the shallows there): ok, the
+   HUD fix 1.00 s after the reset (-134107); control
+   `cfg=waterResetAtSpot:false` FAIL, no fix within 4 s (-135127). In
+   both runs the game's message didn't move the lines this time (shots
+   wr_1-5 show line 2 at the bottom), so the shots don't tell fix from
+   control; the log does.
+
+Chase difficulty: nothing here changes cops, busts or escapes. The ghost
+fix removes undrawn cars from the hit and solid-car checks (fewer
+phantom knock-downs on foot in sf after a bust: on-foot chases there get
+slightly easier, as they should). The refusal cut only shortens messages.
+
+Regression: all PASS, no RESULT FAIL (-140320 .. -143624): smoke, onfoot,
+onfoot_keys, onfoot_traffic, onfoot_hit (still knocked down, health
+100 -> 36), onfoot_jump, ped_variety, wanted_busted, wanted_escape,
+wanted_many city=london, traffic_hit, taxi_fare (22 ok), getaway_job (17
+ok), delivery_job (22 ok), car_job (10 ok), hot_order (6 ok), garage_shop
+(20 ok), shop_fixes (9 ok), water_reset (5 ok), pf6_water_hud (fix 1.00
+s), pf6_contact city=london (x4, -143250, -143829,
+-143930, -144045: line and stop ok each), pt27_pick_dist, wanted_busted
+city=london.
+
 ## Risks and open questions
 
 - How much of the game's vehicle, pedestrian and camera code mm2hook already

@@ -48,6 +48,7 @@
 
 local C = {}
 local peddodge = require("scripts/ModtownMadness/peddodge")
+local reactions = require("scripts/ModtownMadness/reactions")  -- (play-fixes-7: live(amb), not the game's frozen pool)
 
 local cfg, log = nil, function() end
 local pool = {}       -- { p = pedScriptedPed, name = ..., busy = bool }
@@ -294,7 +295,7 @@ local function trafficOnLeg(a, b)
   end
   for i = 0, AIMAP.NumAmbientVehicles - 1 do
     local amb = AIMAP:Vehicle(i)
-    if amb and amb.Instance.Flags ~= 0 then
+    if amb and reactions.live(amb) then  -- (play-fixes-7: not the game's frozen pool)
       local m = amb:GetMatrix()
       local f = flatUnit(m:GetRow(2)) * -amb.Speed
       check(m:GetRow(3), f.x, f.z)

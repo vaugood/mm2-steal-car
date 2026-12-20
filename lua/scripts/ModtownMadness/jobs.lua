@@ -75,6 +75,7 @@ local kit = require("scripts/ModtownMadness/jobkit")
 local career = require("scripts/ModtownMadness/persist") -- cash kept between sessions (save-progress)
 local payoff = require("scripts/ModtownMadness/payoff")   -- one message with its offer at a refusing garage
 local hudline = require("scripts/ModtownMadness/hudline") -- line 2 clear of the HUD map (play-test 22)
+local reactions = require("scripts/ModtownMadness/reactions") -- (play-fixes-7) live(amb): not the game's frozen pool
 
 local cfg, log, H
 -- for the whole game session: the running total (main.lua serializes it
@@ -122,7 +123,10 @@ local function label(model)
 end
 
 local function capital(s) return s:sub(1, 1):upper() .. s:sub(2) end
-local function aLabel(l) return (l:match("^[AEIOUaeiou]") and "an " or "a ") .. l end  -- ("an Audi TT")
+local function aLabel(l)  -- ("an Audi TT"; "a Euro saloon", "a US sedan")
+  local an = l:match("^[AEIOUaeiou]") and not l:match("^[Ee]u") and not l:match("^US")
+  return (an and "an " or "a ") .. l
+end
 
 local function basePay(model)
   local p = cfg.carJobPay or {}
@@ -218,12 +222,50 @@ local function hereText(what, name)
   return list[#list]:sub(1, max)
 end
 
+-- (play-fixes-7, play-test 29) Getting into a car while an order is open,
+-- line 2 says for carJobCarNote s whether it's the ordered model: "Not the
+-- saloon they want" / "Right car: to the mall garage". London: a US sedan
+-- (looks like a saloon) read "Saloon: turn round - mall 430 m" all the
+-- way, nothing said it was the wrong car until the garage. false: no note
+local function carKey()
+  if H.onFoot() then return nil end
+  -- (each time you get in: the car, the cars changed, the times you got out)
+  return string.lower(tostring(H.carModel())) .. "#" .. tostring(H.switches and H.switches() or 0) .. "#" ..
+         tostring(H.exits and H.exits() or 0)
+end
+
+local function carNote(o)
+  local secs = tonumber(cfg.carJobCarNote)
+  local key = carKey()
+  if not secs or not key then S.carSeen = nil; return nil end
+  local model = string.lower(tostring(H.carModel()))
+  if S.carSeen ~= key then
+    S.carSeen, S.carNoteUntil = key, S.t + secs
+    S.carNoteRight = model == o.model
+    S.stats.carNotes = (S.stats.carNotes or 0) + 1
+    log("car jobs: in '%s' with an order for '%s': %s car", model, o.model, S.carNoteRight and "the right" or "the wrong")
+  end
+  if not S.carNoteUntil or S.t >= S.carNoteUntil then return nil end
+  local max = hudline.lineMax(cfg.jobLineMax or 40)
+  local list
+  if S.carNoteRight then
+    list = { string.format("Right car: to the %s garage", o.garage.name), string.format("Right car: to the %s", o.garage.name),
+             "Right car!" }
+  else
+    list = { string.format("Not the %s they want", o.label), "Not the " .. o.label, "Wrong car" }
+  end
+  for _, t in ipairs(list) do if #t <= max then return t end end
+  return list[#list]
+end
+
 local function orderText(here)
   local o = S.order
   if not o then return career.cashText() end  -- (the cash you have, all sessions: persist.lua)
   local d = flatDist(here, o.garage.pos)
   local what = (o.hot and "Hot " or "") .. (o.hot and o.label or capital(o.label))
   if d < (cfg.carJobRadius or 6) then return hereText(what, o.garage.name) end
+  local note = carNote(o)
+  if note then return note end
   return place(o.garage.pos, what .. ": ", o.garage.name)
 end
 
@@ -333,7 +375,7 @@ local function modelsInTraffic()
   local seen, list = {}, {}
   for i = 0, AIMAP.NumAmbientVehicles - 1 do
     local amb = AIMAP:Vehicle(i)
-    if amb and amb.Instance.Flags ~= 0 then
+    if amb and reactions.live(amb) then  -- (play-fixes-7: cars driving, not the game's frozen pool)
       local b = trafficBasename(amb)
       if b and cfg.carJobModels and cfg.carJobModels[b] then
         if not seen[b] then
@@ -365,7 +407,7 @@ local function updateSeen(dt, here)
     local amb = AIMAP:Vehicle(i)
     if amb and amb.Instance.Flags ~= 0 then
       local p = amb:GetMatrix():GetRow(3)
-      if math.abs(p.x - here.x) < r and math.abs(p.z - here.z) < r and flatDist(p, here) < r then
+      if math.abs(p.x - here.x) < r and math.abs(p.z - here.z) < r and flatDist(p, here) < r and reactions.live(amb) then
         local b = trafficBasename(amb)
         if b then S.seenNear[b] = S.t end
       end
@@ -453,6 +495,7 @@ local function postOrder(model, why, opts)
   S.order = { model = model, label = label(model), pay = pay, base = basePay(model), garage = g, n = S.orders,
               postedAt = S.t, inTraffic = seen[model] or 0, hot = hot, heated = 0, heatSwitch = nil }
   S.zone = { inside = false, still = 0, warned = false, refusedAt = nil }
+  S.carSeen, S.carNoteUntil = carKey(), nil  -- (the car you sit in now: no note; one you get into next, yes)
   S.lineIn = 0
   log("car jobs: order #%d (%s): %s%s ('%s', %d in traffic) to the %s at %.1f, %.1f (nearest-%d of %d), pays %s",
       S.orders, why or "new", hot and "a hot " or "", hot and S.order.label or aLabel(S.order.label), model, S.order.inTraffic, g.name, g.pos.x, g.pos.z,
