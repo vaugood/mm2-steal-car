@@ -282,6 +282,21 @@ end
 W.resetCar()
 function W.carWaterStats() return carWater.stats end
 
+-- (play-fixes-6) the car is in the water (its origin under a water room's
+-- level), or tipped over it: its origin over a water room and its up
+-- vector's height under bustWaterTiltCos (hanging nose-down off the sf
+-- pier's end). From the last water check (W.updateCar: every frame over a
+-- water room).
+function W.carOverWater(car)
+  local cw = carWater
+  if cw.wet then return true end
+  if not cw.waterRoom then return false end
+  -- (afloat: bobbing up, the origin is a little over the level)
+  if cw.depth and cw.depth > -(cfg.bustWaterAbove or 1.0) then return true end
+  local ok, up = pcall(function() return car:GetICS():GetMatrix():GetRow(1) end)
+  return ok and up ~= nil and up.y < (cfg.bustWaterTiltCos or 0.94)
+end
+
 local function flat(a, b) local dx, dz = a.x - b.x, a.z - b.z; return math.sqrt(dx * dx + dz * dz) end
 
 -- Water over the car's origin at `p` (nil: not a water room). Its own room
@@ -361,6 +376,7 @@ function W.updateCar(dt, car, hooks)
   cw.checkIn = cw.checkIn - dt
   if cw.checkIn > 0 then return end
   local depth = carDepth(p)
+  cw.depth = depth
   -- (over a water room: every frame, a dip can be short)
   cw.checkIn = (cw.waterRoom and hudWatch()) and 0 or (cfg.waterCheckEvery or 0.25)
   if not (depth and depth > 0) then

@@ -4898,6 +4898,95 @@ Not tested: 4-5 stars on foot; London squares other than place #7;
 stairs and alleys by hand (`pt28_hide` has three places); jobs; cars
 tipping on kerbs (not dug into).
 
+## Play-test 27 leftovers (play-fixes-6 branch, 2026-12-19)
+
+Seven items left from play-test 27, each behind a config.lua tunable, each
+with a scenario in `ModtownAutotest/playfixes6.lua` (run names below are
+`logs\20261220-<time>-<scenario>` in the play-fixes-6 worktree).
+
+1. **Getaway offer kept on line 2** (`carJobOfferKeep` 200 m; jobs.lua
+   offerKept; `carJobOfferKeepCycle` 12 s, `carJobOfferKeepOrder` 3 s).
+   The nearby offer only held line 2 for 6 s / within 40 m, then the car
+   order took it back. Now the offer keeps it while within 200 m, nearer
+   than the order's garage and you're not in the ordered model, except 3 s
+   of every 12 for the order (not buried; getaway_job's "line 2 takes
+   turns" check FAILed with the offer alone, -010519); the order keeps line
+   2 when its garage is the nearer. `pf6_offer_line`: ok, offer 35 of 43
+   samples (81 %), the order in the rest; garage nearer: order 15 of 15
+   (-012051, shot ol_offer "Getaway job 130 m ahead"); control
+   `cfg=carJobOfferKeep:false` FAIL, offer 0 of 44 (-012308).
+2. **"Turn round" near the contact, bigger start radius**
+   (`jobLineNearBack` 40 m, `jobLineNearBackAngle` 100 deg,
+   `getawayPickupReach` 13 m; route.lua nearAhead, getaway.lua
+   pickupRadius). Within 40 m of a target that lies ahead (within 100 deg
+   of your heading) a "Turn round" / "U-turn" guide is dropped and the
+   line reads "Getaway job 25 m ahead"; the job starts stopped within 13 m
+   of the contact's kerb (was 10). `pf6_contact city=london` (London
+   contact -53,414): ok, 35/27/20/15 m: 'Getaway job 35/25/20/15 m ahead',
+   started stopped at 11.5 m (-001308); control
+   `cfg=jobLineNearBack:false,getawayPickupReach:false` FAIL, 'Turn round -
+   getaway job 280-300 m' at all four, not started at 11.5 m (-002810;
+   shot ct_27 shows the line).
+3. **E just out of reach says so** (`enterHint` 2.5 m, `enterHintText`;
+   main.lua enterCar). The reach was kept (`enterReach`); E within
+   reach + 2.5 m of a car body with no car to enter shows "Get closer to
+   the car". `pf6_enter_hint`: ok, far: the hint, near: in the car
+   (-000938); control `cfg=enterHint:false` FAIL, far: nothing (-002122).
+4. **E at the pier's end, nose in the water** (`exitWaterSayAgain`,
+   `exitWaterSayAfter` 0.3 s; main.lua). The exit spots at the lip are wet
+   (ground -1.63 under water level -1.90 + margin), so there's no dry
+   ground to let you out on; the refusal "No dry ground to get out on" was
+   posted, then covered by the game's "Sleep with the fishes!" that comes
+   with the dip. Now it's posted again once if the car dips within 3 s of
+   the refusal. `pf6_pier_e to=1.0,9`: the message on screen after the dip
+   (shot pe_e1, -001720). **No discriminating control**: the play case
+   needs E under 3 m/s as the nose tips (over 3 m/s E is refused for speed,
+   silently, as anywhere); rolled at 2.5-5 m/s the tip comes at 3.3-3.5 m/s
+   (-003434, -003543, -003937, -004152: fix and control alike, refused for
+   speed), braked it stops short of the end (-004303, -004644, -004736).
+5. **Short destination label on the stars line** (`jobLineShortLabel`,
+   `jobLineShortLabels`; route.lua place). With 26 chars left, the
+   candidates now try "Keep right - drop 1570 m" (drop, contact, fare,
+   cargo) before dropping the label. `pf6_wanted_label`: ok, "WANTED
+   **---  Keep right - drop 1570 m" (shot wl_line, -000955); control
+   `cfg=jobLineShortLabel:false` FAIL, 'Keep right 260 m - 1570 m'
+   (-002400).
+6. **Line 2 put back during the exit shot** (`waterHudInShot`; main.lua).
+   The water-HUD watch (world.updateCar) didn't run while the get-out
+   camera shot played, so E at the water reset left line 2 mid-screen
+   until the shot ended plus `waterHudFixDelay`. Now it runs in the shot
+   too. `pf6_water_hud` (waterHudMsgTime 8 s in the scenario: in play the
+   car dipped again and again, restarting that wait): ok, fix 1.00 s after
+   the reset (-003043, shot wh_2 line at the bottom); control
+   `cfg=waterHudInShot:false` FAIL, 1.90 s (-003138, shot wh_2 line
+   mid-screen).
+7. **No busts while the car hangs over the water** (`bustWaterPause`,
+   `bustWaterTiltCos` 0.94, `bustWaterAbove` 1.0 m; wanted.lua,
+   world.lua carOverWater). In the car, the bust timer is held at 0 while
+   the car is in the water, or over a water room and either within 1 m of
+   the water level or tipped more than ~20 deg; like the reset grace
+   (0.3.7). Perched level on the lip (can drive back) busts still count.
+   `pf6_pier_bust`: ok, the game's reset 4.8 s after the tip, bust timer
+   0.00 (-003652, shot pb_hang); control `cfg=bustWaterPause:false` FAIL,
+   BUSTED 2.0 s after the tip, timer 1.18 s (-003809).
+
+**Difficulty.** Only item 7 touches the chase: a car hanging off a pier
+can't be busted until the game resets it (~5 s here). It isn't capped: a
+car that floats over water without the game resetting it would be a safe
+spot; not seen (every over-water car here was reset within 5 s), worth
+watching in play.
+
+Regression (all with the fixes): smoke, onfoot, onfoot_keys,
+onfoot_traffic, onfoot_hit, onfoot_jump, ped_variety, wanted_busted,
+wanted_escape, wanted_many city=london, taxi_fare, delivery_job, car_job,
+hot_order, water_reset, cf_water_grace, cp_pier_ledge, pf5_exit_water,
+pf5_water_hud, cf_wanted_line, pt27_pick_dist, wanted_busted city=london
+PASS with no RESULT FAIL (-004917 ... -011643); getaway_job FAILed there
+(the offer alone on line 2, above) and PASSed after the 3-of-12 s share
+(-011853), car_job again PASS (-012441). No mod Lua errors in any mm2.log
+(only the hook's CoreMods menuLabel.lua line, as before). Hook dinput.dll
+md5 44ac29710480175ab85f8c925c9f1067.
+
 ## Risks and open questions
 
 - How much of the game's vehicle, pedestrian and camera code mm2hook already

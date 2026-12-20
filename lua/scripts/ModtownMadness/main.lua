@@ -854,6 +854,7 @@ local function exitCar(shot)
     eStats.exitWater = (eStats.exitWater or 0) + 1
     log("can't get out here: no dry spot (%s)", refused)
     hudMessage("No dry ground to get out on", 2.0, "event", "exit")
+    eStats.exitWaterAt = os.clock()  -- (play-fixes-6: said again after the game's water message)
     return false
   end
 
@@ -928,7 +929,9 @@ local function nearestEnterableCar(jackable)
   local function level(m)
     return math.abs(m:GetRow(3).y - pedPos.y) <= (cfg.enterMaxHeight or math.huge)
   end
+  local miss = nil  -- (play-fixes-6) the nearest body of a car at your level, in reach or not
   local function consider(c, d, m)
+    if level(m) and (not miss or d < miss) then miss = d end
     if d > reach or not level(m) then return end
     local score = d
     if c.kind == "own" or c.kind == "parked" then score = score - (cfg.enterOwnBonus or 0) end
@@ -957,6 +960,7 @@ local function nearestEnterableCar(jackable)
       local m = amb:GetMatrix()
       local d = m:GetRow(3):Dist(pedPos) < 15 and distanceToCar(pedPos, m, amb.FrontBumperDistance,
                   amb.BackBumperDistance, math.max(amb.LSideDistance, amb.RSideDistance)) or math.huge
+      if d < math.huge and level(m) and (not miss or d < miss) then miss = d end
       if d <= reach and level(m) then
         -- (the shown speed: a car held back by reactions.lua is slower than its AI)
         local speed = math.abs(reactions.speedOf(i, amb))
@@ -1012,7 +1016,7 @@ local function nearestEnterableCar(jackable)
       end
     end
   end
-  return best, best and best.dist, own, tooFast, cands
+  return best, best and best.dist, own, tooFast, cands, miss
 end
 
 -- mmPlayer::ReInit frees the old car's audio without unregistering it from
@@ -1496,7 +1500,7 @@ end
 local function enterCar(instant)
   if not onFoot or jack then return false end
   local jackRules = cfg.carjack and not instant
-  local target, dist, ownDist, tooFast, cands = nearestEnterableCar(jackRules)
+  local target, dist, ownDist, tooFast, cands, miss = nearestEnterableCar(jackRules)
   lastEnterChoice = { target = target, cands = cands, refused = tooFast, ownDist = ownDist }
   if not target then
     if tooFast then
@@ -1510,6 +1514,13 @@ local function enterCar(instant)
       log("'%s' can't be taken: %s (%.1f m/s)", tostring(tooFast.basename), tooFast.why or "too fast", tooFast.speed)
     else
       log("no car within reach (own car %.1f m away)", ownDist)
+      -- (play-fixes-6, play-test 27) a car a little too far: say so (E
+      -- 2.1-2.6 m from the body did nothing, with no hint)
+      local hint = tonumber(cfg.enterHint)
+      if hint and miss and miss <= cfg.enterReach + hint then
+        eStats.hinted = (eStats.hinted or 0) + 1
+        hudMessage(cfg.enterHintText or "Get closer to the car", 1.5, "event", "enter")
+      end
     end
     return false
   end
@@ -1857,6 +1868,8 @@ local function onUpdate()
     -- can't be hit; E (or the accelerator) ends it
     if ePressed then eStats.handled = eStats.handled + 1 end
     M.entrycam.update(dt, ePressed)
+    -- (play-fixes-6) the water checks and the HUD fix's wait don't stop for the shot
+    if cfg.waterHudInShot ~= false and M.carWaterHooks then world.updateCar(dt, Player.Car, M.carWaterHooks) end
     W.update(dt)
     if #parked > 0 then updateParkedCars(playerPosition()) end
     reactions.setPlayer(onFoot and pedPos or nil)
@@ -1884,6 +1897,18 @@ local function onUpdate()
   -- a car in deep water: its reset spot on the nearest road, the HUD after the reset (world.lua)
   -- (play-fixes-5: on foot too, the car you left dipping its nose in: waterHudWatch)
   if (not onFoot or cfg.waterHudWatch ~= false or cfg.waterCamKeep ~= false) and M.carWaterHooks then world.updateCar(dt, Player.Car, M.carWaterHooks) end
+  -- (play-fixes-6, play-test 27) "No dry ground to get out on" and then the
+  -- car's dip: the game's "Sleep with the fishes!" covered it (E did
+  -- nothing, no message): said again once, after the game's message
+  if eStats.exitWaterAt and cfg.exitWaterSayAgain ~= false then
+    local ago, dip = now - eStats.exitWaterAt, world.sinceDip()
+    if onFoot or ago > 3 then eStats.exitWaterAt = nil
+    elseif dip and dip < ago and dip >= (cfg.exitWaterSayAfter or 0.3) then
+      eStats.exitWaterAt = nil
+      eStats.exitWaterAgain = (eStats.exitWaterAgain or 0) + 1
+      hudMessage("No dry ground to get out on", 2.0, "event", "exit")
+    end
+  end
   W.updateCrimeWatch(dt)
   W.update(dt)
   W.updateStarsHud(dt)
