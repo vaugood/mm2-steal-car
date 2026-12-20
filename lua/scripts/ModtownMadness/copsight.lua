@@ -182,17 +182,27 @@ end
 
 -- Flat distance from p to the nearest traffic lane (outer lane line), up to
 -- about one cell (40 m); farther returns `CELL`.
+-- (foot-chase-2, play-test 28) a lane more than cfg.roadDistanceLevel m
+-- above or below p (at the lane's nearest point) doesn't count: sf's AI
+-- path 388 runs over the Ferry Building sculpture at y 18, and the pool
+-- under it (y 5) read 0-14 m "from a lane". nil / false: flat (the old way)
 function S.roadDistance(p)
   if grid == nil then buildGrid() end
   local cx, cz = math.floor(p.x / CELL), math.floor(p.z / CELL)
   local best = CELL
+  local level = cfg and tonumber(cfg.roadDistanceLevel) or nil
   for x = cx - 1, cx + 1 do
     for z = cz - 1, cz + 1 do
       local list = grid[cellKey(x, z)]
       if list then
         for _, s in ipairs(list) do
-          local d = segDist(p.x, p.z, s)
-          if d < best then best = d end
+          if level then
+            local d, _, _, y = segNearest(p.x, p.z, s, nil)
+            if d < best and math.abs(y - p.y) <= level then best = d end
+          else
+            local d = segDist(p.x, p.z, s)
+            if d < best then best = d end
+          end
         end
       end
     end
@@ -559,18 +569,39 @@ function S.update(dt, here, chasers, still, noneLeft, opts)
     stats.held = (stats.held or 0) + dt
   elseif #chasers == 0 and (noneLeft or not still) then
     lostFor = lostFor + dt
-  elseif searched and not seenNow and (searchedClose or flat(here, lkp) > cfg.sightSearchRadius) then
-    -- (a cop that got stuck short of the LKP hasn't looked there: you
-    -- don't lose them by staying where they last saw you)
-    lostFor = lostFor + dt
-  elseif not opts and everSeen and not seenNow and not searched and cfg.sightLoseOffRoad
-         and offRoad > cfg.sightOffRoadDistance then
-    -- (pt27-fixes, play-test 27) on foot, hidden off the road network
-    -- where no car gets (the sf sculpture's pool): the cops never reached
-    -- the last known position, so the search never started and you never
-    -- lost them (unseen 30-45 s). There the count runs anyway, at this rate
-    lostFor = lostFor + dt * (tonumber(cfg.sightLoseOffRoad) or 0.5)
-    stats.offRoadLose = (stats.offRoadLose or 0) + dt
+  elseif not seenNow then
+    local rate = 0
+    if searched and (searchedClose or flat(here, lkp) > cfg.sightSearchRadius) then
+      -- (a cop that got stuck short of the LKP hasn't looked there: you
+      -- don't lose them by staying where they last saw you)
+      rate = 1
+    end
+    if not opts and everSeen and cfg.sightLoseOffRoad and offRoad > cfg.sightOffRoadDistance
+       and (not searched or cfg.sightLoseOffRoadAlways) then
+      -- (pt27-fixes, play-test 27) on foot, hidden off the road network
+      -- where no car gets (the sf sculpture's pool): the cops never reached
+      -- the last known position, so the search never started and you never
+      -- lost them (unseen 30-45 s). There the count runs anyway, at this rate
+      -- (foot-chase-2, play-test 28: also once the search has started
+      -- (sightLoseOffRoadAlways): a far cop that "gave up" on the LKP set
+      -- `searched`, and hidden where they last saw you the count froze)
+      rate = math.max(rate, tonumber(cfg.sightLoseOffRoad) or 0.5)
+      stats.offRoadLose = (stats.offRoadLose or 0) + dt
+    end
+    if not opts and everSeen and cfg.sightLoseFar and #chasers > 0 then
+      -- (foot-chase-2, play-test 28) on foot, unseen, and every chasing cop
+      -- far off (a close-in cop that overshot a turning ped was routed 300+
+      -- m away and no search ever started): the count runs at full rate
+      local far = true
+      for _, c in ipairs(chasers) do
+        if c.pos and flat(c.pos, here) < cfg.sightLoseFar then far = false; break end
+      end
+      if far then
+        rate = math.max(rate, 1)
+        stats.farLose = (stats.farLose or 0) + dt
+      end
+    end
+    lostFor = lostFor + dt * rate
   end
 end
 

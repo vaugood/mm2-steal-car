@@ -418,6 +418,16 @@ local function dgTick(T, frame)
       a.setHeading(h + DG.turnAdd)
     end
     if (w.bustedFor or 0) > DG.maxBust then DG.maxBust = w.bustedFor end
+    -- (foot-chase-2) hits: the health drops (mm2.log is cut short at quit,
+    -- so its "hit by" lines can be missing; seen in a screenshot, Health 79)
+    local okH, hp = pcall(a.getHealth)
+    if okH and type(hp) == "number" then
+      if DG.hp and hp < DG.hp - 0.5 then
+        DG.hits = (DG.hits or 0) + 1
+        T.log("HIT at t %.1f: health %.0f -> %.0f; nearest chasing %s", t, DG.hp, hp, c and string.format("#%d %.1f m", c.i, c.d) or "none")
+      end
+      DG.hp = hp
+    end
     if now >= DG.next then
       DG.next = now + 1
       if c then DG.ds[#DG.ds + 1] = c.d; DG.seenAt[#DG.ds] = tostring(w.sight) == "seen" end
@@ -447,9 +457,9 @@ local function dgTick(T, frame)
       for k, d in ipairs(DG.ds) do
         if d >= 8 and d <= 20 and DG.seenAt[k] then sh = sh + 1; shMax = math.max(shMax, sh) else sh = 0 end
       end
-      T.log("RESULT pt28_foot_dodge %s %s %d star(s): %s after %.1f s; nearest chasing median %.1f m, min %.1f; seen %d s; bust timer max %.2f; walls %d; jukes %d; close-in %d s; longest shadow (seen, 8-20 m) %d s; stars%s",
+      T.log("RESULT pt28_foot_dodge %s %s %d star(s): %s after %.1f s; nearest chasing median %.1f m, min %.1f; seen %d s; bust timer max %.2f; walls %d; jukes %d; close-in %d s; longest shadow (seen, 8-20 m) %d s; hits %d (health %.0f); stars%s",
             DG.city, DG.tactic, DG.stars0, how, t, median(DG.ds), mn == 1e9 and -1 or mn, DG.seen, DG.maxBust, DG.walls or 0, DG.jukes or 0,
-            DG.closeSecs or 0, shMax, DG.starLog or " unchanged")
+            DG.closeSecs or 0, shMax, DG.hits or 0, DG.hp or -1, DG.starLog or " unchanged")
       T.log("SHOT dg_end")
       DG.phase, DG.quitAt = "end", frame + 60
     end

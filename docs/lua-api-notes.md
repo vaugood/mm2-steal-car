@@ -1544,6 +1544,20 @@ What `copsight.lua` uses, checked with `sight_probe` and `foot_hide`:
   (-1287, 1000) is entered from a road by the map's west edge (-1446,
   1033); cops sent there (`SetChaseTarget`) drove away, 349 -> 626 m, and
   none came within 230 m in 60 s.
+- **AI paths aren't all at ground level, and cops drive the odd ones
+  (foot-chase-2, play-test 28).** sf path 388 (one lane, 7 vertices over
+  ~600 m) runs (-264, 14.9, 22) -> (-176.8, 18.2, -19.8) -> (-153.4, 9.8,
+  -32.1): over the Ferry Building sculpture at y 18, above its pool (y 5).
+  A flat distance to the nearest lane read 0-14 m in most of the pool;
+  `copsight.roadDistance` now skips lanes more than `roadDistanceLevel`
+  (6 m) above or below the point (pool 22-40 m, `pt28_probe`). Searching
+  cops still follow path 388 along the pool's rim (y 8-10) and roll down
+  into its edge.
+- **`mm2.log` can be cut short when the game quits** (pt28_foot_dodge runs,
+  foot-chase-2): a run's last mod lines (here "hit by police ...", seen as
+  "Health 79" in a screenshot) were missing; `modtown_autotest.log` is
+  flushed per line. Count events from the autotest log (or the
+  screenshots), not from a missing `mm2.log` line.
 
 - Not done: making the on-foot ped an `aiMap` player (the ped and car AI
   read many fields of the player's `vehCar`/`vehCarSim`), and steering

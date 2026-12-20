@@ -51,6 +51,7 @@ local resendCop            -- (defined below)
 -- the frame before; cops closing in on a running ped match it
 local footVel, footLast = nil, nil
 local footShadow = {}       -- cop index -> s it has been near you, seeing you, while you run (copFootShadowTime)
+local footSide = {}         -- cop index -> which side of you a close-in cop is aimed at (copFootCloseInSide)
 
 -- How many cops may chase one car: mm2hook.ini MaximumCopsLimit (0 means
 -- unlimited). ChaseVehicle refuses any more.
@@ -471,6 +472,35 @@ local function copApproachSpeed(d, stop)
   return math.sqrt(2 * cfg.copBrakeDecel * math.max(0, d - stop))
 end
 
+-- (foot-chase-2, copFootKeepToRoad) where a cop goes instead of a point
+-- `t` off the road network: a point copFootRoadEdge m off the road (the
+-- outer lane line) towards t, at the road near t on the cop's side (the
+-- road point nearest t, or nearest points 15 / 30 m from t towards the cop
+-- at cp, whichever is nearest t plus half its distance to the cop: the
+-- road nearest t alone was across a park from the cop, which drove
+-- straight through the park past you to it). No road within 80 m: where
+-- the cop is (it holds there; with 40 m, a ped 40 m into London's park had
+-- none and the cop was sent straight at him: busted).
+local function roadEdge(t, cp)
+  local best, bestScore = nil, math.huge
+  local dx, dz = cp.x - t.x, cp.z - t.z
+  local l = math.max(0.1, math.sqrt(dx * dx + dz * dz))
+  for _, k in ipairs({ 0, 15, 30 }) do
+    if k < l then
+      local q = copsight.nearestRoad(v(t.x + dx / l * k, t.y, t.z + dz / l * k), 80)
+      if q then
+        local score = flat2(q, t) + 0.5 * flat2(q, cp)
+        if score < bestScore then best, bestScore = q, score end
+      end
+    end
+  end
+  if not best then return cp end
+  local ex, ez = t.x - best.x, t.z - best.z
+  local el = math.sqrt(ex * ex + ez * ez)
+  local f = el > 0.1 and math.min(cfg.copFootRoadEdge or 4, el) / el or 0
+  return v(best.x + ex * f, best.y, best.z + ez * f)
+end
+
 local steerDt = 1 / 60
 local function steerCops(chasers, here)
   if #chasers == 0 or not hasCopHook(chasers[1].cop) then return end
@@ -524,26 +554,88 @@ local function steerCops(chasers, here)
   -- foot_seen_lost London: busted there 2-7 s after you got in)
   local footClose = P.onFoot() and cfg.copsChaseOnFoot and cfg.copFootCloseIn and P.moving() ~= nil
                     and (not copsight.isActive() or copsight.state().seen)
-  local footOnRoad = footClose and (not cfg.copFootCloseInRoad or copsight.roadDistance(here) <= cfg.copFootCloseInRoad)
+  local footRoadD = P.onFoot() and copsight.roadDistance(here) or 0
+  local footOnRoad = footClose and (not cfg.copFootCloseInRoad or footRoadD <= cfg.copFootCloseInRoad)
+  -- (foot-chase-2, play-test 28) off the road network, farther than
+  -- copFootKeepToRoad m from a lane, cops aren't sent in after you: a cop
+  -- that sees you there drives to the road's edge nearest you (at most
+  -- copFootRoadEdge m off the lane) and looks from there; closing in needs
+  -- you within copFootCloseInRoad m of a lane (no shadow gate), and its
+  -- carrot is kept within copFootKeepToRoad m of one. They drove into the
+  -- sf sculpture's pool and London's park after you and busted you there
+  local keepRoad = P.onFoot() and tonumber(cfg.copFootKeepToRoad) or nil
+  -- your velocity (flat); close-in cops match only its part away from them
+  local fvx, fvz = footVel and footVel.x or 0, footVel and footVel.z or 0
   for _, c in ipairs(chasers) do
     c.footClose = nil
     local near = footClose and not c.backup and c.d < (cfg.copFootShadowNear or 20)
     footShadow[c.i] = near and (footShadow[c.i] or 0) + steerDt or nil
-    if blocking and blocking[c.i] then
-      -- steered by copblock
-    elseif footClose and not c.backup and c.d < (cfg.copFootCloseInRange or 40)
-           and (footOnRoad or (footShadow[c.i] or 0) >= (cfg.copFootShadowTime or 5))
-           and (c.target == nil or rawequal(c.target, here)) then
+    local shadowed = not keepRoad and (footShadow[c.i] or 0) >= (cfg.copFootShadowTime or 5)
+    local carrot = nil
+    if footClose and not (blocking and blocking[c.i]) and not c.backup and c.d < (cfg.copFootCloseInRange or 40)
+       and (footOnRoad or shadowed) and (c.target == nil or rawequal(c.target, here)) then
       local cp = c.cop.Car.Instance:GetMatrix():GetRow(3)
       local dx, dz = here.x - cp.x, here.z - cp.z
       local l = math.max(0.1, math.sqrt(dx * dx + dz * dz))
+      -- (foot-chase-2) aimed copFootCloseInSide m beside you (on the side
+      -- it's already on, of your running line), so it drives up alongside,
+      -- not through you (it ran you over from behind, health -21..-38)
+      local side = tonumber(cfg.copFootCloseInSide) or 0
+      local ax, az = here.x, here.z
+      if side > 0 then
+        local s = footSide[c.i]
+        -- (you moving sideways across its line, over 2 m/s: the side you're
+        -- moving away from, so it passes behind you; aimed at the side you
+        -- swerved into, it knocked you down, pt28_foot_dodge to=zig)
+        local lat = (-fvx * dz + fvz * dx) / l
+        if lat > 2 then s = -1 elseif lat < -2 then s = 1 end
+        footSide[c.i] = s
+        if not s then
+          -- (your running line, else its line to you)
+          local rx, rz = fvx, fvz
+          if rx * rx + rz * rz < 1 then rx, rz = dx, dz end
+          s = (rx * (cp.z - here.z) - rz * (cp.x - here.x)) >= 0 and 1 or -1
+          footSide[c.i] = s
+        end
+        -- perpendicular to its line to you
+        ax, az = here.x - dz / l * side * s, here.z + dx / l * side * s
+        dx, dz = ax - cp.x, az - cp.z
+        l = math.max(0.1, math.sqrt(dx * dx + dz * dz))
+      end
       local lead = cfg.copFootCloseInLead or 15
-      c.cop:SetChaseTarget(v(here.x + dx / l * lead, here.y, here.z + dz / l * lead))
+      while lead >= 0 do
+        local q = v(ax + dx / l * lead, here.y, az + dz / l * lead)
+        if not keepRoad or copsight.roadDistance(q) <= keepRoad then carrot = q; break end
+        lead = lead - 5
+      end
+    else
+      footSide[c.i] = nil
+    end
+    if blocking and blocking[c.i] then
+      -- steered by copblock
+    elseif carrot then
+      c.cop:SetChaseTarget(carrot)
       c.footClose = true
       copSteerStats.footClose = (copSteerStats.footClose or 0) + 1
     elseif P.onFoot() and cfg.copsChaseOnFoot then
       -- c.target: where they last saw you / search (copsight), else you
-      c.cop:SetChaseTarget(c.target or here)
+      local t = c.target or here
+      if keepRoad and (rawequal(t, here) and footRoadD or copsight.roadDistance(t)) > keepRoad then
+        -- (you, or where they last saw you, off the road: the road's edge
+        -- by it, on the cop's side)
+        local cp = c.cop.Car.Instance:GetMatrix():GetRow(3)
+        -- (a cop off the road itself, e.g. one that cut across the sf pool
+        -- on AI path 388 to a search point, holds where it is: sent to the
+        -- edge, it drove on past you, 2.3 m off. Unseen, copsight finds it
+        -- stuck and re-routes it to a road point, which isn't held)
+        local e = copsight.roadDistance(cp) > keepRoad and cp or roadEdge(t, cp)
+        if e then
+          t = e
+          c.td = flat2(cp, t)
+          copSteerStats.footEdge = (copSteerStats.footEdge or 0) + 1
+        end
+      end
+      c.cop:SetChaseTarget(t)
       copSteerStats.targeted = copSteerStats.targeted + 1
     elseif closeIn and not c.backup and c.d > (cfg.copCloseInFrom or 12) and c.d < (cfg.copCloseInRange or 40) then
       -- (chase-fixes) your car has stopped: the game's own chase stopped
@@ -568,7 +660,17 @@ local function steerCops(chasers, here)
     end
     if c.footClose then
       -- (your speed, plus a braking curve to copFootCloseInStop m off you)
-      c.cop:SetSpeedCap(footSpeed + copApproachSpeed(c.d, cfg.copFootCloseInStop or 5))
+      -- (foot-chase-2, copFootCloseInAlong: only your speed away from it; a
+      -- ped turning across or back towards it had it come on at its full
+      -- speed plus the curve and hit him, pt28_foot_dodge to=zig)
+      local match = footSpeed
+      if cfg.copFootCloseInAlong then
+        local cp = c.cop.Car.Instance:GetMatrix():GetRow(3)
+        local dx, dz = here.x - cp.x, here.z - cp.z
+        local l = math.max(0.1, math.sqrt(dx * dx + dz * dz))
+        match = math.max(0, (fvx * dx + fvz * dz) / l)
+      end
+      c.cop:SetSpeedCap(match + copApproachSpeed(c.d, cfg.copFootCloseInStop or 5))
       copSteerStats.capped = copSteerStats.capped + 1
     elseif ram and slow and not c.backup and cfg.copRamCap and c.d < cfg.copRamCapWithin then
       -- (uncapped they came in at 45 m/s: one hit did 15000 damage)
@@ -1002,7 +1104,7 @@ function W.reset()
   crimeWatch = { vel = nil, dmg = nil, peds = nil, pedScanIn = 0, pedHit = {},
                  pedHits = { ours = 0, others = 0, slow = 0, notDriven = 0 } }
   pedStateOk = nil
-  footVel, footLast, footShadow = nil, nil, {}
+  footVel, footLast, footShadow, footSide = nil, nil, {}, {}
 end
 
 -- a cop whose car is being stolen (main.lua retireCop): out of the chase's
