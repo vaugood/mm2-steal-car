@@ -965,6 +965,12 @@ local function updateWanted(dt)
   -- (chase-fixes) just after the game put the car back (its water reset,
   -- maybe on a kerb beside the cops): no bust starts for bustResetGrace s
   if not P.onFoot() and M.chasefix.graceLeft() > 0 then stopped, bustedFor = false, 0 end
+  -- (play-fixes-6, play-test 27) nor while the car is in the water or
+  -- tipped over it (nose-down off the sf pier's end, before the reset)
+  if not P.onFoot() and cfg.bustWaterPause ~= false and world.carOverWater(Player.Car) then
+    if stopped and nearest < bustD then wantedStats.waterPaused = (wantedStats.waterPaused or 0) + dt end
+    stopped, bustedFor = false, 0
+  end
   if nearest < bustD and stopped then
     bustedFor = bustedFor + dt * bustRate
     if bustedFor >= cfg.bustTime * starScale(cfg.bustTimeScale) then
@@ -1049,6 +1055,7 @@ function W.info()
            carSightLoseTime = (cfg.carSightLoseTime or 0) * starScale(cfg.escapeScale),
            still = wantedStats.still, moved = M.chasefix.moved(), grace = M.chasefix.graceLeft(),
            graceStats = M.chasefix.stats(),
+           waterPaused = wantedStats.waterPaused or 0, overWater = world.carOverWater(Player.Car),
            chaseTime = chaseTime, chaseOnYou = wantedStats.chaseOnYou, footSpeed = footVel and math.sqrt(footVel.x ^ 2 + footVel.z ^ 2) or 0,
            sight = copsight.isActive() and copsight.status() or "off" }
 end

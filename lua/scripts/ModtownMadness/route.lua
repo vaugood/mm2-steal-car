@@ -384,6 +384,29 @@ end
 -- texts
 -------------------------------------------------------------------------------
 local function lowerFirst(s) return s:sub(1, 1):lower() .. s:sub(2) end
+
+-- (play-fixes-6) the target within jobLineNearBack m and within
+-- jobLineNearBackAngle degrees of the way you face, while the way says to
+-- turn round
+local function nearAhead(target, here, g)
+  local near = tonumber(cfg.jobLineNearBack)
+  if not near or not (g.back or g.word == "Turn round" or g.word == "U-turn") then return false end
+  if flat(here, target) >= near then return false end
+  local f = g.fwd or heading()
+  if not f then return false end
+  local dx, dz = target.x - here.x, target.z - here.z
+  local l = math.sqrt(dx * dx + dz * dz)
+  if l < 1 then return true end
+  return (dx * f.x + dz * f.z) / l >= math.cos(math.rad(tonumber(cfg.jobLineNearBackAngle) or 100))
+end
+
+-- (play-fixes-6) the short form of a label (jobLineShortLabels), or nil
+local function shortLabel(lab)
+  if cfg.jobLineShortLabel == false or type(cfg.jobLineShortLabels) ~= "table" then return nil end
+  local s = cfg.jobLineShortLabels[lab:lower()]
+  if s and s ~= lab then return s end
+  return nil
+end
 local function metres(d) return string.format("%d m", math.floor(d / 10 + 0.5) * 10) end
 -- (pt27-fixes) the distance to the target: 5 m steps under jobLineFineBelow
 local function metresTo(d)
@@ -391,12 +414,17 @@ local function metresTo(d)
   if fine and d < fine then return string.format("%d m", math.floor(d / 5 + 0.5) * 5) end
   return metres(d)
 end
+-- (play-fixes-6: entries may be nil, skipped)
 local function fit(maxLen, ...)
-  local list = { ... }
-  for _, t in ipairs(list) do
-    if t and #t <= maxLen then return t end
+  local n, last = select("#", ...), nil
+  for i = 1, n do
+    local t = select(i, ...)
+    if t then
+      if #t <= maxLen then return t end
+      last = t
+    end
   end
-  return list[#list]
+  return last
 end
 
 -- HUD line 2 for a target: pre .. "Left in 80 m - " .. label .. " 640 m",
@@ -411,6 +439,16 @@ function Rt.place(target, pre, label, dirFn, maxLen, keep)
   local here = H.playerPos and H.playerPos()
   if not here or not target then return pre .. label end
   local g = (S and on()) and guide(target, here) or nil
+  if S and S.forceGuide then g = S.forceGuide end  -- (tests: a made-up way)
+  -- (play-fixes-6, play-test 27) near the target with it in front of you,
+  -- the way's "Turn round" / "U-turn" isn't said (London: "Turn round -
+  -- getaway job 280 m" with the contact 10-27 m ahead on your side; the
+  -- road graph had the car on the other way's path): the straight
+  -- distance and side instead
+  if g and g.word and nearAhead(target, here, g) then
+    g = nil
+    if S then S.stats.nearBack = (S.stats.nearBack or 0) + 1 end
+  end
   -- (pt27-fixes, play-test 27) the last stretch, with no junction turn
   -- left: the straight distance. The way along the road graph adds the
   -- car's and the target's offsets from the road's centre line (+10-25 m
@@ -452,6 +490,11 @@ function Rt.place(target, pre, label, dirFn, maxLen, keep)
       if pre ~= "" then p1, p2 = lowerFirst(w1), lowerFirst(w2) end
       local tail = " - " .. lab .. " " .. dist
       if cfg.jobLineKeepDist == false then p1, p2, w1, w2 = short, short, bare, bare end
+      -- (play-fixes-6) the label's short form, before any line without it
+      -- ("Keep right - drop 1570 m"; was "Keep right 260 m - 1570 m")
+      local slab = shortLabel(lab)
+      local stail = slab and (" - " .. slab .. " " .. dist) or nil
+      local function sl(a, b) if slab then return a .. b end return nil end
       if keep then
         -- (loose-ends) the pre went first, and with "Fragile 75%: " the
         -- cargo's condition: "Keep left 50 m - drop-off 830 m". Its short
@@ -459,14 +502,18 @@ function Rt.place(target, pre, label, dirFn, maxLen, keep)
         -- (pre .. p1 etc. are lower-case already: pre isn't "")
         text = fit(maxLen, pre .. instr .. tail, pre .. short .. tail, keep .. short .. tail,
                    pre .. p1 .. tail, keep .. p1 .. tail, pre .. p2 .. tail, keep .. p2 .. tail,
+                   sl(keep .. p1, stail or ""), sl(keep .. p2, stail or ""),
                    pre .. short .. " - " .. lab, keep .. short .. " - " .. lab, keep .. p2 .. " - " .. lab,
+                   sl(keep .. short .. " - ", slab or ""), sl(keep .. p2 .. " - ", slab or ""),
                    pre .. instr .. " - " .. dist, pre .. short .. " - " .. dist,
                    keep .. short .. " - " .. dist, keep .. p2 .. " - " .. dist,
                    bare .. tail, w1 .. tail, w2 .. tail, bare .. " - " .. lab, bare .. " - " .. dist)
       else
         text = fit(maxLen, pre .. instr .. tail, pre .. short .. tail, bare .. tail,
                    pre .. p1 .. tail, w1 .. tail, pre .. p2 .. tail, w2 .. tail,
+                   sl(pre .. p1, stail or ""), sl(w1, stail or ""), sl(pre .. p2, stail or ""), sl(w2, stail or ""),
                    pre .. short .. " - " .. lab, bare .. " - " .. lab,
+                   sl(pre .. short .. " - ", slab or ""), sl(bare .. " - ", slab or ""), sl(w2 .. " - ", slab or ""),
                    pre .. instr .. " - " .. dist, pre .. short .. " - " .. dist, bare .. " - " .. dist)
       end
     else
@@ -587,6 +634,8 @@ function Rt.peek(target)
   if not ok then return nil end
   return { word = g and g.word, sig = sigOf(g), fwd = g and g.fwd }
 end
+-- tests (play-fixes-6): every line built with this made-up way (nil: off)
+function Rt.forceGuide(g) if S then S.forceGuide = g end end
 function Rt.guideNow(target)
   if not S then return nil end
   S.guides[key(target)] = nil

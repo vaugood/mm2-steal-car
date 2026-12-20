@@ -37,6 +37,12 @@ return {
   -- getting out / in
   maxExitSpeed = 3.0,     -- m/s (about 7 mph, a slow roll); can't get out of a car moving faster
   enterReach = 2.0,       -- m from the car's body; how close you must be to get in
+  -- (play-fixes-6, play-test 27) E with a car's body a little beyond
+  -- enterReach (up to this much more) says so on line 1 instead of nothing
+  -- (E 2.1-2.6 m from the body, 3.7-5 m from the car's centre, did nothing).
+  -- false: nothing, as before
+  enterHint = 2.5,        -- m past enterReach
+  enterHintText = "Get closer to the car",
   exitSideOffset = 2.2,   -- m; where you appear, to the car's left
   -- (play-test 23) the spot is checked: a ray from the car's centre to it at
   -- knee height must be clear and the ground there near the road's height;
@@ -56,6 +62,13 @@ return {
   exitDry = true,         -- false: water isn't checked (the old way: you could drown getting out)
   exitWaterMargin = 0.3,  -- m the ground must be above the water level
   exitWaterProbe = 0.6,   -- m round the spot also checked (out from the car, ahead, behind)
+  -- (play-fixes-6, play-test 27) refused that way, then the car's origin
+  -- dips: the game's "Sleep with the fishes!" replaced "No dry ground to
+  -- get out on" (E did nothing, no message, at the sf pier's end). Said
+  -- again once, exitWaterSayAfter s after the dip (within 3 s of the E).
+  -- false: once only
+  exitWaterSayAgain = true,
+  exitWaterSayAfter = 0.3, -- s
   exitNoRoadDrop = 0.5,   -- m under the car's centre taken as the road when there's none under it (nose over an edge)
   -- (cam-polish) with no road under the car, a side's ray starts from the
   -- ground at its spot when that is a ledge over the road taken (a car
@@ -528,6 +541,11 @@ return {
   -- the lines stayed mid-screen for good. Each dip now also puts them back
   -- once the message is gone, reset or not, in the car or on foot
   waterHudWatch = true,   -- false: only after the game's reset, only in a car (the old way)
+  -- (play-fixes-6, play-test 27) the water checks (and the waits above)
+  -- also run during the camera shot over getting out: E as the game reset
+  -- the car left line 2 mid-screen ~2 s (the wait stood still for the
+  -- shot's 0.8 s). false: paused during the shot, as before
+  waterHudInShot = true,
   waterHudMsgTime = 4.0,  -- s after a dip: the game's message is gone by then
   -- (play-fixes-5) ~4.9 s after a dip that ended dry the hook's
   -- EscapeDeepWater puts the car's camera back, on foot too; the mod took
@@ -692,6 +710,15 @@ return {
   -- no bust can start. 0 / false: off
   bustResetGrace = 4.0,   -- s
   bustResetJump = 20.0,   -- m in one frame
+  -- (play-fixes-6, play-test 27) nor while the car is in the water or
+  -- tipped over it (its origin over a water room and its roof more than
+  -- ~20 degrees off upright: hanging nose-down off the sf pier's end, the
+  -- bust timer reached 1.62 of 1.8 s before the game's water reset). The
+  -- timer is held at 0 as in the grace. false: busts run there
+  bustWaterPause = true,
+  bustWaterTiltCos = 0.94, -- the car's up vector's height under this: tipped
+  bustWaterAbove = 1.0,   -- m: over a water room with its origin less than this over the level: afloat
+                          -- (a car on a bridge is far higher; on the pier's lip it's not over a water room)
   escapeScale = { 1.0, 1.25, 1.5, 2.0, 2.5 }, -- times escapeTime and sightLoseTime, per star
   -- times escapeDistance, per star (was escapeScale: 240 / 300 m at 4 / 5 stars, never reached in
   -- stars_run; the far cops' cap below kept them ~90 m off at best)
@@ -1069,6 +1096,16 @@ return {
   -- the line. false: the old way, the two took turns every carJobLineCycle s
   carJobOfferLine = 6.0,
   carJobOfferNear = 40.0,
+  -- (play-fixes-6, play-test 27) the offer also keeps the line while the
+  -- contact is within carJobOfferKeep m and nearer than the order's garage
+  -- (and you're not in the ordered car): parked 156 m from it you saw only
+  -- "Compact: turn round - docks 720 m" for 34 s. Farther, or the garage
+  -- nearer, the order has it as before. false: the 6 s / 40 m rule alone
+  carJobOfferKeep = 200.0,
+  -- while kept, the order still has the line carJobOfferKeepOrder s of every
+  -- carJobOfferKeepCycle s (from the end of the first carJobOfferLine s)
+  carJobOfferKeepCycle = 12.0,
+  carJobOfferKeepOrder = 3.0,
   jobGarageClear = 30.0,    -- m; fares, cargo and getaway spots are kept this far from the garages
   jobDestSnapMax = 200.0,   -- m; a cargo / getaway drop-off is at most this far from the random point it was looked for at
 
@@ -1123,6 +1160,23 @@ return {
   jobLineTrueNear = 60,     -- m
   jobLineFineBelow = 50,    -- m
   jobLineNearRefresh = 0.1, -- s
+  -- (play-fixes-6, play-test 27) within jobLineNearBack m (straight) of the
+  -- target with it in front of you (within jobLineNearBackAngle degrees of
+  -- your heading), a "Turn round" / "U-turn" way isn't said: the line gives
+  -- the straight distance and side ("Getaway job 25 m ahead left"). London
+  -- (-53, 414): "Turn round - getaway job 280 m" with the contact 10-27 m
+  -- ahead on your side (the road graph had the car on the other way's
+  -- path). false: the way as planned
+  jobLineNearBack = 40,     -- m
+  jobLineNearBackAngle = 100, -- degrees
+  -- (play-fixes-6) a line too long for the room after the wanted stars kept
+  -- the turn and the distance and dropped the label: "WANTED **---  Keep
+  -- right 260 m - 1570 m". Before the label goes, its short form (below,
+  -- by the label in lower case) is tried: "Keep right - drop 1570 m".
+  -- false: the old way
+  jobLineShortLabel = true,
+  jobLineShortLabels = { ["drop-off"] = "drop", ["getaway job"] = "contact", ["fare waiting"] = "fare",
+                         ["cargo waiting"] = "cargo" },
   jobRouteCache = 6,        -- destinations whose ways are kept planned
   jobRouteLogEvery = 60,    -- s between cost lines in the log
   jobRouteMapIcon = true,   -- the next turn as a triangle on the HUD map, pointing the way to go
@@ -1224,6 +1278,10 @@ return {
   getawayOfferTime = 90.0,  -- s the contact waits
   getawayOfferDrop = 400.0, -- m; withdrawn once you're this far off
   getawayPickupRadius = 10.0, -- m from the contact's kerb
+  -- (play-fixes-6, play-test 27) stopped this close to the contact's kerb
+  -- (and "Getaway job: stop here" from here): London, stopped in the lane
+  -- 10-12 m from it, beside you, nothing happened. false: getawayPickupRadius
+  getawayPickupReach = 13.0, -- m
   getawayDropRadius = 12.0, -- m from the drop-off kerb
   getawayStopSpeed = 0.8,   -- m/s; slower than this counts as stopped...
   getawayStopTime = 0.6,    -- s ...for this long

@@ -29,6 +29,13 @@ local flat, money = K.flat, K.money
 
 local function on() return cfg and cfg.carJobs and cfg.getaways and true or false end
 
+-- (play-fixes-6, play-test 27) how close to the contact's kerb a stop
+-- starts the job: getawayPickupReach (London: stopped in the lane 10-12 m
+-- from it, beside you, nothing happened), else getawayPickupRadius
+function G.pickupRadius()
+  return tonumber(cfg.getawayPickupReach) or cfg.getawayPickupRadius or 10
+end
+
 local function endJob(why, text)
   local j = S.job
   if not j then return end
@@ -110,7 +117,7 @@ local function updateJob(dt, here)
     end
     if w > 0 then return endJob("wanted", nil) end -- (already hot: the contact keeps away)
     if H.onFoot() then j.still = 0 return end
-    local near = d < (cfg.getawayPickupRadius or 10) and math.abs(here.y - j.spot.kerb.y) < 4
+    local near = d < G.pickupRadius() and math.abs(here.y - j.spot.kerb.y) < 4
     if not near then j.still = 0 return end
     if K.stoppedFor(j, dt, H.carSpeed(), cfg.getawayStopSpeed or 0.8, cfg.getawayStopTime or 0.6) then
       j.still = 0
@@ -190,7 +197,7 @@ function G.lineText(here, place)
   local target = j.phase == "offer" and j.spot.kerb or j.dest.kerb
   local d = flat(here, target)
   if j.phase == "offer" then
-    if d < (cfg.getawayPickupRadius or 10) then return "Getaway job: stop here", true, S.t - j.offeredAt, d end
+    if d < G.pickupRadius() then return "Getaway job: stop here", true, S.t - j.offeredAt, d end
     return place(target, "", "Getaway job"), true, S.t - j.offeredAt, d
   end
   if d < (cfg.getawayDropRadius or 12) then return "Getaway: stop here" end
@@ -240,6 +247,18 @@ function G.state()
   if not S then return nil end
   local j = S.job
   return { job = j, phase = j and j.phase, stats = S.stats, paid = S.paid, last = S.last, nextIn = S.nextIn, err = S.err }
+end
+-- tests: the offer's contact moved to the kerb spot nearest `p` (main.lua's
+-- pavement finder); true if moved
+function G.moveOfferNear(p)
+  local j = S and S.job
+  if not j or j.phase ~= "offer" or not H.kerbSpot then return false end
+  local s = H.kerbSpot(p)
+  if not s then return false end
+  j.spot = s
+  S.lineDirty = true
+  log("getaway #%d: (test) contact moved to %.1f, %.1f, %.1f", j.n, s.kerb.x, s.kerb.y, s.kerb.z)
+  return true
 end
 -- tests: the next offer in `s` seconds (of eligible time)
 function G.setNextIn(s) if S then S.nextIn = s end end

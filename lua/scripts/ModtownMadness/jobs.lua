@@ -236,6 +236,20 @@ end
 -- (with its line-1 news), when you're within carJobOfferNear m of the
 -- contact (going for it), and when there's no order. Its map triangle
 -- stays all along.
+-- (play-fixes-6, play-test 27) That made a nearby offer easy to miss: 6 s,
+-- then only the order until you were within 40 m (parked 156 m from the
+-- contact, 34 s of "Compact: turn round - docks 720 m"). It also has the
+-- line while the contact is within carJobOfferKeep m and nearer than the
+-- order's garage, unless you drive the ordered car (taking it there).
+local function offerKept(here, dist)
+  local keep = tonumber(cfg.carJobOfferKeep)
+  local o = S.order
+  if not keep or not o or not dist or dist >= keep then return false end
+  if dist >= flatDist(here, o.garage.pos) then return false end
+  if not H.onFoot() and string.lower(tostring(H.carModel())) == o.model then return false end
+  return true
+end
+
 local function lineText(here)
   local t = taxi.lineText(here, place)
   if t then return t end
@@ -246,6 +260,14 @@ local function lineText(here)
   local o = orderText(here)
   if g and cfg.carJobOfferLine ~= false then
     if not S.order or (age or 0) < (tonumber(cfg.carJobOfferLine) or 6) or (dist or 1e9) < (cfg.carJobOfferNear or 40) then return g end
+    if offerKept(here, dist) then
+      -- (the order not buried: it has the line carJobOfferKeepOrder s of
+      -- every carJobOfferKeepCycle s, starting when the 6 s rule ends)
+      local per = tonumber(cfg.carJobOfferKeepCycle) or 12
+      local k = ((age or 0) - (tonumber(cfg.carJobOfferLine) or 6)) % per
+      if k < (tonumber(cfg.carJobOfferKeepOrder) or 3) then return o end
+      return g
+    end
     return o
   end
   if g and (o == "" or math.floor(S.t / (cfg.carJobLineCycle or 4.0)) % 2 == 0) then return g end
