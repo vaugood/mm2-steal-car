@@ -4787,6 +4787,117 @@ pt26_wall_spin PASS (-152011 ... -152656), none with a RESULT FAIL. No Lua
 errors from the mod in any mm2.log (only the hook's own CoreMods
 menuLabel.lua line, as before).
 
+## Play-test 28 (playtest-28 branch, 2026-12-19)
+
+0.3.8 (master 875af22): the chase changes nobody had played (off-road
+hiding `sightLoseOffRoad`, on-foot close-in `copFootCloseIn`, no star while
+hidden `starNeedsChase`). `play.ps1` sessions in the playtest-28 worktree:
+`logs\20261219-235614-play` sf, `-000624-play` sf, `-004932-play` London;
+scenarios in `playtest28.lua` (`pt28_probe`, `pt28_hide`,
+`pt28_foot_dodge`). No mod code changed.
+
+**Bugs (repeatable, with scenarios), most severe first.**
+1. **Hiding off the road: the lose count freezes for good once any cop
+   "gives up" on the last known position** (`pt28_hide`, copsight.lua).
+   A far cop with no road point near the LKP (`cop #10 stuck 235 m from
+   its target (lkp), no road point to send it to: gives up on it`) sets
+   `searched`; the off-road count needs `not searched`, and the searched
+   count needs a cop within 25 m of the LKP or you over 25 m from it. You
+   hide where they last saw you, so nothing counts. London park (place #7,
+   40 m off the road), 1 star: lose count stuck at 2.5 s for 35 s, then a
+   cop came and busted you (-000053); `to=1_park_hold` / `to=3_park_hold`
+   (busts off, cops held once you're out of sight): frozen 39 s / 62 s,
+   still wanted (-001759, -001941). When no cop gave up it works as
+   designed: lost 20.7 s after last seen, off-road count 20.0 s (-000310).
+   Control `cfg=sightLoseOffRoad:false`: frozen 28 s (-001559). 3 of 4
+   park runs that got in hit it.
+2. **Cops drive into the hiding places and bust you there**
+   (`pt28_hide to=<n>_pool`, play). The copFootCloseIn shadow gate (5 s
+   within 20 m, seen) is met by any cop following a straight run, and then
+   it drives in after you off the road. sf sculpture pool: play, 1 star, a
+   cop flew off the grass rim into the pool, knocked the ped down (health
+   62) and busted it (-000624 p17-p19); 2 / 3 stars BUSTED 1.9 / 2.5 s
+   after reaching the pool, the cop in it at 5 m (-001234, -001334); 1
+   star the cop sat in the pool 15 m off, lost sight behind a beam and you
+   "lost them" with it parked there (-001009); the cop car stayed in the
+   fountain afterwards (-000624 p23). London park: busted on the way in 3
+   of 6 (1, 2, 3 stars, 14.7-15.3 s into a 95 m run, -000403, -001435,
+   -001526). The pool was play-test 27's only escape on foot.
+3. **The sf sculpture pool reads as "on the road"** (`pt28_probe`). AI
+   path 388 runs over the sculpture at y 18 ((-264, 14.9, 22) ->
+   (-176.8, 18.2, -19.8) -> (-153.4, 9.8, -32.1)) and path 422 across the
+   plaza; `copsight.roadDistance` is flat, so most of the pool (y 5) is
+   0-14 m "from a lane": `sightLoseOffRoad` and `sightRangeOffRoad` don't
+   apply there (play-test 27's spot (-173.8, -30.5) reads 9 m; the west
+   part 16-23 m) (-000016, -000258).
+4. **sf 1 star is still the hardest level to escape in a car** (table
+   below): 1 star not lost in 139 s once (killed at the 150 s run limit,
+   3 cops chasing, median 35 m, -003203), and 39 / 43 / 83 s; 2 stars
+   38 / 45 s; 3 stars 38 / 45 s. Cops sit 35-54 m back at 1 star, 61-62 m
+   at 2, 57-72 m at 3.
+5. **The close-in cop overshoots and drives off for good while you stay
+   wanted** (`pt28_foot_dodge to=away`, -004422). The cop came to 5.6 m
+   (close-in), the ped turned, the cop shot past to its carrot and was
+   re-routed to a target 327 m away; it drove 300-470 m off; unseen 28 s,
+   no search ever started, still wanted (the run ended in the bay).
+6. **Close-in cops run you over**: play London 1 star, cop 11 m behind, 3
+   s of sprinting: hit from behind, health 100 -> 79, knocked down,
+   busted (-004932 p28-p30); sf pool health 62 (above); `pt28_foot_dodge
+   to=zig` "hit by police #2 at 6.5 m/s; health 74" (-002838).
+
+**Found in play, not scripted.**
+- London: a chasing cop stood still 81 m off for 20 s, never came; then
+  "The cops are searching" without it moving; standing there nothing
+  counted, 40 m away lost in 9 s (-004932 p8-p17).
+- `pt28_hide _hold` 1 star: a star added 24 s in while unseen 18 s,
+  because a (held) chasing cop was 39 m off (starChaseNear 60 m)
+  (-001759): a cop stuck at a park's edge would do the same.
+- The man runs 7.0-7.2 m/s, the woman 5.7 m/s (`pt28_foot_dodge`, by
+  outfit: -002838, -004422 vs -002649, -004524): 25 % easier chases.
+- `play.ps1 goto -220 4` and `goto -264 22` (sf) put the car at z -63 (84
+  m off), tipping by a building (-000624 p1-p2). Test tool only.
+- On-foot camera behind a close-in cop sits in its light bar (-004932
+  p29).
+
+**Escape balance** (`stars_run to=<n>_pin_close`, cops put 25 / 44 m
+behind, every escape "lost by sight (car)", 0 lost focus):
+
+| city | 1 star | 2 stars | 3 stars |
+|---|---|---|---|
+| sf | not lost in 139 s (-003203, killed; 35 m), 39.1 s (-004212; 54 m), 42.9 s (-005350; 48 m), 82.9 s (-005503; 46 m) | 37.6 s (-003454; 61 m), 45.2 s (-004325; 62 m) | 37.5 s (-003603; 72 m), 45.2 s (-005652; 57 m) |
+| London | 37.5 s (-003713; 47 m) | 56.3 s (-003827; 63 m) | 103.6 s (-003957; 37 m) |
+
+Play-test 27: sf 1 star 57-104 s, 2 stars 33-35 s, 3 stars 39 s; London
+65 / 64 / 109 s. The sf inversion persists (1 star median ~60 s with one
+unresolved, 2-3 stars ~40 s); London rises with the stars as it should.
+
+**On foot in the open** (`pt28_foot_dodge`, 1 star, up to 60 s):
+
+| tactic | sf | London |
+|---|---|---|
+| away | still wanted 60 s (cop shadowed 15-19 m from the plaza above the pool 22 s, -002649); wasted in the bay 40 s (cop lost, -004422) | still wanted 60 s, close-in 33 s, min 4.3 m (-004524) |
+| zig (+-70 deg / 2 s) | busted 28.4 s (hit, -002838) | busted 12.7 s (-004705) |
+| juke (100 deg at 9 m) | busted 25.2 s at a wall (-002954) | still wanted 60 s, 6 jukes, bust timer max 1.91 (-004758) |
+| stop (control) | busted 6.8 s (-003109) | - |
+
+`pt27_foot_open` (fix): ok, shadowed 5 s at most, still wanted after 22 s,
+median 15.8 m (-010121; pt27-fixes: busted 2 of 2). Stars:
+`pt27_star_unseen` ok, no star 55 s unseen (-005807); `to=seen` ok, 1 -> 2
+at 65.2 s with the cops on you (-005930); "Still running" came at 39-41 s
+in all three 60 s foot chases (seen).
+
+**Play notes.** On foot it is now a coin flip that mostly depends on where
+you are: in streets a cop on you busts you in 3-15 s (usually by running
+you over); a sharp turn sometimes sends it 300 m away, after which nothing
+ends the chase. Hiding places either get driven into (pool, London park)
+or freeze the lose count; the only reliable escape was sf place #11's lot
+(lost before arriving, 1-3 stars). Getting out and standing is a bust in
+~7 s, as before.
+
+Not tested: 4-5 stars on foot; London squares other than place #7;
+stairs and alleys by hand (`pt28_hide` has three places); jobs; cars
+tipping on kerbs (not dug into).
+
 ## Risks and open questions
 
 - How much of the game's vehicle, pedestrian and camera code mm2hook already
