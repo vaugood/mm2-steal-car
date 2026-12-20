@@ -3892,6 +3892,11 @@ require("scripts/ModtownAutotest/playtest28").register(scenarios, T, {
 require("scripts/ModtownAutotest/playtest29").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg, CJ = require("scripts/ModtownAutotest/carjobs").h,
 })
+-- play-test 29 fixes (playfixes7.lua): pf7_drop_side, pf7_order_car, pf7_respray, pf7_water_short
+require("scripts/ModtownAutotest/playfixes7").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg,
+  CJ = require("scripts/ModtownAutotest/carjobs").h, TJ = require("scripts/ModtownAutotest/taxijobs").h,
+})
 -- play-test 27 leftovers (playfixes6.lua): pf6_offer_line, pf6_contact, pf6_enter_hint, pf6_pier_e,
 -- pf6_water_hud, pf6_pier_bust, pf6_wanted_label
 require("scripts/ModtownAutotest/playfixes6").register(scenarios, T, {

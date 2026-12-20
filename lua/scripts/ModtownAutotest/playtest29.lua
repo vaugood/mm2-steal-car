@@ -40,6 +40,14 @@
 --       Results (0.3.9): to=100_bust25 FAIL (sf, hit by an undrawn
 --       vpdb7_amb frozen 100 s), _car FAIL too, _jack ok, _run60 ok,
 --       city=london ok (no frozen car), to=90 (no bust) ok.
+--       (play-fixes-7) Each stale car is also logged with what the game
+--       knows of it ("STALE probe": State, CurSpeed, room, the room at its
+--       spot, road, lane) and one moving car for comparison ("LIVE probe"):
+--       every frozen car was filed under room 0 (the game's pool, not
+--       drawn), every moving one in the room at its spot. The fix
+--       (reactions.live, trafficGhostSkip) leaves room-0 cars out of the
+--       hit check: to=100_bust25 ok; control cfg=trafficGhostSkip:false
+--       FAILs.
 -------------------------------------------------------------------------------
 local P = {}
 local T, H
@@ -62,6 +70,19 @@ end
 -- pt29_ghost
 -------------------------------------------------------------------------------
 local G = nil
+
+-- what the game knows about a traffic car (ghost hunt)
+function P.probe(amb)
+  local p = amb:GetMatrix():GetRow(3)
+  local ip = amb.Instance:GetMatrix():GetRow(3)
+  local found = -9
+  pcall(function() found = Level:FindRoomId(p, -1) end)
+  local road = -9
+  pcall(function() road = amb.CurrentRoadId end)
+  return string.format("State %s, CurSpeed %.2f, Speed %.2f, InAccident %s, room %s (found at its spot %s), road %s, lane %s, Flags 0x%X, inst pos %s vs amb %s, ID %s",
+    tostring(amb.State), amb.CurSpeed or -1, amb.Speed or -1, tostring(amb.InAccident), tostring(amb.Instance.CurrentRoom), tostring(found),
+    tostring(road), tostring(amb.CurrentLane), amb.Instance.Flags, vs(ip), vs(p), tostring(amb.ID))
+end
 
 local function playerPos()
   local a = api()
@@ -89,6 +110,16 @@ local function scanTraffic(T)
           T.log("STALE traffic #%d '%s' at %s: moved under 0.3 m in %.1f s, amb.Speed %.1f m/s, Flags 0x%X, %.0f m from you, siren-capped now %s",
                 i, e.name, vs(p), now - e.t, spd, amb.Instance.Flags, p:Dist(here), tostring(yielding))
           if not G.stale then G.stale = { i = i, p = p, name = e.name } end
+          T.log("STALE probe #%d: %s", i, P.probe(amb))
+          if not G.liveLogged then
+            for j = 0, AIMAP.NumAmbientVehicles - 1 do
+              local o = AIMAP:Vehicle(j)
+              if o and o.Instance.Flags ~= 0 and math.abs(o.Speed or 0) > 3 and j ~= i then
+                G.liveLogged = true
+                T.log("LIVE probe #%d (for comparison): %s", j, P.probe(o)); break
+              end
+            end
+          end
         end
       end
     end

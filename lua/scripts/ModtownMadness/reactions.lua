@@ -444,6 +444,21 @@ function R.setPlayer(pedPos)
   end
 end
 
+-- (play-fixes-7, play-test 29) A traffic car that is in the world: shown
+-- and driven. The game files the ambients it isn't running (its pool: the
+-- cars far from you at the start, ~23 in sf) under room 0, as it does the
+-- pedestrians on its free list: not drawn, not collided, frozen where they
+-- were, with their last Speed (3-4 m/s) and Flags as usual (0x2D8). After
+-- a bust put you beside one, it knocked the ped down "at 4 m/s" with
+-- nothing there (pt29_ghost: 23 of 23 frozen cars in room 0, every moving
+-- one in the room found at its spot). trafficGhostSkip false: every car
+-- with Flags set counts, as before.
+function R.live(amb)
+  if amb == nil or amb.Instance.Flags == 0 then return false end
+  if cfg and cfg.trafficGhostSkip == false then return true end
+  return amb.Instance.CurrentRoom ~= 0
+end
+
 -- The speed a traffic car is shown moving at (for getting hit).
 function R.speedOf(i, amb)
   local e = tracked[i]

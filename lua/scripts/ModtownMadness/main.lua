@@ -467,7 +467,8 @@ local function forEachCarNear(pos, radius, fn)
     local amb = AIMAP:Vehicle(i)
     if amb ~= nil and amb.Instance.Flags ~= 0 then  -- skip hidden ones
       local m = amb:GetMatrix()
-      if m:GetRow(3):Dist(pos) < radius then
+      -- (play-fixes-7) and the game's parked pool (room 0: not drawn, frozen)
+      if m:GetRow(3):Dist(pos) < radius and reactions.live(amb) then
         fn("traffic #" .. i, m, reactions.speedOf(i, amb), amb.FrontBumperDistance, amb.BackBumperDistance,
            math.max(amb.LSideDistance, amb.RSideDistance))
       end
@@ -864,6 +865,7 @@ local function exitCar(shot)
   placePed(spot, headingFromVector(carFwd))
 
   onFoot = true
+  eStats.exits = (eStats.exits or 0) + 1  -- (jobs.lua: a car got into again is "entered" again, carJobCarNote)
   firstPerson = false
   parkCar(true)
   useOnFootCamera()
@@ -955,8 +957,8 @@ local function nearestEnterableCar(jackable)
   consider({ kind = "own" }, own, ownM)
   for i = 0, AIMAP.NumAmbientVehicles - 1 do
     local amb = AIMAP:Vehicle(i)
-    -- skip ones we've already hidden (Flags cleared)
-    if amb ~= nil and amb.Instance.Flags ~= 0 then
+    -- skip ones we've already hidden (Flags cleared), and the game's pool (room 0)
+    if amb ~= nil and reactions.live(amb) then
       local m = amb:GetMatrix()
       local d = m:GetRow(3):Dist(pedPos) < 15 and distanceToCar(pedPos, m, amb.FrontBumperDistance,
                   amb.BackBumperDistance, math.max(amb.LSideDistance, amb.RSideDistance)) or math.huge
@@ -2019,7 +2021,7 @@ local function onStateBegin()
     hud = hudMessage, exitCar = exitCar, onFoot = function() return onFoot end, wanted = function() return W.wanted() end,
     carModel = currentBasename, carSpeed = function() return carSpeed(Player.Car) end, playerPos = playerPosition,
     parked = function() return parked end, removeParked = removeParked, canDrive = hasPlayerTuning, kerbSpot = sidewalkSpot,
-    switches = function() return eStats.switches or 0 end,
+    switches = function() return eStats.switches or 0 end, exits = function() return eStats.exits or 0 end,
     setWanted = function(n, why, label) W.setStars(math.min(n, W.maxStars()), why, label) end,
     lostBy = function() return W.stats().lostBy end,
     -- the ped's own heading on foot (route words, foot-polish), flat unit

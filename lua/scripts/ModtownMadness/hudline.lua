@@ -254,13 +254,32 @@ function L.when(key, holds)
   return key
 end
 
+-- (play-fixes-7, play-test 29) A refusal that is up when its reason goes
+-- gives the line up to a message waiting: "Not with the cops this close"
+-- (the shop's N) held "BUSTED!" back 1.3 s when the bust came, the
+-- stars gone. hudRefuseCut false: it stays its full time
+local function cutStale(key, e)
+  local c = S.cur
+  if cfg and cfg.hudRefuseCut == false then return false end
+  if not (c and c.key == key and busy() and #S.queue > 0) then return false end
+  local ok, still = pcall(e.holds)
+  if not ok or still then return false end
+  stats.refusalsCut = (stats.refusalsCut or 0) + 1
+  log("HUD line 1: '%s' cut short after %.1f s (no longer so): '%s' waits", c.text, S.t - c.at, S.queue[1].text)
+  c.secs = S.t - c.at
+  return true
+end
+
 local function watchTick()
   local w = S.watch
   if not w then return end
   for key, e in pairs(w) do
     local waiting = false
     for _, m in ipairs(S.queue) do if m.key == key then waiting = true break end end
-    if not waiting then
+    local up = S.cur and S.cur.key == key and busy() and not (cfg and cfg.hudRefuseCut == false)
+    if up and not waiting then
+      if cutStale(key, e) then w[key] = nil end
+    elseif not waiting then
       -- (shown already, or gone: forgotten after a moment)
       if S.t - e.at > 0.5 then w[key] = nil end
     else

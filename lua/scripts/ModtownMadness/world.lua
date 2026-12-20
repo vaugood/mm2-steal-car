@@ -353,7 +353,16 @@ function W.updateCar(dt, car, hooks)
   local cw = carWater
   local p = car:GetICS():GetPosition()
   -- the game's reset: a jump after the water
-  if cw.last and cw.wetFor > 0 and flat(p, cw.last) > (cfg.waterResetJump or 40) then
+  -- (play-fixes-7, play-test 29) or a shorter jump onto the reset spot set
+  -- below: the kerb can be nearer than waterResetJump (sf Embarcadero, 26
+  -- m: the reset went unseen and line 2 stayed mid-screen ~2-3 s, until
+  -- the dip's own wait ran out)
+  local jump = cw.last and flat(p, cw.last) or 0
+  local atSpot = tonumber(cfg.waterResetAtSpot)
+  local spot = cw.stats.lastSpot
+  local toSpot = atSpot and spot and jump > (cfg.waterResetSpotJump or 5) and flat(p, spot) < atSpot
+  if cw.last and cw.wetFor > 0 and (jump > (cfg.waterResetJump or 40) or toSpot) then
+    if toSpot and jump <= (cfg.waterResetJump or 40) then cw.stats.nearResets = (cw.stats.nearResets or 0) + 1 end
     local s = cw.stats
     s.resets = s.resets + 1
     local atOrigin = math.sqrt(p.x * p.x + p.z * p.z) < 5
