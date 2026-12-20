@@ -5122,6 +5122,75 @@ is more than 60 m longer than the straight line is dropped too. 4 of 4 ok
 2 FAIL (-031034). getaway_job, taxi_fare, pt27_pick_dist, car_job,
 delivery_job, pf6_wanted_label PASS after it (-031125 to -031643).
 
+## Play-test 29 (playtest-29 branch, 2026-12-20)
+
+0.3.9 (master 3f89c5b), hook md5 44ac2971... as installed. Hand play with
+`play.ps1` in the playtest-29 worktree: `logs\20261220-122317-play` sf
+(getaway, taxi fare), `logs\20261220-130156-play` London (cargo, car order,
+getaway). Scenario `pt29_ghost` in `playtest29.lua`. No mod code changed.
+
+**Bugs, most severe first.**
+1. **sf: invisible "ghost" traffic cars that knock the ped down.** Some
+   AIMAP ambients stand still with `Instance.Flags ~= 0` and a stale
+   `amb.Speed`; the game doesn't draw or move them, but `checkCarHits`
+   (forEachCarNear + reactions.speedOf) counts them as a car doing that
+   speed. Play (sf, -122317): on the Embarcadero near (-506, -774) a
+   va_eurovan_f (#262) sat at 3.9 m/s from p47 to p100 with nothing drawn
+   (p59, p61-p63); standing there, "hit by traffic #262 at 3.9 m/s" twice
+   (health 85, then 69); my car reversed through the spot (p74) with no
+   contact. `pt29_ghost to=100_bust25` (busted at 25 s, the ped then put
+   4 m beside the nearest frozen car and walked into it with real UP):
+   RESULT FAIL, knocked down by #298 'vpdb7_amb' that hadn't moved for
+   100 s, nothing in the shot (-125626, g_stale / g_after). With the
+   player's car parked 15 m behind it for 6 s first (`_car`): still frozen
+   (moved 0.0 m), not drawn (g_car), still hits (FAIL, -131654). E beside
+   it does nothing (`_jack`, ok, -131950). In sf 23 cars 466-770 m away
+   were frozen from the first scan; London `city=london` had none in 100 s
+   (ok, -132216); sf without a bust (250 m radius) none (ok, -125053).
+   Running 60 s after a bust met none (ok, -125927). The siren-yield link
+   (#262 had yielded to cop0 just before) is not shown: #298 never
+   yielded. A fix probably needs a liveness test better than Flags (e.g.
+   no hit from a car whose position hasn't changed while its Speed says
+   it moves).
+2. **Taxi drop-off: "Turn round - drop-off 20/25/30/35 m" with the spot
+   13-16 m beside / behind the car**, then "Drop-off 15 m left" and "Left
+   now - drop-off 15 m" (sf, -122317 p220-p235). The near-contact fix
+   (jobLineNearDetour) covers targets ahead within 40 m only. The fare
+   paid ($607, p240).
+3. **Car order "saloon" vs traffic "sedan".** London ordered a saloon
+   (va_euro_l); a va_sedans_s looks like one and the line read "Saloon:
+   turn round - mall 430 m" while I drove it; nothing says it's the wrong
+   car until "Wrong car" at the garage (-130156, line 373, p54-p57). A
+   "(not this one)" on line 2 in a wrong car, or "sedan" renamed, would
+   help.
+4. **Respray hint shown when it can't work**: "N: respray $750, one star
+   less" with $0 and a chasing cop 8-10 m away (sf p29; London p84, log
+   "respray hint (unseen 0.0 s)"); N then "Not with the cops this close"
+   (p85) and the bust's "BUSTED!" waited 1.3 s behind it. shop.lua `hint`
+   checks neither cash nor cops.
+5. Minor: line 2 drawn mid-screen 2-3 s after a water reset (sf p13-p14);
+   the getaway offer and the car order alternate on line 2 even while
+   driving the ordered model (London p54-p57; offerKept handles only the
+   exact model); the game's own pursuit shows a cop "chasing" at 0 stars
+   (sf p3, p181).
+
+**Worked as intended.** Getaway offer keeps line 2 ("Getaway job 150 m
+ahead"), contact distances right ("40 m ahead right" at 41 m, "stop here"
+at 8 m), short stars label "***--  Keep left - drop 1670 m" (sf p23);
+"Get closer to the car" at 5.3 m (p40); cargo pick-up, "Loading cargo...",
+"100%" then "Fragile 57%", "Cargo smashed! Delivery failed" at 35 %
+damage (London p23-p32, a crash into Parliament); getaway start with 3
+stars, "Lose the cops, then the drop-off" (p74). `save_progress
+to=write` / `to=read` and `garage_shop` all RESULT ok on 0.3.9
+(-131159, -131335, -131454).
+
+**Not tested by hand**: a delivery to its drop-off (smashed), an order
+delivered (wrong car) or a hot order, the getaway drop-off (busted), the
+pier hang no-bust, the shop by hand (scenario only), quit-and-relaunch by
+hand (scenario only), 10 min free roam per city (about 25 min of mixed
+play in sf, 12 in London). Cars tipping: a taxi on its side against a
+building at (-839, 24, -470), carUp 0.35 (sf p159-p161), drove off.
+
 ## Risks and open questions
 
 - How much of the game's vehicle, pedestrian and camera code mm2hook already
