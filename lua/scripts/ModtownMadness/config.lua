@@ -808,6 +808,25 @@ return {
   copFootCloseInRoad = 15.0,  -- m
   copFootShadowNear = 20.0,   -- m
   copFootShadowTime = 5.0,    -- s
+  -- (foot-chase-2, play-test 28) ...but cops shadowing you that way drove
+  -- into the hiding places after you (the sf sculpture pool, London's park)
+  -- and busted you there. Now, farther than copFootKeepToRoad m from a lane
+  -- (copsight.roadDistance), a cop that sees you is sent to the road's edge
+  -- nearest you (copFootRoadEdge m off the outer lane line) instead of to
+  -- you; closing in needs you within copFootCloseInRoad m of a lane (the
+  -- shadow gate above is off) and its carrot is kept within
+  -- copFootKeepToRoad m of one. nil: they drive in after you (the old way)
+  copFootKeepToRoad = 15.0,   -- m
+  copFootRoadEdge = 4.0,      -- m
+  -- (foot-chase-2) a close-in cop is aimed this far beside you (on the side
+  -- of your running line it's already on), so it pulls up alongside you
+  -- instead of driving through you: it ran sprinting peds over from behind
+  -- (health -21..-38). 0: straight at you (the old way)
+  copFootCloseInSide = 3.0,   -- m
+  -- (foot-chase-2) ...and matches only your speed away from it, not your
+  -- whole speed (turning across or back at it, it came on at your speed plus
+  -- the braking curve and hit you). false: your whole speed (the old way)
+  copFootCloseInAlong = true,
   -- on foot, cops have to see you (copsight.lua; needs the modtown hook):
   -- they drive to where they last saw you, search around it, and lose you
   -- after a while. Off: the in-car rule above (escapeDistance/escapeTime).
@@ -836,6 +855,25 @@ return {
   -- at this rate (hidden in the sf sculpture's pool it never started).
   -- false: only after the search started (the old way)
   sightLoseOffRoad = 0.5,
+  -- (foot-chase-2, play-test 28) ...also once the search has started: a far
+  -- cop that "gives up" on the last known position (no road point near it)
+  -- counts as having searched, and hidden where they last saw you the
+  -- count froze for good (London park 28-62 s). false: only before the
+  -- search started (pt27-fixes)
+  sightLoseOffRoadAlways = true,
+  -- (foot-chase-2, play-test 28) on foot and unseen with every chasing cop
+  -- farther than this from you, the count runs at the full rate, search or
+  -- not (a close-in cop that overshot a turning ped was routed 300-470 m
+  -- off and no search ever started: still wanted for good; a cop left
+  -- 93-145 m off, unseen and re-routing, for 30 s in pt28_foot_dodge
+  -- to=zig). Just past sightRange: none of them can see you from there.
+  -- nil: off
+  sightLoseFar = 100.0,   -- m
+  -- (foot-chase-2) "from a lane" counts only lanes within this many m above
+  -- or below you (copsight.roadDistance): sf's AI path 388 crosses the
+  -- Ferry Building sculpture at y 18 over its pool (y 5), which read 0-14 m
+  -- from a lane. nil: flat, any height (the old way)
+  roadDistanceLevel = 6.0, -- m
   -- re-routing (copsight.lua): a cop that makes no progress towards where
   -- it's sent (held up behind a building, on a ledge, in a pocket off the
   -- road) is sent to a point on the road network instead
@@ -940,6 +978,15 @@ return {
       copChaseOver = { -4.0, -3.5, -2.5, -1.0, -0.5 },
       copChaseFarOver = { -6.0, -5.5, -4.0, -3.0, -2.0 },
       carSightLoseTime = 5.0,
+      -- (foot-chase-2, play-test 28) 1 star was the hardest to escape in
+      -- a car: its 250 m alert range left the third chase slot free
+      -- (MaximumCopsLimit 3), and the game's own pursuit put a cop you
+      -- sped past into it, right on you (n2 -> n3 at 18 s, 9-23 m off;
+      -- cops 35-54 m back against 57-72 m at 2-3 stars, one run not lost
+      -- in 139 s). Not recruiting cops ahead of you didn't help (it's not
+      -- our recruiting). With 400 m, as at 2 stars, a far cop behind
+      -- fills the slot at the start
+      alertRange = { 400, 400, 550, 700, 850 },
     },
     -- London's long straight roads kept a fleeing car in the cops' sight:
     -- with the straight-on autopilot 0 sight losses in 7 runs; turning at
