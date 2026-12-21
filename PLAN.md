@@ -5388,6 +5388,116 @@ pf6_pier_bust PASS, no RESULT FAIL (-154246, -154937 ... -155746). No Lua
 errors from the mod in mm2.log (only the hook's own menuLabel.lua one and
 the global-variable warnings every run has).
 
+## Play-test 30 (playtest-30 branch, 2026-12-20)
+
+0.3.10 (master 8fa0c19), hook md5 44ac29710480175ab85f8c925c9f1067 (as
+installed in the test bed). Hand play with `play.ps1` in the playtest-30
+worktree: `logs\20261220-171318-play` (sf, on foot and car chases),
+`logs\20261220-173304-play` (London, car chase, park hide, stand-off),
+`logs\20261220-174607-play` (sf, Ferry apron runs, respray hint),
+`logs\20261220-175532-play` (sf, taxi fare in a cab). Scenarios
+`pt30_rechase`, `pt30_stand_off`, `pt30_open_blind` in `playtest30.lua`.
+No mod code changed.
+
+**Bugs, most severe first.**
+1. **On foot far from your parked car, cops never come and the stars
+   never go (standing still).** sf p10-p27: 2 stars on the Ferry plaza
+   with the car 890 m away: "0 chasing" for 60 s+ with cops 100-220 m
+   off; back by the car 50 m away still none (the copsight target was
+   600 m off); in the car a cop was recruited at once; then 3 stars on
+   foot again none, and `cop #10 sent as backup ... 534 m off` every
+   second. `copsight.lost` holds the count while you stand still with no
+   chaser (it waits for the dispatch), so the stars stayed until I walked.
+   `pt30_rechase to=nobust_far` (sf, ped put 686 m from the car, 1 star,
+   still 40 s): RESULT FAIL, "a cop in pursuit 0.0 s in all, the nearest
+   came to 269 m", while wantedStats accepted rose 1 a second (accepted,
+   dropped the next frame); `_2` (2 stars) the same FAIL (-172802,
+   -173000). Control `to=nobust_far_withcar_2` (the car moved 15 m from
+   the ped, same cops): ok, cop #8 chased from 269 m and busted at 17.5 s
+   (-173109). After a bust nothing stale: `to=bust` ok (cops came, bust
+   18.6 s, -172501), `to=nobust` ok (-172605). London `to=nobust_far_2`
+   (669 m from the car): ok, busted 18 s (-173145), but London
+   `to=nobust_far` (1 star: ChaseRange widened only to max(250, 350,
+   397)): FAIL, cop #4 "dispatched ... from 297 m" 36 times in 37 s,
+   never in pursuit (-180034). The cop's widened ChaseRange vs the car
+   decides. Likely cause: sendCop's ChaseVehicle registers the cop on
+   `Player.Car`; a new chaser gets no SetChaseTarget until the next pass
+   (it isn't in this frame's `chasers`), and the hook/game drops it when
+   the car (or a far copsight target) is beyond its widened ChaseRange
+   (max(250, alertRange+100, d+100)). Measures should be on the ped.
+2. **Standing in plain view just off the road is never a bust**
+   (London p44-p52). 3 stars on the grass by Parliament (421, 575), 16 m
+   from a lane: two cops pulled up on the road 19 and 24 m off, "sight
+   seen" for 52 s, bust timer 0.00, no cop came closer (copsight: cop
+   "stuck 22 m from its target ... re-routed to the road nearby point").
+   `pt30_stand_off city=london`: RESULT FAIL "seen with a chasing cop
+   within 30 m for 52.2 s (nearest 21 m), never busted (bust timer max
+   0.00), still 3 star(s)" (-174046); `to=1`: FAIL, 52.1 s, 1 -> 2 stars
+   ("Still running") but no bust (-174417). Control `to=3_road` (on the
+   pavement, 0 m from a lane): ok, busted 11.2 s (-174303). A stalemate
+   the player can sit in for ever; GTA cops would get out and walk.
+3. **The deep-off-road sight range blinds cops on open paving**
+   (sf p40-p43). Running from a cop 7 m off east along the open apron
+   north of the Ferry Building: "copsight: out of sight at -31, -70 (28 m
+   off the road, sight range 20 m): cop #1 24 m off, out of range (20 m)"
+   with flat paving between (p41 "Out of sight"); the cop searched
+   elsewhere and stars went 20 s later without a corner. sightRangeDeep
+   (foot-chase-3, made for the sculpture pool) applies to any ground 28 m+
+   from a lane, and cars drive on that apron. `pt30_open_blind` (ped at
+   (-31, -70), the chasing cop held 24 m off facing you): RESULT FAIL
+   "line of sight clear 10 of 10 s, unseen 10 of 10 s" (-175402, ob_view
+   shows the cop's lights straight ahead); control `to=16` ok, seen 9 of
+   9 s (-175445).
+4. **Reversing to a missed taxi fare, a patrol car drove into the back of
+   the cab: 2 stars ("Rammed a cop!") and busted ~3 s later** (sf
+   -175532 p5-p7): "crash into cop #0: 8.0 m/s towards it (closing 23.0)"
+   at 0 stars; the cop was doing ~15 m/s into me. cop_ram counts your
+   speed towards the cop only. Seen once, no scenario.
+5. **A chasing cop shoves your parked car** (sf -171318 p5-p7): out of the
+   car with cop #9 coming up behind, the car (vpbullet) moved 24 m down
+   the hill at up to 7 m/s, tyres smoking ("siren: cop9 steering round
+   traffic #261 ... your car 0.00 m off", "new damage" x5). Seen once.
+6. Minor: pay-off hint "B: pay off the cops ($1000/$1500)" with $0 (sf
+   p61, London p6; by design per payoff.lua, but the respray hint is now
+   hidden without cash: inconsistent); line 2 gives garage directions for
+   the order in a car that isn't it ("Box truck: right in 60 m - mall 980
+   m" in the Mustang, London p26; "Van: downtown 30 m ahead" in the cab
+   after a fare, sf -175532 p27) though the 4 s note on getting in says
+   "Not the box truck they want" (London p25, works); BUSTED camera inside
+   the cop car's bodywork (sf -171318 p7); a stopped ped once couldn't
+   walk west for ~10 s (sf -171318 p39-p43, between two stopped cars,
+   turning worked, then it walked off: not repeated).
+
+**Worked as intended.** Bust alongside on foot (sf straight run from a cop
+6 m behind: busted in ~3 s, p6-p7); London park hide 2 stars lost 25 s
+after going unseen (p30-p41, "You lost the cops" with the order on line
+2); sf 1 star behind the Ferry Building lost after 20 s unseen; car chase
+2 stars London lost by distance, out and running, lost 30 s unseen; car
+pinned against a wall at 3 stars busted (London p9-p10, fair); respray:
+no hint at $0 ("no respray hint: $0"), hint with $2000 and cops 140 m off,
+N with a cop 10 m off refused then "BUSTED!" with the refusal cut after
+0.5 s (sf -174607 p61-p66); car-order note "Not the US sedan / box truck /
+van they want" on getting in; taxi fare pick-up and drop-off, "Fare paid
+$705" (sf -175532 p27). No Lua errors from the mod in any mm2.log.
+
+**Difficulty.** sf on foot 1 star: standing still is a bust in 3-6 s;
+running 10 s away past a building is a loss 20 s later (easy once the cop
+is 20+ m off, item 3). sf 2-3 stars on foot: not finished by hand (item 1
+and quick busts by cops waiting near the car after a bust). London car
+chase 2-3 stars: cops start 120-290 m off; driving away at 25-34 m/s
+loses them in 12-15 s (easy); stopping against a wall with a cop near is
+an instant bust. London on foot 2 stars: park hide 25 s, fine; 3 stars
+16 m off the road: never busted (item 2).
+
+**Not tested by hand**: the sf sculpture pool (by hand; the plaza runs
+ended in busts or the open-apron loss), alleys, zig-zag runs, 4 stars,
+getaway, delivery, hot order, a car order delivered, water reset HUD (one
+sf water reset at 3 stars: "Sleep with the fishes!", car put back, lines
+fine, -171318 p32-p33), 10 min free roam per city.
+
+Sanity after registering the scenarios: smoke, onfoot PASS (-175919,
+-175955).
+
 ## Risks and open questions
 
 - How much of the game's vehicle, pedestrian and camera code mm2hook already
