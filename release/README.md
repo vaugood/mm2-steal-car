@@ -6,6 +6,16 @@ pedestrian, take other cars, and get chased by the police.
 
 Version and build details are in `build-info.txt`.
 
+New in 0.3.11: on foot far from your parked car, cops now come after you
+(before, none ever did); standing still in plain view just off the road gets
+you busted; cops see you across open paving (the short sight range is only
+for real cover); a cop driving into your car no longer counts as you ramming
+it; a chasing cop stuck somewhere it can't drive out of is moved back onto
+the road out of your sight; cops steer past your parked car instead of
+shoving it; the camera no longer ends up inside the cop car on BUSTED; the
+pay-off hint only shows when you can pay; in the wrong car during a car
+order, line 2 says what car is needed instead of the way to the garage.
+
 New in 0.3.10: a cop running alongside you on open ground now busts you
 instead of the timer running out; the San Francisco sculpture pool works as a
 hiding place at every star level, and hiding always takes a while (20, 25 or
