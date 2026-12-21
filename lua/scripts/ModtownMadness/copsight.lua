@@ -282,6 +282,8 @@ function S.stop()
 end
 
 function S.isActive() return active end
+-- (cop-unstick) cop i was moved (copunstick.lua): its route state starts over
+function S.forget(i) cops[i] = nil end
 -- (loseTime: main.lua scales sightLoseTime by the wanted level)
 function S.lost(loseTime) return active and lostFor >= (loseTime or cfg.sightLoseTime) end
 

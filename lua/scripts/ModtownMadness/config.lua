@@ -976,6 +976,32 @@ return {
                             --    then dropped from the chase (cool-down) so another one comes
   sightRouteNear = 60.0,    -- m; farther than this from its target a cop drives to the road point nearest it
                             --    (the route's last leg runs straight at the target, off the road too)
+  -- (cop-unstick) a chasing cop stuck for good (copunstick.lua): one that
+  -- dropped into the sf sculpture pool's basin never drove out, and sat
+  -- there for the rest of the chase; re-sends and re-routes don't free a
+  -- wedged cop. Trying to move (farther than copUnstickNear m from where
+  -- it's sent, copUnstickOffRoad m+ off the road, or re-routed by copsight
+  -- to a road point it hasn't reached) but within
+  -- copUnstickMoved m of one spot for copUnstickTime s: stuck. Out of your
+  -- view it's put on the nearest lane on its level that is out of view too
+  -- and sent after you again; in view it's called off (copUnstickRelease)
+  -- and moved once out of view. false / nil: off (the old way)
+  copUnstick = true,
+  copUnstickTime = 10.0,      -- s
+  copUnstickMoved = 8.0,      -- m
+  copUnstickNear = 16.0,      -- m (a cop stops ~12.5 m short of a point by itself)
+  copUnstickOffRoad = 15.0,   -- m from a lane (copFootKeepToRoad: cops aren't meant to wait off the road); nil: off
+  copUnstickViewRange = 150.0, -- m from the camera: farther is out of view
+  copUnstickViewAngle = 70.0, -- deg off the camera's facing: out of view
+  copUnstickViewNear = 25.0,  -- m from the camera, in that cone: in view whatever the sight lines say
+  copUnstickMinPlayer = 30.0, -- m; never put closer than this to you
+  copUnstickClear = 7.0,      -- m round the spot with no other car (and not your car)
+  copUnstickSearch = 60.0,    -- m; lane points looked for this far round the stuck cop...
+  copUnstickLevel = 4.0,      -- m ...no more than this above or below it (nil: roadPointLevel's 8 m; put on
+                              --    the raised road 10 m above the sf pool, one drove straight back down into it)
+  copUnstickLift = 0.5,       -- m above the ground the car is put
+  copUnstickMax = 2,          -- times one cop is moved and sent again per chase; after that it's called off
+  copUnstickRelease = true,   -- in view (or no spot): called off the chase until it can be moved. false: left chasing
   -- blocking (copblock.lua): in a slow car, one chasing cop drives round and
   -- stops in front of it, so you can't just drive straight off
   copsBlock = true,
