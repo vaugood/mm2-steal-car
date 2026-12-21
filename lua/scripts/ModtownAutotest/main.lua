@@ -3892,6 +3892,10 @@ require("scripts/ModtownAutotest/playtest28").register(scenarios, T, {
 require("scripts/ModtownAutotest/playtest29").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg, CJ = require("scripts/ModtownAutotest/carjobs").h,
 })
+-- play-test 30 (playtest30.lua): pt30_rechase, pt30_stand_off, pt30_open_blind
+require("scripts/ModtownAutotest/playtest30").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg, CJ = require("scripts/ModtownAutotest/carjobs").h,
+})
 -- play-test 29 fixes (playfixes7.lua): pf7_drop_side, pf7_order_car, pf7_respray, pf7_water_short
 require("scripts/ModtownAutotest/playfixes7").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg,
