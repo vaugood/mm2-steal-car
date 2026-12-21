@@ -1553,6 +1553,16 @@ What `copsight.lua` uses, checked with `sight_probe` and `foot_hide`:
   (6 m) above or below the point (pool 22-40 m, `pt28_probe`). Searching
   cops still follow path 388 along the pool's rim (y 8-10) and roll down
   into its edge.
+  (foot-chase-3: correction.) Logged search points showed what put them in
+  the pool: not path 388 itself but the straight last leg of a route to a
+  point across it. `copsight.nearestRoad` weighted height x3 and still
+  picked the raised road west of the pool (y 15, 21 m off) as the road
+  "nearest" a ped in it (y 5); cops re-routed or sent to the road's edge
+  there, or to a search point across the rim, drove over the grass and
+  dropped into the basin. **An AI cop car in the pool basin can't get out**:
+  it sat 11-13 m from the ped for 40-70 s, seeing him (pt28_hide
+  to=2_pool / 3_pool). Fixed in the mod by `roadPointLevel`,
+  `sightSearchAvoidDeep`, `copFootOffRoadBack` (PLAN.md, "Foot chase 3").
 - **`mm2.log` can be cut short when the game quits** (pt28_foot_dodge runs,
   foot-chase-2): a run's last mod lines (here "hit by police ...", seen as
   "Health 79" in a screenshot) were missing; `modtown_autotest.log` is

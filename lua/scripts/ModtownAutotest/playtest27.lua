@@ -26,6 +26,9 @@
 --       cfg=bustDistanceFootMoving:15 busted 26 s in, 6 s (-140429).
 --       (pt27-fixes: RESULT FAIL / ok; the fix is copFootCloseIn, control
 --       cfg=copFootCloseIn:false)
+--       (foot-chase-3) the per-second lines also give your speed, the
+--       nearest chasing cop's position and close-in frames that second; the
+--       RESULT your median speed (the man runs ~7.2 m/s, the woman ~5.7)
 --
 --   pt27_star_unseen [to=seen]
 --       (to=seen, pt27-fixes: the other side of the rule: the car stays
@@ -92,8 +95,9 @@ local function nearestChaser(c)
   for i = 0, AIMAP.NumPolice - 1 do
     local cop = AIMAP:Police(i)
     if cop and cop.Car and cop.InPursuit and not cop.IsDamagedOut then
-      local d = cop.Car:GetICS():GetPosition():Dist(c)
-      if not best or d < best.d then best = { i = i, cop = cop, d = d } end
+      local p = cop.Car:GetICS():GetPosition()
+      local d = p:Dist(c)
+      if not best or d < best.d then best = { i = i, cop = cop, d = d, p = p } end
     end
   end
   return best
@@ -160,9 +164,20 @@ local function foTick(T, frame)
       FO.lastP = here
       if tostring(w.sight) == "seen" then FO.seen = FO.seen + 1 end
       local okR, road = pcall(function() return a.copsight.roadDistance(here) end)
-      T.log("t %.0f at %s (road %s m) wanted %d sight %s bust %.2f/%.2f | nearest chasing %s", t, vs(here),
+      -- (foot-chase-3) your speed over the last second, the cop's position
+      -- and close-in frames this second (copSteerStats.footClose)
+      local spd = FO.prevP and flat(here, FO.prevP) or 0
+      FO.prevP = here
+      FO.spds = FO.spds or {}
+      if t > 1.5 then FO.spds[#FO.spds + 1] = spd end
+      local okS, ss = pcall(a.copSteerStats)
+      local fc = okS and ss and ss.footClose or 0
+      local dfc = fc - (FO.fc or fc)
+      FO.fc = fc
+      T.log("t %.0f at %s (road %s m) wanted %d sight %s bust %.2f/%.2f speed %.1f | nearest chasing %s%s | close-in frames %d", t, vs(here),
             okR and string.format("%.0f", road) or "?", w.stars, tostring(w.sight),
-            w.bustedFor or 0, w.bustTime or 0, c and string.format("#%d %.1f m", c.i, c.d) or "none")
+            w.bustedFor or 0, w.bustTime or 0, spd, c and string.format("#%d %.1f m", c.i, c.d) or "none",
+            c and string.format(" at %s", vs(c.p)) or "", dfc)
       if FO.n == 5 or FO.n == 15 then T.log("SHOT fo_run_%d", FO.n) end
     end
     local ended = a.getWanted() == 0 or a.respawnPending() ~= nil or (FO.stuck or 0) >= 4
@@ -174,8 +189,8 @@ local function foTick(T, frame)
       local med = median(FO.ds)
       local mn, mx = 1e9, 0
       for _, d in ipairs(FO.ds) do mn = math.min(mn, d); mx = math.max(mx, d) end
-      T.log("RESULT pt27_foot_open: %s after %.1f s of running; nearest chasing cop median %.1f m (min %.1f, max %.1f); seen %d of %d s; bust timer max %.2f; stars %d -> %d",
-            how, t, med, mn == 1e9 and -1 or mn, mx, FO.seen, FO.n, FO.maxBust, FO.stars0, a.getWanted())
+      T.log("RESULT pt27_foot_open: %s after %.1f s of running; nearest chasing cop median %.1f m (min %.1f, max %.1f); seen %d of %d s; bust timer max %.2f; stars %d -> %d; your speed median %.1f m/s",
+            how, t, med, mn == 1e9 and -1 or mn, mx, FO.seen, FO.n, FO.maxBust, FO.stars0, a.getWanted(), median(FO.spds or {}))
       T.log("RESULT pt27_foot_open shadowed: longest %d s in a row seen with a chasing cop 8-20 m off while running", FO.maxShadow or 0)
       if (FO.maxShadow or 0) >= 8 then
         T.log("RESULT FAIL pt27_foot_open shadowed %d s: sprinting in the open, a cop sat 8-20 m behind, seeing you: too far to bust a running ped (%.0f m), never lost (%s at the end)",

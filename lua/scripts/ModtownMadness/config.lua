@@ -762,6 +762,19 @@ return {
   -- busted them in ~1.7 s; now ~5.7 s at 1 star of keeping right on you)
   bustDistanceFootMoving = 7.0,
   bustFootMovingRate = 0.35,
+  -- (foot-chase-3) ...and on foot, while a chasing cop that sees you is
+  -- within bustFootDecayNear m, the timer runs down at this rate (not 1/s)
+  -- when it isn't that close: a cop keeping pace beside a straight runner
+  -- slipped out of the 7 m now and then and the timer was gone again (it
+  -- reached 1.96 of 2.0, still wanted, pt27_foot_open). Out of its sight,
+  -- or past bustFootDecayNear m, 1/s. nil / false: 1/s (the old way)
+  bustFootDecay = 0.35,
+  bustFootDecayNear = 15.0, -- m
+  -- (foot-chase-3) ...and a close-in cop (copFootCloseIn: steered beside
+  -- you at your speed) counts this far: it pulls up 3 m beside you and its
+  -- centre sat 5-8 m off, in and out of bustDistanceFootMoving. nil: off
+  bustDistanceFootAlong = 9.0, -- m
+  bustFootAlongRate = 0.45,    -- ...and the timer runs at this rate then (nil: bustFootMovingRate)
   copStallTime = 6.0,     -- s a chasing cop may go without getting 10 m closer to a still player before it's re-sent
   copCooldown = 20.0,     -- s cops ignore you after you're busted or escape
   -- (play-test 24) at 0 stars the game's own police chase you for its own
@@ -780,6 +793,10 @@ return {
   -- counts, seen or not (the old way)
   starNeedsChase = true,
   starChaseNear = 60.0,   -- m
+  -- (foot-chase-3) ...except on foot, unseen, sightDeepOffRoad m or more
+  -- from a lane (hidden in the sf pool, a cop waiting 25 m off at the
+  -- plaza's edge added a star). false: a cop near counts there too
+  starHiddenDeep = true,
   -- how chasing cops drive near you (needs the modtown hook; on the stock
   -- hook: the game's own chase, which aims at your car and rams it)
   copsChaseOnFoot = true, -- on foot, cops drive to you, not to the car you left
@@ -818,6 +835,12 @@ return {
   -- copFootKeepToRoad m of one. nil: they drive in after you (the old way)
   copFootKeepToRoad = 15.0,   -- m
   copFootRoadEdge = 4.0,      -- m
+  -- (foot-chase-3) ...and a cop that is itself that far off the road goes
+  -- back to it (the road point nearest a point this far beyond it, away
+  -- from you) instead of holding where it is: one that had followed you up
+  -- the sf pool's slope sat in the pool 11 m off, seeing you, for a
+  -- minute. nil: it holds there (foot-chase-2)
+  copFootOffRoadBack = 15.0,  -- m
   -- (foot-chase-2) a close-in cop is aimed this far beside you (on the side
   -- of your running line it's already on), so it pulls up alongside you
   -- instead of driving through you: it ran sprinting peds over from behind
@@ -827,6 +850,14 @@ return {
   -- whole speed (turning across or back at it, it came on at your speed plus
   -- the braking curve and hit you). false: your whole speed (the old way)
   copFootCloseInAlong = true,
+  -- (foot-chase-3) ...and brakes fully within copFootCloseInBrake m of you
+  -- while you run at it (over copFootCloseInBrakeTowards m/s of your speed
+  -- towards it): swerving into it, the braking curve still let it come on
+  -- and it hit you (pt28_foot_dodge to=zig sf, -12). nil: off
+  copFootCloseInBrake = 10.0,       -- m (car centre)
+  copFootCloseInBrakeTowards = 1.5, -- m/s
+  copFootCloseInBrakeNear = 4.0,    -- m (car centre): ...and this close whatever you do (a cop
+                                    --    creeping at 3.3 m/s bumped you, -14). 0: off
   -- on foot, cops have to see you (copsight.lua; needs the modtown hook):
   -- they drive to where they last saw you, search around it, and lose you
   -- after a while. Off: the in-car rule above (escapeDistance/escapeTime).
@@ -849,6 +880,11 @@ return {
   sightSearchTries = 6,     -- ...preferring (of this many random ones) a point the last known position can be seen from
   sightSearchHop = 8.0,   -- s before a searching cop picks another point
   sightLoseTime = 10.0,   -- s unseen after the search started: you've lost them
+  -- (foot-chase-3) on foot, also unseen this long in all (x escapeScale:
+  -- 20 / 25 / 30 s at 1-3 stars, as the off-road count): arriving unseen at
+  -- London's park the search had started on the way, and they were lost
+  -- 3-5 s after you got there. nil / 0: no minimum (the old way)
+  sightLoseMinUnseen = 20.0, -- s
   -- (pt27-fixes, play-test 27) on foot, unseen off the road network
   -- (farther than sightOffRoadDistance from a lane: where cars can't go)
   -- before any cop reached where they last saw you, the count runs anyway
@@ -874,6 +910,37 @@ return {
   -- Ferry Building sculpture at y 18 over its pool (y 5), which read 0-14 m
   -- from a lane. nil: flat, any height (the old way)
   roadDistanceLevel = 6.0, -- m
+  -- (foot-chase-3) deep in a place off the road network (this far from a
+  -- lane or more) a cop sees you only within sightRangeDeep m: the sf
+  -- sculpture pool is 31-32 m from the plaza's lane and a cop waiting at
+  -- the road's edge watched you in it from 26-30 m for a minute (London's
+  -- park, 40 m in, was already out of sightRangeOffRoad from its edge).
+  -- nil: sightRangeOffRoad (the old way)
+  sightRangeDeep = 20.0,  -- m (25: a cop at the plaza's edge saw the pool's west end from 24 m)
+  sightDeepOffRoad = 28.0, -- m
+  -- (foot-chase-3) searching cops only search road points within
+  -- roadDistanceLevel m of the height where they last saw you: sf's AI path
+  -- 388 runs over the sculpture above the pool, and a cop sent there drove
+  -- over the grass rim and rolled into the pool. false: any (the old way)
+  sightSearchLevel = true,
+  -- (foot-chase-3) ...and only points that snapped to a lane: with no lane
+  -- within 40 m of the random point, the point itself was searched, and in
+  -- London's park the cop drove across the grass past you to it. false: the
+  -- point itself (the old way)
+  sightSearchRoadOnly = true,
+  -- (foot-chase-3) ...and not points the straight line to which, from the
+  -- cop, crosses a place sightDeepOffRoad m or more from a lane: the route's
+  -- last leg runs straight, and cops sent over the sf sculpture's grass rim
+  -- dropped into the pool and were stuck there beside you (busted). false:
+  -- any (the old way)
+  sightSearchAvoidDeep = true,
+  -- (foot-chase-3) road points (copsight.nearestRoad: re-routes, the road's
+  -- edge by you, search points) are only taken within this many m above
+  -- or below the point they're for: the road "nearest" the sf pool (y 5)
+  -- was the raised road west of it (y 15), and cops sent there drove across
+  -- the pool and were stuck in it, 13 m from you. nil: any height, a height
+  -- difference counting 3 times (the old way)
+  roadPointLevel = 8.0,   -- m
   -- re-routing (copsight.lua): a cop that makes no progress towards where
   -- it's sent (held up behind a building, on a ledge, in a pocket off the
   -- road) is sent to a point on the road network instead

@@ -67,6 +67,10 @@
 --       60 s (close-in 33 s, -004524); London zig BUSTED 12.7 s (-004705);
 --       London juke STILL WANTED 60 s, 6 jukes, bust timer max 1.91
 --       (-004758). "Still running" 1 -> 2 at 39-41 s in all three 60 s runs.
+--       (foot-chase-3) HIT lines say whether a cop (the nearest chasing one
+--       within 6 m) or traffic hit you, and for a cop its speed, its speed
+--       cap and your speed towards it the frame before; RESULT "hits N (by
+--       cops M)".
 -------------------------------------------------------------------------------
 local P = {}
 local T, H
@@ -424,9 +428,26 @@ local function dgTick(T, frame)
     if okH and type(hp) == "number" then
       if DG.hp and hp < DG.hp - 0.5 then
         DG.hits = (DG.hits or 0) + 1
-        T.log("HIT at t %.1f: health %.0f -> %.0f; nearest chasing %s", t, DG.hp, hp, c and string.format("#%d %.1f m", c.i, c.d) or "none")
+        -- (foot-chase-3) by a cop (nearest chasing within 6 m) or traffic;
+        -- the cop's speed, its speed cap, and your speed towards it
+        local extra = ""
+        if c and c.d < 6 then
+          DG.copHits = (DG.copHits or 0) + 1
+          local okV, cv = pcall(function() return c.cop.Car:GetICS().Velocity end)
+          local okC, cap = pcall(function() return c.cop.SpeedCap end)
+          -- (the frame before: the hit knocks you back)
+          local fv = DG.lastP2 and DG.curP2 and DG.curT2 > DG.lastT2 and
+                     v((DG.curP2.x - DG.lastP2.x) / (DG.curT2 - DG.lastT2), 0, (DG.curP2.z - DG.lastP2.z) / (DG.curT2 - DG.lastT2)) or nil
+          local tw = 0
+          if fv then tw = (fv.x * (c.p.x - here.x) + fv.z * (c.p.z - here.z)) / math.max(0.1, c.d) end
+          extra = string.format(" (cop: speed %.1f m/s, cap %s; you %.1f m/s towards it)",
+                                okV and math.sqrt(cv.x * cv.x + cv.z * cv.z) or -1, okC and string.format("%.1f", cap) or "?", tw)
+        end
+        T.log("HIT at t %.1f: health %.0f -> %.0f; nearest chasing %s%s", t, DG.hp, hp, c and string.format("#%d %.1f m", c.i, c.d) or "none", extra)
       end
       DG.hp = hp
+      DG.lastP2, DG.lastT2 = DG.curP2, DG.curT2
+      DG.curP2, DG.curT2 = here, now
     end
     if now >= DG.next then
       DG.next = now + 1
@@ -457,9 +478,9 @@ local function dgTick(T, frame)
       for k, d in ipairs(DG.ds) do
         if d >= 8 and d <= 20 and DG.seenAt[k] then sh = sh + 1; shMax = math.max(shMax, sh) else sh = 0 end
       end
-      T.log("RESULT pt28_foot_dodge %s %s %d star(s): %s after %.1f s; nearest chasing median %.1f m, min %.1f; seen %d s; bust timer max %.2f; walls %d; jukes %d; close-in %d s; longest shadow (seen, 8-20 m) %d s; hits %d (health %.0f); stars%s",
+      T.log("RESULT pt28_foot_dodge %s %s %d star(s): %s after %.1f s; nearest chasing median %.1f m, min %.1f; seen %d s; bust timer max %.2f; walls %d; jukes %d; close-in %d s; longest shadow (seen, 8-20 m) %d s; hits %d (by cops %d) (health %.0f); stars%s",
             DG.city, DG.tactic, DG.stars0, how, t, median(DG.ds), mn == 1e9 and -1 or mn, DG.seen, DG.maxBust, DG.walls or 0, DG.jukes or 0,
-            DG.closeSecs or 0, shMax, DG.hits or 0, DG.hp or -1, DG.starLog or " unchanged")
+            DG.closeSecs or 0, shMax, DG.hits or 0, DG.copHits or 0, DG.hp or -1, DG.starLog or " unchanged")
       T.log("SHOT dg_end")
       DG.phase, DG.quitAt = "end", frame + 60
     end

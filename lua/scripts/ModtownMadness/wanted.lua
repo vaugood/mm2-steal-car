@@ -488,6 +488,9 @@ local function roadEdge(t, cp)
   for _, k in ipairs({ 0, 15, 30 }) do
     if k < l then
       local q = copsight.nearestRoad(v(t.x + dx / l * k, t.y, t.z + dz / l * k), 80)
+      -- (foot-chase-3, sightSearchAvoidDeep) not a road point the cop would
+      -- cross a place deep off the road to get to (the sf pool: stuck in it)
+      if q and cfg.sightSearchAvoidDeep and copsight.crossesDeep(cp, q) then q = nil end
       if q then
         local score = flat2(q, t) + 0.5 * flat2(q, cp)
         if score < bestScore then best, bestScore = q, score end
@@ -628,7 +631,24 @@ local function steerCops(chasers, here)
         -- on AI path 388 to a search point, holds where it is: sent to the
         -- edge, it drove on past you, 2.3 m off. Unseen, copsight finds it
         -- stuck and re-routes it to a road point, which isn't held)
-        local e = copsight.roadDistance(cp) > keepRoad and cp or roadEdge(t, cp)
+        local e = nil
+        if copsight.roadDistance(cp) > keepRoad then
+          e = cp
+          -- (foot-chase-3) ...or, copFootOffRoadBack, goes back to the road:
+          -- the road point nearest a point that far beyond it, away from
+          -- you. Held there, a cop that had followed you up the sf pool's
+          -- slope (or crossed it to a search point) sat 11-17 m off, seeing
+          -- you, for a minute and more (pt28_hide to=2_pool)
+          local back = tonumber(cfg.copFootOffRoadBack)
+          if back then
+            local ax, az = cp.x - t.x, cp.z - t.z
+            local al = math.max(0.1, math.sqrt(ax * ax + az * az))
+            e = copsight.nearestRoad(v(cp.x + ax / al * back, cp.y, cp.z + az / al * back), 80) or cp
+            copSteerStats.footBack = (copSteerStats.footBack or 0) + 1
+          end
+        else
+          e = roadEdge(t, cp)
+        end
         if e then
           t = e
           c.td = flat2(cp, t)
@@ -670,7 +690,25 @@ local function steerCops(chasers, here)
         local l = math.max(0.1, math.sqrt(dx * dx + dz * dz))
         match = math.max(0, (fvx * dx + fvz * dz) / l)
       end
-      c.cop:SetSpeedCap(match + copApproachSpeed(c.d, cfg.copFootCloseInStop or 5))
+      local cap = match + copApproachSpeed(c.d, cfg.copFootCloseInStop or 5)
+      -- (foot-chase-3) within copFootCloseInBrake m of a ped running at it
+      -- (over copFootCloseInBrakeTowards m/s of his speed towards it): full
+      -- brake. Swerving into it, the curve still let it come on at 5 m/s
+      -- and it hit you (pt28_foot_dodge to=zig, -12). nil: off
+      local brakeNear = tonumber(cfg.copFootCloseInBrake)
+      if brakeNear and c.d < brakeNear then
+        local cp = c.cop.Car.Instance:GetMatrix():GetRow(3)
+        local dx, dz = cp.x - here.x, cp.z - here.z
+        local l = math.max(0.1, math.sqrt(dx * dx + dz * dz))
+        -- (or within copFootCloseInBrakeNear m whatever you do: a cop at
+        -- 3.3 m/s, capped to 2.5, bumped a ped going 2.2 m/s, -14)
+        if (fvx * dx + fvz * dz) / l > (cfg.copFootCloseInBrakeTowards or 1.5)
+           or c.d < (tonumber(cfg.copFootCloseInBrakeNear) or 0) then
+          cap = 0
+          copSteerStats.footBrake = (copSteerStats.footBrake or 0) + 1
+        end
+      end
+      c.cop:SetSpeedCap(cap)
       copSteerStats.capped = copSteerStats.capped + 1
     elseif ram and slow and not c.backup and cfg.copRamCap and c.d < cfg.copRamCapWithin then
       -- (uncapped they came in at 45 m/s: one hit did 15000 damage)
@@ -1023,7 +1061,13 @@ local function updateWanted(dt)
   local escape = starScale(cfg.escapeScale)
   if sight and P.onFoot() then
     -- on foot: unseen long enough after they searched where you were
-    if copsight.lost(cfg.sightLoseTime * escape) then wantedStats.lostBy = "sight (on foot)"; clearWanted("You lost the cops") return end
+    -- (foot-chase-3) ...and unseen at least sightLoseMinUnseen s x escapeScale
+    -- in all: arriving unseen at London's park, the search had started on
+    -- the way and they were lost 3-5 s after you got there. nil: no minimum
+    local minUnseen = (tonumber(cfg.sightLoseMinUnseen) or 0) * escape
+    if copsight.lost(cfg.sightLoseTime * escape) and copsight.state().unseenFor >= minUnseen then
+      wantedStats.lostBy = "sight (on foot)"; clearWanted("You lost the cops") return
+    end
   else
     -- in a car: out of sight (carSight) long enough after they searched,
     -- with nobody close...
@@ -1073,7 +1117,23 @@ local function updateWanted(dt)
     if stopped and nearest < bustD then wantedStats.waterPaused = (wantedStats.waterPaused or 0) + dt end
     stopped, bustedFor = false, 0
   end
-  if nearest < bustD and stopped then
+  -- (foot-chase-3) on foot and moving, a close-in cop (steered alongside
+  -- you at your speed) counts out to bustDistanceFootAlong m: it pulls up
+  -- 3 m beside you and its centre sat 5-8 m off, in and out of the 7 m
+  -- (pt27_foot_open), and the timer runs at bustFootAlongRate then (a
+  -- sprinting man with it beside him for 6 s got to 1.25 of 2.0 at 0.35/s
+  -- and ran off the plaza). nil: bustDistanceFootMoving for it too
+  local inBust = nearest < bustD
+  if P.onFoot() and not still and cfg.bustDistanceFootAlong then
+    for _, c in ipairs(chasers) do
+      if c.footClose and c.d < cfg.bustDistanceFootAlong then
+        inBust = true
+        bustRate = math.max(bustRate, tonumber(cfg.bustFootAlongRate) or bustRate)
+      end
+    end
+  end
+  wantedStats.bustRate = bustRate
+  if inBust and stopped then
     bustedFor = bustedFor + dt * bustRate
     if bustedFor >= cfg.bustTime * starScale(cfg.bustTimeScale) then
       clearWanted("BUSTED!")
@@ -1081,7 +1141,19 @@ local function updateWanted(dt)
       return
     end
   else
-    bustedFor = math.max(0, bustedFor - dt)
+    -- (foot-chase-3) on foot with a cop that sees you still close by, the
+    -- timer runs down at bustFootDecay, not 1/s: a cop keeping pace beside
+    -- a straight runner slipped out of bustDistanceFootMoving now and then
+    -- and the 0.35/s timer was gone again (1.96 of 2.0, still wanted,
+    -- pt27_foot_open). Breaking away past bustFootDecayNear m, or out of
+    -- its sight, still clears it at 1/s. nil: 1/s (the old way)
+    local decay = 1.0
+    if P.onFoot() and cfg.bustFootDecay and nearest < (cfg.bustFootDecayNear or 15)
+       and (not copsight.isActive() or copsight.state().seen) then
+      decay = cfg.bustFootDecay
+    end
+    wantedStats.bustDecay = decay
+    bustedFor = math.max(0, bustedFor - dt * decay)
   end
 
   -- a long chase makes it worse
@@ -1093,7 +1165,15 @@ local function updateWanted(dt)
   -- starNeedsChase false: every second counts (the old way)
   local onYou = true
   if cfg.starNeedsChase ~= false then
-    onYou = nearest < (cfg.starChaseNear or 60) or (copsight.isActive() and copsight.state().seen)
+    local seenNow = copsight.isActive() and copsight.state().seen
+    onYou = nearest < (cfg.starChaseNear or 60) or seenNow
+    -- (foot-chase-3) on foot, unseen, deep off the road network: a cop
+    -- waiting at the road's edge isn't on to you (hidden in the sf pool, a
+    -- cop parked 25 m off at the plaza's edge added a star, 2 -> 3)
+    if onYou and not seenNow and cfg.starHiddenDeep and P.onFoot()
+       and copsight.roadDistance(here) >= (cfg.sightDeepOffRoad or 28) then
+      onYou = false
+    end
   end
   wantedStats.chaseTime, wantedStats.chaseOnYou = chaseTime, onYou
   if onYou then chaseTime = chaseTime + dt end

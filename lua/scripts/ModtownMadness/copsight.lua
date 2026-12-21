@@ -160,8 +160,13 @@ end
 -- counts ROAD_LEVEL times (not the road on the level above or below).
 -- Returns the point (Vector3; y from the AI map, not the ground) and that
 -- distance, or nil.
+-- (foot-chase-3, cfg.roadPointLevel) points more than that many m above or
+-- below p are skipped: the road "nearest" the sf sculpture pool (y 5) was
+-- the raised road west of it (y 15), and cops sent there (re-routed, or to
+-- the road's edge by you) drove across the pool and were stuck in it.
 function S.nearestRoad(p, maxR, avoid, avoidR)
   if grid == nil then buildGrid() end
+  local lvl = cfg and tonumber(cfg.roadPointLevel) or nil
   local n = math.ceil(maxR / CELL)
   local cx, cz = math.floor(p.x / CELL), math.floor(p.z / CELL)
   local bd, bx, bz, by = maxR, nil, nil, nil
@@ -171,7 +176,9 @@ function S.nearestRoad(p, maxR, avoid, avoidR)
       if list then
         for _, s in ipairs(list) do
           local d, qx, qz, qy = segNearest(p.x, p.z, s, p.y)
-          if d < bd and not nearAny(qx, qz, avoid, avoidR or 0) then bd, bx, bz, by = d, qx, qz, qy end
+          if d < bd and not nearAny(qx, qz, avoid, avoidR or 0) and not (lvl and math.abs(qy - p.y) > lvl) then
+            bd, bx, bz, by = d, qx, qz, qy
+          end
         end
       end
     end
@@ -412,26 +419,66 @@ end
 -- road network (sightSearchOnRoads); of sightSearchTries such points, the
 -- first one the LKP can be seen from (a clear line, within sight range),
 -- else the last.
-function S.searchPoint(at)
-  local q
-  for k = 1, math.max(1, cfg.sightSearchTries) do
+-- (foot-chase-3, sightSearchAvoidDeep) does the straight line from a to b
+-- cross a place deep off the road network (sightDeepOffRoad m from a lane)?
+function S.crossesDeep(a, b)
+  local d = flat(a, b)
+  local n = math.floor(d / 5)
+  for k = 1, n - 1 do
+    local f = k / n
+    local p = v(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f, a.z + (b.z - a.z) * f)
+    if S.roadDistance(p) >= (cfg.sightDeepOffRoad or 28) then return true end
+  end
+  return false
+end
+
+function S.searchPoint(at, from)
+  -- (foot-chase-3, sightSearchLevel) road points more than
+  -- roadDistanceLevel m above or below where they last saw you aren't
+  -- searched (as they don't count as "the road" there): sf's AI path 388
+  -- runs over the Ferry Building sculpture (y 12-18) above its pool (y 5),
+  -- and a cop sent there drove across the grass rim and rolled down into
+  -- the pool (busted there, pt28_hide to=1_pool). Off-level points are
+  -- skipped (up to as many extra tries). false: any height (the old way)
+  local level = cfg.sightSearchLevel and tonumber(cfg.roadDistanceLevel) or nil
+  local tries = math.max(1, cfg.sightSearchTries)
+  local q, last, valid = nil, nil, 0
+  for _ = 1, tries * ((level or cfg.sightSearchRoadOnly or cfg.sightSearchAvoidDeep) and 2 or 1) do
     local a = math.random() * 2 * math.pi
     local r = cfg.sightSearchSpread * (0.4 + 0.6 * math.random())
     q = v(at.x + math.sin(a) * r, at.y, at.z + math.cos(a) * r)
-    if cfg.sightSearchOnRoads then q = S.nearestRoad(q, CELL) or q end
-    if cfg.sightSearchTries <= 1 then break end
-    if flat(q, at) < cfg.sightRange then
-      -- (the AI map's height is about the road's)
-      local eye = v(q.x, q.y + 0.6 + cfg.sightEyeHeight, q.z)
-      local head = v(at.x, at.y + cfg.sightTargetHeight, at.z)
-      if S.lineClear(eye, head) then
-        stats.searchViews = (stats.searchViews or 0) + 1
-        return q, k
+    local snapped = nil
+    if cfg.sightSearchOnRoads then snapped = S.nearestRoad(q, CELL); q = snapped or q end
+    if cfg.sightSearchOnRoads and cfg.sightSearchRoadOnly and not snapped then
+      -- (foot-chase-3, sightSearchRoadOnly) no lane near it: not searched
+      stats.searchOffRoad = (stats.searchOffRoad or 0) + 1
+    elseif level and math.abs(q.y - at.y) > level then
+      stats.searchOffLevel = (stats.searchOffLevel or 0) + 1
+    elseif from and cfg.sightSearchAvoidDeep and S.crossesDeep(from, q) then
+      -- (foot-chase-3) the cop's way there (its route's last leg runs
+      -- straight) crosses a place deep off the road: cops sent across the sf
+      -- sculpture's grass rim to a search point dropped into the pool and
+      -- were stuck in it, beside you (pt28_hide to=3_pool)
+      stats.searchDeep = (stats.searchDeep or 0) + 1
+    else
+      valid, last = valid + 1, q
+      if cfg.sightSearchTries <= 1 then break end
+      if flat(q, at) < cfg.sightRange then
+        -- (the AI map's height is about the road's)
+        local eye = v(q.x, q.y + 0.6 + cfg.sightEyeHeight, q.z)
+        local head = v(at.x, at.y + cfg.sightTargetHeight, at.z)
+        if S.lineClear(eye, head) then
+          stats.searchViews = (stats.searchViews or 0) + 1
+          return q, valid
+        end
       end
+      if valid >= tries then break end
     end
   end
   stats.searchBlind = (stats.searchBlind or 0) + 1
-  return q, nil
+  -- (none valid: the road point nearest the LKP, else the last point)
+  if not last and cfg.sightSearchRoadOnly then last = S.nearestRoad(at, 80) end
+  return last or q, nil
 end
 
 -- chasers: list of { i, cop, d } (main.lua); sets c.target (where it
@@ -444,6 +491,14 @@ function S.update(dt, here, chasers, still, noneLeft, opts)
   local now = os.clock()
   local offRoad = S.roadDistance(here)
   local rng = offRoad > cfg.sightOffRoadDistance and cfg.sightRangeOffRoad or cfg.sightRange
+  -- (foot-chase-3) deep in a place off the road network (sightDeepOffRoad m
+  -- or more from a lane), sightRangeDeep: the sf sculpture pool is 31-32 m
+  -- from the plaza's lane, and a cop waiting at the road's edge saw you in
+  -- it from 26-30 m for a minute on end (London's park, 40 m in, was out of
+  -- the 35 m range from its edge). nil: sightRangeOffRoad (the old way)
+  if not opts and cfg.sightRangeDeep and offRoad >= (cfg.sightDeepOffRoad or 28) then
+    rng = math.min(rng, cfg.sightRangeDeep)
+  end
   if opts and opts.range then rng = opts.range end
   -- (in a car, opts.spotRange: once they've lost sight of you, a cop has to
   -- get this close to spot you again; keeping you in sight works out to
@@ -544,10 +599,12 @@ function S.update(dt, here, chasers, still, noneLeft, opts)
         local done = st.search and st.goalKey == st.searchKey
                      and ((st.detour and st.reachedAt) or st.gaveUp)
         if st.search == nil or now >= st.searchUntil or flat(cp, st.search) < cfg.sightRerouteReach or done then
-          st.search = S.searchPoint(lkp)
+          st.search = S.searchPoint(lkp, cp)
           st.searchUntil = now + cfg.sightSearchHop
           st.searchN = (st.searchN or 0) + 1
           st.searchKey = "search " .. st.searchN
+          log("copsight: cop #%d search point %d at (%.0f, %.0f, %.0f), %.0f m from the last known position (y %.0f)",
+              c.i, st.searchN, st.search.x, st.search.y, st.search.z, flat(st.search, lkp), lkp.y)
         end
       end
       if st.search then goal, key = st.search, st.searchKey else goal, key = lkp, "lkp" end
