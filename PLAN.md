@@ -5565,6 +5565,114 @@ lost 18.3 s, park 8.1 s). It only acts on a cop that has been held in
 one spot for 10 s, so it can only add a cop that was out of the chase in
 practice; it never puts a cop nearer than 30 m to you.
 
+## Foot chase 4 (foot-chase-4 branch, 2026-12-20)
+
+Play-test 30's chase bugs 1-4, each behind a `config.lua` tunable (false /
+nil: the old way). Hook as installed in the test bed (dinput.dll md5
+44ac29710480175ab85f8c925c9f1067). Logs in the foot-chase-4 worktree
+(`logs\20261220-18*`, `-19*`). Controls: the new tunable off in the same
+session. New scenario `fc4_ram_reverse` (footchase4.lua).
+
+1. **On foot far from your car no cop ever came** (`copChaseRangeFoot`
+   100 m; wanted.lua). Root cause (hook source, aiPoliceOfficer::Update):
+   `ChaseRange` is checked against the distance to the cop's chase target
+   if one is set, else to the car it follows, and on foot that's your
+   parked car. A cop recruited by `ChaseVehicle(Player.Car)` gets its first
+   `SetChaseTarget` only the next pass (it isn't in that frame's chasers),
+   so with the car 636 m from the cop and its range widened to 500 m (for
+   its distance to *you*) it was dropped the next frame, every second:
+   "cop #8 out of the chase 0.0 s after being sent (269 m from you, 636 m
+   from your car, ChaseRange 500)". Now on foot `sendCop` sets the target
+   (you) at once, and each frame a chasing cop's range is kept 100 m past
+   where it's sent (a last known position or road point farther than its
+   range, e.g. after walking off unseen, dropped it too). A new log line
+   reports any cop that leaves the chase within 2 s of being sent.
+   `pt30_rechase to=nobust_far` sf: busted 17.1 s, cop chasing from 269 m
+   (-181836); `_2` busted 17.3 s (-183319);
+   London: busted 28.1 s (-183421; one London run failed set-up, E didn't
+   get out, -183143). Controls `cfg=copChaseRangeFoot:false`: FAIL, no cop
+   in pursuit in 40 s, sf (-181934) and London (-183156).
+2. **Standing in view just off the road was never a bust**
+   (`copFootStandOff` 25 m, `copFootStandRange` 40 m, `copFootStandFlat`
+   1.5 m; wanted.lua, copsight.flatWay). copFootKeepToRoad sent every cop
+   to the road's edge 4 m off the lane, which stopped 21-24 m from a ped
+   16 m in, and nothing ever came closer. Now a ped standing still within
+   25 m of a lane, seen by a chasing cop within 40 m whose straight way to
+   him is flat open ground (ground every 4 m within 1.5 m of his height,
+   none missing; a line 0.8 m up clear), gets that cop driven up to him
+   (braking curve to copStopDistanceFoot, so bustDistanceFoot is reached).
+   copunstick doesn't count such a cop as stuck off the road. The hiding
+   places are out of it: sf pool 31-40 m from a lane and in a basin,
+   London park 40 m. `pt30_stand_off city=london` 3 stars: busted 11.7 s
+   ("cop #9 drives up to you: you stand 16 m from a lane, 33 m from it
+   (flat)", -182047); `to=1` busted 11.9 s (-185632); road control
+   `to=3_road` 11.3 s (-185730). Control `cfg=copFootStandOff:false`: FAIL,
+   seen close 52.2 s, bust timer 0.00 (-182129).
+3. **Open paving blinded cops beyond 20 m** (`sightDeepCover` 4,
+   `sightCoverRange` 20 m, `sightCoverHeight` 1.5 m; copsight.cover).
+   sightRangeDeep (20 m) now needs you in cover: of eight level lines 20 m
+   long, 1.5 m above your feet, at least 4 blocked. The pool's west end
+   reads 5-6 of 8 (rim 2-5 m up, the sculpture), the open Ferry Building
+   apron at (-31, -70) 1 of 8. `pt30_open_blind`: seen 10 of 10 s by the
+   cop 24 m off (-181727, shot ob_view: the cop's lights ahead, "WANTED");
+   control `cfg=sightDeepCover:false` unseen 10 of 10 (-181751). The "out of
+   sight" log gives the cover count.
+4. **cop_ram when a cop drives into you** (`copRamShare` 0.5;
+   wanted.lua checkCrash). Your speed towards the cop must be at least half
+   the closing speed (yours plus the cop's towards you, its velocity the
+   frame before: the crash changes it). `fc4_ram_reverse` (cop 25 m behind
+   your car, real DOWN, the cop driven at you at 15 m/s): "yours 9.7 m/s,
+   closing 26.8": not a ram, 0 stars (-183006); control
+   `cfg=copRamShare:false`: "Rammed a cop!", 2 stars, then busted, as in
+   the play-test (-182726). A real ram still counts: `stars_climb` 0 -> 3
+   by two cop_rams on stopped cops at 7.0 m/s (-183051). (An idle cop held
+   still can't be used: the player's car went through it, lua-api-notes.)
+
+**Difficulty** (same session; before = the four tunables off, after = on;
+times from the start of the run or from reaching the hiding spot):
+
+| | before | after |
+|---|---|---|
+| sf plaza straight run (`pt27_foot_open`) | still wanted 22 s | still wanted 28 s |
+| sf away 1 star | busted 19.6 | busted 36.0 (a traffic hit) |
+| sf zig 1 star | busted 14.9 | busted 10.4 |
+| sf juke 1 star | busted 8.1 | busted 14.6 |
+| sf away 2 stars | busted 45.3; still wanted 60 | lost 57.6, 36.1 |
+| sf away 3 stars | busted 34.9 | busted 25.2 |
+| London away 1 star | busted 14.7 | busted 18.2 |
+| London zig 1 star | busted 7.1 | busted 15.6 |
+| London away 2 stars | busted 9.0, 8.8 | lost 43.3; busted 8.1 |
+| sf pool 1 star | lost 19.7 | lost 20.0, 18.2; still wanted 50 s once (a searching cop drove into the pool from the north and sat 10-14 m off) |
+| sf pool 2 stars | lost 23.3 | lost 25.3 |
+| sf pool 3 stars | busted 1.7 (seen arriving) | lost 52.7; busted 27.3 once (a cop in the pool) |
+| London park 1 / 2 / 3 stars | lost 10.5 / 13.1 / 21.1 | lost 12.0, 12.1 / 16.2 / 22.5 |
+| on foot 686 m from your car, still (`pt30_rechase`) | no cop in 40 s (sf, London) | busted 17.1 / 17.3 s (sf), 28.1 s (London) |
+| standing 16 m off the road in view (`pt30_stand_off`) | never busted (60 s) | busted 11.7-11.9 s (as on the pavement, 11.3) |
+| open apron, cop 24 m off (`pt30_open_blind`) | unseen | seen |
+| a cop drives into your reversing car | 2 stars, busted | nothing |
+
+Harder: on foot far from your car (cops come at all now), standing just off
+the road in view, the open apron and other open ground 28 m+ from a lane
+(sight 35 m, not 20). Easier: being driven into by a cop. The pool and park
+hides and the running tactics are within run-to-run noise: the 2-star
+"away" losses (3 after, 0 before) came from the close-in cop overshooting
+and being routed 80-130 m off in both arms (the logs show no ChaseRange
+change in them); single runs, not conclusive. The pool's
+failures (a cop driving into it from the north) happen with the tunables
+off too (3 stars busted 1.7 s, -190002): not from this branch.
+
+Regression (final code): smoke, onfoot, onfoot_keys, onfoot_traffic,
+onfoot_hit, onfoot_jump, ped_variety, wanted_busted, wanted_escape,
+wanted_many city=london, foot_bust, foot_escape, foot_alongside, stars_run
+(4 stars lost 68.0 s), cop_unstick, pt28_hide to=1_pool (lost 18.2 s),
+pt28_hide city=london to=1_park (12.1 s), wanted_busted city=london,
+pf6_pier_bust PASS, no RESULT FAIL (-191239 ... -192109). No mod Lua errors
+in mm2.log (only the usual global-variable warning traceback).
+
+Open: searching cops still sometimes enter the sf pool from its open north
+side; traffic_hit has the same "who drove at whom" question as cop_ram
+(not changed).
+
 ## Risks and open questions
 
 - How much of the game's vehicle, pedestrian and camera code mm2hook already

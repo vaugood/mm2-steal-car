@@ -46,6 +46,7 @@ local copsCooling = {}     -- cop index -> s left ignoring the player
 local copRange = {}        -- cop index -> its own ChaseRange, while we widen it
 local copProgress = {}     -- cop index -> { best = closest distance, t = s since it got closer }
 local copBackupOf = {}     -- backup cop index -> index of the cop whose car it's registered on (sendCop)
+local justSent = {}        -- cop index -> { t, d, carD, range } for 2 s after sendCop (foot-chase-4: dropped at once?)
 local chaseRange = 250     -- m; the current star's alert range
 local resendCop            -- (defined below)
 -- (pt27-fixes) on foot: your velocity (flat, smoothed) and where you were
@@ -294,7 +295,8 @@ local function checkCrash(lastVel, dv, jolt, ddmg)
   end
   forEachCop(function(i, cop)
     local p = cop.Car.Instance:GetMatrix():GetRow(3)
-    if p:Dist(me) < 12 then consider("cop", i, p, cop.Car:GetICS().Velocity) end
+    -- (foot-chase-4, copRamShare: its velocity the frame before, as ours)
+    if p:Dist(me) < 12 then consider("cop", i, p, crimeWatch.copVel and crimeWatch.copVel[i] or cop.Car:GetICS().Velocity) end
   end)
   if not best then return end
   crimeWatch.lastCrash = { kind = best.kind, i = best.i, mine = best.mine, closing = best.mine - best.theirs,
@@ -302,7 +304,18 @@ local function checkCrash(lastVel, dv, jolt, ddmg)
   log("crash into %s #%d: %.1f m/s towards it (closing %.1f), jolt %.1f m/s (%s), damage +%.0f",
       best.kind, best.i, best.mine, best.mine - best.theirs, jolt,
       best.push and string.format("%.2f away from it", -best.push) or "-", ddmg)
-  if best.kind == "cop" and best.mine >= cfg.copRamSpeed then
+  -- (foot-chase-4, copRamShare) a cop that drove into you isn't your ram:
+  -- your speed towards it must be at least that share of the closing speed
+  -- (reversing at 8 m/s, a patrol car drove into the cab at 15 m/s: "Rammed
+  -- a cop!", 2 stars, busted 3 s later; play-test 30)
+  local share = tonumber(cfg.copRamShare)
+  local theirs = math.max(0, -best.theirs)
+  local ramShort = share and best.kind == "cop" and best.mine >= cfg.copRamSpeed
+                   and best.mine < share * (best.mine + theirs)
+  if ramShort then
+    crimeWatch.ramNotOurs = (crimeWatch.ramNotOurs or 0) + 1
+    log("crash into cop #%d: it drove into you (%.1f m/s towards you, yours %.1f): not a ram", best.i, theirs, best.mine)
+  elseif best.kind == "cop" and best.mine >= cfg.copRamSpeed then
     crime("cop_ram", me)
   elseif best.kind == "traffic" and best.mine >= cfg.trafficHitSpeed then
     crime("traffic_hit", me)
@@ -441,6 +454,22 @@ local function updateCrimeWatch(dt)
     if jolt >= cfg.crashJolt or ddmg >= cfg.crashDamage then checkCrash(last, dv, jolt, ddmg) end
   end
   crimeWatch.vel, crimeWatch.dmg = vel, dmg
+  -- (foot-chase-4, copRamShare) cops' velocities this frame (within 40 m),
+  -- for the next frame's crash check: after a hit its velocity has changed
+  if cfg.copRamShare then
+    local me = car.Instance:GetMatrix():GetRow(3)
+    local cv = {}
+    forEachCop(function(i, cop)
+      local p = cop.Car.Instance:GetMatrix():GetRow(3)
+      if math.abs(p.x - me.x) < 40 and math.abs(p.z - me.z) < 40 then
+        local cvel = cop.Car:GetICS().Velocity
+        cv[i] = v(cvel.x, cvel.y, cvel.z)
+      end
+    end)
+    crimeWatch.copVel = cv
+  else
+    crimeWatch.copVel = nil
+  end
   -- (the speed before this frame: a hit slows the car)
   local sv = last or vel
   watchPeds(dt, car.Instance:GetMatrix():GetRow(3), math.sqrt(sv.x * sv.x + sv.z * sv.z), driven)
@@ -503,6 +532,54 @@ local function roadEdge(t, cp)
   local el = math.sqrt(ex * ex + ez * ez)
   local f = el > 0.1 and math.min(cfg.copFootRoadEdge or 4, el) / el or 0
   return v(best.x + ex * f, best.y, best.z + ez * f)
+end
+
+-- (foot-chase-4, copChaseRangeFoot) on foot: cop c's ChaseRange covers its
+-- way to t (where it's sent this frame) plus the margin. The hook drops a
+-- cop farther than ChaseRange from its chase target; the range was set
+-- from its distance to you when it was recruited, and a last known
+-- position or road point farther than that (you walked off unseen) had
+-- every cop recruited near you dropped the next frame
+local function footRange(c, t)
+  local margin = tonumber(cfg.copChaseRangeFoot)
+  if not margin then return end
+  local need = flat2(c.cop.Car.Instance:GetMatrix():GetRow(3), t) + margin
+  if c.cop.ChaseRange < need then
+    if not copRange[c.i] then copRange[c.i] = c.cop.ChaseRange end
+    local logged = copSteerStats.footRangeCops or {}
+    copSteerStats.footRangeCops = logged
+    if not logged[c.i] then
+      logged[c.i] = true
+      log("cop #%d: ChaseRange %.0f -> %.0f m (sent %.0f m off it, you %.0f m)", c.i, c.cop.ChaseRange, need, need - margin, c.d)
+    end
+    c.cop.ChaseRange = need
+    copSteerStats.footRange = (copSteerStats.footRange or 0) + 1
+  end
+end
+
+-- (foot-chase-4, copFootStandOff) does cop c drive up to you though you're
+-- off the road? You stand still within copFootStandOff m of a lane (roadD),
+-- it sees you from within copFootStandRange m, and its way to you is flat
+-- open ground (copsight.flatWay; kept 0.5 s while you stay within 2 m).
+-- Standing on the grass 16 m from a lane, cops watched from the road 21-24
+-- m off for a minute and nobody busted you (pt30_stand_off)
+local standCache = {}       -- cop index -> { t, x, z, ok }
+local function standOff(c, here, roadD)
+  local lim = tonumber(cfg.copFootStandOff)
+  if not lim or roadD > lim or P.moving() ~= nil or c.backup then return false end
+  if c.d > (tonumber(cfg.copFootStandRange) or 40) or not copsight.isActive() then return false end
+  local info = copsight.copInfo(c.i)
+  if not (info and info.sees) then return false end
+  local now = os.clock()
+  local sc = standCache[c.i]
+  if sc and now - sc.t < 0.5 and math.abs(sc.x - here.x) + math.abs(sc.z - here.z) < 2 then return sc.ok end
+  local ok, why = copsight.flatWay(c.cop.Car.Instance:GetMatrix():GetRow(3), here, tonumber(cfg.copFootStandFlat) or 1.5)
+  if not sc or sc.ok ~= ok then
+    log("cop #%d %s: you stand %.0f m from a lane, %.0f m from it (%s)", c.i, ok and "drives up to you" or "keeps to the road",
+        roadD, c.d, why)
+  end
+  standCache[c.i] = { t = now, x = here.x, z = here.z, ok = ok }
+  return ok
 end
 
 local steerDt = 1 / 60
@@ -629,7 +706,15 @@ local function steerCops(chasers, here)
     elseif P.onFoot() and cfg.copsChaseOnFoot then
       -- c.target: where they last saw you / search (copsight), else you
       local t = c.target or here
-      if keepRoad and (rawequal(t, here) and footRoadD or copsight.roadDistance(t)) > keepRoad then
+      -- (foot-chase-4, copFootStandOff) standing in its view just off the
+      -- road, on flat open ground: it drives up to you
+      c.standOff = keepRoad and footRoadD > keepRoad and standOff(c, here, footRoadD) or nil
+      if c.standOff then
+        t = here
+        c.td = c.d
+        copSteerStats.standOff = (copSteerStats.standOff or 0) + 1
+      end
+      if keepRoad and not c.standOff and (rawequal(t, here) and footRoadD or copsight.roadDistance(t)) > keepRoad then
         -- (you, or where they last saw you, off the road: the road's edge
         -- by it, on the cop's side)
         local cp = c.cop.Car.Instance:GetMatrix():GetRow(3)
@@ -661,6 +746,7 @@ local function steerCops(chasers, here)
           copSteerStats.footEdge = (copSteerStats.footEdge or 0) + 1
         end
       end
+      footRange(c, t)
       c.cop:SetChaseTarget(t)
       c.aim = t
       copSteerStats.targeted = copSteerStats.targeted + 1
@@ -771,6 +857,7 @@ local function clearWanted(message)
     if copRange[i] then cop.ChaseRange = copRange[i]; copRange[i] = nil end
   end)
   wanted, heat, calmFor, bustedFor, copProgress, copBackupOf = 0, 0, 0, 0, {}, {}
+  justSent = {}
   copsight.stop()
   copblock.release("wanted cleared")
   copunstick.chaseOver()
@@ -859,7 +946,17 @@ local function sendCop(c, range, backup)
       -- straight to you from the first frame
       pcall(function() cop:SetChaseTarget(playerPosition()) end)
       log("cop #%d sent as backup (registered on cop #%d's car), %.0f m off", c.i, perpI, c.d)
+    elseif P.onFoot() and tonumber(cfg.copChaseRangeFoot) then
+      -- (foot-chase-4, copChaseRangeFoot) on foot: to you from the first
+      -- frame. Until its first chase target the hook measures ChaseRange
+      -- to the car it follows, your parked car: 686 m off, every cop sent
+      -- was dropped the next frame (pt30_rechase to=nobust_far)
+      pcall(function() cop:SetChaseTarget(playerPosition()) end)
     end
+    -- (a cop out of the chase the next frame: logged once, wantedStats.quickDrop)
+    local cp = cop.Car.Instance:GetMatrix():GetRow(3)
+    justSent[c.i] = { t = os.clock(), d = c.d, carD = flat2(cp, Player.Car.Instance:GetMatrix():GetRow(3)),
+                      range = cop.ChaseRange }
     cop:StartSiren()
     return true
   end
@@ -1003,8 +1100,20 @@ local function updateWanted(dt)
   chaseRange = range
   recruitIn = recruitIn - dt
   local nearest, chasing, idle, chasers = math.huge, 0, {}, {}
+  local nowC = os.clock()
   forEachCop(function(i, cop)
     local d = cop.Car.Instance:GetMatrix():GetRow(3):Dist(here)
+    -- (foot-chase-4) a cop sent in the last 2 s that is out of the chase again
+    local js = justSent[i]
+    if js and (cop.InPursuit and nowC - js.t > 2) then justSent[i] = nil end
+    if js and not cop.InPursuit then
+      justSent[i] = nil
+      wantedStats.quickDrop = (wantedStats.quickDrop or 0) + 1
+      if (wantedStats.quickDrop or 0) <= 20 then
+        log("cop #%d out of the chase %.1f s after being sent (%.0f m from you, %.0f m from your car, ChaseRange %.0f; %s)",
+            i, nowC - js.t, js.d, js.carD, js.range, P.onFoot() and "on foot" or "in the car")
+      end
+    end
     if cop.InPursuit then
       chasing = chasing + 1
       if d < nearest then nearest = d end
@@ -1245,6 +1354,7 @@ function W.reset()
                  pedHits = { ours = 0, others = 0, slow = 0, notDriven = 0 } }
   pedStateOk = nil
   footVel, footLast, footShadow, footSide = nil, nil, {}, {}
+  justSent, standCache = {}, {}
   copunstick.init(cfg, log, unstickDeps())
   copunstick.reset()
 end

@@ -284,7 +284,9 @@ function U.update(dt, chasers, here)
     local trying = false
     if c.aim and not c.footClose and not c.cop.IsDamagedOut then
       trying = flat(cp, c.aim) > near
-      if not trying and offRoad and copsight.roadDistance(cp) >= offRoad then trying = true end
+      -- (foot-chase-4) not a cop driving up to a ped standing just off the
+      -- road (wanted.lua, copFootStandOff): it's meant to be off the road
+      if not trying and offRoad and not c.standOff and copsight.roadDistance(cp) >= offRoad then trying = true end
       -- (copsight re-routed it to a road point and it hasn't got there: at
       -- the foot of the sf pool's grass slope, under path 388's end, a cop
       -- sat 19 m short of its road point up the slope)

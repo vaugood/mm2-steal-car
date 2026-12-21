@@ -3900,6 +3900,10 @@ require("scripts/ModtownAutotest/playtest29").register(scenarios, T, {
 require("scripts/ModtownAutotest/playtest30").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg, CJ = require("scripts/ModtownAutotest/carjobs").h,
 })
+-- foot-chase-4 (footchase4.lua): fc4_ram_reverse
+require("scripts/ModtownAutotest/footchase4").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg, aimFreecam = aimFreecam,
+})
 -- play-test 29 fixes (playfixes7.lua): pf7_drop_side, pf7_order_car, pf7_respray, pf7_water_short
 require("scripts/ModtownAutotest/playfixes7").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg,
