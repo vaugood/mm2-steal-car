@@ -3936,6 +3936,10 @@ require("scripts/ModtownAutotest/ptraffic").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, aimFreecam = aimFreecam, laneOf = laneOf,
   ensureLanes = function() if not laneLines then buildLaneLines() end end,
 })
+-- all-traffic (alltraffic.lua): all_traffic [to=<model>,...|none]
+require("scripts/ModtownAutotest/alltraffic").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad,
+})
 
 
 -- horn_probe: which step of playing a wave through AudSoundBase crashes?

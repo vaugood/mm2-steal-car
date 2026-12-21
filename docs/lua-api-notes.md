@@ -483,6 +483,15 @@ Limits found in the C++ source:
   `Flags ~= 0` alone doesn't mean "in the world": the mod's
   `reactions.live(amb)` also wants `CurrentRoom ~= 0` (the pedestrians'
   free list is filed under room 0 too, below).
+- **Most of the 300 ambients wait at the origin** (all-traffic,
+  `all_traffic`'s `AT stack` line): 10 s into Cruise, 259 of sf's 300 and
+  281 of London's had their matrix at (0, 0, 0), room 0, Flags as usual;
+  only some 40 were on roads. By the end of a 100 s run with long
+  teleports sf had placed all but 8, London still had 222 stacked. So a
+  model's share of the pool is not what you see on the road at once, and
+  a search for "the nearest car of model X" must skip cars at the origin
+  (their distance is just yours to (0, 0, 0)); of the placed ones, some
+  far from you are still room 0 and frozen (above) until you go there.
 - `PHYS:Collide` rays hit the world but not cars. The on-foot ped is kept
   out of cars with a Lua box check instead (`main.lua`, "cars are solid"):
   player car and stand-ins `CarSim.Size` (full width, height, length,
@@ -2232,13 +2241,22 @@ From the disassembly (`midtown2.map` names) and runs of `player_traffic`:
 - **Building a car** (`aiVehicleAmbient::Init` -> `aiVehicleSpline::Init`
   -> `aiVehicleInstance::aiVehicleInstance` 0x551D90):
   `aiVehicleManager::AddVehicleDataEntry(name)` (0x553FA0, 32 entries at
-  most) loads `tune/vehicle/<name>.aiVehicleData` (missing: "No file for
+  most, **unchecked**: the slot array `vehicleDatas[32]` of 0xBC bytes is
+  followed by the count at +0x1798, and the function writes slot `count`
+  without comparing it with 32, so a 33rd model would overwrite the count
+  and what follows; it is the only caller's (`aiVehicleInstance` ctor,
+  i.e. ambient traffic) and the manager is rebuilt by every `aiMap::Init`,
+  so the limit is 32 different ambient models per level; police and
+  opponents are `vehCar`s and use none) loads `tune/vehicle/<name>.aiVehicleData` (missing: "No file for
   '%s' for vehicle data", remembered as failed) and the wheel pivots
   `geometry/<name>_WHL0`-`WHL5.mtx`, and builds the box everything else
   sees from its `Size` and `CG`. Then the instance reads
   `geometry/<name>.pkg` **in a fixed order** (`lvlInstance::AddGeom`):
   BODY, SHADOW, HLIGHT, TLIGHT, SLIGHT0, SLIGHT1 (optional), WHL0-WHL3
-  (flag 4, required), break0-3, headlight0-1, WHL4-5, break0 (optional),
+  (flag 4, required), break0-3, headlight0-1, WHL4-5, break0 (optional;
+  breakables are drawn at their `_BREAK<n>.mtx` pivot, fixed to the body:
+  the generator renames vppanoz's FNDR0-1 front fenders, which have no
+  slot, to BREAK0-1 so the traffic Panoz doesn't show bare front wheels),
   then the hook adds blight, plighton, plightoff, tslight0-1. The package
   is read in sequence: an optional part that isn't next is skipped, but a
   required one that isn't next stops the game. And it needs a

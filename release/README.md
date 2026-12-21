@@ -145,15 +145,20 @@ the car-theft line covers the race's lap timer.)
   tougher cops. Lose them by getting out of sight for long enough, on wheels
   or on foot. If they stop you, you are BUSTED.
 - Traffic gets out of the way of cops chasing you with their sirens on.
-- **The game's own player cars drive in traffic** (about 1 in 5 cars): New
-  Beetles, Minis, Mustangs, Audi TTs, Aston DB7s, the Mustang Fastback,
-  in San Francisco the Cadillac and in London the London Cab, in their
-  normal paints (not the reward ones), in Cruise only (races keep the
-  stock traffic). Jack one and you drive the real car, in the same paint;
-  car-theft orders can ask for them too. The
+- **Every car of the game drives in traffic** (about 2 in 5 cars are ones
+  stock Cruise never shows): all the player cars (New Beetle, Dune and
+  RSi, both Minis, the Mustangs, Audi TT, Aston DB7, Cadillac, London Cab,
+  Ford F-350, the military 4x4, both Panozes, the double-decker, the
+  Freightliner truck without its trailer, and in San Francisco the city
+  bus), plus the pickup and minivan the game never used, and London's
+  black cabs, in their normal paints (not the reward ones), buses and
+  trucks only now and then, in Cruise only (races keep the stock traffic).
+  Not the police car or the fire engine. Jack one and you drive the real
+  car, in the same paint; car-theft orders can ask for them too. The
   installer makes the files from your copy of the game; to turn it off,
-  install with `install.ps1 -NoPlayerTraffic` (`-PlayerTrafficShare 0.35`
-  for more of them).
+  install with `install.ps1 -NoPlayerTraffic` (`-PlayerTrafficShare 0.25`
+  for fewer of them, `-PlayerTrafficCars player` for only the 7 cars of
+  0.3.x).
 - **Car-theft orders**: one of three garages in each city (one of the two
   nearest to you) wants a certain kind of car, shown on the HUD ("New
   order: a taxi") with the way to the garage underneath, and as a green
@@ -272,7 +277,7 @@ The installer:
   aren't in this zip. Without them (`install.ps1 -SkipTuning`, or if
   generating fails) everything works except taking over traffic cars;
 - generates the traffic copies of the stock player cars and the cities'
-  traffic tables with them in, also in `mods\` (about 90 small files, made
+  traffic tables with them in, also in `mods\` (about 200 small files, made
   the same way; `install.ps1 -NoPlayerTraffic` leaves traffic stock);
 - keeps a list of what it did, and every file it replaced, in
   `modtown-madness.install\` in the game folder.

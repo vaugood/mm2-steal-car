@@ -56,37 +56,63 @@
   The mod maps "<car>_amb" back to "<car>" when you steal one, so you drive
   the real player car (its own tuning, sounds, cameras), in the same paint.
 
+  Stock traffic models (va_*) in the list need no copy: they are only added
+  to the table (all-traffic: va_pickup_f and va_minivan_s, which no stock
+  table uses, and London's black cab, which its Cruise table leaves out).
+  Any va_* model works in either city (one texture folder for both).
+
+  At most 32 different models per table: aiVehicleManager has 32 vehicle
+  data slots and AddVehicleDataEntry (0x553FA0) doesn't check, so a 33rd
+  model would write past the array. The script refuses a table over
+  -MaxTypes. That is why the other city's own traffic models are not in
+  the default set: the stock models plus every usable player car already
+  take 31 slots.
+
   The files are derived from the game's own data, so they are generated on
   each machine and never committed (see .gitignore). Lua can't change the
   table: the models are chosen while the level loads, before the mod's Lua
   runs, so the share and the off switch live here.
 
 .EXAMPLE
-  tools\make-player-traffic.ps1                    # 1 in 5 traffic cars
-  tools\make-player-traffic.ps1 -Share 0.35        # more
+  tools\make-player-traffic.ps1                    # every usable car, 2 in 5 traffic cars
+  tools\make-player-traffic.ps1 -Set player        # the 7 first player cars, 1 in 5 (the 0.3.x default)
+  tools\make-player-traffic.ps1 -Share 0.3         # fewer
   tools\make-player-traffic.ps1 -Remove            # off: delete what it made
   tools\make-player-traffic.ps1 -GameDir ..\mm2-testbed
   tools\make-player-traffic.ps1 -GameDir <mm2> -OutDir <dir>   # the release installer
 #>
 param(
-  # Share of the city's traffic that is player cars (0-0.9; 0 = off, the
-  # same as -Remove).
-  [double]$Share = 0.2,
-  # Player cars per city (in the archives' city/<city>.aimap names). Others
-  # get the default list.
-  [hashtable]$Cars = @{
-    sf      = @('vpbug', 'vpcoop', 'vpmustang99', 'vpauditt', 'vpdb7', 'vpbullet', 'vpcaddie')
-    london  = @('vpbug', 'vpcoop', 'vpcab', 'vpmustang99', 'vpauditt', 'vpdb7', 'vpbullet')
-    default = @('vpbug', 'vpmustang99', 'vpauditt', 'vpbullet')
-  },
+  # Which cars: "all" (every player car that works as traffic, plus the
+  # unused stock traffic models; see $sets below) or "player" (the 7
+  # player cars of the first version). -Cars overrides either.
+  [ValidateSet('all', 'player')][string]$Set = 'all',
+  # Share of the city's traffic that is the added cars (0-0.9; 0 = off,
+  # the same as -Remove). Default: 0.4 for -Set all, 0.2 for -Set player.
+  [double]$Share = -1,
+  # Cars per city (in the archives' city/<city>.aimap names). Others get
+  # the default list. vp* cars get a traffic copy, va_* models are used
+  # as they are.
+  [hashtable]$Cars,
+  # Relative chance of each added car within -Share (default 1): buses and
+  # trucks less often.
+  [hashtable]$Weights,
   # Stock traffic car whose AI dynamics (springs, damage, friction) are
   # scaled to each player car.
   [string]$Reference = 'va_sedans_s',
+  # Per car, another reference (big vehicles: a bus's springs and mass
+  # from the stock bus, not a sedan's scaled up).
+  [hashtable]$References = @{
+    vpbus = 'va_bus_f'; vpddbus = 'va_ddbus_l'; vpcentury = 'va_diesels_s'; vpford = 'va_pickup_f'; vp4x4 = 'va_largesuv_s'
+  },
   # Paints (tune/<car>.info "Colors" names) kept out of traffic: the reward
-  # paints (textures *_rwd_*, *_tiger_*, *shiny*), each the last of its
-  # car's list. A copy keeps the paints before the first one skipped, so a
-  # stolen car's paint index is the same in the player car.
-  [string[]]$SkipPaints = @('Spoon!', 'Bathtub Floral', 'Big Kitty', 'Scorcher', 'Classic Chrome'),
+  # paints (textures *_rwd_*, *_tiger_*, *shiny*, *_crazy_*, *_cheetah_*,
+  # vppanozgtfan), each the last of its car's list. A copy keeps the
+  # paints before the first one skipped, so a stolen car's paint index is
+  # the same in the player car.
+  [string[]]$SkipPaints = @('Spoon!', 'Bathtub Floral', 'Big Kitty', 'Scorcher', 'Classic Chrome',
+                            'No Nukes!', 'Gumdrop', 'Groovy', 'Meow', 'Secret Shadow', 'Dalmatian'),
+  # Most different models in one table (the game's limit is 32).
+  [int]$MaxTypes = 32,
   # Game folder to read the archives from and write mods\ into (default:
   # this checkout, which for the main checkout is the game folder).
   [string]$GameDir,
@@ -104,7 +130,46 @@ $root = if ($GameDir) { (Resolve-Path $GameDir).Path } else { Split-Path -Parent
 $outRoot = if ($OutDir) { $OutDir } else { Join-Path $root 'mods' }
 $inv = [Globalization.CultureInfo]::InvariantCulture
 $suffix = '_amb'   # (lua/scripts/ModtownMadness/main.lua trafficBasename strips it)
-if ($Share -lt 0 -or $Share -gt 0.9) { throw "-Share must be 0-0.9" }
+
+# The car sets. Left out of "all" (all-traffic, PLAN.md "All cars in
+# traffic"): vpcop (a police car that never chases would confuse the
+# wanted game), vpsemi (the fire engine: its tiller trailer can't be towed
+# by traffic and its SIREN parts sit where the wheels must be),
+# vpmoonrover / vpftruck / vplafrance / vpdb731 / vpvw_cup / vpvw_dune /
+# vpvwdune (no tune/<car>.info: leftovers the car menu never offers),
+# va_cablecar_f and va_ug_l (rail / not a car: no wheels), the other
+# city's own va_* models (the 32-model limit), and vpbus in London (a US
+# transit bus; the slot keeps London's table at 31).
+$sets = @{
+  player = @{
+    sf      = @('vpbug', 'vpcoop', 'vpmustang99', 'vpauditt', 'vpdb7', 'vpbullet', 'vpcaddie')
+    london  = @('vpbug', 'vpcoop', 'vpcab', 'vpmustang99', 'vpauditt', 'vpdb7', 'vpbullet')
+    default = @('vpbug', 'vpmustang99', 'vpauditt', 'vpbullet')
+  }
+  all = @{
+    sf      = @('vpbug', 'vpcoop', 'vpcoop2k', 'vpmustang99', 'vpbullet', 'vpauditt', 'vpdb7', 'vpcaddie', 'vpcab',
+                'vpdune', 'vpvwcup', 'vpford', 'vp4x4', 'vppanoz', 'vppanozgt', 'vpbus', 'vpddbus', 'vpcentury',
+                'va_pickup_f', 'va_minivan_s')
+    london  = @('vpbug', 'vpcoop', 'vpcoop2k', 'vpmustang99', 'vpbullet', 'vpauditt', 'vpdb7', 'vpcaddie', 'vpcab',
+                'vpdune', 'vpvwcup', 'vpford', 'vp4x4', 'vppanoz', 'vppanozgt', 'vpddbus', 'vpcentury',
+                'va_pickup_f', 'va_minivan_s', 'va_cab_l')
+    default = @('vpbug', 'vpcoop', 'vpcoop2k', 'vpmustang99', 'vpbullet', 'vpauditt', 'vpdb7', 'vpcaddie',
+                'vpdune', 'vpford', 'va_pickup_f', 'va_minivan_s')
+  }
+}
+if (-not $Cars) { $Cars = $sets[$Set] }
+if ($Share -lt 0) { $Share = if ($Set -eq 'all') { 0.4 } else { 0.2 } }
+if ($Share -gt 0.9) { throw "-Share must be 0-0.9" }
+# Relative chances within -Share: the big ones and the oddballs rarer; the
+# plain stock models (and London's missing black cab) a bit more common.
+# (Not below 0.5: that is 3 or so cars of the 300, and the game places
+# only part of its pool on the roads at a time, so 1-2 were seldom seen.)
+$defaultWeights = @{
+  vpbus = 0.5; vpddbus = 0.5; vpcentury = 0.5; vp4x4 = 0.5; vppanozgt = 0.5; vpvwcup = 0.7
+  va_pickup_f = 1.5; va_minivan_s = 1.5; va_cab_l = 2.0
+}
+if ($Weights) { foreach ($k in $Weights.Keys) { $defaultWeights[$k.ToLower()] = [double]$Weights[$k] } }
+function Get-Weight([string]$car) { if ($defaultWeights.ContainsKey($car)) { $defaultWeights[$car] } else { 1.0 } }
 
 # Reads every entry of the game's "DAVE" .ar archives into a name -> bytes
 # table (only names matching $Pattern). Same reader as make-traffic-tuning.
@@ -137,17 +202,17 @@ function Read-Archives([string]$Pattern) {
 }
 
 $allCars = @($Cars.Values | ForEach-Object { $_ } | ForEach-Object { $_.ToLower() } | Sort-Object -Unique)
+$copyCars = @($allCars | Where-Object { $_ -notmatch '^va_' })   # (va_* models are used as they are)
+$stockCars = @($allCars | Where-Object { $_ -match '^va_' })
 
-# Everything this script writes, for -Remove (and before writing anew).
+# Everything this script writes, for -Remove (and before writing anew):
+# every "vp*_amb" copy, whichever set made it.
 function Remove-Generated {
-  foreach ($car in $allCars) {
-    $t = "$car$suffix"
-    Remove-Item (Join-Path $outRoot "tune\vehicle\$t.aiVehicleData") -ErrorAction SilentlyContinue
-    Remove-Item (Join-Path $outRoot "geometry\$t.pkg") -ErrorAction SilentlyContinue
-    Get-ChildItem (Join-Path $outRoot 'geometry') -Filter "$($t)_*.mtx" -ErrorAction SilentlyContinue | Remove-Item
-    Remove-Item (Join-Path $outRoot "bound\$($t)_BOUND.bnd") -ErrorAction SilentlyContinue
-    Get-ChildItem (Join-Path $outRoot 'tune\banger') -Filter "$($t)_*.dgBangerData" -ErrorAction SilentlyContinue | Remove-Item
-  }
+  Get-ChildItem (Join-Path $outRoot 'tune\vehicle') -Filter "vp*$suffix.aiVehicleData" -ErrorAction SilentlyContinue | Remove-Item
+  Get-ChildItem (Join-Path $outRoot 'geometry') -Filter "vp*$suffix.pkg" -ErrorAction SilentlyContinue | Remove-Item
+  Get-ChildItem (Join-Path $outRoot 'geometry') -Filter "vp*$($suffix)_*.mtx" -ErrorAction SilentlyContinue | Remove-Item
+  Get-ChildItem (Join-Path $outRoot 'bound') -Filter "vp*$($suffix)_BOUND.bnd" -ErrorAction SilentlyContinue | Remove-Item
+  Get-ChildItem (Join-Path $outRoot 'tune\banger') -Filter "vp*$($suffix)_*.dgBangerData" -ErrorAction SilentlyContinue | Remove-Item
   Get-ChildItem (Join-Path $outRoot 'city') -Filter *.aimap -ErrorAction SilentlyContinue | Remove-Item
   Get-ChildItem (Join-Path $outRoot 'race') -Recurse -File -Filter *.aimap* -ErrorAction SilentlyContinue | Remove-Item
   foreach ($d in (Get-ChildItem (Join-Path $outRoot 'race') -Directory -ErrorAction SilentlyContinue)) { if (-not (Get-ChildItem $d.FullName)) { Remove-Item $d.FullName } }
@@ -157,26 +222,33 @@ function Remove-Generated {
   }
 }
 
-Remove-Generated
 if ($Remove -or $Share -le 0) {
+  Remove-Generated
   Write-Host "Removed the player-car traffic files (stock traffic again)."
   return
 }
 
 $carRx = ($allCars | ForEach-Object { [regex]::Escape($_) }) -join '|'
-$files = Read-Archives "(?i)^(city/[^/]*\.aimap|race/[^/]*/roam\.aimap(_p)?|tune/($carRx)\.info|tune/vehicle/$([regex]::Escape($Reference))\.aivehicledata|bound/($carRx)_bound\.bnd|tune/banger/($carRx)_break\d\.dgbangerdata|geometry/($carRx)(\.pkg|_(whl\d|headlight\d|break\d+)\.mtx))$"
+$refNames = @(@($Reference) + @($References.Values) + $stockCars | ForEach-Object { $_.ToLower() } | Sort-Object -Unique)
+$refRx = ($refNames | ForEach-Object { [regex]::Escape($_) }) -join '|'
+$files = Read-Archives "(?i)^(city/[^/]*\.aimap|race/[^/]*/roam\.aimap(_p)?|tune/($carRx)\.info|tune/vehicle/($refRx)\.aivehicledata|bound/($carRx)_bound\.bnd|tune/banger/($carRx)_(break|fndr)\d\.dgbangerdata|geometry/($carRx)(\.pkg|_(whl\d|headlight\d|break\d+|fndr\d)\.mtx))$"
 
 function Get-Text([string]$key) { if ($files.ContainsKey($key)) { [Text.Encoding]::ASCII.GetString($files[$key]) } }
 function Format-Num([double]$x) { $x.ToString('F6', $inv) }
 
-$ref = Get-Text "tune/vehicle/$($Reference.ToLower()).aivehicledata"
-if (-not $ref) { throw "reference traffic car '$Reference' not found in the archives" }
 function Get-Field([string]$text, [string]$field) {
   if ($text -match "(?m)^\s*$field\s+([-\d.]+)(?:\s+([-\d.]+)\s+([-\d.]+))?") {
     @($Matches[1..3] | Where-Object { $_ } | ForEach-Object { [double]::Parse($_, $inv) })
   }
 }
-$refSize = Get-Field $ref 'Size'
+# the reference AI data for a car: its own from -References, else -Reference
+function Get-Reference([string]$car) {
+  $name = if ($References.ContainsKey($car)) { $References[$car].ToLower() } else { $Reference.ToLower() }
+  $text = Get-Text "tune/vehicle/$name.aivehicledata"
+  if (-not $text) { throw "reference traffic car '$name' not found in the archives" }
+  [pscustomobject]@{ Name = $name; Text = $text; Size = (Get-Field $text 'Size') }
+}
+$null = Get-Reference '' # (fails early on a bad -Reference)
 
 # A car's collision bound as a box (car space: x right, y up from about the
 # ground, the car faces -Z).
@@ -204,7 +276,9 @@ function New-AiData([string]$car) {
   $h = ($box.Y[1] - $box.Y[0])
   $l = ($box.Z[1] - $box.Z[0])
   $cg = @(0.0, (($box.Y[0] + $box.Y[1]) / 2), (($box.Z[0] + $box.Z[1]) / 2))
-  $k = [Math]::Min(3.0, [Math]::Max(0.7, ($w * $l) / ($refSize[0] * $refSize[2])))
+  $r = Get-Reference $car
+  $ref = $r.Text
+  $k = [Math]::Min(3.0, [Math]::Max(0.7, ($w * $l) / ($r.Size[0] * $r.Size[2])))
   $t = $ref
   $set = {
     param($text, $field, [double[]]$values)
@@ -217,7 +291,7 @@ function New-AiData([string]$car) {
     $v = Get-Field $ref $f
     if ($v) { $t = & $set $t $f @($v[0] * $k) }
   }
-  Write-Host ('{0,-12} size {1:N2} x {2:N2} x {3:N2} m, mass x{4:N2}' -f $car, $w, $h, $l, $k)
+  Write-Host ('{0,-12} size {1:N2} x {2:N2} x {3:N2} m, mass x{4:N2} of {5}' -f $car, $w, $h, $l, $k, $r.Name)
   $t
 }
 
@@ -246,10 +320,19 @@ function Limit-Paints([byte[]]$b, [int]$start, [int]$size, [int]$KeepPaints) {
   , $d
 }
 
+# Fenders (vppanoz FNDR0-1: the round front wings, a part of their own that
+# turns with the wheel) have no ambient slot either: dropped at the end of
+# the package, the traffic Panoz showed bare front wheels. They become the
+# breakable parts BREAK<n> (drawn at their pivot like the breakables; the
+# ambient reads break0-3 right after WHL3), with the pivot and banger data
+# copied to match ($script:fenders: the indices moved, for the caller).
 function Convert-Package([byte[]]$b, [int]$KeepPaints = 0) {
   if ([Text.Encoding]::ASCII.GetString($b, 0, 4) -ne 'PKG3') { return $null }
   $keep = New-Object System.Collections.Generic.List[object]
   $late = New-Object System.Collections.Generic.List[object]
+  $fndr = New-Object System.Collections.Generic.List[object]
+  $script:fenders = @()
+  $text = [Text.Encoding]::ASCII.GetString($b)
   $pos = 4
   while ($pos -lt $b.Length) {
     if ([Text.Encoding]::ASCII.GetString($b, $pos, 4) -ne 'FILE') { return $null }
@@ -257,19 +340,39 @@ function Convert-Package([byte[]]$b, [int]$KeepPaints = 0) {
     $name = [Text.Encoding]::ASCII.GetString($b, $pos + 5, $n).TrimEnd([char]0)
     $size = [BitConverter]::ToUInt32($b, $pos + 5 + $n)
     $len = 4 + 1 + $n + 4 + $size
-    $e = [pscustomobject]@{ Name = $name; Start = $pos; Len = $len; Head = 9 + $n; Data = $null }
+    $e = [pscustomobject]@{ Name = $name; Start = $pos; Len = $len; Head = 9 + $n; Data = $null; NewName = $null }
     if ($name -eq 'shaders' -and $KeepPaints -gt 0) { $e.Data = Limit-Paints $b ($pos + 9 + $n) $size $KeepPaints }
-    if ($name -match '^RLIGHT_') { }
+    # (RLIGHT: no ambient slot. SIREN / SRN / TRAILER_HITCH: parts of the
+    # emergency vehicles and trucks the ambient reader has no slot for
+    # either; a SIREN between TLIGHT and WHL0 would stop it at WHL0)
+    if ($name -match '^(RLIGHT|SIREN\d|SRN\d|TRAILER_HITCH)_') { }
+    elseif ($name -match '^FNDR([0-3])_(\w+)$' -and $text -notmatch "BREAK$($Matches[1])_") {
+      $e.NewName = "BREAK$($Matches[1])_$($Matches[2])"
+      if ($script:fenders -notcontains [int]$Matches[1]) { $script:fenders += [int]$Matches[1] }
+      $fndr.Add($e)
+    }
     elseif ($name -match '^BLIGHT_') { $late.Add($e) }
     elseif ($name -eq 'shaders') { foreach ($x in $late) { $keep.Add($x) }; $late.Clear(); $keep.Add($e) }
     else { $keep.Add($e) }
     $pos += $len
   }
   if ($pos -ne $b.Length) { return $null }
+  if ($fndr.Count) {
+    # in break order, just after the last WHL3 entry
+    $at = 0
+    for ($i = 0; $i -lt $keep.Count; $i++) { if ($keep[$i].Name -match '^WHL3_') { $at = $i + 1 } }
+    $keep.InsertRange($at, [object[]]@($fndr | Sort-Object NewName))
+  }
   $ms = New-Object IO.MemoryStream
   $ms.Write($b, 0, 4)
   foreach ($e in $keep) {
-    if ($e.Data) {
+    if ($e.NewName) {
+      $nb = [Text.Encoding]::ASCII.GetBytes($e.NewName + [char]0)
+      $ms.Write($b, $e.Start, 4)  # (FILE)
+      $ms.WriteByte([byte]$nb.Length)
+      $ms.Write($nb, 0, $nb.Length)
+      $ms.Write($b, $e.Start + $e.Head - 4, $e.Len - $e.Head + 4)  # (size, data)
+    } elseif ($e.Data) {
       $ms.Write($b, $e.Start, $e.Head - 4)  # (FILE, the name)
       $ms.Write([BitConverter]::GetBytes([uint32]$e.Data.Length), 0, 4)
       $ms.Write($e.Data, 0, $e.Data.Length)
@@ -278,16 +381,18 @@ function Convert-Package([byte[]]$b, [int]$KeepPaints = 0) {
   , $ms.ToArray()
 }
 
-function Write-Out([string]$rel, [byte[]]$data) {
-  $dest = Join-Path $outRoot $rel
-  New-Item -ItemType Directory -Force (Split-Path $dest) | Out-Null
-  [IO.File]::WriteAllBytes($dest, $data)
-  $script:made++
-}
+# Files are queued and written only once every table has passed the checks.
+$pending = [ordered]@{}
+function Write-Out([string]$rel, [byte[]]$data) { $pending[$rel] = $data }
 
-$made = 0
 $usable = @{}
-foreach ($car in $allCars) {
+foreach ($car in $stockCars) {
+  # a stock traffic model: used as it is, if the game has all of it
+  if ($files.ContainsKey("geometry/$car.pkg") -and $files.ContainsKey("geometry/$($car)_whl0.mtx") -and $files.ContainsKey("tune/vehicle/$car.aivehicledata")) {
+    $usable[$car] = $true
+  } else { Write-Warning "$car isn't a whole traffic model in the archives (model, wheels, AI data); skipped" }
+}
+foreach ($car in $copyCars) {
   $t = "$car$suffix"
   $pkg = $files["geometry/$car.pkg"]
   if (-not $pkg -or -not $files.ContainsKey("geometry/$($car)_whl0.mtx")) {
@@ -312,6 +417,13 @@ foreach ($car in $allCars) {
   foreach ($k in ($files.Keys | Where-Object { $_ -match "^geometry/$([regex]::Escape($car))_(\w+)\.mtx$" })) {
     $part = ([regex]::Match($k, "^geometry/$([regex]::Escape($car))_(\w+)\.mtx$")).Groups[1].Value.ToUpper()
     Write-Out "geometry\$($t)_$part.mtx" $files[$k]
+  }
+  foreach ($i in $fenders) {
+    $m = $files["geometry/$($car)_fndr$i.mtx"]
+    if ($m) { Write-Out "geometry\$($t)_BREAK$i.mtx" $m }
+    $d = $files["tune/banger/$($car)_fndr$i.dgbangerdata"]
+    if ($d -and $BangerData) { Write-Out "tune\banger\$($t)_BREAK$i.dgBangerData" $d }
+    Write-Host ('{0,-12} fender FNDR{1} as the breakable BREAK{1}' -f $car, $i)
   }
   Write-Out "bound\$($t)_BOUND.bnd" $files["bound/$($car)_bound.bnd"]
   # the breakable parts' banger data (aiVehicleInstance::InitBreakable asks
@@ -361,12 +473,27 @@ foreach ($key in ($files.Keys | Where-Object { $_ -match '^race/[^/]*/roam\.aima
     if (-not $tab) { Write-Warning "neither $key nor $from has an ambient table; skipped"; continue }
   }
   $entries = $tab.Entries
+  $stockNames = @($entries | ForEach-Object { $_[0].ToLower() })
+  $dup = @($list | Where-Object { $stockNames -contains $_ })
+  if ($dup) { Write-Warning "$key already has $($dup -join ', '); not added again" }
+  $list = @($list | Where-Object { $stockNames -notcontains $_ })
+  if (-not $list) { continue }
+  # the game's limit: 32 different models (aiVehicleManager's vehicle data)
+  $types = @($stockNames + $list | Sort-Object -Unique).Count
+  if ($types -gt [Math]::Min($MaxTypes, 32)) {
+    throw "$key would have $types different traffic models; the game takes 32 at most (-MaxTypes $MaxTypes). Drop some cars from -Cars."
+  }
   $top = $entries[-1][1]
   $new = @()
   foreach ($e in $entries) { $new += ('{0} {1} {2}' -f $e[0], (Format-Num ($e[1] / $top * (1 - $Share))), $e[2]) }
+  $wsum = 0.0
+  foreach ($car in $list) { $wsum += Get-Weight $car }
+  $acc = 0.0
   for ($i = 0; $i -lt $list.Count; $i++) {
-    $c = if ($i -eq $list.Count - 1) { 1.0 } else { (1 - $Share) + $Share * ($i + 1) / $list.Count }
-    $new += ('{0}{1} {2} 0' -f $list[$i], $suffix, (Format-Num $c))
+    $acc += Get-Weight $list[$i]
+    $c = if ($i -eq $list.Count - 1) { 1.0 } else { (1 - $Share) + $Share * $acc / $wsum }
+    $name = if ($list[$i] -match '^va_') { $list[$i] } else { "$($list[$i])$suffix" }
+    $new += ('{0} {1} 0' -f $name, (Format-Num $c))
   }
   $table = @('[Ambient Types/Density]', "$($entries.Count + $list.Count)") + $new
   if ($from -eq $key) {
@@ -376,6 +503,13 @@ foreach ($key in ($files.Keys | Where-Object { $_ -match '^race/[^/]*/roam\.aima
     $out = $lines + @('', "# Ambient types: $from's, with the player cars (make-player-traffic.ps1)") + $table + @('')
   }
   Write-Out ($key -replace '/', '\') ([Text.Encoding]::ASCII.GetBytes($out -join "`r`n"))
-  Write-Host ('{0,-24} {1} stock types (from {2}) + {3} player cars at {4:P0}: {5}' -f $key, $entries.Count, $from, $list.Count, $Share, ($list -join ' '))
+  $shares = @($list | ForEach-Object { '{0} {1:N1}%' -f $_, (100 * $Share * (Get-Weight $_) / $wsum) })
+  Write-Host ('{0,-24} {1} stock entries (from {2}) + {3} cars at {4:P0}, {5} models: {6}' -f $key, $entries.Count, $from, $list.Count, $Share, $types, ($shares -join ', '))
 }
-Write-Host "Wrote $made files (player cars in traffic, share $Share)."
+Remove-Generated   # (only now: a refused table leaves the old files in place)
+foreach ($rel in $pending.Keys) {
+  $dest = Join-Path $outRoot $rel
+  New-Item -ItemType Directory -Force (Split-Path $dest) | Out-Null
+  [IO.File]::WriteAllBytes($dest, $pending[$rel])
+}
+Write-Host "Wrote $($pending.Count) files (set $($Set): $($allCars.Count) cars in traffic, share $Share)."

@@ -49,7 +49,9 @@ end
 local function isPlayerModel(name) return name:match("^vp") ~= nil end
 -- the first reward paint (tune/<car>.info Colors) of the cars that have one:
 -- Spoon!, Bathtub Floral, Big Kitty, Scorcher, Classic Chrome
-local REWARD = { vpcoop = 4, vpcab = 1, vpauditt = 4, vpdb7 = 4, vpbullet = 4 }
+local REWARD = { vpcoop = 4, vpcab = 1, vpauditt = 4, vpdb7 = 4, vpbullet = 4,
+                 -- (all-traffic: No Nukes!, Gumdrop, Groovy, Meow, Secret Shadow)
+                 vp4x4 = 4, vpcoop2k = 4, vpddbus = 3, vpdune = 4, vppanozgt = 4 }
 local function mode() return string.lower(os.getenv("MODTOWN_TEST_MODE") or "cruise") end
 local function flatFwd(m)
   local f = m:GetRow(2)

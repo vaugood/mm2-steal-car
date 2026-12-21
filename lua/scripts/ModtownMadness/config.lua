@@ -1281,6 +1281,11 @@ return {
     va_eurocargo_l = "lorry", va_ug_l = "hatchback", va_ultrasport_l = "sports car", va_2sitersport_l = "roadster",
     vpbug = "VW New Beetle", vpcoop = "Mini Cooper Classic", vpcab = "London Cab", vpmustang99 = "Ford Mustang GT",
     vpauditt = "Audi TT", vpdb7 = "Aston Martin DB7", vpbullet = "Ford Mustang Fastback", vpcaddie = "Cadillac Eldorado",
+    -- (all-traffic: every player car in traffic, make-player-traffic.ps1 -Set all.
+    -- vpbus and vpddbus are left out: next to the city bus and the
+    -- double-decker of stock traffic an order for one would be a guess)
+    vpcoop2k = "New Mini Cooper", vpdune = "VW New Beetle Dune", vpvwcup = "VW New Beetle RSi", vpford = "Ford F-350",
+    vp4x4 = "Light Tactical Vehicle", vppanoz = "Panoz Roadster", vppanozgt = "Panoz GTR-1", vpcentury = "Freightliner Century",
   },
   -- (chase-fixes, play-test 26) the order's model weighted by its cars in
   -- traffic, among the models seen within carJobSeenRange m of you in the
@@ -1298,6 +1303,8 @@ return {
     va_bus_f = 800, va_ddbus_l = 800, va_diesels_s = 700, va_eurocargo_l = 700, va_wedelivertruck_f = 700,
     vpdb7 = 3000, vpauditt = 2500, vpbullet = 2500, vpmustang99 = 2200, vpcaddie = 2000,
     vpbug = 1200, vpcoop = 1200, vpcab = 1200,
+    vppanozgt = 3500, vppanoz = 2500, vpvwcup = 2200, vp4x4 = 2000, vpdune = 1600, vpcoop2k = 1500, vpford = 1500,
+    vpcentury = 1200,
   },
   -- how the order is shown (besides the HUD messages)
   carJobHudLine = true,     -- the HUD's second line, while not wanted: "Taxi to garage: 420 m, ahead left"
