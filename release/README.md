@@ -6,6 +6,9 @@ pedestrian, take other cars, and get chased by the police.
 
 Version and build details are in `build-info.txt`.
 
+New in 0.3.13: London stops at 10 cops at 5 stars (San Francisco keeps
+12), for a slightly better frame rate there in a car.
+
 New in 0.3.12: more cops at high wanted levels: up to 8 chase you at
 4 stars and 12 at 5 stars (was 5 and 6), in a car and on foot, and traffic
 pulls over for all of them. San Francisco tops out around 10-11, because

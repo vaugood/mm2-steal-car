@@ -1176,6 +1176,9 @@ return {
     -- every time (stars_run to=2_pin_turn). So round a corner they have to
     -- come within carSpotRange to spot you again (london-escape)
     london = {
+      -- 10 at 5 stars, not 12: with 12 police cars in view London ran at
+      -- ~30-37 fps against ~45 with 6 (the user's call, 2026-12-21)
+      starCops = { 3, 3, 5, 8, 10 },
       -- (low-star-balance: 1-2 stars were 55 / 60 m, chase margins -3 /
       -- -2.5 near, -2 / -1.5 mid, -4 / -3.5 far: 2 stars took 56-109 s with
       -- the cop re-spotting you 39-50 m behind. Now 1-2 stars as sf's)

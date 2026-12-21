@@ -5942,6 +5942,12 @@ Open: the fps cost of 12 police cars in view in London (a per-city
 on-foot close-in or the car block-in (as before), so on foot extra cops
 mostly add sight and presence.
 
+**London capped at 10** (2026-12-21, the user's call): `cityTuning.london.
+starCops` = 3/3/5/8/10; sf keeps 12. `mc_cops city=london`, 5 stars, sitting
+in the car: 10 chasing at 42.0 / 38.0 fps, against 12 at 35.0 / 37.7 / 36.6
+the same day: about 3-4 fps. On foot no gain (31.0 against 30.8). Escape
+times at 10 not measured.
+
 ## Risks and open questions
 
 - How much of the game's vehicle, pedestrian and camera code mm2hook already
