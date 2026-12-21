@@ -38,6 +38,25 @@
 --       chasing cop within 30 m; RESULT ok when busted (or never seen that
 --       close). Shots so_seen (20 s), so_end.
 --       _road: control, the ped on the pavement by the road (421, 592).
+--
+--   pt30_open_blind [to=<metres>]
+--       A cop in plain view on the open Ferry Building apron (sf) doesn't
+--       see you. In play (logs\20261220-174607-play p40-p43) 1 star, a cop
+--       7 m off; running 10 s east along the apron north of the Ferry
+--       Building: "copsight: out of sight at -31, -70 (28 m off the road,
+--       sight range 20 m): cop #1 24 m off, out of range (20 m)" with
+--       nothing between (p40/p41: flat paving, "Out of sight"); the cop
+--       searched elsewhere and the chase was lost 20 s later without a
+--       wall or corner. sightRangeDeep (20 m, foot-chase-3, for the
+--       sculpture pool) applies to any ground 28 m+ from a lane. The ped
+--       stands at (-31, -70); once a cop chases (1 star, busts off), the
+--       nearest chasing cop is held <metres> (default 24) off towards the
+--       apron's south-west, facing you, for 10 s. Logs every second the
+--       sight state, the distance, your distance from a lane and whether
+--       the line from the cop's eye to your head is clear.
+--       RESULT FAIL when the line was clear and you were unseen 8 s of the
+--       10; RESULT ok otherwise. Shots ob_view (the ped turned to face the
+--       cop, 5 s in), ob_end. to=16: control inside sightRangeDeep.
 -------------------------------------------------------------------------------
 local P = {}
 local T, H
@@ -297,10 +316,108 @@ local function standOff()
   }
 end
 
+-------------------------------------------------------------------------------
+-- pt30_open_blind
+-------------------------------------------------------------------------------
+local OB = nil
+
+local function obTick(T, frame)
+  local a = api()
+  local now = os.clock()
+  if OB.phase == "wait" then
+    local best, bd
+    for i = 0, AIMAP.NumPolice - 1 do
+      local cop = AIMAP:Police(i)
+      if cop and cop.Car and cop.InPursuit then
+        local d = cop.Car.Instance:GetMatrix():GetRow(3):Dist(OB.p)
+        if not best or d < bd then best, bd = i, d end
+      end
+    end
+    if best and now - OB.t0 > 1 then
+      OB.cop, OB.phase, OB.t1, OB.nextLog, OB.unseen, OB.clearN, OB.n = best, "hold", now, now + 1, 0, 0, 0
+      T.log("cop #%d chasing, %.0f m off: held %.0f m from you at %s", best, bd, OB.dist, vs(OB.q))
+    elseif now - OB.t0 > 30 then
+      T.log("RESULT FAIL setup: no cop chasing in 30 s"); OB.phase, OB.quitAt = "end", frame + 30
+    end
+    return
+  end
+  if OB.phase == "hold" then
+    local cop = AIMAP:Police(OB.cop)
+    local ics = cop.Car:GetICS()
+    ics:SetMatrix(OB.m)
+    ics.Velocity, ics.AngVelocity = v(0, 0, 0), v(0, 0, 0)
+    a.placePed(OB.p, OB.faceCop and OB.hCop or OB.h0)
+    local seen = false
+    pcall(function() seen = a.copsight.state().seen end)
+    if now >= OB.nextLog then
+      OB.nextLog = now + 1
+      OB.n = OB.n + 1
+      local cp = cop.Car.Instance:GetMatrix():GetRow(3)
+      local clear = false
+      pcall(function() clear = a.copsight.lineClear(v(cp.x, cp.y + 1.5, cp.z), v(OB.p.x, OB.p.y + 1.2, OB.p.z)) end)
+      if clear then OB.clearN = OB.clearN + 1 end
+      if not seen then OB.unseen = OB.unseen + 1 end
+      local rd = -1
+      pcall(function() rd = a.copsight.roadDistance(OB.p) end)
+      T.log("HOLD t %.0f s: cop #%d %.1f m from you, sight %s, line eye->head clear %s, you %.0f m from a lane, wanted %d",
+            now - OB.t1, OB.cop, flat(cp, OB.p), tostring(a.wantedInfo().sight), tostring(clear), rd, a.getWanted())
+    end
+    if not OB.faceCop and now - OB.t1 >= 5 then OB.faceCop = true end
+    if not OB.shot and now - OB.t1 >= 5.5 then OB.shot = true; T.log("SHOT ob_view") end
+    if now - OB.t1 >= 10.2 then
+      T.log("SHOT ob_end")
+      if OB.clearN >= 8 and OB.unseen >= 8 then
+        T.log("RESULT FAIL cop %.0f m off on the open apron, line of sight clear %d of %d s, unseen %d of %d s (you %s)",
+              OB.dist, OB.clearN, OB.n, OB.unseen, OB.n, tostring(a.wantedInfo().sight))
+      else
+        T.log("RESULT ok cop %.0f m off: line clear %d of %d s, unseen %d of %d s", OB.dist, OB.clearN, OB.n, OB.unseen, OB.n)
+      end
+      OB.phase, OB.quitAt = "end", frame + 90
+    end
+  elseif OB.phase == "end" and frame >= OB.quitAt then
+    T.quit()
+  end
+end
+
+local function openBlind()
+  return {
+    { at = 30, run = function(T)
+        OB = { dist = tonumber(to():match("^(%d+)")) or 24 }
+        local gy = groundY(-60, -90, 20, -10) or 0
+        pcall(H.CJ.placeCar, v(-60, gy + 0.5, -90), v(-1, 0, 0))
+        H.modCfg.bustTime = 999
+        T.log("pt30_open_blind %.0f m: car at the Ferry Building apron (-60, -90)", OB.dist)
+      end },
+    { at = 60, run = function(T) T.log("KEYS tap E") end },
+    { at = 150, run = function(T)
+        local a = api()
+        if not a.isOnFoot() then T.log("RESULT FAIL setup: not on foot after E"); OB.phase, OB.quitAt = "end", 0; return end
+        local px, pz = -31, -70
+        OB.p = v(px, groundY(px, pz, 20, -10) or 0, pz)
+        local dx, dz = -60 - px, -88 - pz
+        local l = math.sqrt(dx * dx + dz * dz)
+        dx, dz = dx / l, dz / l
+        local qx, qz = px + dx * OB.dist, pz + dz * OB.dist
+        OB.q = v(qx, (groundY(qx, qz, 20, -10) or 0) + 0.6, qz)
+        local fx, fz = -dx, -dz -- the cop faces you
+        OB.m = Matrix34(fz, 0, -fx, 0, 1, 0, fx, 0, fz, OB.q.x, OB.q.y, OB.q.z)
+        OB.h0 = math.atan(-dx, -dz)   -- running away from it, as in play
+        OB.hCop = math.atan(dx, dz)   -- (5 s in) turned to face it, for the shot
+        a.placePed(OB.p, OB.h0)
+        a.raiseWanted("test")
+        T.log("ped at %s, wanted %d", vs(OB.p), a.getWanted())
+        OB.phase, OB.t0 = "wait", os.clock()
+      end },
+    { from = 151, to = 1e9, each = function(T, frame) if OB and OB.phase then obTick(T, frame) end end },
+    { at = 1e9, done = true },
+  }
+end
+
 function P.register(scenarios, t, helpers)
   T, H = t, helpers
   scenarios.pt30_rechase = rechase()
   scenarios.pt30_stand_off = standOff()
+  scenarios.pt30_open_blind = openBlind()
 end
 
 return P
