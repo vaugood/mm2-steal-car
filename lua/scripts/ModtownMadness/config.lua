@@ -607,6 +607,12 @@ return {
   crashReach = 3.5,       -- m from your car's body to the other car's centre
   crimeDrivenWithin = 1.0, -- s; ...and only while you drive (throttle / reverse this recently; not shoved by the cops)
   copRamSpeed = 4.0,      -- m/s towards a cop car: cop_ram
+  -- (foot-chase-4, play-test 30) ...and only when your speed towards it is
+  -- at least this share of the closing speed (yours plus the cop's towards
+  -- you, its velocity the frame before): reversing at 8 m/s, a patrol car
+  -- drove into the cab at 15 m/s and it counted as "Rammed a cop!" (2
+  -- stars, busted 3 s later). nil: your speed alone (the old way)
+  copRamShare = 0.5,
   trafficHitSpeed = 8.0,  -- m/s towards a traffic car: traffic_hit
   crashPushAway = 0.0,    -- a jolt must push your car away from the car it's blamed on by this much (cos; 0: any)
   -- ped_hit (needs the modtown hook: aiPedestrian.State): the game marks a
@@ -881,6 +887,25 @@ return {
   -- the sf pool's slope sat in the pool 11 m off, seeing you, for a
   -- minute. nil: it holds there (foot-chase-2)
   copFootOffRoadBack = 15.0,  -- m
+  -- (foot-chase-4, play-test 30) ...except for a ped standing still within
+  -- copFootStandOff m of a lane, seen by a chasing cop within
+  -- copFootStandRange m whose way to him is flat open ground (the ground
+  -- every 4 m within copFootStandFlat m of his height, a line 0.8 m up
+  -- clear): that cop drives up to him (and busts him). Standing on the
+  -- grass by Parliament 16 m from a lane, two cops watched from the road
+  -- 21-24 m off for a minute, bust timer 0. The hiding places are farther
+  -- in (sf pool 31-40 m, London park 40 m) or not flat. nil: off (the old way)
+  copFootStandOff = 25.0,     -- m from a lane
+  copFootStandRange = 40.0,   -- m from the cop
+  copFootStandFlat = 1.5,     -- m
+  -- (foot-chase-4, play-test 30) on foot, a chasing cop's ChaseRange (the
+  -- hook drops a cop farther than that from where it's sent) is kept this
+  -- far past where it's sent, and a cop is sent to you the moment it's
+  -- recruited. Before its first chase target the hook measured the range
+  -- to your parked car: 686 m off it, every cop recruited was dropped the
+  -- next frame, and nobody ever came (pt30_rechase to=nobust_far). nil:
+  -- the range set at recruiting only (the old way)
+  copChaseRangeFoot = 100.0,  -- m
   -- (foot-chase-2) a close-in cop is aimed this far beside you (on the side
   -- of your running line it's already on), so it pulls up alongside you
   -- instead of driving through you: it ran sprinting peds over from behind
@@ -958,6 +983,15 @@ return {
   -- nil: sightRangeOffRoad (the old way)
   sightRangeDeep = 20.0,  -- m (25: a cop at the plaza's edge saw the pool's west end from 24 m)
   sightDeepOffRoad = 28.0, -- m
+  -- (foot-chase-4, play-test 30) ...only where you're in cover: of eight
+  -- level lines sightCoverRange m long, sightCoverHeight m above your feet,
+  -- at least sightDeepCover blocked (the pool's rim, its sculpture, walls).
+  -- On the open Ferry Building apron (28 m from a lane, flat paving) a cop
+  -- 24 m off with a clear view couldn't see you. nil: everywhere that far
+  -- from a lane (foot-chase-3)
+  sightDeepCover = 4,
+  sightCoverRange = 20.0,  -- m
+  sightCoverHeight = 1.5,  -- m
   -- (foot-chase-3) searching cops only search road points within
   -- roadDistanceLevel m of the height where they last saw you: sf's AI path
   -- 388 runs over the sculpture above the pool, and a cop sent there drove

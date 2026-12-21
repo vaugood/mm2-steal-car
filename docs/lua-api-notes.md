@@ -594,6 +594,25 @@ Limits found in the C++ source:
   Widen `ChaseRange` while it chases you (restore it afterwards), and
   recruit nearest-first: far cops otherwise take the limited slots and
   keep the near ones out.
+  **Correction (foot-chase-4): the distance checked is to the cop's chase
+  target, not to you.** The hook's `Update` measures `FollowDistance` (and
+  checks `ChaseRange` against it) from the `SetChaseTarget` point when one
+  is set, else from the car it follows. On foot that car is your parked
+  car: a cop recruited with `ChaseVehicle(Player.Car)`, its range widened
+  for its distance to *you*, was dropped the next frame when the parked
+  car was farther than that (686 m in `pt30_rechase to=nobust_far`: a new
+  chaser isn't in that frame's chaser list, so it had no target yet);
+  likewise a cop sent to a last known position or road point beyond its
+  range. The mod now sets a target at once on foot and keeps the range
+  past the target (`copChaseRangeFoot`).
+- **A parked idle cop can be driven through** (foot-chase-4,
+  `fc4_ram_reverse`): held with `SetMatrix` (or given a 1 m/s `Velocity`)
+  where it stood, the player's car reversed straight through it at 15 m/s,
+  no contact, no crash logged; given 15 m/s it collided normally. The
+  hook's `aiPoliceOfficer::Update` declares the car a physics mover inside
+  `if (InPersuit())`; the idle cop was apparently not simulated (not
+  traced further). Scenarios that ram a cop should use one that moves or
+  chases (`stars_climb` rams stopped chasing cops: counted).
 - **What a chasing cop does near a stopped car** (game code, disassembled
   `aiPoliceOfficer::FollowPerpetrator` 0x53E410, plus the `COPS` lines of
   `wanted_busted`): while the perp is slower than 10 m/s (or in neutral)

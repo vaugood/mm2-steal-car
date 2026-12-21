@@ -250,6 +250,47 @@ function S.lineClear(a, b)
   return clear, hitAt
 end
 
+-- (foot-chase-4, sightDeepCover) how many of eight level lines from p,
+-- sightCoverRange m long and sightCoverHeight m above p, are blocked: the sf
+-- sculpture pool (its grass rim 2-5 m up, the sculpture's legs) blocks most,
+-- the open Ferry Building apron few. Kept for 1 s while p stays within 2 m.
+local coverAt = nil
+function S.cover(p)
+  local now = os.clock()
+  if coverAt and now - coverAt.t < 1 and flat(coverAt, p) < 2 then return coverAt.n end
+  local r, h = cfg.sightCoverRange or 20, cfg.sightCoverHeight or 1.5
+  local n = 0
+  local from = v(p.x, p.y + h, p.z)
+  for k = 0, 7 do
+    local a = k * math.pi / 4
+    if not S.lineClear(from, v(p.x + math.sin(a) * r, p.y + h, p.z + math.cos(a) * r)) then n = n + 1 end
+  end
+  coverAt = { x = p.x, z = p.z, t = now, n = n }
+  return n
+end
+
+-- (foot-chase-4, copFootStandOff) can a car drive straight from a to b (a
+-- ped's feet) over flat open ground? The ground every 4 m along the way
+-- within maxDy of b's height (no basin, ledge or steps; no ground: water)
+-- and a line 0.8 m above it clear (walls, fences, railings). Returns ok and
+-- why not.
+function S.flatWay(a, b, maxDy)
+  local d = flat(a, b)
+  local n = math.max(1, math.floor(d / 4))
+  for k = 1, n do
+    local f = k / n
+    local x, z = a.x + (b.x - a.x) * f, a.z + (b.z - a.z) * f
+    local hit = PHYS:Collide(v(x, b.y + maxDy + 2, z), v(x, b.y - maxDy - 2, z))
+    if not hit then return false, string.format("no ground %.0f m from you", d * (1 - f)) end
+    if math.abs(hit.Point.y - b.y) > maxDy then
+      return false, string.format("ground %.1f m off your height %.0f m from you", hit.Point.y - b.y, d * (1 - f))
+    end
+  end
+  local clear, at = S.lineClear(v(a.x, b.y + 0.8, a.z), v(b.x, b.y + 0.8, b.z))
+  if not clear then return false, string.format("blocked %.0f m from the cop", at or -1) end
+  return true, "flat"
+end
+
 -------------------------------------------------------------------------------
 -- the chase
 -------------------------------------------------------------------------------
@@ -498,8 +539,18 @@ function S.update(dt, here, chasers, still, noneLeft, opts)
   -- from the plaza's lane, and a cop waiting at the road's edge saw you in
   -- it from 26-30 m for a minute on end (London's park, 40 m in, was out of
   -- the 35 m range from its edge). nil: sightRangeOffRoad (the old way)
+  stats.cover = nil
   if not opts and cfg.sightRangeDeep and offRoad >= (cfg.sightDeepOffRoad or 28) then
-    rng = math.min(rng, cfg.sightRangeDeep)
+    -- (foot-chase-4, sightDeepCover) ...in cover only: on the open Ferry
+    -- Building apron (28 m from a lane) a cop 24 m off couldn't see you
+    local cover = tonumber(cfg.sightDeepCover)
+    local n = cover and S.cover(here) or nil
+    stats.cover = n
+    if not cover or n >= cover then
+      rng = math.min(rng, cfg.sightRangeDeep)
+    else
+      stats.openDeep = (stats.openDeep or 0) + dt
+    end
   end
   if opts and opts.range then rng = opts.range end
   -- (in a car, opts.spotRange: once they've lost sight of you, a cop has to
@@ -557,7 +608,8 @@ function S.update(dt, here, chasers, still, noneLeft, opts)
         why = string.format("cop #%d %.0f m off, out of range (%.0f m)", stats.seenBy, last.d, last.rng or rng)
       end
       stats.lostWhy = why
-      log("copsight: out of sight at %.0f, %.0f (%.0f m off the road, sight range %.0f m): %s", lkp.x, lkp.z, offRoad, rng, why)
+      log("copsight: out of sight at %.0f, %.0f (%.0f m off the road, sight range %.0f m%s): %s", lkp.x, lkp.z, offRoad, rng,
+          stats.cover and string.format(", cover %d/8", stats.cover) or "", why)
       say("Out of sight")
     end
     seenNow = false
