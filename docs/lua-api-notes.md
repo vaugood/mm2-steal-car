@@ -2273,6 +2273,24 @@ From the disassembly (`midtown2.map` names) and runs of `player_traffic`:
   in one frame (here 50 m), so a jump over 20 m in one frame is a usable
   sign of any reset the game makes (the mod's own teleports jump too).
 
+- **A chasing cop drives through the player's parked car in its way**
+  (play-fixes-8, `pf8_shove`): sent to the ped on foot (SetChaseTarget),
+  a cop put 15 m behind the empty car in its line at 10 m/s pushed it
+  23.9 m at up to 9.1 m/s, tyres smoking (sf start road, -183252). Put 40 m
+  back it passed the car 2.2 m off without touching it (-181558): the AI
+  moves over a little on its own, too little up close. The chase target
+  alone (a point beside the car, as copblock.lua's pass) moved it over only
+  1.8 m in 19 m; with the hook's `SetSteerOffset` onto the same line too it
+  passed from 15 m (shoveguard.lua).
+- **The on-foot camera's rays never see vehicles.** `PHYS:Collide` and
+  `CollideMask(.., 2, 8)` (bangers, vehicles masked out) miss every car, so
+  the orbit camera can sit in or behind a car body; on a hill with the car
+  up-slope behind you the camera (2 m over your feet) is only ~0.9 m over
+  the road there, at door height (`pf8_bust_cam`). footwall.lua boxes the
+  cars itself during the busted / wasted beat (`camCarBodies`). The sf
+  police car's `CarSim.Size` reads (1.92, 1.20, 4.77), its origin 0.49 m
+  over the road.
+
 ## Game modes (race-modes branch)
 
 - **Lua is rebuilt for every level.** The hook calls `MM2Lua::Initialize`

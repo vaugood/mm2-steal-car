@@ -89,6 +89,8 @@ end
 -- so the two don't take turns on line 1.
 function Y.refuseText()
   if not S or not on() or not S.at or not S.cost then return nil end
+  -- (play-fixes-8) not offered when you can't pay it: "Lose the cops first"
+  if cfg.payoffHintCheck ~= false and persist.cash() < S.cost then return nil end
   local t = combined(S.cost)
   if not t then return nil end
   S.hintIn = cfg.payoffHintEvery or 8.0
@@ -135,7 +137,20 @@ function Y.update(dt)
   -- again with the new price. It replaces the old one, up or still waiting
   -- for the line (it was shown "$500" with 2 stars after 3.5 s in the queue).
   local stale = cfg.payoffHintFresh ~= false and S.hintCost and S.hintCost ~= cost and S.at == g.name
-  if S.at ~= g.name or S.hintIn <= 0 or stale then
+  -- (play-fixes-8, play-test 30) no hint you can't afford: "B: pay off the
+  -- cops ($1000)" with $0 (then B: "Pay-off $1000: you have $0"), while the
+  -- shop's respray hint was already hidden without the cash. Looked at
+  -- again every payoffPoorEvery s, so it shows once you have the cash.
+  -- payoffHintCheck false: always shown (the old way)
+  if (S.at ~= g.name or S.hintIn <= 0 or stale) and cfg.payoffHintCheck ~= false and persist.cash() < cost then
+    if S.at ~= g.name or S.poorCost ~= cost then
+      log("pay-off: at the %s garage, %d star(s): no hint, %s needed, %s in hand", g.name, stars, money(cost), money(persist.cash()))
+      if S.at == g.name then hudline.drop("payoff") end  -- (a queued price you can no longer pay)
+    end
+    stats.hintsPoor = (stats.hintsPoor or 0) + 1
+    S.at, S.hintIn, S.hintCost, S.poorCost = g.name, cfg.payoffPoorEvery or 0.5, nil, cost
+  elseif S.at ~= g.name or S.hintIn <= 0 or stale then
+    S.poorCost = nil
     if stale then stats.repriced = (stats.repriced or 0) + 1 end
     S.at, S.hintIn, S.hintCost = g.name, cfg.payoffHintEvery or 8.0, cost
     stats.hints = stats.hints + 1

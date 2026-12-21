@@ -3901,6 +3901,11 @@ require("scripts/ModtownAutotest/playfixes7").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg,
   CJ = require("scripts/ModtownAutotest/carjobs").h, TJ = require("scripts/ModtownAutotest/taxijobs").h,
 })
+-- play-test 30 fixes (playfixes8.lua): pf8_payoff, pf8_wrong_car, pf8_bust_cam, pf8_shove
+require("scripts/ModtownAutotest/playfixes8").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg, CJ = require("scripts/ModtownAutotest/carjobs").h,
+  aimFreecam = aimFreecam,
+})
 -- play-test 27 leftovers (playfixes6.lua): pf6_offer_line, pf6_contact, pf6_enter_hint, pf6_pier_e,
 -- pf6_water_hud, pf6_pier_bust, pf6_wanted_label
 require("scripts/ModtownAutotest/playfixes6").register(scenarios, T, {
@@ -6741,6 +6746,14 @@ local function onStateBegin()
         tostring(scenarioName), tostring(MMSTATE.CityName), tostring(MMSTATE.VehicleName),
         tostring(MMSTATE.GameMode), tostring(MMSTATE.RaceId))
     pcall(function() log("skill level %s, police %s, ambient %s", tostring(MMSTATE.SkillLevel), tostring(AIMAP.NumPolice), tostring(AIMAP.NumAmbientVehicles)) end)
+    -- (play-fixes-8) scenarios that measure the way to an order's garage
+    -- driving a car that isn't the ordered one: line 2 now says "Need: a
+    -- ..." there (carJobWrongCarText), so they keep the garage's way
+    for _, n in ipairs({ "route_probe", "job_route", "route_start", "route_dist", "route_overshoot", "pt23_garage_line",
+                         "pt24_route_flip", "pt24_long_label", "pf7_drop_side", "pf6_offer_line", "offer_line",
+                         "foot_route_word" }) do
+      if scenarioName == n then modCfg.carJobWrongCarText = false; log("carJobWrongCarText off (a route scenario)") end
+    end
     -- run-batch cfg=<key>:<value>[,<key>:<value>...]: mod config overrides
     -- for this run (A/B tests of a tunable without a scenario of its own)
     for k, val in string.gmatch(os.getenv("MODTOWN_TEST_CFG") or "", "([%w_]+):([^,]+)") do

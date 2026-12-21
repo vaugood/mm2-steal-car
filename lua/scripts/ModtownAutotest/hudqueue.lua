@@ -96,6 +96,10 @@ local function tick(T, f)
     local o = jobs().order()
     if not o then T.log("RESULT FAIL no order to go to"); go("end"); return end
     H.modCfg.payoffCopRange = 0
+    -- (play-fixes-8: the pay-off hint shows only when you can pay; the
+    -- respray hint, which that cash would bring, kept out as before)
+    persist().data().cash = 5000
+    H.modCfg.shopRespray = false
     a.raiseWanted("test"); a.raiseWanted("test")
     local g = o.garage
     -- at the order's garage, stopped, in the wrong car (vehCar:Reset there first: no sweep)
