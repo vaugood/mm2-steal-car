@@ -219,6 +219,81 @@ end
 local swing, swingSide = 0, 0
 function FW.resetCamera() swing, swingSide = 0, 0 end
 
+-- (play-fixes-8, play-test 30) Car bodies for the camera. BUSTED on foot
+-- with the cop car pulled up right behind you, the camera sat inside its
+-- bodywork for the whole beat before the respawn (the pull-in rays see
+-- the city and its props, never vehicles: INST_VEHICLE is masked out).
+-- While `bodies` is on (main.lua: the busted / wasted beat, camCarBodies),
+-- the cars near the ped are boxes the pull-in rays stop at: cops, traffic,
+-- your car and the cars you left. A box: the car's flat frame (side and
+-- length from its size), from the ground under it to camCarHeight over
+-- it (or its own height, + camCarTopExtra for a light bar).
+local bodies = nil   -- this frame's boxes, or nil (off)
+local bodiesOn = false
+
+function FW.carBodies(on) bodiesOn = on and true or false; if not bodiesOn then bodies = nil end end
+
+local function collectBodies(target, radius)
+  local list = {}
+  local function add(m, front, back, side, height)
+    local o = m:GetRow(3)
+    if math.abs(o.x - target.x) > radius or math.abs(o.z - target.z) > radius then return end
+    local g = PHYS:Collide(o + v(0, 1.5, 0), o - v(0, 3.0, 0))
+    local gy = g and g.Point.y or (o.y - 0.5)
+    local r0, r2 = m:GetRow(0), m:GetRow(2)
+    list[#list + 1] = { o = o, sx = v(r0.x, 0, r0.z), sz = v(r2.x, 0, r2.z), front = front, back = back, side = side,
+                        lo = gy - 0.2, hi = gy + (height or cfg.camCarHeight or 1.7) + (cfg.camCarTopExtra or 0.2) }
+  end
+  local function sized(car, key)
+    local ok, sz = pcall(function() return car.CarSim.Size end)
+    local m = car.Instance:GetMatrix()
+    if ok and sz and sz.x > 1 and sz.x < 4 and sz.z > 2 and sz.z < 16 then
+      add(m, sz.z / 2, sz.z / 2, sz.x / 2, (sz.y > 0.8 and sz.y < 5) and sz.y or nil)
+    else
+      add(m, 2.5, 2.5, 1.05)
+    end
+  end
+  pcall(sized, Player.Car)
+  for i = 0, AIMAP.NumPolice - 1 do
+    local cop = AIMAP:Police(i)
+    if cop and cop.Car then pcall(sized, cop.Car) end
+  end
+  for i = 0, AIMAP.NumAmbientVehicles - 1 do
+    local amb = AIMAP:Vehicle(i)
+    if amb and amb.Instance.Flags ~= 0 then
+      pcall(function() add(amb:GetMatrix(), amb.FrontBumperDistance, amb.BackBumperDistance, math.max(amb.LSideDistance, amb.RSideDistance)) end)
+    end
+  end
+  for _, e in ipairs(FW.parked and FW.parked() or {}) do pcall(sized, e.car) end
+  return list
+end
+
+-- where a -> b first enters box `b` (0..1), or nil (misses it, or a is inside)
+local function boxEntry(box, a, b)
+  local function loc(p)
+    local d = p - box.o
+    return d.x * box.sx.x + d.z * box.sx.z, p.y, d.x * box.sz.x + d.z * box.sz.z
+  end
+  local ax, ay, az = loc(a)
+  local bx, by, bz = loc(b)
+  local t0, t1 = 0, 1
+  for _, s in ipairs({ { ax, bx, -box.side, box.side }, { ay, by, box.lo, box.hi }, { az, bz, -box.front, box.back } }) do
+    local p0, p1, lo, hi = s[1], s[2], s[3], s[4]
+    local d = p1 - p0
+    if math.abs(d) < 1e-6 then
+      if p0 < lo or p0 > hi then return nil end
+    else
+      local ta, tb = (lo - p0) / d, (hi - p0) / d
+      if ta > tb then ta, tb = tb, ta end
+      if ta > t0 then t0 = ta end
+      if tb < t1 then t1 = tb end
+      if t0 > t1 then return nil end
+    end
+  end
+  if t0 <= 0 then return nil end  -- (starts inside: the ped against the car; nothing to pull in to)
+  return t0
+end
+
 -- the share of a -> b that is clear (1: all of it); `both`: also the
 -- other way (a face is solid only from its front) and the props (also
 -- the trees: they are bangers too, cam-polish); `count`: count the props
@@ -226,6 +301,15 @@ function FW.resetCamera() swing, swingSide = 0, 0 end
 local function clearShare(a, b, both, count)
   local hit = PHYS:Collide(a, b)
   local k = hit and hit.NormalizedDistance or 1
+  if bodies then
+    for _, box in ipairs(bodies) do
+      local t = boxEntry(box, a, b)
+      if t and t < k then
+        k = t
+        if count then stats.camCars = (stats.camCars or 0) + 1 end
+      end
+    end
+  end
   if both then
     local back = PHYS:Collide(b, a)
     if back then k = math.min(k, 1 - back.NormalizedDistance) end
@@ -337,6 +421,11 @@ end
 -- look point moves ahead and the camera rises camNearLift per m missing).
 function FW.camera(target, fwd, dist, height, dt)
   local back = v(-fwd.x, 0, -fwd.z)
+  bodies = nil
+  if bodiesOn then
+    local ok, list = pcall(collectBodies, target, dist + (cfg.camSwingDist or 2.2) + 6)
+    bodies = ok and list or nil
+  end
   local swingOn = cfg.camSwing ~= false
   if swingOn then easeSwing(wantSwing(target, back, dist, height), dt) else swing, swingSide = 0, 0 end
   local dir = swing ~= 0 and turned(back, swing) or back

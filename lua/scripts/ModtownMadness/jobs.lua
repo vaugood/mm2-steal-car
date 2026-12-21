@@ -266,6 +266,21 @@ local function orderText(here)
   if d < (cfg.carJobRadius or 6) then return hereText(what, o.garage.name) end
   local note = carNote(o)
   if note then return note end
+  -- (play-fixes-8, play-test 30) in a car that isn't the ordered one: what
+  -- to find, not the way to the garage ("Box truck: right in 60 m - mall
+  -- 980 m" in the Mustang after the 4 s "Not the box truck they want";
+  -- "Van: downtown 30 m ahead" in the cab after a fare). On foot the
+  -- garage's way as before. carJobWrongCarText false: the garage's way
+  local wrong = cfg.carJobWrongCarText
+  if wrong and not H.onFoot() and string.lower(tostring(H.carModel())) ~= o.model then
+    S.stats.wrongCarLines = (S.stats.wrongCarLines or 0) + 1
+    local max = hudline.lineMax(cfg.jobLineMax or 40)
+    local a = aLabel((o.hot and "hot " or "") .. o.label)
+    for _, t in ipairs({ string.format(wrong, a), "Need " .. a, "Need: " .. o.label }) do
+      if #t <= max then return t end
+    end
+    return ("Need: " .. o.label):sub(1, max)
+  end
   return place(o.garage.pos, what .. ": ", o.garage.name)
 end
 

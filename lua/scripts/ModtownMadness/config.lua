@@ -820,6 +820,30 @@ return {
   copBrakeBelow = 8.0,    -- m/s; your car slower than this counts as slow
   copBrakeDecel = 5.0,    -- m/s^2; the braking curve cops approach with
   copBrakeFrom = 40.0,    -- m/s; no cap while the curve allows more than this (far off)
+  -- (play-fixes-8, play-test 30) on foot, a chasing cop with your car (or
+  -- a car you left) in its way is sent past it on a side with room, or
+  -- with none stops copShoveStop m short of it, instead of driving through:
+  -- it shoved the empty car 24 m down an sf hill at up to 7 m/s
+  -- (shoveguard.lua; false: the game's own, the car is pushed)
+  copShoveGuard = true,
+  copShoveParked = true,      -- the cars you left too, not only yours
+  copShoveScan = 30.0,        -- m ahead of the cop looked at
+  copShoveMargin = 0.3,       -- m across, on top of both half widths: "in its way"
+  copShoveCopHalfWidth = 1.0, -- m (a police car)
+  copShoveCopHalfLength = 2.5,
+  copShovePass = true,        -- sent past on a side with room (false: it only stops short)
+  copShovePassGap = 1.2,      -- m between the car and the passing line's cop, past "in its way"
+  copShovePassSpeed = 5.0,    -- m/s while passing...
+  copShovePassNear = 15.0,    -- m ...from this far behind the car
+  copShovePassCarrot = 16.0,  -- m ahead along the passing line it is sent to (under ~12.5 m the AI stops)
+  copShovePassMin = 2.0,      -- m/s; still in the car's way on its pass: the braking curve, but no less than this
+  copShovePassScrape = 0.25,  -- m; at the stop line it still creeps on at copShovePassMin when no more than this short of clear
+  copShovePassStuck = 3.0,    -- s not moving on its pass: stops short instead
+  copShovePassSteer = true,   -- and the hook's steering offset onto that line (the target alone moved it over 1.8 m in 19 m)
+  copShovePassSteerMax = 5.5, -- m (the hook clamps at 6)
+  copShovePassSteerRate = 6.0, -- m/s the offset eases at
+  copShoveStop = 1.0,         -- m short of the car it stops (no room to pass)
+  copShoveDecel = 5.0,        -- m/s2, that braking curve
   copStopDistance = 10.0, -- m between car centres where a cop stops by your car (< bustDistance)
   copStopDistanceFoot = 6.0, -- m from you on foot (car centre; its bumper is ~2.4 m nearer)
   -- (pt27-fixes, play-test 27) on foot and moving, a chasing cop within
@@ -1267,6 +1291,11 @@ return {
   -- sedan read "Saloon: turn round - mall 430 m" until "Wrong car" at the
   -- garage. false: no note
   carJobCarNote = 4.0,      -- s
+  -- (play-fixes-8, play-test 30) after that note, in a car that isn't the
+  -- ordered one, line 2 says what to find instead of the way to the garage
+  -- ("Box truck: right in 60 m - mall 980 m" in the Mustang). %s: "a box
+  -- truck". false: the garage's way in any car (the old line)
+  carJobWrongCarText = "Need: %s",
   -- while kept, the order still has the line carJobOfferKeepOrder s of every
   -- carJobOfferKeepCycle s (from the end of the first carJobOfferLine s)
   carJobOfferKeepCycle = 12.0,
@@ -1503,6 +1532,9 @@ return {
   payoffCopRange = 40.0,      -- m; refused with a chasing cop this close
   payoffHintEvery = 8.0,      -- s; the price again while you wait there
   payoffHintFresh = true,     -- and at once when the stars change (false: a waiting hint kept its old price, play-test 22)
+  payoffHintCheck = true,     -- (play-fixes-8, play-test 30) no "B: pay off" hint (nor the garage's combined "Lose the
+                              -- cops or B: pay off") without the cash, as the respray hint (false: always, "$1000" with $0)
+  payoffPoorEvery = 0.5,      -- s; without the cash, looked at again this often (the hint once you have it)
   -- at a garage that won't take your car order while you're wanted: one
   -- message with the offer (false: "Lose the cops first" and the hint above
   -- take turns, the old way)
@@ -1567,6 +1599,13 @@ return {
   -- (footwall.lua)
   camWall = true,         -- false: the old single pull-in ray
   camWallGap = 0.4,       -- m the camera keeps from walls
+  -- (play-fixes-8, play-test 30) BUSTED / WASTED on foot: during the beat
+  -- before the respawn the camera's pull-in also stops at the cars round
+  -- you (boxes: the cop car that busted you sat over the camera, which was
+  -- inside its bodywork). false: walls and props only (the old camera)
+  camCarBodies = true,
+  camCarHeight = 1.7,     -- m; a car's box over the ground when its own height isn't known (traffic)
+  camCarTopExtra = 0.3,   -- m over a car's own height (a cop's light bar)
   camSideProbe = 0.4,     -- m either side of the camera the extra pull-in rays aim
   camMinDistance = 0.6,   -- m; pulled in nearer the ped than this (its back to a wall)...
   camNearLift = 1.5,      -- ...the camera rises this much per m missing, looking down on it (camSwing false only)

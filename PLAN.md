@@ -5565,6 +5565,84 @@ lost 18.3 s, park 8.1 s). It only acts on a cop that has been held in
 one spot for 10 s, so it can only add a cop that was out of the chase in
 practice; it never puts a cop nearer than 30 m to you.
 
+## Play-test 30 fixes (play-fixes-8 branch, 2026-12-20)
+
+The non-chase bugs of play-test 30 (bug 5 and the minor ones of 6), each
+behind a config.lua tunable, each with a scenario in `playfixes8.lua` that
+FAILs with the tunable off. wanted.lua and copsight.lua not touched (the
+chase bugs 1-4 are another branch's). Hook md5 44ac2971... (unchanged).
+Run names are `logs\20261220-<time>-<scenario>` in the play-fixes-8
+worktree.
+
+1. **Pay-off hint without the cash** (`payoffHintCheck`, `payoffPoorEvery`
+   0.5 s; payoff.lua). As the respray hint since play-fixes-7: no "B: pay
+   off the cops ($1000)" when you can't pay; looked at again every 0.5 s
+   at the garage, so it shows once you have the cash. The garage's
+   combined "Lose the cops or B: pay off $1000" falls back to "Lose the
+   cops first" too. `pf8_payoff` (sf docks garage, 2 stars, stopped): ok,
+   $0 no hint in 6 s (12 poor checks), $1500 the hint 1.5 s later
+   (-181457, po_poor / po_rich); control `cfg=payoffHintCheck:false` FAIL,
+   the hint at +3.0 s with $0 (-181816). `hud_queue` now gives itself
+   $5000 for its pay-off hint (and keeps the respray hint out as before).
+2. **Garage directions in the wrong car** (`carJobWrongCarText` "Need:
+   %s"; jobs.lua orderText). After the 4 s "Not the van they want" note,
+   line 2 in a car that isn't the ordered one says "Need: a van" instead of
+   the garage's way; on foot and in the ordered car the way as before.
+   `pf8_wrong_car` (sf, an order for a van while in the Mustang): ok, "Need:
+   a van" 5-9 s, then re-posted for the Mustang "Right now - docks 360 m"
+   (-181517, wc_wrong / wc_right); control `cfg=carJobWrongCarText:false`
+   FAIL, "Van: turn round - downtown 840 m" (-181909). Scenarios that
+   measure the garage's route from a car that isn't the ordered one
+   (route_*, job_route, pt23_garage_line, pt24_route_flip / long_label,
+   pf7_drop_side, pf6_offer_line, offer_line, foot_route_word) switch it
+   off (autotest main.lua's list).
+3. **BUSTED camera in the cop car** (`camCarBodies`, `camCarHeight` 1.7,
+   `camCarTopExtra` 0.3; footwall.lua). It is the mod's on-foot orbit
+   camera (XCam), not the game's: its pull-in rays see the city and the
+   props, never vehicles. Busted on foot at the play's spot ((-499, -700),
+   running south down the hill) with the cop car stopped crosswise up the
+   hill behind you, the camera (2 m over your feet, 4.5 m back, so only
+   ~0.9 m over the road behind) sat against the car's door, the ped hidden.
+   During the busted / wasted beat the cars near you (cops, traffic, your
+   car, the cars you left) are now boxes the pull-in and swing rays stop
+   at. `pf8_bust_cam` (cop held 3 m behind): ok, 0 of 113 frames blocked,
+   the camera 1.6 m behind the ped (-182112, bc_1 / bc_2: the ped, BUSTED!,
+   the road); control `cfg=camCarBodies:false` FAIL, 119 of 119 (-182030,
+   bc_1: the door's SFPD star fills the screen, as play p7). Only during
+   the beat: elsewhere a car passing behind would jerk the camera in.
+4. **A chasing cop shoved your parked car** (`copShoveGuard` and
+   `copShove*`; new shoveguard.lua, after wanted.lua's caps in main.lua).
+   The chase sends a cop to you on foot (SetChaseTarget on the ped); the
+   AI's route ignores the player's car, so one in its way is driven
+   through (play: the siren's steering round traffic #261 had already
+   found "your car 0.00 m off" on its side, it only keeps the offset from
+   growing that way). Now, on foot, a chasing cop with your car (or a car
+   you left) in its way within 30 m is sent past it: its chase target on a
+   line 1.2 m clear of the car on the side away from it (the other side if
+   a wall or a prop is there), a 16 m carrot ahead, the hook's steering
+   offset onto that line (the target alone moved it over 1.8 m in 19 m),
+   5 m/s within 15 m, until it's past; then wanted.lua has it again. No
+   room either side, or stuck 3 s: a braking curve stops it 1 m short. A
+   first version only stopped it: the cop then sat behind the car 13 s
+   while you ran 46 m off. `pf8_shove` (sf start road, the ped 14 m ahead
+   of the car running on with real UP + SPACE, the chasing cop put 15 m
+   behind the car in its line at 10 m/s; overhead free camera): ok, the
+   car moved 0.0 m, the cop past it at 4.1 s and within 5.4 m of you
+   (-183354, sh_1: the cop beside the Mustang; sh_2: the Mustang where it
+   was); `to=25` ok, past at 4.9 s (-183025); control
+   `cfg=copShoveGuard:false` FAIL, the car pushed 23.9 m at up to 9.1 m/s
+   (-183252, sh_1: tyre smoke, the car pushed off screen). Limit: `to=10`
+   (the cop appears 4 m short of the car at 10 m/s) the car is safe but the
+   cop stops behind it and stays (-183117); a cop coming from 15 m+ passes.
+
+Not done: the stopped ped that couldn't walk west for ~10 s (not repeated).
+
+Regression set (-183507 to -190039), all PASS with every RESULT ok: smoke,
+onfoot, onfoot_keys, onfoot_traffic, onfoot_hit, onfoot_jump, ped_variety,
+wanted_busted, wanted_escape, wanted_many London, garage_shop, shop_fixes,
+car_job, hot_order, taxi_fare, pf7_order_car London, pf7_respray, and
+hud_queue, refusal_drop, route_dist (the scenarios these changes touch).
+
 ## Risks and open questions
 
 - How much of the game's vehicle, pedestrian and camera code mm2hook already

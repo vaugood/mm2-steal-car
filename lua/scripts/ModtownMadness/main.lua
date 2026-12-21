@@ -48,6 +48,7 @@ M.hudline = require("scripts/ModtownMadness/hudline") -- HUD line 1 shared out: 
 -- this file was at Lua's 200-local limit)
 M.entrycam = require("scripts/ModtownMadness/entrycam")
 M.footturn = require("scripts/ModtownMadness/footturn") -- turning on foot: ramp and rates (foot-feel)
+M.shoveguard = require("scripts/ModtownMadness/shoveguard") -- chasing cops stop short of the car you left (play-fixes-8)
 M.footwall = require("scripts/ModtownMadness/footwall") -- walls on foot: sliding, the camera off walls (play-fixes-5)
 M.chasefix = require("scripts/ModtownMadness/chasefix") -- still by displacement, bust grace after a reset (chase-fixes)
 
@@ -1845,7 +1846,13 @@ local function onUpdate()
     M.entrycam.cancel("respawn")
     if ePressed then eIgnored("respawning") end
     updateRespawn(dt)
-    if onFoot and not cameraOverride then updateCamera() end
+    -- (play-fixes-8) the camera kept out of the car bodies round you: the
+    -- cop car that busted you (footwall.lua's carBodies; camCarBodies)
+    if onFoot and not cameraOverride then
+      M.footwall.carBodies(cfg.camCarBodies ~= false and respawn ~= nil)
+      updateCamera()
+      M.footwall.carBodies(false)
+    end
     return
   end
 
@@ -1913,6 +1920,7 @@ local function onUpdate()
   end
   W.updateCrimeWatch(dt)
   W.update(dt)
+  M.shoveguard.update(dt, onFoot)  -- (after the chase's caps: cops don't shove the car you left, play-fixes-8)
   W.updateStarsHud(dt)
   if #parked > 0 then updateParkedCars(playerPosition()) end
   -- traffic yields to the pedestrian (moves the cars from its own node)
@@ -2004,6 +2012,8 @@ local function onStateBegin()
   jack = nil
   M.entrycam.reset()
   M.footwall.init(cfg, log)
+  M.shoveguard.init(cfg, log, { parked = function() return parked end, stolen = function() return copStolen end })
+  M.footwall.parked = function() return parked end  -- (the cars you left: boxes for the bust camera, play-fixes-8)
   M.chasefix.init(cfg, log)
   copStolen, lastEnterChoice, copPlaced = {}, nil, nil
   world.init(cfg, log)
@@ -2264,6 +2274,7 @@ M.api = {
   entryCam = function() return M.entrycam end,
   -- walls on foot (footwall.lua): stats(), walls(), walkDir(feet, dir), camera(...)
   footWall = function() return M.footwall end,
+  shoveGuard = function() return M.shoveguard end,
   -- (cam-polish) where updateCamera put the on-foot orbit camera last: { target, cam }
   orbit = function() return M.orbitAim end,
   -- (play-fixes-5) the last getting-out spot check: { side, refused, water }
