@@ -1574,6 +1574,41 @@ What `copsight.lua` uses, checked with `sight_probe` and `foot_hide`:
   it sat 11-13 m from the ped for 40-70 s, seeing him (pt28_hide
   to=2_pool / 3_pool). Fixed in the mod by `roadPointLevel`,
   `sightSearchAvoidDeep`, `copFootOffRoadBack` (PLAN.md, "Foot chase 3").
+  (cop-unstick: correction.) "Can't get out" isn't the whole story: a cop
+  put where one had sat ((-197.3, 6.7, -41.0), `cop_unstick`) rolled down
+  into the water and drove across the pool and out at its east end, and
+  then sat at the foot of the grass slope under path 388's end, around
+  (-157, 5.5, -26), for the rest of the minute, 40-45 m from a ped on the
+  plaza road, backing and turning within ~8 m (4 of 6 runs; in the other
+  two it went round in the pool itself, at (-187, -42) and (-178, -27); the
+  control `cfg=copUnstick:false` never came nearer than 40 m). There
+  `copsight.roadDistance` reads 0-9 m (path 388's end, (-153.4, 9.8,
+  -32.1), is 4 m above: within roadDistanceLevel), so the cop counts as "on
+  the road", and copsight's re-routes send it to road points 19-90 m off
+  that it never reaches (no wedge-drop either: it moves just enough). The
+  plaza and the pool are on the same level; the slope and the sculpture
+  hide that spot from most of the plaza. The mod now moves such a cop
+  (copunstick.lua, below).
+- **Moving a chasing cop to a spot of your choice: `aiPoliceOfficer:Reset`
+  with its reset spot swapped** (cop-unstick). `cop.Car.CarSim.ResetPosition
+  = spot; .ResetRotation = r` (r: turn about Y, 0 faces -Z, so
+  `math.atan(-fx, -fz)` faces (fx, fz)), `cop:Reset()`, then put both back.
+  The hook's `aiPoliceOfficer::Reset` unregisters it from the police force,
+  stops the siren, sets Idle, resets the car (`aiVehiclePhysics::Reset`:
+  physics and all, no sweep) and registers a route from `GetResetPos()`.
+  The car stood 0.1 m from the spot every time (6 moves), and a fresh
+  `ChaseVehicle` straight after put it back in the chase (InPursuit, siren,
+  it drove to the ped). Putting the reset spot back afterwards keeps the
+  respawn's `cop:Reset()` sending it to its post. The tests plant a cop
+  the same way.
+- **What the player sees**: `Player.CamView.CurrentCamera:GetMatrix()` is
+  the camera in use on foot too (the mod's orbit camera): row 3 its
+  position, -row 2 its facing (checked against the screenshots: a cop 169
+  / 177 deg off it wasn't in the shot, one at 2 deg was). Sight lines from
+  it (copsight.lineClear) to a car's middle and roof alone said "blocked"
+  for a cop whose light bar showed between the sf sculpture's legs:
+  copunstick probes nine points of the car and counts any car in the cone
+  within 25 m as seen.
 - **`mm2.log` can be cut short when the game quits** (pt28_foot_dodge runs,
   foot-chase-2): a run's last mod lines (here "hit by police ...", seen as
   "Health 79" in a screenshot) were missing; `modtown_autotest.log` is

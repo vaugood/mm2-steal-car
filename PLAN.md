@@ -5497,6 +5497,73 @@ fine, -171318 p32-p33), 10 min free roam per city.
 
 Sanity after registering the scenarios: smoke, onfoot PASS (-175919,
 -175955).
+## Cop unstick (cop-unstick branch, 2026-12-20)
+
+Problem: a chasing AI cop car that ends up where it can't drive on (the sf
+Ferry Building sculpture pool, a ledge, nose to a wall) stayed there for the
+rest of the chase. Reproduced with a new scenario, `cop_unstick`: the cop
+put where one sat in foot-chase-3 (-150917) drove through the pool and then
+sat at the foot of the grass slope under path 388's end, around (-157,
+-26), for the rest of the minute, 40-45 m from you on the plaza (see
+docs/lua-api-notes.md: copsight thinks it's "on the road" there).
+
+Fix (new module `copunstick.lua`, hooked from wanted.lua; `copUnstick =
+false` restores the old behaviour, every step below has a tunable):
+- A chasing cop is "trying to move" when it isn't blocking and isn't next
+  to you on foot, and it is more than `copUnstickNear` (16 m) from where
+  it's sent, or `copUnstickOffRoad` (15 m)+ off the roads, or copsight has
+  re-routed it to a point it hasn't reached. Trying but within
+  `copUnstickMoved` (8 m) of one spot for `copUnstickTime` (10 s): stuck.
+- Stuck and not in view: moved with the game's own reset (its CarSim reset
+  spot swapped for the move, `aiPoliceOfficer:Reset()`, spot put back) to
+  the nearest lane point (within `copUnstickSearch`, 60 m) on its own
+  level (`copUnstickLevel`, 4 m), at least `copUnstickMinPlayer` (30 m)
+  from you, clear of other cars (`copUnstickClear`, 7 m), on the ground,
+  not in view itself, lifted `copUnstickLift` (0.5 m), facing you; then
+  sent straight back into the chase. At most `copUnstickMax` (2) moves per
+  cop per chase.
+- Stuck in view (or out of moves): with `copUnstickRelease` called off the
+  chase (siren off, a cool-down, not recruited) and moved as soon as it is
+  out of view; then it may be recruited again (at once if it was a
+  chasing cop the chase still wants). If it drives off 15 m by itself it
+  is just let go. Cops copsight drops after a wedge get the same
+  treatment.
+- "In view": within `copUnstickViewRange` (150 m) of the camera, within
+  `copUnstickViewAngle` (70 deg) of its facing, and either within
+  `copUnstickViewNear` (25 m) or with a clear line from the camera to any of
+  nine points on the car (two points alone missed a light bar showing
+  between the sculpture's legs, -173219).
+
+Runs (`cop_unstick [to=away|watch]`, sf):
+- control `cfg=copUnstick:false`, away: "the cop stayed stuck", 37 s within
+  8 m of (-157, -26), never nearer than 40 m in 60 s (-172643).
+- fix, away: stuck 10 s out of view (169-177 deg off the camera), moved 40-57
+  m from you onto the lane, at you 12 s later (t 22.7, -173934; t 24.0,
+  -174328): "RESULT ok cop_unstick: the stuck cop was moved and got to you".
+- fix, watch (you face the stuck cop from 44 m): called off in view at
+  t 28 (the cop is in the shot, behind your head), moved 7 s after you
+  turned away at t 35 (shot: no cop in sight) (-174203). The watch control
+  (-174532) didn't get stuck: the cop drove through the pool to you.
+- First fix run (-172859) moved it to the raised road 10 m above, and it
+  drove back into the pool: hence `copUnstickLevel`.
+
+Final code: `cop_unstick` moved it out of view (172 deg off) to a lane
+30 m from you, at you 1 s later (-180421, shot: the cop beside you);
+control stuck 21 s+, never within 25 m in 60 s (-180513, shot: no cop in
+sight).
+
+Regression (final code): smoke, onfoot, onfoot_keys, onfoot_traffic,
+onfoot_hit, onfoot_jump, ped_variety, wanted_busted, wanted_escape,
+wanted_many city=london, foot_bust, foot_alongside, pt28_hide to=1_pool,
+pt28_hide city=london to=1_park, wanted_busted city=london all PASS, no
+RESULT FAIL (-175238 ... -180352). No mod Lua errors in mm2.log. Chase
+difficulty: copunstick acted once in those 15 runs (London park: a cop
+237 m away stuck 14 m off the road, moved 13 m to a lane), and the
+results match foot-chase-3's (wanted_busted 15.3 / 16.8 s, wanted_escape
+lost after 2.1 s, foot_bust busted, foot_alongside not busted, pool hide
+lost 18.3 s, park 8.1 s). It only acts on a cop that has been held in
+one spot for 10 s, so it can only add a cop that was out of the chase in
+practice; it never puts a cop nearer than 30 m to you.
 
 ## Risks and open questions
 

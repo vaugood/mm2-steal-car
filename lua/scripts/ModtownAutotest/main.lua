@@ -3888,6 +3888,10 @@ require("scripts/ModtownAutotest/playtest27").register(scenarios, T, {
 require("scripts/ModtownAutotest/playtest28").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg, CJ = require("scripts/ModtownAutotest/carjobs").h,
 })
+-- cop-unstick (copunstick.lua): cop_unstick [to=away|watch]
+require("scripts/ModtownAutotest/copunstick").register(scenarios, T, {
+  onfootApi = onfootApi, modCfg = modCfg, CJ = require("scripts/ModtownAutotest/carjobs").h,
+})
 -- play-test 29 (playtest29.lua): pt29_ghost
 require("scripts/ModtownAutotest/playtest29").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg, CJ = require("scripts/ModtownAutotest/carjobs").h,

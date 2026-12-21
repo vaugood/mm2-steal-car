@@ -15,6 +15,7 @@ local copsight = require("scripts/ModtownMadness/copsight")
 local copblock = require("scripts/ModtownMadness/copblock")
 local jobs = require("scripts/ModtownMadness/jobs")
 local world = require("scripts/ModtownMadness/world")
+local copunstick = require("scripts/ModtownMadness/copunstick") -- stuck chasing cops moved to a lane (cop-unstick)
 -- main.lua's (init)
 local M, hudMessage, v, dot, carSpeed, readInput, carContact, forEachCarNear, forEachCop, playerPosition
 local P -- main.lua's on-foot state: onFoot(), moving(), copStolen(), respawn(), setRespawn(r)
@@ -571,6 +572,9 @@ local function steerCops(chasers, here)
   local fvx, fvz = footVel and footVel.x or 0, footVel and footVel.z or 0
   for _, c in ipairs(chasers) do
     c.footClose = nil
+    -- (cop-unstick) where it's sent this frame (copunstick.lua: stuck only
+    -- while trying to get somewhere); the game's own chase: your car
+    c.aim = here
     local near = footClose and not c.backup and c.d < (cfg.copFootShadowNear or 20)
     footShadow[c.i] = near and (footShadow[c.i] or 0) + steerDt or nil
     local shadowed = not keepRoad and (footShadow[c.i] or 0) >= (cfg.copFootShadowTime or 5)
@@ -616,8 +620,10 @@ local function steerCops(chasers, here)
     end
     if blocking and blocking[c.i] then
       -- steered by copblock
+      c.aim = false
     elseif carrot then
       c.cop:SetChaseTarget(carrot)
+      c.aim = carrot
       c.footClose = true
       copSteerStats.footClose = (copSteerStats.footClose or 0) + 1
     elseif P.onFoot() and cfg.copsChaseOnFoot then
@@ -656,6 +662,7 @@ local function steerCops(chasers, here)
         end
       end
       c.cop:SetChaseTarget(t)
+      c.aim = t
       copSteerStats.targeted = copSteerStats.targeted + 1
     elseif closeIn and not c.backup and c.d > (cfg.copCloseInFrom or 12) and c.d < (cfg.copCloseInRange or 40) then
       -- (chase-fixes) your car has stopped: the game's own chase stopped
@@ -670,6 +677,7 @@ local function steerCops(chasers, here)
       copSteerStats.closeIn = (copSteerStats.closeIn or 0) + 1
     elseif carUnseen and c.target then
       c.cop:SetChaseTarget(c.target)
+      c.aim = c.target
       copSteerStats.targeted = copSteerStats.targeted + 1
       copSteerStats.unseenTargeted = (copSteerStats.unseenTargeted or 0) + 1
     elseif c.backup then
@@ -765,6 +773,7 @@ local function clearWanted(message)
   wanted, heat, calmFor, bustedFor, copProgress, copBackupOf = 0, 0, 0, 0, {}, {}
   copsight.stop()
   copblock.release("wanted cleared")
+  copunstick.chaseOver()
   log("wanted cleared: %s", message)
   hudMessage(message, 3.0)
 end
@@ -872,11 +881,51 @@ function resendCop(c, drop)
     if copRange[c.i] then c.cop.ChaseRange = copRange[c.i]; copRange[c.i] = nil end
     wantedStats.dropped = (wantedStats.dropped or 0) + 1
     log("cop #%d dropped by copsight (wedged)", c.i)
+    -- (cop-unstick) ...and moved to a lane once out of your view
+    copunstick.dropped(c)
     return
   end
   local ok = sendCop(c, chaseRange, c.backup)
   wantedStats.resent = wantedStats.resent + 1
   log("cop #%d re-sent by copsight (%s)", c.i, tostring(ok))
+end
+
+-- (cop-unstick) what copunstick.lua needs of the chase's bookkeeping
+local function unstickDeps()
+  return {
+    forEachCarNear = forEachCarNear,
+    stolen = function(i) return P.copStolen()[i] ~= nil end,
+    -- out of the chase for now (as copsight's drop): another is recruited
+    release = function(c)
+      pcall(function() c.cop:ClearChaseTarget(); c.cop:ClearSpeedCap() end)
+      if c.cop.InPursuit then c.cop:CancelPursuit() end
+      pcall(function() c.cop:StopSiren() end)
+      c.cop.ChasePlayers = false
+      copsCooling[c.i] = cfg.copCooldown
+      if copRange[c.i] then c.cop.ChaseRange = copRange[c.i]; copRange[c.i] = nil end
+      copBackupOf[c.i] = nil
+    end,
+    -- not recruited while it waits to be moved
+    hold = function(i) copsCooling[i] = math.max(copsCooling[i] or 0, 1.0) end,
+    -- moved: back on duty (keepCool: its cool-down runs out first)
+    rejoin = function(i, cop, keepCool)
+      if keepCool then return end
+      copsCooling[i] = nil
+      if not P.copStolen()[i] then cop.ChasePlayers = true end
+    end,
+    -- moved while chasing (Reset left it idle): after you again at once
+    resend = function(c)
+      copBackupOf[c.i] = nil
+      local ok = sendCop(c, chaseRange, c.backup)
+      wantedStats.unstuck = (wantedStats.unstuck or 0) + 1
+      log("cop #%d back in the chase after being moved (%s)", c.i, tostring(ok))
+    end,
+    -- its per-cop chase state starts over
+    forget = function(i)
+      copsight.forget(i)
+      copProgress[i], footShadow[i], footSide[i] = nil, nil, nil
+    end,
+  }
 end
 
 local function updateWanted(dt)
@@ -895,6 +944,8 @@ local function updateWanted(dt)
       copsCooling[i] = left
     end
   end
+  -- (cop-unstick) stuck cops called off in your view: moved once out of it
+  copunstick.tick(dt, playerPosition(), wanted > 0)
   -- (play-test 24) At 0 stars the game's own police still chase you for its
   -- own traffic offences (DetectPerpetrator: speeding, the wrong way or
   -- reversing in a cop's view, off the road). The stars don't know of such
@@ -1029,6 +1080,9 @@ local function updateWanted(dt)
   end
   steerDt = dt
   steerCops(chasers, here)
+  -- (cop-unstick) a chasing cop going nowhere for copUnstickTime s while
+  -- trying to: moved to a lane out of your view (copunstick.lua)
+  copunstick.update(dt, chasers, here)
 
   -- Chasing cops get stuck (backing up and re-routing in a loop, seen
   -- ~180 m off for 10 s+). While the player sits still, re-send any that
@@ -1191,6 +1245,8 @@ function W.reset()
                  pedHits = { ours = 0, others = 0, slow = 0, notDriven = 0 } }
   pedStateOk = nil
   footVel, footLast, footShadow, footSide = nil, nil, {}, {}
+  copunstick.init(cfg, log, unstickDeps())
+  copunstick.reset()
 end
 
 -- a cop whose car is being stolen (main.lua retireCop): out of the chase's
@@ -1255,6 +1311,7 @@ W.raiseWanted = raiseWanted
 W.crime = crime
 W.clearWanted = clearWanted
 W.resendCop = resendCop
+W.unstick = copunstick
 W.update = updateWanted
 W.updateCrimeWatch = updateCrimeWatch
 W.updateStarsHud = updateStarsHud
