@@ -5750,7 +5750,6 @@ Open: searching cops still sometimes enter the sf pool from its open north
 side; traffic_hit has the same "who drove at whom" question as cop_ram
 (not changed).
 
-<<<<<<< HEAD
 ## All cars in traffic (all-traffic branch, 2026-12-21)
 
 Request: "only playable cars are on the road. can the game put all cars on
@@ -5822,7 +5821,6 @@ global-variable traceback.
 Open: vp4x4 is not "a big SUV" for car orders (its label is "Light
 Tactical Vehicle"); a model with one or two cars in the pool may not show
 up in a whole session.
-=======
 ## More cops (more-cops branch, 2026-12-21)
 
 Goal: many more cops chasing at 4-5 stars (up to 12 at 5), in a car and
@@ -5943,7 +5941,6 @@ Open: the fps cost of 12 police cars in view in London (a per-city
 `starCops` could cap London lower); backup cops don't take part in
 on-foot close-in or the car block-in (as before), so on foot extra cops
 mostly add sight and presence.
->>>>>>> more-cops
 
 ## Risks and open questions
 
