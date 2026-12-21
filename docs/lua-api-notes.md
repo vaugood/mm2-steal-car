@@ -588,6 +588,19 @@ Limits found in the C++ source:
   cop's car (which chases you anyway). Not seen to matter to the game that
   the "perp" is a police car (`IsPerpBreakingTheLaw` only checks players
   and opponents).
+  **More-cops (2026-12-21):** that gave at most 3 + 3 x 3 = 12, and in
+  practice 5-6 at 5 stars: (1) a cop in the water is `PoliceState` 12
+  (Incapacitated) without `IsDamagedOut`; `ChaseVehicle` refuses it every
+  time (hook `aiPoliceOfficer::ChaseVehicle`), and as the nearest idle cop
+  it was tried first each recruiting pass and ended the backup pass (sf
+  cop #0 near the open road; on foot sf never got past 3). (2) Each perp
+  car takes `MaximumCopsLimit` chasers whatever it is, so a backup cop's
+  car can carry backup too (`copBackupChain`): 12 chasing seen with 4
+  perps (your car + 3 cop cars). (3) sf has 7 cops within 850 m of the
+  open road, London 9 (of `NumPolice` 19 / 20): `copReinforceRange`. 12
+  police cars in view cost fps in the game itself (London, sitting in
+  the car at 5 stars: 31.7 fps with 12 against 44.7 with 6, the mod's
+  Lua only 2 ms of the 9 ms more a frame; PLAN "More cops").
 - **Right after `Player:ReInit` the new car's `Instance:GetMatrix()` is
   still at the origin** (only the ICS was set): a crime position read from
   it came out as (0, 0). Use the matrix you placed it with, or the ICS.

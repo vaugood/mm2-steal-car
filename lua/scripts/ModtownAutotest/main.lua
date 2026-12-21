@@ -3914,6 +3914,10 @@ require("scripts/ModtownAutotest/playfixes8").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg, CJ = require("scripts/ModtownAutotest/carjobs").h,
   aimFreecam = aimFreecam,
 })
+-- more-cops (morecops.lua): mc_cops; cfg=copWatch:true logs a cop count in any scenario
+require("scripts/ModtownAutotest/morecops").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg, aimFreecam = aimFreecam,
+})
 -- play-test 27 leftovers (playfixes6.lua): pf6_offer_line, pf6_contact, pf6_enter_hint, pf6_pier_e,
 -- pf6_water_hud, pf6_pier_bust, pf6_wanted_label
 require("scripts/ModtownAutotest/playfixes6").register(scenarios, T, {
@@ -6622,6 +6626,8 @@ local function onUpdateGame()
       end
     end
   end
+  -- (more-cops) cfg=copWatch:true: COPWATCH lines (morecops.lua)
+  if modCfg.copWatch and T.copWatch then pcall(T.copWatch, T, frame) end
   if testPed then
     local ok, err = pcall(testPed.Update, testPed)
     if not ok then log("ped update error: %s", tostring(err)) end
@@ -6735,6 +6741,7 @@ local function attachTestNode()
   Game:AddChild(testNode)
   log("test node attached")
 end
+T.attachTestNode = attachTestNode  -- (more-cops: copWatch times the mod's Lua)
 
 local function onStateBegin()
   if not active() then return end
@@ -6770,8 +6777,15 @@ local function onStateBegin()
     -- for this run (A/B tests of a tunable without a scenario of its own)
     for k, val in string.gmatch(os.getenv("MODTOWN_TEST_CFG") or "", "([%w_]+):([^,]+)") do
       local parsed = val == "true" or (val ~= "false" and (tonumber(val) or val))
+      -- (more-cops) a per-star table: cfg=starCops:3/3/4/5/6; it also
+      -- replaces that key in every city's tuning (applied after this)
+      if type(parsed) == "string" and parsed:find("^[%d%.%-]+/[%d%.%-/]+$") then
+        parsed = {}
+        for n in val:gmatch("[^/]+") do parsed[#parsed + 1] = tonumber(n) end
+        for _, ct in pairs(modCfg.cityTuning or {}) do if ct[k] ~= nil then ct[k] = parsed end end
+      end
       modCfg[k] = parsed
-      log("config override: %s = %s", k, tostring(parsed))
+      log("config override: %s = %s", k, type(parsed) == "table" and val or tostring(parsed))
     end
     -- CityName agreeing proves nothing (it said london while sf loaded);
     -- run-batch checks the level mm2.log reports.

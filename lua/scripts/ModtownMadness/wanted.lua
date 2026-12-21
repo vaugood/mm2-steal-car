@@ -916,14 +916,20 @@ end
 
 -- a chasing cop (not a backup one, not `notI`) whose car has room for
 -- another chaser: index and cop, or nil
+-- (more-cops, copBackupChain) with no such cop, a backup cop's car will do:
+-- 3 cops on your car with 3 backup each was the most there could be (12),
+-- and one of the three dropping out took its room with it
 local function backupPerp(notI)
   local limit = maxChasers()
-  local found, foundCop = nil, nil
+  local found, foundCop, chain, chainCop = nil, nil, nil, nil
   forEachCop(function(i, cop)
-    if found or i == notI or not cop.InPursuit or copBackupOf[i] or cop.IsDamagedOut then return end
-    if policeForceChasers(cop.Car) < limit then found, foundCop = i, cop end
+    if found or i == notI or not cop.InPursuit or cop.IsDamagedOut then return end
+    if policeForceChasers(cop.Car) >= limit then return end
+    if not copBackupOf[i] then found, foundCop = i, cop
+    elseif not chain and cfg.copBackupChain and copBackupOf[i] ~= notI then chain, chainCop = i, cop end
   end)
-  return found, foundCop
+  if found then return found, foundCop end
+  return chain, chainCop
 end
 
 local function sendCop(c, range, backup)
@@ -932,7 +938,7 @@ local function sendCop(c, range, backup)
   copBackupOf[c.i] = nil
   if backup then
     local pi, pcop = backupPerp(c.i)
-    if not pi then return false end
+    if not pi then return false, "no perp" end
     perpCar, perpI = pcop.Car, pi
   end
   if not copRange[c.i] then copRange[c.i] = cop.ChaseRange end
@@ -962,6 +968,13 @@ local function sendCop(c, range, backup)
   end
   cop.ChaseRange = copRange[c.i]
   copRange[c.i] = nil
+  -- (more-cops) why: a refused cop used to be tried again every pass, and
+  -- as backup it ended the pass (the 5-star count stuck at 3-5)
+  wantedStats.refused = (wantedStats.refused or 0) + 1
+  if wantedStats.refused <= 10 then
+    log("cop #%d refused the chase (%s, PoliceState %s, %.0f m off)", c.i, backup and "backup" or "your car",
+        tostring(cop.PoliceState), c.d)
+  end
   return false
 end
 
@@ -1120,7 +1133,11 @@ local function updateWanted(dt)
       chasers[#chasers + 1] = { i = i, cop = cop, d = d, backup = copBackupOf[i] ~= nil }
     else
       copBackupOf[i] = nil
-      if not copsCooling[i] and not cop.IsDamagedOut and d < cfg.dispatchRange then
+      -- (more-cops, copSkipOut) not one put out of action without being
+      -- wrecked: in the water (PoliceState 12, Incapacitated) it refuses
+      -- every chase, and was tried first every pass (sf cop #0, 100 m off)
+      if not copsCooling[i] and not cop.IsDamagedOut and d < cfg.dispatchRange
+         and not (cfg.copSkipOut and cop.PoliceState == 12) then
         table.insert(idle, { i = i, cop = cop, d = d })
       end
     end
@@ -1144,15 +1161,28 @@ local function updateWanted(dt)
       if not canBackup then limit = math.min(limit, hookLimit) end
     end
     local onPlayer = policeForceChasers(Player.Car)
+    -- (more-cops, copReinforceRange) while a cop sees you (or without cop
+    -- sight) and the star's count isn't reached, cops this far off come too:
+    -- sf has 7 cops within 850 m of the open road, London 9
+    local reach = range
+    local rr = starsOn() and tonumber(perStar(cfg.copReinforceRange)) or nil
+    if rr and rr > range and chasing > 0 and chasing < limit and (not copsight.isActive() or copsight.state().seen) then
+      reach = rr
+    end
     for _, c in ipairs(idle) do
       if chasing >= limit then break end
       -- in range, or (dispatch) the nearest one when nobody chases a
       -- player who sits still: otherwise you "lost the cops" in places
       -- with no cop within range (London) without having moved
-      local dispatch = c.d >= range and chasing == 0 and still
-      if c.d >= range and not dispatch then break end
+      local dispatch = c.d >= reach and chasing == 0 and still
+      if c.d >= reach and not dispatch then break end
       local backup = canBackup and onPlayer >= hookLimit
-      if sendCop(c, range, backup) then
+      local ok, why = sendCop(c, range, backup)
+      if ok then
+        if c.d >= range and not dispatch then
+          wantedStats.reinforced = (wantedStats.reinforced or 0) + 1
+          log("cop #%d sent from %.0f m (reinforcement, %d chasing)", c.i, c.d, chasing + 1)
+        end
         chasing = chasing + 1
         if not backup then onPlayer = onPlayer + 1 end
         if c.d < nearest then nearest = c.d end
@@ -1160,7 +1190,7 @@ local function updateWanted(dt)
           wantedStats.dispatched = wantedStats.dispatched + 1
           log("dispatched cop #%d from %.0f m", c.i, c.d)
         end
-      elseif backup then
+      elseif backup and (why == "no perp" or not cfg.copRefusedGoOn) then
         break -- (no chasing cop's car to register on yet)
       end
     end
