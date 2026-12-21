@@ -6,6 +6,17 @@ pedestrian, take other cars, and get chased by the police.
 
 Version and build details are in `build-info.txt`.
 
+New in 0.3.10: a cop running alongside you on open ground now busts you
+instead of the timer running out; the San Francisco sculpture pool works as a
+hiding place at every star level, and hiding always takes a while (20, 25 or
+30 s unseen at 1, 2 or 3 stars) rather than a few seconds; cops closing in
+on foot brake instead of bumping you; invisible frozen traffic in San
+Francisco no longer knocks you down; a drop-off beside or behind you says so
+instead of "Turn round"; getting into a car during an order tells you if
+it's the one they want ("US sedan" and "Euro saloon" are now told apart);
+the respray hint only shows when you can pay and no cop is close; BUSTED! no
+longer waits behind other messages.
+
 New in 0.3.9: hiding on foot away from the roads now reliably loses the
 cops, and they wait at the road's edge instead of driving in after you;
 when every cop is far away the chase ends; cops closing in on a runner pull
