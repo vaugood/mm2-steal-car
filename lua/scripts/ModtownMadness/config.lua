@@ -316,8 +316,10 @@ return {
   copSirenYieldStarsOnly = true, -- (play-test 24) only while you have stars (false: any cop in pursuit,
                                  -- the game's own 0-star chase too: traffic stayed pulled over for minutes)
   copSirenNear = 250.0,   -- m from you: only cops this close count (traffic farther off isn't simulated closely anyway)
-  copSirenMaxCops = 6,    -- the nearest this many cops count (5 stars: 6 chasing)
-  copSirenScan = 0.2,     -- s between scans for traffic ahead of the cops (cops x traffic distance checks; ~3 ms each)
+  copSirenMaxCops = 12,   -- the nearest this many cops count (5 stars: 12 chasing; was 6, more-cops)
+  copSirenScan = 0.2,
+  sirenScanNear = true,   -- (more-cops) a scan skips cars beyond any yield strip's reach before reading their matrix
+                          -- (false: every car in the city looked at for every siren; 12 cops: 10-40 ms a round)     -- s between scans for traffic ahead of the cops (cops x traffic distance checks; ~3 ms each)
   copSirenNoPullRecheck = 1.0, -- s before a car that couldn't pull over for a cop is checked again
   copSirenMinSpeed = 3.0, -- m/s: a slower cop starts no new yields (one boxing you in, standing)
   copSirenLead = 2.5,     -- s: a cop's strip reaches its speed x this ahead (at least sirenYieldRange)
@@ -655,9 +657,21 @@ return {
   -- (was 250/450/800/1000/1200: at 4-5 stars fresh cops came from all round,
   --  ahead of you too, and kept the nearest cop within ~35 m: escape-tuning)
   alertRange = { 250, 400, 550, 700, 850 }, -- m; cops this close join the chase, per star
-  starCops = { 3, 3, 4, 5, 6 }, -- cops chasing you at once, per star; past MaximumCopsLimit (3) the extra
+  -- (more-cops: was 3/3/4/5/6; sitting still the count stuck at 3-6, see
+  --  copSkipOut, copRefusedGoOn, copReinforceRange, copBackupChain)
+  starCops = { 3, 3, 5, 8, 12 }, -- cops chasing you at once, per star; past MaximumCopsLimit (3) the extra
                                 -- ones are "backup" (copBackup), registered on a chasing cop's car and steered to you
   copBackup = true,
+  copBackupChain = true,  -- (more-cops) no chasing cop's car with room left: a backup cop's car will do (false: only
+                          -- the cops on your car, 3 x 3 backup at most, fewer once one of them drops out)
+  copSkipOut = true,      -- (more-cops) a cop out of action but not wrecked (in the water: PoliceState 12) isn't
+                          -- recruited (false: it was tried first every pass, refused, and ended the backup pass)
+  copRefusedGoOn = true,  -- (more-cops) a cop refusing a backup chase doesn't end the recruiting pass (false: it did)
+  -- (more-cops) m, per star: while the star's count isn't reached and a cop
+  -- sees you (or cop sight is off), idle cops this far off are recruited
+  -- too ("reinforcements"; at most alertRange, or nil: off). sf has 7 cops
+  -- within 850 m of the open road, London 9, of 19 / 20
+  copReinforceRange = { 0, 0, 800, 1200, 2000 },
   copRamFrom = 4,         -- stars; from here cops chasing your car don't brake, box in or block: they ram (the game's chase)
   copRamCap = 20.0,       -- m/s; ...but no faster than this within copRamCapWithin m of you (nil: uncapped)
   copRamCapWithin = 80.0,

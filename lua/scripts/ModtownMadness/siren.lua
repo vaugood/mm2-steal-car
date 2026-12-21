@@ -448,7 +448,8 @@ local function liveCars()
   for i = 0, AIMAP.NumAmbientVehicles - 1 do
     local amb = AIMAP:Vehicle(i)
     if amb and yielding[i] == nil and amb.Instance.Flags ~= 0 then
-      list[#list + 1] = { i = i, amb = amb, am = amb:GetMatrix() }
+      local am = amb:GetMatrix()
+      list[#list + 1] = { i = i, amb = amb, am = am, p = cfg.sirenScanNear and am:GetRow(3) or nil }
     end
   end
   return list
@@ -458,9 +459,23 @@ end
 local function scanAhead(s, cars)
   local cop = s.cop ~= nil
   if cop and s.speed < cfg.copSirenMinSpeed then return end
+  -- (more-cops, sirenScanNear) cars farther off than any strip reaches are
+  -- skipped before the strip tests: with 12 cops a scan round took
+  -- 10-40 ms (London 5 stars, 34 fps). Neither strip reaches past this
+  local reach = nil
+  if cfg.sirenScanNear then
+    reach = math.max(s.range or 0, cfg.sirenOncoming and cfg.sirenOncomingRangeMax or 0)
+            + math.max(cfg.sirenYieldWidth, cfg.sirenOncoming and cfg.sirenOncomingWidth or 0) + 5
+    reach = reach * reach
+  end
   for _, c in ipairs(cars) do
     local i, amb, am = c.i, c.amb, c.am
-    if yielding[i] == nil then
+    local far = false
+    if reach and c.p then
+      local dx, dz = c.p.x - s.pos.x, c.p.z - s.pos.z
+      far = dx * dx + dz * dz > reach
+    end
+    if yielding[i] == nil and not far then
       if cop then stats.copScanChecks = stats.copScanChecks + 1 end
       local heading = dot(am:GetRow(2) * -1.0, s.fwd)
       local ahead = heading > cfg.sirenYieldHeading and inStrip(s, am)
@@ -1463,8 +1478,13 @@ function S.update(onFoot)
       end
     end
   end
+  -- (more-cops) what each part costs (s, for tests: copWatch)
+  local t1 = os.clock()
   steerCops()
+  local t2 = os.clock()
   guardShifted(dt)
+  stats.steerTime = (stats.steerTime or 0) + (t2 - t1)
+  stats.guardTime = (stats.guardTime or 0) + (os.clock() - t2)
 end
 
 -- tests: the cars yielding now

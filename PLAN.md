@@ -5750,6 +5750,127 @@ Open: searching cops still sometimes enter the sf pool from its open north
 side; traffic_hit has the same "who drove at whom" question as cop_ram
 (not changed).
 
+## More cops (more-cops branch, 2026-12-21)
+
+Goal: many more cops chasing at 4-5 stars (up to 12 at 5), in a car and
+on foot, sf and London. Every change behind a `config.lua` tunable (old
+values in the comments). Hook as installed in the test bed (dinput.dll md5
+44ac29710480175ab85f8c925c9f1067), no C++ change. Logs in the more-cops
+worktree (`logs\20261221-*`). New scenario `mc_cops` (morecops.lua) and
+`cfg=copWatch:true` (a cop count, fps and the mod's Lua time in any
+scenario); run-batch `cfg=<key>:a/b/c` sets a per-star table.
+
+**What capped the count** (`mc_cops`, sitting still, busts held off; on
+master 3/3/4/5/6 gave most-at-once sf car 3/4/5/5, sf on foot 3/3/3/3,
+London car 1/4/5/6, London on foot 1/4/5/6 at 1/3/4/5 stars):
+1. `starCops` 6 at 5 stars.
+2. A cop in the water is `PoliceState` 12 (Incapacitated) but not
+   `IsDamagedOut`: `ChaseVehicle` refuses it every time. Near sf's open
+   road (cop #0, ~100-230 m off) it was the nearest idle cop, tried first
+   each recruiting pass, and a refused backup ended the pass: on foot in sf
+   never more than 3 cops, in the car 5 of 6. Fixed by `copSkipOut`
+   (not recruited) and `copRefusedGoOn` (a refused backup doesn't end the
+   pass); either alone gets past it (controls -103533, -103859).
+3. Backup cops only on the three cops on your car (MaximumCopsLimit 3
+   per perp car): 3 + 3 x 3 = 12 at most, fewer once one of the three
+   drops out. `copBackupChain`: a backup cop's car can carry backup too
+   (12 seen with 4 perps: your car + 3 cop cars).
+4. Cops within reach: sf has 7 cops within 850 m (5-star `alertRange`) of
+   the open road, London 9, of `NumPolice` 19 / 20 (all of London's within
+   1500 m, sf's within 2200 m). `copReinforceRange` 0/0/800/1200/2000 m:
+   while the star's count isn't reached and a cop sees you (or cop sight
+   is off), idle cops this far off are recruited too ("cop #4 sent from
+   960 m (reinforcement, 12 chasing)"). Out of sight no reinforcements
+   come, so losing them works as before.
+5. `copSirenMaxCops` 6 -> 12 (traffic yields to all of them).
+The police pool itself (aimap `NumPolice`) didn't need to grow: no data
+change. More than ~12 would need more police in the aimap (owned by the
+traffic generator) and is not proposed.
+
+`starCops` is now 3/3/5/8/12 (1-2 stars unchanged).
+
+**Cops chasing at once** (`mc_cops`, most at once at 1/3/4/5 stars,
+current test bed traffic, -121254 ... -122035): sf car 3/5/8/10, sf on
+foot 3/5/8/10, London car 1/5/8/12, London on foot 1/5/8/12. sf's 5-star
+count is 10-11 (one cop wrecked, one stuck in the water; 19 cops in all).
+While driving (`stars_run`) 5/8/8-12 at 3/4/5 stars. Control with the old
+tunables (`cfg=starCops:3/3/4/5/6,copBackupChain:false,copSkipOut:false,
+copRefusedGoOn:false,copReinforceRange:false,copSirenMaxCops:6,
+sirenScanNear:false`): FAIL, 6 / 6 / 3 at 5 stars (London car, London on
+foot, sf car). Shots `mc_5_top` / `mc_5_low` (-103223 sf car: ~11 police
+cars round the car at the junction; -102816 London on foot: a solid ring
+of police cars round the ped, traffic pulled over beside it; -121801 sf on
+foot: 9 police cars round the ped).
+
+**Performance.** 12 cops cost fps, mostly in the game, not the mod:
+- sitting in the car, London 5 stars: 31.7 fps with 12 against 44.7 with
+  6 (the mod's Lua 8.2 against 6.1 ms a frame: ~7 ms of the 9 ms is the
+  game drawing / simulating 6 more police cars in view). London on foot
+  28.1 / 29.3 (Lua 14.3 / 11.2 ms). sf car 52.1 with 10 cops.
+- driving (`stars_run`, 5 stars): London 30.8 fps with 12 against 39.4
+  with 6 (same seed: 28.6-34.4 against 42.3); sf 41.1 with 8 against 47.0
+  with 6. 4 stars: sf 41.8 / 49.1, London 39.1 / 41.0. Worst seconds
+  15-17 fps (London 5 stars).
+- The mod's Lua while driving at 5 stars in London: 10-14 ms a frame with
+  12 cops (6.8 with 6). `cfg=copProfile:true` put most of it in
+  `siren.update`: the cop-siren scan read every traffic car in the city
+  for every cop every 0.2 s (10-40 ms a scan round). `sirenScanNear`
+  skips cars beyond any yield strip's reach: scans 3.7 -> 2.0 ms a frame
+  (same seed, -115319 / -115528); behaviour unchanged (a pure filter).
+- No crash in any run (sf, London, car, foot). The only Lua error in
+  mm2.log is the stock CoreMods `menuLabel.lua` one.
+
+**Pile-ups.** Cop-on-cop jolts (4 m/s+ with another cop within 7 m):
+sitting still 0-2 per phase; driving, London 5 stars 33 in 110 s with 12
+(before: 4 in 46 s with 6), mostly 4-6 m/s nudges, 3 of 15 logged over
+10 m/s; one cop ended on its roof in that run. sf: 2-7 per run. Siren yield,
+cop steering round traffic, copunstick (moved 1-3 cops per run) and the
+shove guard all ran with 12 cops (counters in the RESULT stats lines);
+`pf8_shove`, `cop_unstick`, `wanted_busted` and `foot_bust` pass.
+
+**Difficulty** (one run per cell; before = the old tunables on this code,
+after = the new; same test bed traffic; time, most chasing at once,
+nearest chasing cop median). In a car: `stars_run to=<n>_pin`; on foot:
+`pt28_foot_dodge to=away_<n>` (runs straight away from the nearest cop):
+
+| | before | after |
+|---|---|---|
+| sf car 3 stars | LOST 64 s, 4, 119 m | LOST 59 s, 5, 124 m |
+| sf car 4 stars | LOST 50 s, 5, 180 m | LOST 73 s, 8, 129 m |
+| sf car 5 stars | LOST 49 s, 6, 175 m | LOST 51 s, 8, 213 m |
+| London car 3 stars | LOST 123 s, 4, 39 m | STILL WANTED 150 s, 5, 45 m |
+| London car 4 stars | LOST 65 s, 5, 43 m | LOST 65 s, 8, 54 m |
+| London car 5 stars | LOST 38 s, 6, 114 m; seed 7: LOST 28 s, 6, 164 m | LOST 104 s, 12, 28 m; seed 7: LOST 100 s, LOST 105 s, STILL WANTED 150 s (12) |
+| sf foot 3 stars | BUSTED 26.6 s, 4 | BUSTED 42.0 s, 5 |
+| sf foot 4 stars | BUSTED 38.2 s, 5 | BUSTED 37.9 s, 8 |
+| sf foot 5 stars | BUSTED 40.6 s, 6 | BUSTED 19.1 s, 12 |
+| London foot 3 stars | BUSTED 9.4 s, 4 | BUSTED 14.4 s, 5 |
+| London foot 4 stars | BUSTED 10.1 s, 5 | BUSTED 12.9 s, 8 |
+| London foot 5 stars | BUSTED 8.9 s, 6 | BUSTED 9.2 s, 12 |
+| `wanted_many` London (3 stars) | 4 chasing | 5 chasing |
+
+Harder: London 5 stars in a car (escapes took 100 s+ or none, the nearest
+cop at ~28 m against 114-164 m), sf on foot at 5 stars. Much the same:
+sf in a car (the autopilot outran the reinforcements, which come from far
+off, and lost them in ~50-70 s either way), on foot at 3-4 stars and in
+London on foot (the close-in cop busts you within 15 s either way; the
+backup cops don't close in). 1-2 stars unchanged. Single runs: noisy.
+
+Regression (final code, -123121 ... -123919): smoke, onfoot, onfoot_keys,
+onfoot_traffic, onfoot_hit, onfoot_jump, ped_variety, wanted_busted,
+wanted_escape, wanted_many city=london, foot_bust, foot_alongside,
+stars_run, cop_unstick, pf8_shove, pt28_hide to=1_pool, wanted_busted
+city=london: all PASS, no RESULT FAIL.
+
+Note: the test bed's traffic files changed at 11:03 (another session, more
+car models in traffic); the first after-runs (10:47-11:16) used the old
+traffic and are not in the table: all compared runs are from after it.
+
+Open: the fps cost of 12 police cars in view in London (a per-city
+`starCops` could cap London lower); backup cops don't take part in
+on-foot close-in or the car block-in (as before), so on foot extra cops
+mostly add sight and presence.
+
 ## Risks and open questions
 
 - How much of the game's vehicle, pedestrian and camera code mm2hook already
