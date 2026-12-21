@@ -5750,6 +5750,78 @@ Open: searching cops still sometimes enter the sf pool from its open north
 side; traffic_hit has the same "who drove at whom" question as cop_ram
 (not changed).
 
+## All cars in traffic (all-traffic branch, 2026-12-21)
+
+Request: "only playable cars are on the road. can the game put all cars on
+the road?" Cruise traffic now draws from every usable stock vehicle model,
+not just the city's stock traffic plus the 7 player cars.
+
+**Inventory** (from the `.ar` archives; usable = model package, wheel
+pivots, AI data or a collision bound to build it from):
+
+| model | in traffic now | why / why not |
+|---|---|---|
+| va_* of the city's table (sf 11, London 12) | yes, as before | stock traffic |
+| va_pickup_f, va_minivan_s | yes, both cities | whole traffic models in no table (textures are global, so they work in London too) |
+| va_cab_l | yes, London | in London's city table but not its Cruise table |
+| other city's va_* (sf in London and back) | no | the 32-model cap (below) |
+| va_cablecar_f, va_ug_l | no | no wheels (rail vehicles) |
+| vpbug vpcoop vpcoop2k vpmustang99 vpbullet vpauditt vpdb7 vpcaddie vpcab vpdune vpvwcup vpford vp4x4 vppanoz vppanozgt vpddbus vpcentury | yes, `_amb` copies | player cars (vpcentury drives as a bobtail tractor: no trailer) |
+| vpbus | sf only | a lookalike of va_bus_f; in London the cap |
+| vpcop | no | police car: cops stay cops |
+| vpsemi | no | fire engine (sirens, trailer): an emergency vehicle |
+| vpmoonrover, vpftruck, vplafrance, vpdb731, vpvw_cup, vpvw_dune, vpvwdune | no | leftovers without a `.info` (no paints, some PKG2) |
+
+**Limit found**: `aiVehicleManager::AddVehicleDataEntry` has 32 slots and
+does not check (lua-api-notes). The generator now refuses a table of more
+than `-MaxTypes` (32) distinct models; both cities use 31.
+
+**Generator** (`tools/make-player-traffic.ps1`): `-Set all|player`
+(default all), `-Share` (default 0.4 for all, 0.2 for player), `-Cars`,
+`-Weights` (defaults: vpbus/vpddbus/vpcentury/vp4x4/vppanozgt 0.5, vpvwcup
+0.7, va_pickup_f/va_minivan_s 1.5, va_cab_l 2.0, others 1), `-References`
+(AI data reference per big car), more reward paints in `-SkipPaints`.
+SIREN/SRN/TRAILER_HITCH parts dropped from `_amb` packages; vppanoz's front
+fenders (FNDR0-1, no ambient slot: the traffic Panoz had bare front wheels)
+become BREAK0-1 with their pivots and banger data (shot: red wings over the
+front wheels). All tables are checked before anything is written. 211
+files. Installer: `-PlayerTrafficCars all|player`, `-PlayerTrafficShare`
+(-1 = generator default).
+
+Shares (of the 300 ambients): sf 40 % added (normal vp cars 2.2 % each,
+vpvwcup 1.5, the 0.5 ones 1.1, pickup and minivan 3.3), London 40 %
+(vp cars 2.0, 1.4, 1.0, 3.0, va_cab_l 4.1). Census: 31 models, 31 vehicle
+data slots, ~41 % added cars, no reward paint, geometry table 2163/4096
+(sf) and 2372/4096 (London).
+
+**Found**: 10 s into Cruise only ~40 of the 300 ambients are on roads; the
+rest sit stacked at the origin (`AT stack`), so a model with 1-3 cars in the
+pool is seldom seen. Weights under 0.5 dropped for that reason.
+
+**Tests** (`all_traffic`, new): census, shots of the new models held by
+`SetSpeedCap(0)`, steals with real E. Stolen with real E, traffic paint
+kept, driven with real UP: vpbus, vpcentury (no trailer, no crash),
+vppanoz, vp4x4, vpford (sf); vpddbus, vpcoop2k, va_cab_l (London); vpvwcup
+and vppanozgt in `player_traffic`. Shots looked at: Routemaster, coach,
+bobtail Century, Humvee, F-350, Panoz front and back, VW RSi, pickup.
+Perf (player_traffic, old 7-car files -> all cars): sf 55.9 -> 56.8 fps,
+London 49.1 -> 51.0; heap before GameLoop 29.7 -> 30.5 MB (sf), 30.0 ->
+30.7 (London); load 7.1-7.2 s both; peak private memory 370 -> ~410 MB.
+Drive: no flips, lane offset sf 0.49 vs stock 0.39, London 0.32 vs 0.32.
+
+Regression with the files installed (-111435 ... -115146): smoke, onfoot,
+onfoot_keys, onfoot_traffic, onfoot_hit, onfoot_jump, ped_variety,
+wanted_busted, wanted_escape, wanted_many city=london, player_traffic sf
+and London, traffic_yield, car_size, carjack_cop, garage_shop sf and
+London, car_job, hot_order, pt29_ghost, pf8_shove, all_traffic sf and
+London: all PASS, no RESULT FAIL (one RESULT SKIP each in all_traffic: a
+model with 1-2 cars never placed). No crash; mm2.log only the usual
+global-variable traceback.
+
+Open: vp4x4 is not "a big SUV" for car orders (its label is "Light
+Tactical Vehicle"); a model with one or two cars in the pool may not show
+up in a whole session.
+
 ## Risks and open questions
 
 - How much of the game's vehicle, pedestrian and camera code mm2hook already

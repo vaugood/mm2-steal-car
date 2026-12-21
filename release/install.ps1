@@ -9,8 +9,11 @@
   - generates the traffic-car tuning under mods\ from the game's own data
     (tools\make-traffic-tuning.ps1; nothing from the game is shipped);
   - generates the traffic copies of the stock player cars and the cities'
-    traffic tables with them in (tools\make-player-traffic.ps1, about 1 in
-    5 traffic cars; -NoPlayerTraffic leaves traffic stock);
+    Cruise traffic tables with them in (tools\make-player-traffic.ps1:
+    every player car that works as traffic, plus the stock traffic models
+    the game leaves unused, about 2 in 5 traffic cars; -PlayerTrafficCars
+    player: only the 7 cars of 0.3.x, about 1 in 5; -NoPlayerTraffic
+    leaves traffic stock);
   - moves every file it would overwrite (e.g. NuHook's dinput.dll) into
     <game>\modtown-madness.install\backup\ first;
   - writes <game>\modtown-madness.install\manifest.txt and a copy of
@@ -24,7 +27,8 @@
   powershell -ExecutionPolicy Bypass -File install.ps1 -GameDir "D:\Games\Midtown Madness 2"
   install.ps1 -GameDir <mm2> -SkipTuning    # no generated tuning (traffic cars can't be taken)
   install.ps1 -GameDir <mm2> -NoPlayerTraffic          # no player cars in traffic
-  install.ps1 -GameDir <mm2> -PlayerTrafficShare 0.35  # more of them
+  install.ps1 -GameDir <mm2> -PlayerTrafficShare 0.25  # fewer of them
+  install.ps1 -GameDir <mm2> -PlayerTrafficCars player # only the 7 cars of 0.3.x
 #>
 param(
   [string]$GameDir,
@@ -33,8 +37,12 @@ param(
   [switch]$SkipTuning,
   # Leave the cities' traffic stock (no player cars driving in it).
   [switch]$NoPlayerTraffic,
-  # Share of traffic that is stock player cars (0-0.9).
-  [double]$PlayerTrafficShare = 0.2,
+  # Which cars join traffic: "all" (every player car that works as traffic,
+  # and the unused stock traffic models) or "player" (the 7 of 0.3.x).
+  [ValidateSet('all', 'player')][string]$PlayerTrafficCars = 'all',
+  # Share of traffic that is the added cars (0-0.9; default 0.4 for "all",
+  # 0.2 for "player").
+  [double]$PlayerTrafficShare = -1,
   # Install even if mm2hook's own files look missing.
   [switch]$Force
 )
@@ -120,12 +128,12 @@ if (-not $SkipTuning) {
     Write-Warning "generating the tuning failed ($($_.Exception.Message)); installing without it. Traffic cars can't be taken over until you reinstall."
   }
 }
-if (-not $NoPlayerTraffic -and $PlayerTrafficShare -gt 0) {
+if (-not $NoPlayerTraffic -and $PlayerTrafficShare -ne 0) {
   Write-Host 'Generating the player cars'' traffic copies from the game data...'
   $pstage = Join-Path $state 'staging-traffic'
   Remove-Item $pstage -Recurse -Force -ErrorAction SilentlyContinue
   try {
-    & (Join-Path $pkg 'tools\make-player-traffic.ps1') -GameDir $GameDir -OutDir $pstage -Share $PlayerTrafficShare 6>$null | Out-Null
+    & (Join-Path $pkg 'tools\make-player-traffic.ps1') -GameDir $GameDir -OutDir $pstage -Set $PlayerTrafficCars -Share $PlayerTrafficShare 6>$null | Out-Null
     $gen = @(Get-ChildItem $pstage -Recurse -File)
     foreach ($f in $gen) { $files['mods\' + $f.FullName.Substring($pstage.Length + 1)] = $f.FullName }
     Write-Host "  $($gen.Count) files for mods\"
