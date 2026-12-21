@@ -5277,6 +5277,116 @@ ok), delivery_job (22 ok), car_job (10 ok), hot_order (6 ok), garage_shop
 s), pf6_contact city=london (x4, -143250, -143829,
 -143930, -144045: line and stop ok each), pt27_pick_dist, wanted_busted
 city=london.
+## Foot chase 3 (foot-chase-3 branch, 2026-12-20)
+
+The on-foot chase made to resolve: a cop that keeps pace busts you, hiding
+places work at every star, hiding is never over in a few seconds, fewer
+hits from close-in cops. Every change behind a `config.lua` tunable (false
+/ nil / 0: the old way). Hook as installed in the test bed (dinput.dll md5
+44ac29710480175ab85f8c925c9f1067). Logs in the foot-chase-3 worktree
+(`logs\20261220-*`). Control runs: the new flags off in the same session.
+`pt27_foot_open` now logs your speed, the cop's position and close-in frames;
+`pt28_foot_dodge` HIT lines say who hit you (cop or traffic) and, for a cop,
+its speed, cap and your speed towards it.
+
+1. **A cop keeping pace beside you completes the bust** (wanted.lua).
+   `bustFootDecay` 0.35: on foot, while a chasing cop that sees you is
+   within `bustFootDecayNear` 15 m, the timer runs down at 0.35/s, not
+   1/s (it reached 1.96 of 2.0 and was gone in 2 s when the cop slipped to
+   8 m). `bustDistanceFootAlong` 9 m / `bustFootAlongRate` 0.45: a
+   close-in cop (copFootCloseIn, steered beside you) counts out to 9 m, at
+   0.45/s (its centre sits 5-8 m off; a sprinting man with it beside him
+   6 s got to 1.25 of 2.0). foot_alongside still holds: 3.5 s with a cop 4
+   m beside you while you sprint reaches 1.50 of 2.0, then busted 0.6 s
+   after you stop (-154246). Breaking away (past 15 m, or out of sight)
+   still clears the timer at 1/s.
+2. **The sf sculpture pool hides you like London's park** (copsight.lua,
+   wanted.lua). Five rules, all needed (each found by a run that failed
+   without it):
+   - `sightRangeDeep` 20 m when you're `sightDeepOffRoad` 28 m or more
+     from a lane (the pool's west end reads 31-40 m): cops waiting at the
+     plaza's edge saw you there from 24-30 m for a minute (25 m first: a cop
+     at the edge 24 m off still saw it, -145254).
+   - `sightSearchLevel`: no search points on lanes more than
+     roadDistanceLevel (6 m) above or below the last known position (path
+     388 over the sculpture). `sightSearchRoadOnly`: no search point that
+     didn't snap to a lane (with no lane within 40 m the random point itself
+     was searched: in London's park a cop drove across the grass to one 20 m
+     from you, then another busted you, -143955). `sightSearchAvoidDeep`:
+     no search point (nor road's-edge point, wanted.lua roadEdge) whose
+     straight line from the cop crosses a place 28 m+ from a lane (the
+     route's last leg runs straight; cops crossing the rim dropped into the
+     pool, -150622).
+   - `roadPointLevel` 8 m: `copsight.nearestRoad` (re-routes, the road's
+     edge by you, search points) skips lane points more than 8 m above or
+     below the point they're for. The height counted x3 already, but the
+     raised road west of the pool (y 15, 21 m off) was still "nearest" a ped
+     in it (y 5); cops sent there crossed the pool and got stuck in the basin
+     11-13 m from you, seeing you for 40-70 s (-150917, -151307).
+   - `copFootOffRoadBack` 15 m: a cop that is itself off the road (farther
+     than copFootKeepToRoad) goes back to the road point nearest a point 15 m
+     beyond it, away from you, instead of holding where it is (one that
+     followed you up the slope sat in the pool 11 m off for a minute,
+     -145254).
+   - `starHiddenDeep`: unseen and 28 m+ from a lane, a cop parked within
+     starChaseNear (60 m) doesn't count towards "Still running" (pool 2
+     stars: a cop waiting 25 m off at the edge added a third star, -151745).
+   An AI car that drops into the pool basin can't get out
+   (docs/lua-api-notes.md, corrected).
+3. **Arriving at a hiding place doesn't lose them at once**
+   (`sightLoseMinUnseen` 20 s x escapeScale = 20 / 25 / 30 s at 1-3 stars;
+   wanted.lua). On foot "lost" also needs that long unseen in all. London's
+   park was lost 0.9 / 5.5 s after arriving (control
+   `cfg=sightLoseMinUnseen:0`, -140332, -140432; foot-chase-2 3-5 s): you
+   arrive ~10-12 s unseen and the search had started on the way.
+4. **Close-in cops brake for you** (`copFootCloseInBrake` 10 m,
+   `copFootCloseInBrakeTowards` 1.5 m/s, `copFootCloseInBrakeNear` 4 m;
+   wanted.lua). Within 10 m of a ped running at it (over 1.5 m/s towards
+   it), or within 4 m whatever he does, a close-in cop gets cap 0 (full
+   brake). Control: a cop at 3.3 m/s, capped 2.5, bumped a ped moving away
+   at 2.2 m/s, -14 (-133753). Cop hits after it: 0 in 15 `pt28_foot_dodge`
+   runs (controls 1 in 9; foot-chase-2 2 in 9). Hits by traffic remain
+   (running across the Embarcadero: -68, -74).
+
+Tried and dropped: keeping a close-in cop on you out to 20 m from a lane
+(its carrot too) once it had closed in: it followed peds up the pool's
+slope and sat on the rim or in the pool, seeing you (-143854, -144154,
+-144413).
+
+**Difficulty** (1 star unless noted; times from the start of the run or
+from reaching the hiding spot):
+
+| | before (0.3.9, foot-chase-2 runs + controls here) | after |
+|---|---|---|
+| sf plaza straight run (`pt27_foot_open`) | busted 1 of 6 (9.9 s; others still wanted at 22-28 s, timer up to 1.96); controls here 2 of 8 (12.7, 12.7 s) | busted 3 of 9 (14.7, 15.7, 19.3 s); with a cop alongside (min < 7 m) 3 of 4 |
+| sf zig | lost 36.4; busted 58.1 (hit -12), 10.7 (hit); controls here lost 28.2, busted 44.5 | still wanted 60 s; busted 11.8 s (0 cop hits); earlier variants busted 11.1, 40.6, 44.2, lost 32.3, 44.3 |
+| sf juke | busted 11.4, 15.2; control here busted 25.5 (cop hit -14) | lost 30.0; busted 9.6; earlier lost 57.7, still wanted 60 x2 |
+| sf away | lost 24.9, 29.8; busted 58.8; still wanted 60; control here lost 33.0 | lost 30.0, 58.9; earlier 37.2, 44.1, busted 28.8 |
+| London zig | lost 27.9; still wanted 60; control here busted 9.2 | busted 23.3; earlier 12.2, 15.7, 7.4 (pinned on the bridge rail) |
+| London juke | still wanted 60; control here lost 41.2 | lost 30.0, 30.1; earlier 30.0, busted 6.6 (pinned) |
+| London away | busted 11.9, 33.0; control here lost 43.0, busted 20.4 | busted 22.6, 17.0; earlier 19.6, lost 44.5 |
+| sf pool 1 star | seen from the edge 50 s x2 (still wanted), busted 4.0; control here still wanted 50 s (seen, 1 -> 2 stars) | lost 18.9, 48.3 (seen 4.8 s, lost 25.9 s after) s |
+| sf pool 2 stars | seen 60 s x3, busted 4.1; control here 22.4 | lost 23.2, 23.3, 25.2, 25.2 s; still wanted 60 s once (a third star from a cop waiting at the edge: starHiddenDeep, added after) |
+| sf pool 3 stars | lost 12.3, 13.7 | lost 28.5, 28.5, 29.1, 29.2 s |
+| London park 1 / 2 / 3 stars | 3-5 / 8.5 / 8.9-9.5 s; controls here 0.9 / 5.5 s | 8.0-11.0 (6 runs) / 13.1-16.1 (3) / 18.1-21.0 (4) s |
+| busted in a hiding place | pool 3 of 9 (foot-chase-2) | 0 of 16 with the final rules (pool 11, park 4, lot 1) |
+
+Easier: the sf pool at every star (lost in about the design 20 / 25 / 30
+s, never busted there). Harder: hiding is never over in under ~8 s (London
+park 1 star 8-11 s after arriving, 2-3 stars 13-21 s); a cop that gets
+alongside you in the open now busts you (3 of 4 on the plaza, London 17-23
+s). Still noisy: on the sf plaza most runs end with no cop near you
+(traffic, or the cop's route round the plaza): 6 of 9 still wanted, as in
+the controls. The woman runs 5.7 m/s, the man 7.2 (unchanged).
+
+Regression (final code): smoke, onfoot, onfoot_keys, onfoot_traffic,
+onfoot_hit, onfoot_jump, ped_variety, wanted_busted, wanted_escape,
+wanted_many city=london, foot_bust, foot_escape, foot_alongside,
+respawn_busted, wanted_busted city=london, stars_run (4 stars lost 44.0
+s), stars_unseen, pt27_star_unseen, pt26_wall_spin, cf_wanted_line,
+pf6_pier_bust PASS, no RESULT FAIL (-154246, -154937 ... -155746). No Lua
+errors from the mod in mm2.log (only the hook's own menuLabel.lua one and
+the global-variable warnings every run has).
 
 ## Risks and open questions
 
