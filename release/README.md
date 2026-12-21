@@ -6,6 +6,16 @@ pedestrian, take other cars, and get chased by the police.
 
 Version and build details are in `build-info.txt`.
 
+New in 0.3.12: more cops at high wanted levels: up to 8 chase you at
+4 stars and 12 at 5 stars (was 5 and 6), in a car and on foot, and traffic
+pulls over for all of them. San Francisco tops out around 10-11, because
+that's all the police it has. 5 stars is clearly harder, and in London it
+costs frame rate (about 30 fps instead of 40-45 with every cop near you).
+Traffic now uses every usable car of the game, not just stock traffic and
+7 player cars: buses, the Routemaster, the Humvee, the Panozes, the
+tractor unit and more, all stealable (`install.ps1 -PlayerTrafficCars
+player` brings back the old mix).
+
 New in 0.3.11: on foot far from your parked car, cops now come after you
 (before, none ever did); standing still in plain view just off the road gets
 you busted; cops see you across open paving (the short sight range is only
