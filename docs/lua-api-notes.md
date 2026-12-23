@@ -1707,7 +1707,19 @@ What `carjack.lua`'s kerb flee and `carjack_flee` rely on:
 - **`pedScriptedPed:TravelTo` steers a scripted ped anywhere**: aimed 2 m
   ahead along the wanted direction every frame (as the old flee did), it
   follows a polyline of waypoints at ~5.5 m/s running, ~1.6 m/s walking
-  (from the `FLEE` lines). Stock `aiPedestrian`s still can't be steered.
+  (from the `FLEE` lines). **Correction (foot-cops): the run depends on the
+  model**: `pedmodel_man` 7.1 m/s, `pedmodel_woman` 5.6 m/s, the on-foot
+  player included (it's one of the two at random). There is no speed
+  setting: for another speed, let `Update()` move him, then put him at the
+  old position plus a part of that step (`footcop.lua`, `step`); the
+  animation keeps its pace. He turns in an arc, so the step isn't quite
+  along the direction asked for: check it against walls itself.
+- **Going through all traffic from Lua costs about 1 ms** (`AIMAP:Vehicle(i)`
+  and `GetMatrix` for each): fine once a frame, not four times. A list of
+  the near ones, refreshed a slice a frame, made it 0.3 ms in all
+  (`footcop.lua`, `scanTraffic`).
+- **`pedmodel_man` has 48 outfits, none a uniform** (`fcop_outfits`): 10 is a
+  blue jacket, white shirt, dark tie and navy trousers. Stock `aiPedestrian`s still can't be steered.
 - **`aiPath:IsPosOnRoad(pos, margin)`** returns two values: a code and a
   signed offset. Seen: 1 on the roadway, 2 on the pavement, 3 off the
   path (the offset matched our own lateral offset for codes 1 and 2). On
