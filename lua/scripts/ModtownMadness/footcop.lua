@@ -35,6 +35,7 @@ local waitIn = 0        -- s before the next one may get out
 local stillFor = {}     -- cop index -> s its car has stood near you, seeing you
 local crumbs = {}       -- your trail on foot: { x, y, z, t, known }
 local stats = {}
+local around = nil      -- car bodies near him, gathered once a frame while he's out
 local hiddenSpot = Vector3(9000, -200, 9040)
 local DIVE_MOVE_TIME, DIVE_TOTAL_TIME = 34 / 30, (24 + 10 + 44) / 30  -- (as carjack.lua)
 
@@ -65,7 +66,7 @@ local function newStats()
 end
 
 function F.reset()
-  o, entry, waitIn, stillFor, crumbs, stats = nil, nil, 0, {}, {}, newStats()
+  o, entry, around, waitIn, stillFor, crumbs, stats = nil, nil, nil, 0, {}, {}, newStats()
 end
 
 -------------------------------------------------------------------------------
@@ -73,8 +74,10 @@ end
 -------------------------------------------------------------------------------
 local function takePed()
   if not entry then
+    local t0 = os.clock()
     local p = pedScriptedPed()
     p:Init(cfg.footCopModel or "pedmodel_man")
+    log("footcop: officer's ped made in %.0f ms", (os.clock() - t0) * 1000)
     if cfg.ownGroundSnap then pcall(function() p.SnapToGround = false end) end
     entry = { p = p }
     keepAlive[#keepAlive + 1] = p
@@ -95,7 +98,7 @@ local function putAway(why)
   stats.lastEnd = why
   stats.lastRan, stats.lastRanT = o.ran, o.ranT
   waitIn = cfg.footCopAgain or 6
-  o = nil
+  o, around = nil, nil
 end
 F.putAway = putAway
 
@@ -106,9 +109,29 @@ local function go(phase, why)
   o.goalIn, o.stuckT, o.mark = 0, 0, nil
 end
 
--- car bodies round `pos`: his own, yours, the ones you left, slow traffic and cops
-local function bodies(pos, fn)
-  local function sized(m, s) if flat(m:GetRow(3), pos) < 9 then fn(m, s.z / 2, s.z / 2, s.x / 2, 0) end end
+-- traffic within 20 m of him: a sixteenth of it looked at each frame
+local near, scanAt = {}, 0
+local function scanTraffic()
+  local n = AIMAP.NumAmbientVehicles
+  if n == 0 then near = {} return end
+  local first = scanAt
+  local last = math.min(n - 1, first + math.floor(n / 16))
+  scanAt = last + 1 >= n and 0 or last + 1
+  local keep = {}
+  for _, i in ipairs(near) do if (i < first or i > last) and i < n then keep[#keep + 1] = i end end
+  for i = first, last do
+    local amb = AIMAP:Vehicle(i)
+    if amb and amb:GetMatrix():GetRow(3):Dist(o.pos) < 20 then keep[#keep + 1] = i end
+  end
+  near = keep
+end
+
+-- car bodies round `pos`: his own, yours, the ones you left, traffic and cops
+local function gather(pos)
+  local list = {}
+  local function sized(m, s)
+    if flat(m:GetRow(3), pos) < 9 then list[#list + 1] = { m = m, front = s.z / 2, back = s.z / 2, side = s.x / 2, speed = 0 } end
+  end
   sized(Player.Car.Instance:GetMatrix(), Player.Car.CarSim.Size)
   for _, e in ipairs(D.parked()) do sized(e.car:GetICS():GetMatrix(), e.car.CarSim.Size) end
   -- (a police car being stolen, still there: forEachCarNear leaves it out)
@@ -120,8 +143,12 @@ local function bodies(pos, fn)
     -- (police: their real size, not main.lua's 4.8 x 2 m: he ran through a bonnet)
     local i = tonumber(string.match(name, "^police #(%d+)"))
     if i then local s = AIMAP:Police(i).Car.CarSim.Size; front, back, side = s.z / 2, s.z / 2, s.x / 2 end
-    fn(m, front, back, side, speed)
-  end)
+    list[#list + 1] = { m = m, front = front, back = back, side = side, speed = speed, own = o ~= nil and i == o.i }
+  end, o and near or nil)
+  return list
+end
+local function bodies(pos, fn)
+  for _, b in ipairs(around or gather(pos)) do fn(b.m, b.front, b.back, b.side, b.speed) end
 end
 
 -- `q` moved out of any car body it's in
@@ -225,6 +252,75 @@ local function stand(face)
   if flat(q, o.pos) > 0.01 then carjack.place(p, q); o.pos = p:GetMatrix():GetRow(3) end
 end
 
+-- the way round the cars standing between him and `target`: the first corner
+-- to make for (nil: nothing in the way). Shortest way over the corners of
+-- the bodies near him; two cars nearly touching leave no way between them.
+local function roundCars(target)
+  local from, boxes = o.pos, {}
+  bodies(from, function(m, front, back, side, speed)
+    if math.abs(speed or 0) < cfg.hitMinSpeed then
+      local c, r, b = m:GetRow(3), unit(m:GetRow(0).x, m:GetRow(0).z), unit(m:GetRow(2).x, m:GetRow(2).z)
+      boxes[#boxes + 1] = { x = c.x, z = c.z, rx = r.x, rz = r.z, bx = b.x, bz = b.z, side = side, len = math.max(front, back) }
+    end
+  end)
+  if #boxes == 0 then return nil end
+  local function hits(ax, az, bx, bz, grow)
+    for _, k in ipairs(boxes) do
+      local px, pz, dx, dz = ax - k.x, az - k.z, bx - ax, bz - az
+      local t0, t1 = 0, 1
+      for axis = 1, 2 do
+        local ux, uz = k.rx, k.rz
+        local e = k.side + grow
+        if axis == 2 then ux, uz, e = k.bx, k.bz, k.len + grow end
+        local p, d = px * ux + pz * uz, dx * ux + dz * uz
+        if math.abs(d) < 1e-6 then
+          if math.abs(p) > e then t0 = 2 end
+        else
+          local s0, s1 = (-e - p) / d, (e - p) / d
+          if s0 > s1 then s0, s1 = s1, s0 end
+          t0, t1 = math.max(t0, s0), math.min(t1, s1)
+        end
+      end
+      if t0 < t1 then return true end
+    end
+    return false
+  end
+  local r = cfg.pedRadius - 0.05  -- (he's kept pedRadius off the bodies)
+  if not hits(from.x, from.z, target.x, target.z, r) then return nil end
+  local nodes = { { x = from.x, z = from.z, d = 0 } }
+  for _, k in ipairs(boxes) do
+    for _, s in ipairs({ { 1, 1 }, { 1, -1 }, { -1, 1 }, { -1, -1 } }) do
+      local e, l = s[1] * (k.side + cfg.pedRadius + 0.2), s[2] * (k.len + cfg.pedRadius + 0.2)
+      local x, z = k.x + k.rx * e + k.bx * l, k.z + k.rz * e + k.bz * l
+      if not hits(x, z, x + 0.01, z, r) then nodes[#nodes + 1] = { x = x, z = z, d = math.huge } end
+    end
+  end
+  nodes[#nodes + 1] = { x = target.x, z = target.z, d = math.huge }
+  local goal = nodes[#nodes]
+  while true do
+    local n = nil
+    for _, q in ipairs(nodes) do if not q.done and q.d < (n and n.d or math.huge) then n = q end end
+    if not n or n == goal then break end
+    n.done = true
+    for _, q in ipairs(nodes) do
+      if not q.done then
+        local d = n.d + math.sqrt((q.x - n.x) ^ 2 + (q.z - n.z) ^ 2)
+        if d < q.d and not hits(n.x, n.z, q.x, q.z, r) then
+          -- (his first leg, not into a wall either)
+          local h = v(0, 1.0, 0)
+          if n ~= nodes[1] or not PHYS:Collide(from + h, v(q.x, from.y, q.z) + h) then q.d, q.from = d, n end
+        end
+      end
+    end
+  end
+  if goal.d == math.huge then return nil end
+  local n = goal
+  while n.from and n.from ~= nodes[1] do n = n.from end
+  if n == goal then return nil end
+  stats.round = (stats.round or 0) + 1
+  return v(n.x, from.y, n.z)
+end
+
 -- can he run straight from a to b?
 local function way(a, b)
   if flat(a, b) > 45 then return false end
@@ -303,10 +399,9 @@ local function knocked(dt)
     local dist = D.carContact(o.pos, m, front, back, side)
     if dist and dist < cfg.pedRadius then hit = unit(m:GetRow(2).x * -speed, m:GetRow(2).z * -speed) end
   end
-  local own = "police #" .. o.i  -- (his own car, rolling to a stop, doesn't)
-  D.forEachCarNear(o.pos, 7, function(name, m, speed, front, back, side)
-    if name ~= own then check(m, front, back, side, speed) end
-  end)
+  for _, b in ipairs(around) do
+    if not b.own then check(b.m, b.front, b.back, b.side, b.speed) end  -- (his own car, rolling to a stop, doesn't)
+  end
   if not hit and not D.onFoot() then
     local m, s = Player.Car.Instance:GetMatrix(), Player.Car.CarSim.Size
     local vel = Player.Car:GetICS().Velocity
@@ -359,6 +454,8 @@ function F.update(dt, here)
   if gone and o.phase == "chase" and not D.onFoot() then go("stand", "his car is gone") end
   if not D.stolen()[o.i] then pcall(function() cop:SetSpeedCap(0) end) end  -- (his car waits)
 
+  scanTraffic()
+  around = gather(o.pos)
   if o.phase ~= "fall" then knocked(dt) end
   if o.phase == "fall" then
     local k = math.min(1, o.t / DIVE_MOVE_TIME)
@@ -413,11 +510,12 @@ function F.update(dt, here)
       return
     end
     o.goalIn = o.goalIn - dt
-    if o.goalIn <= 0 or not o.to or flat(o.to, o.pos) < 0.8 then
+    if o.goalIn <= 0 or not o.to or flat(o.via or o.to, o.pos) < (o.via and 0.3 or 0.8) then
       o.goalIn = 0.25
       o.to = chaseGoal(goal, (o.seenAt or os.clock()) + 0.5)
+      o.via = roundCars(o.to)
     end
-    step(o.follow and o.to or (o.to and flat(o.to, goal) < 5 and goal) or o.to, true, o.speed, dt)
+    step(o.via or o.follow and o.to or (flat(o.to, goal) < 5 and goal) or o.to, true, o.speed, dt)
     if stuck(dt) then
       stats.stuck = stats.stuck + 1
       go("back", "can't get to you")
@@ -430,8 +528,12 @@ function F.update(dt, here)
       return
     end
     o.goalIn = o.goalIn - dt
-    if o.goalIn <= 0 or not o.to or flat(o.to, o.pos) < 0.8 then o.goalIn = 0.25; o.to = backGoal(door) end
-    step(o.to, true, cfg.footCopBackSpeed or 1.0, dt)
+    if o.goalIn <= 0 or not o.to or flat(o.via or o.to, o.pos) < (o.via and 0.3 or 0.8) then
+      o.goalIn = 0.25
+      o.to = backGoal(door)
+      o.via = roundCars(o.to)
+    end
+    step(o.via or o.to, true, cfg.footCopBackSpeed or 1.0, dt)
     -- out of your sight: he's back at once, the car drives on
     o.lookIn = (o.lookIn or 1) - dt
     if o.lookIn <= 0 then
@@ -482,6 +584,11 @@ local function getOut(c, stars)
   p:Update()
   o = { i = c.i, cop = c.cop, phase = "out", t = 0, life = 0, pos = p:GetMatrix():GetRow(3), side = side, path = {},
         ran = 0, ranT = 0, goalIn = 0, stuckT = 0, speed = runScale(stars), stars = stars }
+  near, scanAt = {}, 0
+  D.forEachCarNear(o.pos, 20, function(name)
+    local i = tonumber(string.match(name, "^traffic #(%d+)"))
+    if i then near[#near + 1] = i end
+  end)
   stats.out = stats.out + 1
   log("footcop: officer of cop #%d gets out %.0f m from you at %.1f, %.1f, %.1f (%d star(s), you a %s; he runs %.1f m/s)", c.i, c.d,
       door.x, door.y, door.z, stars, tostring(D.you()), o.speed * runOf(cfg.footCopModel or "pedmodel_man"))

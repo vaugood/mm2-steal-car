@@ -464,8 +464,11 @@ end
 -- Calls fn(key, matrix, speed, front, back, side) for each car near `pos`
 -- (traffic and police). speed is m/s along the car's facing (-Z);
 -- front/back/side are the car's half-sizes.
-local function forEachCarNear(pos, radius, fn)
-  for i = 0, AIMAP.NumAmbientVehicles - 1 do
+-- `only`: just these traffic indices (footcop.lua keeps a list: going
+-- through them all costs about 1 ms).
+local function forEachCarNear(pos, radius, fn, only)
+  for k = 0, (only and #only or AIMAP.NumAmbientVehicles) - 1 do
+    local i = only and only[k + 1] or k
     local amb = AIMAP:Vehicle(i)
     if amb ~= nil and amb.Instance.Flags ~= 0 then  -- skip hidden ones
       local m = amb:GetMatrix()

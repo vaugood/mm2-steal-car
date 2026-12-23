@@ -25,6 +25,10 @@
 --                he stands by (no second officer)
 --         wall   you're put behind a wall 8-44 m from him: he mustn't come
 --                through it
+--         gap    your car is put bumper to bumper with his, between him and
+--                you: he runs round them
+--         fps    busts off, standing 20 s: fps from 5 s on, and what
+--                footcop.lua costs a frame (compare cfg=footCop:false)
 --       FO lines (4 a second): his phase, distance, his and your speed, his
 --       car's drift and speed. Checked every frame, any mode: no wall
 --       between two of his positions, not inside a car's body, his car
@@ -279,6 +283,18 @@ local function foTick(T)
   if face and a.isOnFoot() and (FO.phase == "wait" or FO.phase == "out" or FO.mode == "stand") and flat(face, here) > 0.5 then
     a.setHeading(math.atan(face.x - here.x, face.z - here.z) + 0.3)
   end
+  if FO.mode == "fps" and FO.phase ~= "end" then
+    if FO.lastF and FO.sum and now - FO.lastF > 0.06 then FO.hitch = (FO.hitch or 0) + 1; T.log("HITCH %.0f ms frame", (now - FO.lastF) * 1000) end
+    FO.lastF = now
+    if now - FO.t00 > 5 and not FO.sum then FO.sum, FO.worst, FO.f0, FO.t1 = 0, 0, FO.frames, now end
+    if now - FO.t00 > 25 then
+      local n = FO.frames - FO.f0
+      T.log("RESULT ok fcop %s fps %d star(s): %.1f fps; footcop.lua %.3f ms a frame, worst %.0f ms; %d frames over 60 ms; officer %s, out %d", tostring(MMSTATE.CityName), FO.stars,
+            n / (now - FO.t1), FO.sum / n * 1000, FO.worst * 1000, FO.hitch or 0, o and o.phase or "none", a.footCop().stats().out)
+      FO.phase, FO.t = "end", now
+    end
+    return
+  end
   if FO.phase == "wait" then
     if o then
       T.log("officer out of cop #%d, %.1f m from you, %.1f s after the crime", o.i, flat(o.pos, here), now - FO.t)
@@ -296,8 +312,18 @@ local function foTick(T)
       local away = o and v(here.x - o.pos.x, 0, here.z - o.pos.z) or v(1, 0, 0)
       local l = math.max(0.1, flat(away, v(0, 0, 0)))
       away = v(away.x / l, 0, away.z / l)
-      pcall(H.CJ.placeCar, here + away * 2.3, v(-away.z, 0, away.x))
-      T.log("your car put beside you"); FO.eAt = now + 0.4
+      FO.put = { here + away * 2.3, v(-away.z, 0, away.x) }
+      pcall(H.CJ.placeCar, FO.put[1], FO.put[2])
+      T.log("your car put beside you: now %.1f m off, %.1f m under it", flat(T.carPos(), here), T.carPos().y - here.y); FO.eAt = now + 0.4
+    elseif FO.mode == "gap" then
+      -- his car as it stands, yours in front of it with 0.7 m between, across his way
+      local m, sz = FO.cop.Car.Instance:GetMatrix(), FO.cop.Car.CarSim.Size
+      local f = m:GetRow(2)
+      local out = v(-f.x, 0, -f.z)
+      local q = m:GetRow(3) + out * (sz.z / 2 + 0.7 + Player.Car.CarSim.Size.x / 2)
+      if o then o.pos = m:GetRow(3) + out * (sz.z / 2 + 0.35) + v(m:GetRow(0).x, 0, m:GetRow(0).z) * 0.2 end
+      pcall(H.CJ.placeCar, q, v(-out.z, 0, out.x))
+      T.log("your car put 0.7 m in front of his, the officer between them")
     elseif FO.mode == "steal" then
       local m, sz = FO.cop.Car.Instance:GetMatrix(), FO.cop.Car.CarSim.Size
       local r = m:GetRow(0)
@@ -315,8 +341,10 @@ local function foTick(T)
   elseif FO.phase == "play" then
     local t = now - FO.t
     if o and flat(o.pos, here) < 5 and not FO.near then FO.near = t; T.log("SHOT fo_near") end
-    if FO.eAt and now > FO.eAt then T.log("KEYS tap E"); FO.eAt = nil end
-    if FO.mode == "stand" or FO.mode == "walk" then
+    if FO.put and (FO.eAt or now - FO.eTap < 0.15) then pcall(H.CJ.placeCar, FO.put[1], FO.put[2]) end  -- (London: it slid off 14 m)
+    if FO.eAt and now > FO.eAt and FO.mode == "steal" and T.carSpeed(FO.cop.Car) > 0.8 then FO.eAt = now + 0.05 end  -- (let go, it lurches: "too fast")
+    if FO.eAt and now > FO.eAt then T.log("KEYS tap E"); FO.eAt, FO.eTap = nil, now end
+    if FO.mode == "stand" or FO.mode == "walk" or FO.mode == "gap" then
       if a.respawnPending() == "busted" then
         verdict(true, "BUSTED %.1f s after he got out; he was %.1f m off, nearest car %.1f m", now - FO.outAt,
                 o and flat(o.pos, here) or -1, flat(carPosOf(FO.cop), here))
@@ -372,6 +400,22 @@ local function fcop()
         c.carJobs, c.carJobHot, c.taxiFares, c.deliveries, c.getaways = false, false, false, false, false
         local mode, st = to():match("^(%a+)_?(%d*)")
         local free = to():find("free") ~= nil
+        if mode == "fps" then
+          c.bustTime, c.footCopTime = 999, 999
+          -- what footcop.lua costs: its calls timed
+          local F = api().footCop()
+          for _, k in ipairs({ "update", "tag", "reach" }) do
+            local f = F[k]
+            F[k] = function(...)
+              local t = os.clock()
+              local r = f(...)
+              local e = os.clock() - t
+              if FO.sum then FO.sum, FO.worst = FO.sum + e, math.max(FO.worst, e) end
+              if e > 0.02 then T.log("SLOW %s %.0f ms (officer %s)", k, e * 1000, F.state() and F.state().phase or "none") end
+              return r
+            end
+          end
+        end
         FO = { mode = mode or "stand", stars = tonumber(st) or 2, walls = 0, inCar = 0, drift = 0, frames = 0, free = free }
         local s = SPOT[tostring(MMSTATE.CityName)] or SPOT.sf
         if (FO.mode == "wall" or to():find("street")) and s == SPOT.sf then s = SPOT.sfwall end
