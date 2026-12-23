@@ -580,6 +580,16 @@ function S.update(dt, here, chasers, still, noneLeft, opts)
       st.sees, st.d, st.hitAt, st.hit, st.eyeY = sees(cp, here, spotRng)
       st.rng = spotRng
       stats.checks = stats.checks + 1
+      -- (foot-cops) its officer is out on foot: his eyes count too (only
+      -- with a clear line, however close)
+      if c.officer and not st.sees then
+        local f = c.officer
+        local d = f:Dist(here)
+        if d <= spotRng and S.lineClear(v(f.x, f.y + 1.6, f.z), v(here.x, here.y + (targetHeight or cfg.sightTargetHeight), here.z)) then
+          st.sees, st.d, st.hitAt = true, d, nil
+          stats.officerSaw = (stats.officerSaw or 0) + 1
+        end
+      end
     end
     if st.sees and (seenD == nil or st.d < seenD) then seenBy, seenD = c.i, st.d end
   end
@@ -620,7 +630,8 @@ function S.update(dt, here, chasers, still, noneLeft, opts)
   -- where each cop goes: you (seen), the LKP, or a search point around it
   for _, c in ipairs(chasers) do
     local st = cops[c.i]
-    local cp = c.pos
+    -- (foot-cops) its officer out on foot looks for you, the car waits
+    local cp = c.officer or c.pos
     local goal, key
     if seenNow then
       goal, key = here, "seen"
@@ -663,7 +674,7 @@ function S.update(dt, here, chasers, still, noneLeft, opts)
       end
       if st.search then goal, key = st.search, st.searchKey else goal, key = lkp, "lkp" end
     end
-    if cfg.sightReroute then
+    if cfg.sightReroute and not c.officer then
       goal = route(c, st, cp, goal, key, dt, now)
     else
       st.goalKey = key

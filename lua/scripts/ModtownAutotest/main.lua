@@ -3918,6 +3918,11 @@ require("scripts/ModtownAutotest/playfixes8").register(scenarios, T, {
 require("scripts/ModtownAutotest/morecops").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg, aimFreecam = aimFreecam,
 })
+-- foot-cops (footcop.lua): fcop_*
+require("scripts/ModtownAutotest/footcop").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg, aimFreecam = aimFreecam,
+  CJ = require("scripts/ModtownAutotest/carjobs").h,
+})
 -- play-test 27 leftovers (playfixes6.lua): pf6_offer_line, pf6_contact, pf6_enter_hint, pf6_pier_e,
 -- pf6_water_hud, pf6_pier_bust, pf6_wanted_label
 require("scripts/ModtownAutotest/playfixes6").register(scenarios, T, {

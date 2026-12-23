@@ -937,6 +937,38 @@ return {
   copFootCloseInBrakeTowards = 1.5, -- m/s
   copFootCloseInBrakeNear = 4.0,    -- m (car centre): ...and this close whatever you do (a cop
                                     --    creeping at 3.3 m/s bumped you, -14). 0: off
+  -- (foot-cops, 2026-12-22) an officer on foot: a chasing cop stopped within
+  -- footCopRange m of you on foot, seeing you, for footCopStill s sends its
+  -- officer after you (footcop.lua; one at a time). He runs where cars
+  -- can't, and busts you like a cop car right on you. His car waits for
+  -- him. false: nobody gets out (0.3.13)
+  footCop = true,
+  footCopFrom = 1,            -- stars
+  footCopRange = 35.0,        -- m
+  footCopStill = 0.7,         -- s
+  footCopOutTime = 0.4,       -- s he stands at the door first
+  -- his run per star, times your own top speed on foot. Your ped is a man
+  -- or a woman at random, and the stock woman runs slower (footCopRuns, m/s,
+  -- measured): at a fixed speed he always caught her
+  footCopSpeed = { 0.85, 0.88, 0.92, 0.96, 1.0 },
+  footCopRuns = { pedmodel_man = 7.1, pedmodel_woman = 5.6 },
+  footCopBust = 2.5,          -- m; this close the bust timer runs (bustTime)...
+  footCopBustRate = 0.6,      -- ...at this rate while you're moving (standing: 1)
+  footCopStop = 1.2,          -- m he stops from you
+  footCopLeash = 60.0,        -- m from his car he gives up
+  footCopTime = 45.0,         -- s out he gives up
+  footCopLook = 3.0,          -- s he looks round where you were last seen, then goes back
+  footCopAgain = 6.0,         -- s after one is back before the next gets out
+  footCopBackSpeed = 1.0,     -- times the stock run, back to his car
+  footCopBackTime = 25.0,     -- s at most, then he's put away
+  footCopHide = 25.0,         -- m from you and out of your sight on his way back: put away
+  footCopForget = 90.0,       -- m from you: put away
+  footCopStuck = 3.0,         -- s without getting 1 m on: gives up
+  footCopFlat = 1.5,          -- m the ground may differ on a straight way; else he follows your trail
+  footCopStepUp = 0.8,        -- m he climbs...
+  footCopStepDown = 1.2,      -- m ...or drops at a step; more: he won't go there
+  footCopModel = "pedmodel_man",
+  footCopOutfit = 10,         -- 0-47: blue jacket, white shirt, dark tie, navy trousers (nearest to a uniform)
   -- on foot, cops have to see you (copsight.lua; needs the modtown hook):
   -- they drive to where they last saw you, search around it, and lose you
   -- after a while. Off: the in-car rule above (escapeDistance/escapeTime).

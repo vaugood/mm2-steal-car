@@ -50,6 +50,7 @@ M.entrycam = require("scripts/ModtownMadness/entrycam")
 M.footturn = require("scripts/ModtownMadness/footturn") -- turning on foot: ramp and rates (foot-feel)
 M.shoveguard = require("scripts/ModtownMadness/shoveguard") -- chasing cops stop short of the car you left (play-fixes-8)
 M.footwall = require("scripts/ModtownMadness/footwall") -- walls on foot: sliding, the camera off walls (play-fixes-5)
+M.footcop = require("scripts/ModtownMadness/footcop") -- an officer gets out and runs after you (foot-cops)
 M.chasefix = require("scripts/ModtownMadness/chasefix") -- still by displacement, bust grace after a reset (chase-fixes)
 
 -------------------------------------------------------------------------------
@@ -1237,7 +1238,8 @@ local function startJack(target)
   local driver = nil
   if police then
     -- the officer gets out: stays by the car watching you, or flees like a driver
-    if cfg.copStealOfficer then
+    -- (its officer out on foot after you: nobody left inside)
+    if cfg.copStealOfficer and not M.footcop.isOut(target.index) then
       local stay = cfg.copStealOfficer == "stay"
       driver = carjack.eject(m, half, driverSide(), pedPos, false,
                              { stay = stay, backOff = cfg.copStealOfficerBackOff, life = cfg.copStealOfficerLife,
@@ -1827,6 +1829,7 @@ local function onUpdate()
   end
   -- drivers you threw out of their cars (carjack.lua)
   carjack.update(dt, playerPosition())
+  M.footcop.update(dt, playerPosition())  -- (a cop out on foot after you)
   updateStolenCops()
   -- career stats and the stats key; paying the cops off at a garage (persist.lua, payoff.lua)
   M.persist.update(dt)
@@ -2006,6 +2009,12 @@ local function onStateBegin()
   copblock.reset()
   carjack.init(cfg, log)
   carjack.reset()
+  M.footcop.init(cfg, log, {
+    onFoot = function() return onFoot end, wanted = function() return W.wanted() end, respawn = function() return respawn end,
+    stolen = function() return copStolen end, side = driverSide, you = function() return pedName end, parked = function() return parked end,
+    forEachCarNear = forEachCarNear, carContact = carContact,
+  })
+  M.footcop.reset()
   siren.init(cfg, log, { copOnDuty = function(i) return not copStolen[i] end, playerPos = playerPosition,
                          parkedCars = function() return parked end, wanted = function() return W.wanted() end })
   siren.reset()
@@ -2102,6 +2111,7 @@ local function onStateEnd()
 end
 
 local function onReset()
+  M.footcop.putAway("reset")
   respawn = nil
   jack = nil
   M.entrycam.cancel("reset")
@@ -2275,6 +2285,8 @@ M.api = {
   -- walls on foot (footwall.lua): stats(), walls(), walkDir(feet, dir), camera(...)
   footWall = function() return M.footwall end,
   shoveGuard = function() return M.shoveguard end,
+  -- a cop on foot (footcop.lua): state(), stats()
+  footCop = function() return M.footcop end,
   -- (cam-polish) where updateCamera put the on-foot orbit camera last: { target, cam }
   orbit = function() return M.orbitAim end,
   -- (play-fixes-5) the last getting-out spot check: { side, refused, water }

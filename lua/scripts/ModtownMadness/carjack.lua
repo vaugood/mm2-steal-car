@@ -396,9 +396,9 @@ local function hide(d)
   stats.hidden = stats.hidden + 1
 end
 
-local function takePed(playerPos)
+local function takePed(playerPos, want, outfit)
   local city = AIMAP.CityData
-  local name = city:GetGoodWeatherPedName(math.random(0, city.NumPedTypes - 1))
+  local name = want or city:GetGoodWeatherPedName(math.random(0, city.NumPedTypes - 1))
   local entry = nil
   for _, e in ipairs(pool) do
     if not e.busy and e.name == name then entry = e break end
@@ -437,7 +437,9 @@ local function takePed(playerPos)
   if entry == nil then return nil end
   entry.busy = true
   local count = prop(entry.p, "VariantCount")
-  if count and count > 1 then entry.p.Variant = math.random(0, count - 1) end
+  -- (foot-cops) an officer: the outfit footcop.lua uses
+  if outfit and entry.name == want then pcall(function() entry.p.Variant = outfit end)
+  elseif count and count > 1 then entry.p.Variant = math.random(0, count - 1) end
   return entry
 end
 
@@ -463,7 +465,7 @@ end
 -- Returns the driver record (or nil if no ped could be had).
 function C.eject(m, half, side, playerPos, fall, opts)
   opts = opts or {}
-  local entry = takePed(playerPos)
+  local entry = takePed(playerPos, opts.officer and cfg.footCopModel or nil, opts.officer and cfg.footCopOutfit or nil)
   if entry == nil then return nil end
   local door, out = C.doorSpot(m, half, side)
   -- you're standing in the doorway: it gets out a little further forward
@@ -1073,5 +1075,7 @@ function C.kerbRoute(m, half, front, back, side, door) return kerbRoute(m, half,
 function C.trafficOnLeg(a, b) return trafficOnLeg(a, b) end
 
 function C.stats() return stats end
+-- (foot-cops) for footcop.lua: a body matrix facing `dir`, feet on the ground, can you see a point
+C.faceMatrix, C.place, C.seen = faceMatrix, place, seen
 
 return C
