@@ -6,6 +6,12 @@ pedestrian, take other cars, and get chased by the police.
 
 Version and build details are in `build-info.txt`.
 
+New in 0.3.17: three more missions, five in all. "Getaway driver" (pick up a
+robber, lose the cops at 3 stars, then the drop-off, $4000), "Black and
+white" (steal a parked police car and lose the cops in it at 4 stars, $5000)
+and "The big one" (a bank job: 4 stars, then 5, and you only have to reach
+the hideout, $10000). Press M for the next one.
+
 New in 0.3.16: missions. Press M to start the next one, M twice to give it
 up. Two so far: "Running late" (get a passenger across town before the time
 runs out, $1500) and "One careful owner" (find a parked car, take it and
