@@ -461,12 +461,39 @@ local function carForwardSpeed(car, m)
   return -dot(car:GetICS().Velocity, m:GetRow(2))
 end
 
+-- The traffic within 70 m of `pos`, as indices: a list kept from frame to
+-- frame with an eighth of all traffic checked again each frame (going through
+-- all ~300 cars took 1 ms and 40 kB of garbage, two or three times a frame).
+-- 70 m: the 25 m asked for at most, plus what a fast car and you move in
+-- those 8 frames. All traffic again when `pos` isn't where the list was
+-- looked up last, or it wasn't in the last frame. nil: not for this radius.
+function M.nearTraffic(pos, radius)
+  if radius > 25 or cfg.nearTrafficList == false then return nil end
+  local frame, n, L = M.frameN or 0, AIMAP.NumAmbientVehicles, M.nearList
+  local same = L and L.n == n and math.abs(L.x - pos.x) < 3 and math.abs(L.z - pos.z) < 3
+  if same and L.frame == frame then return L end
+  local first, last, keep = 0, n - 1, {}
+  if same and L.frame == frame - 1 then
+    first = L.next < n and L.next or 0
+    last = math.min(n - 1, first + math.floor(n / 8))
+    for _, i in ipairs(L) do if i < first or i > last then keep[#keep + 1] = i end end
+  end
+  for i = first, last do
+    local amb = AIMAP:Vehicle(i)
+    if amb ~= nil and amb:GetMatrix():GetRow(3):Dist(pos) < 70 then keep[#keep + 1] = i end
+  end
+  keep.n, keep.frame, keep.next, keep.x, keep.z = n, frame, last + 1, pos.x, pos.z
+  M.nearList = keep
+  return keep
+end
+
 -- Calls fn(key, matrix, speed, front, back, side) for each car near `pos`
 -- (traffic and police). speed is m/s along the car's facing (-Z);
 -- front/back/side are the car's half-sizes.
 -- `only`: just these traffic indices (footcop.lua keeps a list: going
 -- through them all costs about 1 ms).
 local function forEachCarNear(pos, radius, fn, only)
+  only = only or M.nearTraffic(pos, radius)
   for k = 0, (only and #only or AIMAP.NumAmbientVehicles) - 1 do
     local i = only and only[k + 1] or k
     local amb = AIMAP:Vehicle(i)
@@ -1813,7 +1840,20 @@ end
 -------------------------------------------------------------------------------
 -- hooks
 -------------------------------------------------------------------------------
+-- Lua's garbage: a full collection each time cfg.gcEvery kB have piled up
+-- (3-4 ms). Left alone, Lua frees 100 MB of old vectors and matrices in a few
+-- huge batches: 0.1-0.45 s freezes (docs/lua-api-notes.md, `hitch`).
+function M.collectGarbage()
+  if not cfg.gcEvery then return end
+  if not M.gcBase or collectgarbage("count") > M.gcBase + cfg.gcEvery then
+    collectgarbage("collect")
+    M.gcBase = collectgarbage("count")
+  end
+end
+
 local function onUpdate()
+  M.collectGarbage()
+  M.frameN = (M.frameN or 0) + 1
   if Player == nil or Player.Car == nil then return end
 
   local now = os.clock()
@@ -1987,6 +2027,7 @@ local function onUpdate()
 end
 
 local function onStateBegin()
+  M.gcBase, M.nearList = nil, nil
   onFoot, ped, pedName, moving, savedCamera, savedTarget, lastClock = false, nil, nil, nil, nil, nil, nil
   pedCache, air = {}, nil
   virtualInput = nil
@@ -2288,6 +2329,8 @@ M.api = {
   -- walls on foot (footwall.lua): stats(), walls(), walkDir(feet, dir), camera(...)
   footWall = function() return M.footwall end,
   shoveGuard = function() return M.shoveguard end,
+  -- (hitch) the list of near traffic round the ped, and where that is
+  nearTraffic = function() return onFoot and pedPos and M.nearTraffic(pedPos, 12), pedPos end,
   -- a cop on foot (footcop.lua): state(), stats()
   footCop = function() return M.footcop end,
   -- (cam-polish) where updateCamera put the on-foot orbit camera last: { target, cam }

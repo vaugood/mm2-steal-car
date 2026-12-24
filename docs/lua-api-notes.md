@@ -2389,6 +2389,32 @@ From the disassembly (`midtown2.map` names) and runs of `player_traffic`:
   police car's `CarSim.Size` reads (1.92, 1.20, 4.77), its origin 0.49 m
   over the road.
 
+## Lua's garbage collector and the freezes (hitch branch, 2026-12-23)
+
+- **The game froze for 0.1-0.45 s every few seconds because of Lua's garbage
+  collector** (the hook has Lua 5.3.2, stock settings 200 / 200). Every
+  `Vector3` and `Matrix34` a script makes or reads is an object with a `__gc`,
+  about 1 MB a second in a car and 2.5 on foot. The live data is ~7 MB, but
+  objects with a `__gc` need two rounds to be freed, so with the stock pause
+  the pile grew (136 MB after 30 s on foot, 187 after 60). At the end of a
+  round Lua calls the finalizers in batches that double at each step
+  (`gcfinnum * 2` in `lgc.c`): the last ones are tens of thousands of objects
+  in one frame. Bigger pile, longer freeze.
+- It isn't a leak: two full `collectgarbage()` got 136 MB down to 7 MB.
+- `setpause` / `setstepmul` don't cure it: 110 / 400 gave no long freeze but
+  two frames of ~50 ms a second, 120 / 200 and 150 / 300 frames of 84-101 ms.
+- Fix (`M.collectGarbage` in `main.lua`, `gcEvery`): a full
+  `collectgarbage()` each time 512 kB have piled up; with so little to free
+  it takes 3-5 ms (3 of them for the live 7 MB), and Lua's own collector
+  never gets to start. Measure with `hitch` (`docs/testing.md`).
+- **Make less garbage too**: on foot, going through all ~300 traffic cars two
+  or three times a frame for the few near you was 80 % of the mod's time and
+  88 % of its garbage. A list kept between frames (`M.nearTraffic`) took it
+  from 3.7 to 1.6 ms a frame; without that the clean-ups cost 2-9 fps in sf.
+  `hitch to=foot_prof` finds such places.
+- Objects die sooner now, so anything the game keeps a pointer to must be held
+  by a Lua variable for as long (see `cam.Target`, "Camera").
+
 ## Game modes (race-modes branch)
 
 - **Lua is rebuilt for every level.** The hook calls `MM2Lua::Initialize`
