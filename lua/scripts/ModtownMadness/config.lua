@@ -1287,7 +1287,7 @@ return {
   missions = true,
   missionKey = DIK_M,       -- (twice: give it up)
   missionKeyName = "M",
-  missionPay = { 1500, 3000 }, -- $ per mission; the car's (2) less up to half for damage
+  missionPay = { 1500, 3000, 4000, 5000, 10000 }, -- $ per mission; the car's (2) less up to half for damage
   missionHintDelay = 12.0,  -- s into a level: "M: mission 1, ..." (once)
   missionNextDelay = 8.0,   -- s after one is done: the next one's hint
   missionAgainDelay = 6.0,  -- s after a failure: "M: try the mission again"
@@ -1311,6 +1311,19 @@ return {
   missionDropMin = 700.0,   -- ...and from there to the lock-up
   missionDropMax = 1300.0,
   missionCarDamage = 0.3,   -- damage (share of a wreck) after you take it that fails it
+  missionGetawayStars = 3,  -- 3, the getaway: stars once they're in...
+  missionGetawayMin = 800.0, -- ...and m from there to the drop-off
+  missionGetawayMax = 1400.0,
+  missionCopStars = 4,      -- 4, the police car: stars once you have it (3: the autopilot lost them in 15-29 s)
+  missionCopMax = 1500.0,   -- m from you to it at most...
+  missionCopRoad = 25.0,    -- ...and from it to a kerb
+  missionBigStars = { 4, 5 }, -- 5, the big one: stars as you leave the bank, and half way to the hideout
+  missionBankMin = 350.0,   -- m to the bank...
+  missionBankMax = 700.0,
+  missionBankTime = 10.0,   -- s they're inside
+  missionHideoutMin = 1000.0, -- ...and from it to the hideout
+  missionHideoutMax = 1700.0,
+  missionHideoutSpeed = 6.0, -- m/s: slower than this there and you're in, cops or not
 
   -- car-theft orders (jobs.lua, car-jobs branch): a garage posts an order
   -- for a car type that's in the city's traffic; steal one, drive it into

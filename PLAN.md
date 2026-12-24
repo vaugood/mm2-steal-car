@@ -5949,7 +5949,7 @@ in the car: 10 chasing at 42.0 / 38.0 fps, against 12 at 35.0 / 37.7 / 36.6
 the same day: about 3-4 fps. On foot no gain (31.0 against 30.8). Escape
 times at 10 not measured.
 
-## The mission chain, first two (missions branch, 2026-12-24)
+## The mission chain (missions, missions-2 branches, 2026-12-24)
 
 `missions.lua`, `mission*` in config.lua (`missions = false`: off). M starts
 the next mission anywhere, M twice gives it up; each is done once, the number
@@ -5965,11 +5965,25 @@ and the car order waits. Busted or wasted fails it; M tries again.
    (London: Aston Martin) 250-600 m off; E, then to a lock-up without 30 %
    damage. You may get out on the way; it isn't cleared away.
 
-Planned next, once these are liked: 3 a getaway with the cops on you, 4 steal
-a police car and lose them, 5 a big job at 4-5 stars. A new one is a table in
-`KIND` with start / update / line / target and an entry in `LIST`.
+3. **Getaway driver** ($4000): pick someone up, 3 stars once they're in; lose
+   the cops, then the drop-off 800-1400 m off. No clock; they follow you into
+   another car.
+4. **Black and white** ($5000): the line leads to the nearest police car
+   standing by a road (any other will do); E: 4 stars; lose them in that car.
+5. **The big one** ($10000): pick up a partner, stop at the "bank" (a kerb),
+   wait 10 s, then 4 stars, 5 half way to the hideout. You needn't lose them
+   (at 5 stars in London the autopilot often can't): reach the hideout and
+   slow below 6 m/s, and they're called off.
+
+A new one is a table in `KIND` with start / update / line / target (and `hot`,
+the text after the stars) and an entry in `LIST`.
 
 Tests: `mission to=<mode>` (docs/testing.md).
+
+Played by the autopilot with busts on, one or two runs each, none busted:
+3: lost them after 26 s (sf) / 17 s (London), 3 stars, 5 cops. 4 at 3 stars
+29 / 15 s, too easy, so 4 stars: 20, 29 / 53, 159 s, 8 cops. 5: bank to
+hideout 76, 78 / 192 s, 10-12 cops.
 
 ## The freezes every few seconds (hitch branch, 2026-12-23)
 

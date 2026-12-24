@@ -822,6 +822,23 @@ local function routeStart()
   }
 end
 
+-- the same autopilot for missions.lua: follows the line 2 way (follow true)
+-- or drives off away from copPos (false)
+X.pilot = {
+  start = function(followWay)
+    AP = H.chase.ap
+    R = { follows = {}, histSeen = 0, replans = 0, turnRounds = 0, startAt = os.clock(), follow = followWay }
+    AP.setChooser(followWay and follow or nil)
+    AP.setLookahead(followWay and 80 or 160)
+    return AP.start(T)
+  end,
+  tick = function(dt, vmax, copPos)
+    AP.tick(T, dt, vmax, copPos)
+    if R.follow then checkLegs(os.clock()) end
+  end,
+  stop = function() if AP then AP.stop(); AP.setChooser(nil); AP.setLookahead(160) end end,
+}
+
 function X.register(scenarios, t, helpers)
   T, H = t, helpers
   scenarios.route_probe = routeProbe()

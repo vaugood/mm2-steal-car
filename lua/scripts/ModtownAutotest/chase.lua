@@ -1444,7 +1444,7 @@ end
 -- chooser for the legs, the road graph and its state
 F.ap = {
   start = function(T0) return apStart(T0) end,
-  tick = function(T0, dt, vmax) apTick(T0, dt, vmax, {}) end,
+  tick = function(T0, dt, vmax, copPos) apTick(T0, dt, vmax, copPos or {}) end,
   stop = function() apStop() end,
   setChooser = function(fn) chooser = fn end,
   newRoute = function(T0, why, back) return newRoute(T0, why, back) end,

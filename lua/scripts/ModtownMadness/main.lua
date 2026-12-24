@@ -2091,6 +2091,20 @@ local function onStateBegin()
     setWanted = function(n, why, label) W.setStars(math.min(n, W.maxStars()), why, label) end,
     lostBy = function() return W.stats().lostBy end,
     city = cityName, parkCar = leaveParkedCar, switchCar = switchPlayerCar,
+    -- (missions.lua) the police cars on duty you could take where they stand; how many you've taken; the cops called off
+    copCars = function()
+      local list = {}
+      for i = 0, AIMAP.NumPolice - 1 do
+        local cop = AIMAP:Police(i)
+        if cop and cop.Car and not copStolen[i] and not cop.InPursuit and not cop.IsDamagedOut and carSpeed(cop.Car) < 0.5 then
+          local name = string.lower(tostring(cop.Car.CarDamage.Name))
+          if canDriveModel(name) then list[#list + 1] = { i = i, pos = cop.Car:GetICS():GetPosition(), model = name } end
+        end
+      end
+      return list
+    end,
+    copsTaken = function() return copStealStats.done end,
+    callOff = function(message) if W.wanted() > 0 then W.stats().lostBy = "mission"; W.clearWanted(message) end end,
     -- no car standing within 7 m of a kerb spot (missions.lua)
     kerbClear = function(p)
       local clear = true
