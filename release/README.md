@@ -6,6 +6,11 @@ pedestrian, take other cars, and get chased by the police.
 
 Version and build details are in `build-info.txt`.
 
+New in 0.3.15: no more short freezes every few seconds. The mod let old
+data pile up and cleared it all at once, which stopped the game for up to
+half a second, worst on foot and the longer you played. It now clears a
+little at a time, and does far less work on foot.
+
 New in 0.3.14: a cop can come after you on foot. When you're wanted and out
 of your car, and a chasing police car stops near you and sees you, one
 officer gets out and runs at you; let him stay close and you're BUSTED. Run,
