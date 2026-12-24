@@ -3945,6 +3945,8 @@ require("scripts/ModtownAutotest/ptraffic").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, aimFreecam = aimFreecam, laneOf = laneOf,
   ensureLanes = function() if not laneLines then buildLaneLines() end end,
 })
+-- hitch (hitch.lua): hitch [to=nomod_nogc_foot_...]
+require("scripts/ModtownAutotest/hitch").register(scenarios, T, { onfootApi = onfootApi, modCfg = modCfg, placeOnOpenRoad = placeOnOpenRoad })
 -- all-traffic (alltraffic.lua): all_traffic [to=<model>,...|none]
 require("scripts/ModtownAutotest/alltraffic").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad,

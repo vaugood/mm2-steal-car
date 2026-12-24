@@ -5949,6 +5949,26 @@ in the car: 10 chasing at 42.0 / 38.0 fps, against 12 at 35.0 / 37.7 / 36.6
 the same day: about 3-4 fps. On foot no gain (31.0 against 30.8). Escape
 times at 10 not measured.
 
+## The freezes every few seconds (hitch branch, 2026-12-23)
+
+Lua's garbage piled up to 136 MB in half a minute and was freed in huge
+batches: 0.1-0.45 s freezes, worse on foot and the longer you played. Now a
+short full clean-up every 512 kB (`gcEvery`), and traffic near you comes from
+a list kept between frames instead of all ~300 cars several times a frame
+(`nearTrafficList`). Why and how measured: `docs/lua-api-notes.md`, "Lua's
+garbage collector and the freezes". 25 s of `hitch`, before / after:
+
+| | freezes over 60 ms | worst | fps |
+|---|---|---|---|
+| sf on foot | 3 / 0 | 300 / 34 ms | 58.4 / 59.7 |
+| sf driving, 3 stars | 7 / 0 and 4 | 150 / 34 and 67 ms | 58.2 / 59.8 and 58.0 |
+| London on foot, 3 stars | 4 / 0 | 300 / 50 ms | 38.9 / 45.7 |
+
+One run each, so fps within a few is scatter. The 4 frames of 67 ms are ours
+but not garbage: finding the kerb to put a car back at when it falls in the
+water (55-60 ms). Planning the way to a new job took 39 ms, in a 116 ms frame
+(`route.lua`). Both once per event; left as they are.
+
 ## Cops on foot, prototype (foot-cops branch, 2026-12-22)
 
 Merged into master for 0.3.14 (2026-12-23) at the user's request, to try by

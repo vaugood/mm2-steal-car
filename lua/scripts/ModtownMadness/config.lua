@@ -20,6 +20,10 @@ return {
     multiplayer = false,   -- any mode while in a network session
   },
 
+  -- Lua's garbage (docs/lua-api-notes.md): left to Lua, up to ~180 MB piled
+  -- up and froze the game for 0.1-0.45 s every few seconds.
+  gcEvery = 512,            -- kB of new garbage between clean-ups, ~4 ms each (false = Lua's own way)
+
   -- keys (DirectInput codes, see lua/dinput_keys.lua)
   enterExitKey = DIK_E,
   diveKey = DIK_LCONTROL, -- dive left, or right while steering right
