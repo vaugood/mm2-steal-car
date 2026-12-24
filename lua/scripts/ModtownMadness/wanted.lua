@@ -16,6 +16,7 @@ local copblock = require("scripts/ModtownMadness/copblock")
 local jobs = require("scripts/ModtownMadness/jobs")
 local world = require("scripts/ModtownMadness/world")
 local copunstick = require("scripts/ModtownMadness/copunstick") -- stuck chasing cops moved to a lane (cop-unstick)
+local footcop = require("scripts/ModtownMadness/footcop") -- an officer gets out and runs after you (foot-cops)
 -- main.lua's (init)
 local M, hudMessage, v, dot, carSpeed, readInput, carContact, forEachCarNear, forEachCop, playerPosition
 local P -- main.lua's on-foot state: onFoot(), moving(), copStolen(), respawn(), setRespawn(r)
@@ -585,6 +586,19 @@ end
 local steerDt = 1 / 60
 local function steerCops(chasers, here)
   if #chasers == 0 or not hasCopHook(chasers[1].cop) then return end
+  -- (foot-cops) a cop whose officer is out on foot isn't steered: its car
+  -- is held where it is (footcop.lua), kept in the chase by its target
+  local rest = {}
+  for _, c in ipairs(chasers) do
+    if c.officer then
+      c.aim = false
+      footRange(c, here)
+      c.cop:SetChaseTarget(here)
+    else
+      rest[#rest + 1] = c
+    end
+  end
+  chasers = rest
   local speed = carSpeed(Player.Car)
   -- slow, or not driving at all (no throttle / reverse): a car the cops
   -- shove along is fast without the player doing anything, and unbraked
@@ -1196,6 +1210,8 @@ local function updateWanted(dt)
     end
   end
   if recruitIn <= 0 then recruitIn = 1.0 end
+  -- (foot-cops) an officer gets out of a cop stopped near you
+  footcop.tag(dt, chasers, here, wanted)
   -- on foot: cops go where they last saw you (copsight.lua)
   local sight = sightMode()
   if sight then
@@ -1231,7 +1247,7 @@ local function updateWanted(dt)
   local ownStall = sight and P.onFoot() and cfg.sightReroute
   for _, c in ipairs(chasers) do
     local p = copProgress[c.i]
-    if ownStall or not still or c.d <= cfg.bustDistance then
+    if ownStall or not still or c.officer or c.d <= cfg.bustDistance then
       copProgress[c.i] = nil
     elseif not p or c.d < p.best - 10 then
       copProgress[c.i] = { best = c.d, t = 0 }
@@ -1325,6 +1341,13 @@ local function updateWanted(dt)
       end
     end
   end
+  -- (foot-cops) the officer on foot within footCopBust m of you: the same
+  -- timer, at the full rate when you stand, footCopBustRate when you run
+  local officerD = P.onFoot() and footcop.reach(here) or nil
+  if officerD and officerD < (cfg.footCopBust or 2.5) then
+    inBust = true
+    if not still then bustRate = math.max(bustRate, cfg.footCopBustRate or 0.6) end
+  end
   wantedStats.bustRate = bustRate
   if inBust and stopped then
     bustedFor = bustedFor + dt * bustRate
@@ -1341,7 +1364,7 @@ local function updateWanted(dt)
     -- pt27_foot_open). Breaking away past bustFootDecayNear m, or out of
     -- its sight, still clears it at 1/s. nil: 1/s (the old way)
     local decay = 1.0
-    if P.onFoot() and cfg.bustFootDecay and nearest < (cfg.bustFootDecayNear or 15)
+    if P.onFoot() and cfg.bustFootDecay and math.min(nearest, officerD or math.huge) < (cfg.bustFootDecayNear or 15)
        and (not copsight.isActive() or copsight.state().seen) then
       decay = cfg.bustFootDecay
     end
