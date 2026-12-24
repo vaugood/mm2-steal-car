@@ -236,6 +236,8 @@ function D.takeLineRefresh()
   return false
 end
 
+function D.withdraw() if S and S.job then endJob("withdrawn", nil) end end
+
 -- cargo loading or aboard (the garage won't take the vehicle then)
 function D.busy() return S and S.job and S.job.phase ~= "offer" or false end
 function D.active() return S and S.job ~= nil or false end

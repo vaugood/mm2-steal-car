@@ -229,6 +229,7 @@ function G.respawning(kind)
                or (cfg.getawayWastedText or "Getaway failed: wasted"))
 end
 
+function G.withdraw() if S and S.job then endJob("withdrawn", nil) end end
 function G.busy() return S and S.job and S.job.phase == "run" or false end
 function G.active() return S and S.job ~= nil or false end
 

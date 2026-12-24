@@ -55,7 +55,7 @@ $script:GameKeyCodes = @{
   SPACE = 0x39, $false; LSHIFT = 0x2A, $false; LCTRL = 0x1D, $false; ENTER = 0x1C, $false
   E = 0x12, $false; F = 0x21, $false; C = 0x2E, $false; W = 0x11, $false; A = 0x1E, $false
   S = 0x1F, $false; D = 0x20, $false; Q = 0x10, $false; R = 0x13, $false; H = 0x23, $false; G = 0x22, $false
-  P = 0x19, $false; B = 0x30, $false; U = 0x16, $false; N = 0x31, $false
+  P = 0x19, $false; B = 0x30, $false; U = 0x16, $false; N = 0x31, $false; M = 0x32, $false
 }
 $script:GameKeysHeld = New-Object System.Collections.Generic.HashSet[string]
 

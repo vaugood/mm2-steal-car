@@ -1283,6 +1283,35 @@ return {
   pedDodgeCarWarnTime = 1.0, -- s ahead
   pedDodgeCarWidth = 2.0,    -- m from the car's line
 
+  -- the mission chain (missions.lua): the key starts the next mission
+  missions = true,
+  missionKey = DIK_M,       -- (twice: give it up)
+  missionKeyName = "M",
+  missionPay = { 1500, 3000 }, -- $ per mission; the car's (2) less up to half for damage
+  missionHintDelay = 12.0,  -- s into a level: "M: mission 1, ..." (once)
+  missionNextDelay = 8.0,   -- s after one is done: the next one's hint
+  missionAgainDelay = 6.0,  -- s after a failure: "M: try the mission again"
+  missionStopRadius = 12.0, -- m from the kerb spot, stopped (missionStopSpeed m/s for missionStopTime s)
+  missionStopSpeed = 0.8,
+  missionStopTime = 0.6,
+  missionMapIconIndex = 2,
+  missionMeetMin = 150.0,   -- m from you to the passenger...
+  missionMeetMax = 350.0,
+  missionRideMin = 700.0,   -- ...and from there to the drop-off (straight lines)
+  missionRideMax = 1300.0,
+  missionRideSpeed = 13.0,  -- m/s along the roads the time is worked out with...
+  missionRideGrace = 25.0,  -- ...plus this many s
+  missionOutTime = 20.0,    -- s out of the car with them aboard
+  missionCars = {           -- { model, name }: the first you can drive and aren't driving
+    default = { { "vpauditt", "Audi TT" }, { "vpcoop2k", "Mini Cooper" } },
+    london = { { "vpdb7", "Aston Martin" }, { "vpauditt", "Audi TT" } },
+  },
+  missionCarMin = 250.0,    -- m from you to the car...
+  missionCarMax = 600.0,
+  missionDropMin = 700.0,   -- ...and from there to the lock-up
+  missionDropMax = 1300.0,
+  missionCarDamage = 0.3,   -- damage (share of a wreck) after you take it that fails it
+
   -- car-theft orders (jobs.lua, car-jobs branch): a garage posts an order
   -- for a car type that's in the city's traffic; steal one, drive it into
   -- the garage's zone and stop: paid (less its damage), you get out there,

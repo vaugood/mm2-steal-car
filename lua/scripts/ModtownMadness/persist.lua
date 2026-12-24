@@ -62,6 +62,7 @@ local FIELDS = {
   { "cars_bought", "cars bought at a garage" },
   { "resprays", "resprays (a star less) at a garage" },
   { "foot_m", "metres on foot" },
+  { "missions", "missions done (the next one is this + 1)" },
 }
 local KNOWN = {}
 for _, f in ipairs(FIELDS) do KNOWN[f[1]] = true end
@@ -290,13 +291,15 @@ function P.statsPages()
   local d = ensure()
   local n = totalJobs(d)
   local esc = (d.best_escape or 0) > 0 and string.format(d.best_escape < 10 and "best escape %.1f s" or "best escape %.0f s", d.best_escape) or "no escapes yet"
-  return {
+  local pages = {
     string.format("Cash %s, %d job%s done", money(d.cash), n, n == 1 and "" or "s"),
     string.format("Orders %d  fares %d  cargo %d  getaways %d", d.jobs_car, d.jobs_fare, d.jobs_delivery, d.jobs_getaway),
     string.format("Cars stolen %d  %s", d.cars_stolen, esc),
     string.format("Busted %d  wasted %d  on foot %.1f km", d.busted, d.wasted, (d.foot_m or 0) / 1000),
     string.format("Repairs %d  cars bought %d  resprays %d", d.repairs, d.cars_bought, d.resprays),
   }
+  if (d.missions or 0) > 0 then pages[#pages + 1] = string.format("Missions done %d", d.missions) end
+  return pages
 end
 
 local function showPages(why)
@@ -337,6 +340,13 @@ function P.earn(kind, amount)
   if k then d[k] = d[k] + 1 end
   say("+%s (%s): cash %s", money(amount), tostring(kind), money(d.cash))
   save(tostring(kind) .. " paid")
+end
+
+-- mission `n` done, paid `amount` (missions.lua)
+function P.missionDone(n, amount)
+  local d = ensure()
+  d.missions = math.max(d.missions or 0, n)
+  P.earn("mission", amount)  -- (saves)
 end
 
 -- pay `amount` for `what` if there's enough cash: true when paid
