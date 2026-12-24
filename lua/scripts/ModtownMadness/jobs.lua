@@ -71,6 +71,7 @@ local delivery = require("scripts/ModtownMadness/delivery")
 local getaway = require("scripts/ModtownMadness/getaway")
 local roads = require("scripts/ModtownMadness/roads")
 local route = require("scripts/ModtownMadness/route")
+local missions = require("scripts/ModtownMadness/missions")
 local kit = require("scripts/ModtownMadness/jobkit")
 local career = require("scripts/ModtownMadness/persist") -- cash kept between sessions (save-progress)
 local payoff = require("scripts/ModtownMadness/payoff")   -- one message with its offer at a refusing garage
@@ -308,7 +309,9 @@ local function offerKept(here, dist)
 end
 
 local function lineText(here)
-  local t = taxi.lineText(here, place)
+  local t = missions.lineText(here, place)
+  if t then return t end
+  t = taxi.lineText(here, place)
   if t then return t end
   t = delivery.lineText(here, place)
   if t then return t end
@@ -342,9 +345,9 @@ function J.wantedText()
   local max = hudline.lineMax(cfg.jobLineMax or 40)
   local room = max - (max < (cfg.jobLineMax or 40) and 7 or 14)
   local ok, t = pcall(function()
-    local g = getaway.wantedText(here, place, room)
+    local g = missions.wantedText(here, place, room) or getaway.wantedText(here, place, room)
     if g then return g end
-    local o = S.order
+    local o = not missions.active() and S.order
     if o and o.hot and not H.onFoot() and string.lower(tostring(H.carModel())) == o.model then
       return place(o.garage.pos, "", o.garage.name, room)
     end
@@ -362,6 +365,7 @@ local function updateLine(dt, here)
   if taxi.takeLineRefresh() then S.lineIn = 0 end
   if delivery.takeLineRefresh() then S.lineIn = 0 end
   if getaway.takeLineRefresh() then S.lineIn = 0 end
+  if missions.takeLineRefresh() then S.lineIn = 0 end
   if S.lineIn > 0 then return end
   S.lineIn = cfg.carJobLineRefresh or 0.5
   if H.wanted() > 0 then
@@ -670,6 +674,14 @@ function J.init(config, logger, hooks)
   taxi.init(cfg, log, H, session, rnd, hud)
   delivery.init(cfg, log, H, session, rnd, hud)
   getaway.init(cfg, log, H, session, rnd, hud)
+  -- a mission's car delivered: you get out, and it's put away as an order's
+  H.deliverCar = function(model)
+    local pos = Player.Car.Instance:GetMatrix():GetRow(3)
+    if H.exitCar then H.exitCar() end
+    S.spent = { pos = pos, model = model, switches = H.switches and H.switches() or 0 }
+  end
+  missions.init(cfg, log, H, rnd, hud)
+  missions.onStart = function() taxi.withdraw(); delivery.withdraw(); getaway.withdraw() end
 end
 
 -- a hot order: the cops are tipped off when you drive the ordered model
@@ -700,6 +712,7 @@ function J.update(dt)
       taxi.update(dt, H.playerPos())
       delivery.update(dt, H.playerPos())
       getaway.update(dt, H.playerPos())
+      missions.update(dt, H.playerPos())
       if (S.line or "") ~= "" and H.wanted() == 0 then pcall(function() Player.HUD:SetMessage2("") end) end
       S.line = nil
     end
@@ -712,16 +725,20 @@ function J.update(dt)
   if not here then return end
   updateSpent(here)
   updateSeen(dt, here)
-  if not S.order then
+  missions.update(dt, here, taxi.busy() or delivery.busy() or getaway.busy())
+  local mission = missions.active()  -- (the order waits, no offers)
+  if mission then
+    S.zone = { inside = false, still = 0, warned = false, refusedAt = nil }
+  elseif not S.order then
     S.nextIn = S.nextIn - dt
     if S.nextIn <= 0 and not postOrder(nil) then S.nextIn = 2.0 end -- (no traffic yet: again shortly)
   end
-  if S.order then updateHot() end
-  if S.order then updateZone(dt, here, H.onFoot()) end
+  if S.order and not mission then updateHot() end
+  if S.order and not mission then updateZone(dt, here, H.onFoot()) end
   -- one job at a time (besides the car order): a running one blocks the others' offers
-  taxi.update(dt, here, delivery.active() or getaway.busy())
-  delivery.update(dt, here, taxi.active() or getaway.busy())
-  getaway.update(dt, here, taxi.active() or delivery.active())
+  taxi.update(dt, here, mission or delivery.active() or getaway.busy())
+  delivery.update(dt, here, mission or taxi.active() or getaway.busy())
+  getaway.update(dt, here, mission or taxi.active() or delivery.active())
   updateLine(dt, here)
 end
 
@@ -730,10 +747,12 @@ end
 function J.respawning(kind)
   if not S or not on() then return end
   getaway.respawning(kind)
+  missions.respawning(kind)
 end
 
 function J.stop()
   route.stop()
+  missions.stop()
   taxi.stop()
   delivery.stop()
   getaway.stop()
@@ -751,7 +770,7 @@ function J.renderMap()
   if not S or not on() or not cfg.carJobMapIcon then return end
   local ok, err = pcall(function()
     if not mapMtx then mapMtx = Matrix34(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0) end
-    if S.order then
+    if S.order and not missions.active() then
       local g = S.order.garage.pos
       mapMtx.m30, mapMtx.m31, mapMtx.m32 = g.x, g.y, g.z
       Player.HUD.Map:DrawIcon(cfg.carJobMapIconIndex or 3, mapMtx)
@@ -774,6 +793,12 @@ function J.renderMap()
       mapMtx.m30, mapMtx.m31, mapMtx.m32 = t.x, t.y, t.z
       Player.HUD.Map:DrawIcon(cfg.getawayMapIconIndex or 8, mapMtx)
       getaway.countDraw()
+    end
+    t = missions.mapTarget()
+    if t then
+      mapMtx.m30, mapMtx.m31, mapMtx.m32 = t.x, t.y, t.z
+      Player.HUD.Map:DrawIcon(cfg.missionMapIconIndex or 2, mapMtx)
+      missions.countDraw()
     end
     -- the next turn on the way shown on line 2, pointing the way to go
     local tp, td = route.mapTurn()
@@ -860,6 +885,7 @@ function J.pickChances()
   return out
 end
 J.taxi = taxi
+J.missions = missions
 J.delivery = delivery
 J.getaway = getaway
 J.roads = roads

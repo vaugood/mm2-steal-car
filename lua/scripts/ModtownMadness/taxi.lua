@@ -177,6 +177,27 @@ local function updateWalkers(dt, here)
   S.walkers = keep
 end
 
+-- the same peds for missions.lua's passenger
+X.peds = {
+  take = function() return takePed() end,
+  hide = hidePed, pos = pedPos, putOut = putOut,
+  update = function(entry) entry.p:Update() end,
+  stand = function(entry, pos, facing)
+    entry.p:Stop()
+    entry.p:SetMatrix(faceMatrix(pos, flatUnit(facing - pos)))
+    place(entry.p, pos)
+    entry.p:Update()
+  end,
+  -- one step to the nearer front door; true once there
+  walkToCar = function(entry)
+    local m = carMatrix()
+    local c, right, at = m:GetRow(3), flatUnit(m:GetRow(0)), pedPos(entry)
+    local side = ((at.x - c.x) * right.x + (at.z - c.z) * right.z) >= 0 and 1 or -1
+    return walkTo(entry, c + right * (side * (cfg.taxiDoorGap or 1.4)))
+  end,
+  aboard = function(entry) hidePed(entry); entry.busy = true end,
+}
+
 -------------------------------------------------------------------------------
 -- fares
 -------------------------------------------------------------------------------
@@ -428,6 +449,9 @@ function X.takeLineRefresh()
   if S and S.lineDirty then S.lineDirty = false return true end
   return false
 end
+
+-- an offer dropped without a word (a mission starts)
+function X.withdraw() if S and S.fare then endFare("withdrawn", nil) end end
 
 -- a fare aboard (the garage won't take the car then)
 function X.busy() return S and S.fare and S.fare.phase ~= "offer" or false end

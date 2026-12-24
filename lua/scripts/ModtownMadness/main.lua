@@ -1117,8 +1117,11 @@ local function leaveParkedCar(basename, variant, mtx)
   entry.car:GetICS():SetMatrix(mtx)
   Level:Reparent(entry.car.Instance)
   table.insert(parked, entry)
-  if #parked > cfg.maxParkedCars then removeParked(parked[1]) end
+  if #parked > cfg.maxParkedCars then
+    for _, e in ipairs(parked) do if not e.keep and e ~= entry then removeParked(e) break end end  -- (keep: a mission's car)
+  end
   log("left '%s' parked at %.1f, %.1f, %.1f", basename, mtx.m30, mtx.m31, mtx.m32)
+  return entry
 end
 
 -- Each frame: stand-ins near the player get physics, with the brakes on.
@@ -2087,6 +2090,14 @@ local function onStateBegin()
     switches = function() return eStats.switches or 0 end, exits = function() return eStats.exits or 0 end,
     setWanted = function(n, why, label) W.setStars(math.min(n, W.maxStars()), why, label) end,
     lostBy = function() return W.stats().lostBy end,
+    city = cityName, parkCar = leaveParkedCar, switchCar = switchPlayerCar,
+    -- no car standing within 7 m of a kerb spot (missions.lua)
+    kerbClear = function(p)
+      local clear = true
+      forEachCarNear(p, 7, function() clear = false end)
+      for _, e in ipairs(parked) do if e.car:GetICS():GetPosition():Dist(p) < 7 then clear = false end end
+      return clear and Player.Car:GetICS():GetPosition():Dist(p) > 7
+    end,
     -- the ped's own heading on foot (route words, foot-polish), flat unit
     footFwd = function() return forwardFromHeading(heading) end,
   })

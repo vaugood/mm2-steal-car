@@ -5949,6 +5949,28 @@ in the car: 10 chasing at 42.0 / 38.0 fps, against 12 at 35.0 / 37.7 / 36.6
 the same day: about 3-4 fps. On foot no gain (31.0 against 30.8). Escape
 times at 10 not measured.
 
+## The mission chain, first two (missions branch, 2026-12-24)
+
+`missions.lua`, `mission*` in config.lua (`missions = false`: off). M starts
+the next mission anywhere, M twice gives it up; each is done once, the number
+done is in the save file (`missions=`). One hint line per level ("M: mission
+1, Running late"). While one runs, fares / cargo / getaways aren't offered
+and the car order waits. Busted or wasted fails it; M tries again.
+
+1. **Running late** ($1500): a passenger 150-350 m off, stop, they get in,
+   then a drop-off 700-1300 m off against the clock (road distance at 13 m/s
+   + 25 s: ~1.6 x what the careful autopilot of `job_route` takes, 66 s for
+   1200 m, 70 for 1070, 165 for 2540). Not in or out while you're wanted.
+2. **One careful owner** ($3000, up to half off for damage): a parked Audi TT
+   (London: Aston Martin) 250-600 m off; E, then to a lock-up without 30 %
+   damage. You may get out on the way; it isn't cleared away.
+
+Planned next, once these are liked: 3 a getaway with the cops on you, 4 steal
+a police car and lose them, 5 a big job at 4-5 stars. A new one is a table in
+`KIND` with start / update / line / target and an entry in `LIST`.
+
+Tests: `mission to=<mode>` (docs/testing.md).
+
 ## The freezes every few seconds (hitch branch, 2026-12-23)
 
 Lua's garbage piled up to 136 MB in half a minute and was freed in huge

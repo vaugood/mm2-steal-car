@@ -263,6 +263,7 @@ game's options.
 | First / third person | Change view (C) | |
 | Siren and lights (police car) | | G (the game's horn key does it too) |
 | Your stats (saved progress) | P | P |
+| Start the next mission (twice: give it up) | M | M |
 | Pay the cops off (at a garage, wanted) | B | B (stopped) |
 | Garage shop: pay (repair / buy the car shown) | U (buy) | U (repair, stopped) |
 | Garage shop: next car / respray (wanted) | N (next car) | N (respray, stopped) |
