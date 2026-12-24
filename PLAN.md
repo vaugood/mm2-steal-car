@@ -5951,6 +5951,9 @@ times at 10 not measured.
 
 ## Cops on foot, prototype (foot-cops branch, 2026-12-22)
 
+Merged into master for 0.3.14 (2026-12-23) at the user's request, to try by
+hand; several officers and a uniform wait for their verdict.
+
 One officer gets out of a chasing police car and runs after you
 (`footcop.lua`, `footCop*` in `config.lua`; `footCop = false` turns it off).
 

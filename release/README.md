@@ -6,6 +6,14 @@ pedestrian, take other cars, and get chased by the police.
 
 Version and build details are in `build-info.txt`.
 
+New in 0.3.14: a cop can come after you on foot. When you're wanted and out
+of your car, and a chasing police car stops near you and sees you, one
+officer gets out and runs at you; let him stay close and you're BUSTED. Run,
+or get in a car and he goes back to his. This makes standing still on foot
+harder, most of all at 5 stars. He's an early version: one at a time, and he
+wears a blue jacket and tie, because the game has no police uniform. Turn
+him off with `footCop = false` in config.lua.
+
 New in 0.3.13: London stops at 10 cops at 5 stars (San Francisco keeps
 12), for a slightly better frame rate there in a car.
 

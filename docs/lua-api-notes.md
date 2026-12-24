@@ -1714,12 +1714,13 @@ What `carjack.lua`'s kerb flee and `carjack_flee` rely on:
   old position plus a part of that step (`footcop.lua`, `step`); the
   animation keeps its pace. He turns in an arc, so the step isn't quite
   along the direction asked for: check it against walls itself.
+  Stock `aiPedestrian`s still can't be steered.
 - **Going through all traffic from Lua costs about 1 ms** (`AIMAP:Vehicle(i)`
   and `GetMatrix` for each): fine once a frame, not four times. A list of
   the near ones, refreshed a slice a frame, made it 0.3 ms in all
   (`footcop.lua`, `scanTraffic`).
 - **`pedmodel_man` has 48 outfits, none a uniform** (`fcop_outfits`): 10 is a
-  blue jacket, white shirt, dark tie and navy trousers. Stock `aiPedestrian`s still can't be steered.
+  blue jacket, white shirt, dark tie and navy trousers.
 - **`aiPath:IsPosOnRoad(pos, margin)`** returns two values: a code and a
   signed offset. Seen: 1 on the roadway, 2 on the pavement, 3 off the
   path (the offset matched our own lateral offset for codes 1 and 2). On
