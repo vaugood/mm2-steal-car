@@ -6,6 +6,13 @@ pedestrian, take other cars, and get chased by the police.
 
 Version and build details are in `build-info.txt`.
 
+New in 0.3.16: missions. Press M to start the next one, M twice to give it
+up. Two so far: "Running late" (get a passenger across town before the time
+runs out, $1500) and "One careful owner" (find a parked car, take it and
+deliver it in one piece, up to $3000). Finished missions are saved; if one
+fails, M tries it again. Other jobs wait while you're on a mission. Turn
+them off with `missions = false` in config.lua.
+
 New in 0.3.15: no more short freezes every few seconds. The mod let old
 data pile up and cleared it all at once, which stopped the game for up to
 half a second, worst on foot and the longer you played. It now clears a

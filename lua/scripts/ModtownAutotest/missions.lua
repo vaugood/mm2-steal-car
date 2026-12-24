@@ -77,7 +77,9 @@ end
 local function getOut()
   T.log("KEYS tap E")
   ok(untilTrue(5, function() return api().isOnFoot() end), "E gets you out")
+  local h0 = api().getHealth()
   wait(1.2)
+  T.log("out: health %.0f, then %.0f", h0, api().getHealth())
 end
 
 -- to the left door of the car at matrix m, and E
@@ -86,10 +88,18 @@ local function getInto(m, model)
   local at = p - r * 2.0
   local g = PHYS:Collide(at + v(0, 2, 0), at - v(0, 4, 0))
   api().placePed(v(at.x, g and g.Point.y or at.y, at.z), math.atan(r.x, r.z))
+  local h0 = api().getHealth()
   wait(0.8)
+  T.log("at the door: health %.0f before, %.0f now, down %s", h0, api().getHealth(), tostring(api().isDown()))
   T.log("KEYS tap E")
-  ok(untilTrue(6, function() return not api().isOnFoot() and string.lower(tostring(api().getCarName())) == model end),
-     "E gets you into the '%s'", model)
+  local t = untilTrue(6, function() return not api().isOnFoot() and string.lower(tostring(api().getCarName())) == model end)
+  if not t then
+    local pp = api().getPosition()
+    T.log("not in: health %.0f, down %s, on foot %s, car '%s', door at %s, ped at %s", api().getHealth(), tostring(api().isDown()),
+          tostring(api().isOnFoot()), tostring(api().getCarName()), T.vecStr(at), pp and T.vecStr(pp) or "?")
+    T.log("SHOT ms_not_in"); wait(0.5)
+  end
+  ok(t, "E gets you into the '%s'", model)
   wait(0.5)
 end
 
