@@ -18,7 +18,21 @@
 --     mission fails, and up to half the pay goes with it. Leaving it is
 --     fine: the line leads back to it.
 --
--- Busted or wasted fails either. The passenger is one of taxi.lua's peds,
+--   3 "Getaway driver" (kind "crew"): someone waits at a kerb; once they're
+--     in, missionGetawayStars stars at once. Lose the cops, then stop at
+--     the drop-off. No clock.
+--   4 "Black and white" (kind "cop"): the line leads to a police car
+--     standing still (any other one will do); take it: missionCopStars
+--     stars. Lose them in that car.
+--   5 "The big one" (kind "crew", bank): pick them up, stop at the bank,
+--     wait missionBankTime s for them to come out and get in: missionBigStars[1]
+--     stars, [2] half way to the hideout. The cops needn't be lost: get to
+--     the hideout and slow down (missionHideoutSpeed; at 4-5 stars they
+--     shove a stopped car about, so no full stop) and they're called off.
+--   In 3 and 5 they follow you into another car; missionOutTime s on foot
+--   fails it.
+--
+-- Busted or wasted fails any of them. The passenger is one of taxi.lua's peds,
 -- the car one of main.lua's parked cars (entry.keep: not cleared away when
 -- you leave too many others). jobs.lua calls init / update / lineText /
 -- wantedText / mapTarget / respawning / stop.
@@ -33,6 +47,9 @@ local taxi = require("scripts/ModtownMadness/taxi")
 local LIST = {
   { kind = "ride", name = "Running late" },
   { kind = "car", name = "One careful owner" },
+  { kind = "crew", name = "Getaway driver" },
+  { kind = "cop", name = "Black and white" },
+  { kind = "crew", name = "The big one", bank = true },
 }
 
 local cfg, log, H, rnd, hud
@@ -59,7 +76,7 @@ local function finish(why)
   S.lineDirty = true
   S.last = { n = m.n, why = why, phase = m.phase, t = S.t }
   if m.entry then
-    if m.phase == "ride" and not H.onFoot() and H.carSpeed() < 3 then
+    if m.aboard and not H.onFoot() and H.carSpeed() < (why == "done" and 7 or 3) then
       taxi.peds.putOut(m.entry, why == "done" and m.dest or nil, why)
     else taxi.peds.hide(m.entry) end
   end
@@ -116,7 +133,8 @@ end
 -------------------------------------------------------------------------------
 local ride = {}
 
-function ride.start(m, here)
+-- someone at a kerb near you (rides and crews)
+local function waiting(m, here)
   m.spot = destination(here, cfg.missionMeetMin or 150, cfg.missionMeetMax or 350)
   if not m.spot then return false end
   m.entry = taxi.peds.take()
@@ -128,7 +146,8 @@ function ride.start(m, here)
   return true
 end
 
-function ride.update(m, dt, here)
+-- phases "meet" and "boarding" at m.spot: true once they're in the car
+local function pickUp(m, dt, here)
   local peds = taxi.peds
   if m.phase == "meet" then
     if flat(here, m.spot.walk) < 40 and (not m.facedAt or S.t - m.facedAt > 1) then
@@ -136,18 +155,38 @@ function ride.update(m, dt, here)
       peds.stand(m.entry, peds.pos(m.entry), here)
     end
     peds.update(m.entry)
-    if H.onFoot() or not atKerb(here, m.spot, cfg.missionStopRadius or 12) then m.still = 0 return end
+    if H.onFoot() or not atKerb(here, m.spot, cfg.missionStopRadius or 12) then m.still = 0 return false end
     if stoppedClean(m, dt) then m.stopPos = here; setPhase(m, "boarding") end
-  elseif m.phase == "boarding" then
-    if H.onFoot() or flat(here, m.stopPos) > 3 then
-      hud("Wait for them to get in", 2.0)
-      peds.stand(m.entry, peds.pos(m.entry), here)
-      return setPhase(m, "meet")
-    end
-    if not (peds.walkToCar(m.entry) or S.t - m.phaseAt > (cfg.taxiBoardTime or 8)) then return end
+    return false
+  end
+  if H.onFoot() or flat(here, m.stopPos) > 3 then
+    hud("Wait for them to get in", 2.0)
+    peds.stand(m.entry, peds.pos(m.entry), here)
+    setPhase(m, "meet")
+    return false
+  end
+  if not (peds.walkToCar(m.entry) or S.t - m.phaseAt > (cfg.taxiBoardTime or 8)) then return false end
+  peds.aboard(m.entry)
+  m.aboard = true
+  return true
+end
+
+-- out of the car with them aboard for missionOutTime s: true (failed)
+local function leftThem(m, dt)
+  if not H.onFoot() then m.outFor = nil return false end
+  m.outFor = (m.outFor or 0) + dt
+  if m.outFor <= (cfg.missionOutTime or 20) then return false end
+  fail("left the car", "Mission failed: you left them behind")
+  return true
+end
+
+function ride.start(m, here) return waiting(m, here) end
+
+function ride.update(m, dt, here)
+  if m.phase == "meet" or m.phase == "boarding" then
+    if not pickUp(m, dt, here) then return end
     m.dest = destination(here, cfg.missionRideMin or 700, cfg.missionRideMax or 1300)
     if not m.dest then return fail("no drop-off", "Mission: never mind") end
-    peds.aboard(m.entry)
     m.road = roadTo(here, m.dest)
     m.time = m.road / (cfg.missionRideSpeed or 13) + (cfg.missionRideGrace or 25)
     m.left, m.switch = m.time, H.switches()
@@ -159,12 +198,7 @@ function ride.update(m, dt, here)
     m.left = m.left - dt
     if m.left <= 0 then return fail("too slow", "Mission failed: too late") end
     if H.switches() ~= m.switch then return fail("changed cars", "Mission failed: you left them behind") end
-    if H.onFoot() then
-      m.outFor = (m.outFor or 0) + dt
-      if m.outFor > (cfg.missionOutTime or 20) then return fail("left the car", "Mission failed: you left them behind") end
-      return
-    end
-    m.outFor = nil
+    if leftThem(m, dt) or H.onFoot() then return end
     if not atKerb(here, m.dest, cfg.missionStopRadius or 12) then m.still = 0 return end
     if stoppedClean(m, dt) then
       complete(pay(m.n), string.format(", %.0f s left of %.0f", m.left, m.time))
@@ -175,12 +209,16 @@ end
 -- "Time 2:05: left - drop-off" ("2:05 left" read as time left); short: "2:05: "
 local function clock(s) s = math.max(0, math.ceil(s)); return string.format("%d:%02d", s // 60, s % 60) end
 
-function ride.line(m, here, place)
+local function meetLine(m, here, place, who)
   if m.phase == "boarding" then return "They're getting in..." end
-  if m.phase == "meet" then
-    if atKerb(here, m.spot, cfg.missionStopRadius or 12) then return H.onFoot() and "Come back in a car" or "Passenger: stop here" end
-    return place(m.spot.kerb, "", "passenger")
+  if atKerb(here, m.spot, cfg.missionStopRadius or 12) then
+    return H.onFoot() and "Come back in a car" or who:sub(1, 1):upper() .. who:sub(2) .. ": stop here"
   end
+  return place(m.spot.kerb, "", who)
+end
+
+function ride.line(m, here, place)
+  if m.phase ~= "ride" then return meetLine(m, here, place, "passenger") end
   local t = clock(m.left) .. ": "
   if H.onFoot() then return t .. "Get back in the car!" end
   if atKerb(here, m.dest, cfg.missionStopRadius or 12) then return t .. "Drop-off: stop here" end
@@ -286,7 +324,196 @@ end
 
 function car.target(m) return (m.phase == "find" or not m.inIt) and m.at or m.dest.kerb end
 
-local KIND = { ride = ride, car = car }
+-------------------------------------------------------------------------------
+-- 3 and 5: the getaway; the bank first
+-------------------------------------------------------------------------------
+local crew = {}
+
+function crew.start(m, here)
+  m.bank = LIST[m.n].bank
+  m.who = m.bank and "partner" or "robber"
+  return waiting(m, here)
+end
+
+-- a destination no more than twice `hi` m by road (one across the water
+-- from you was 2 km round for 500 m straight), else the shortest of 5
+local function drivable(here, lo, hi)
+  local best, bestD
+  for _ = 1, 5 do
+    local s = destination(here, lo, hi)
+    local d = s and roadTo(here, s)
+    if d and (not bestD or d < bestD) then best, bestD = s, d end
+    if bestD and bestD <= hi * 2 then break end
+  end
+  return best
+end
+
+local function go(m, here)
+  local lo, hi = cfg.missionGetawayMin or 800, cfg.missionGetawayMax or 1400
+  if m.bank then lo, hi = cfg.missionHideoutMin or 1000, cfg.missionHideoutMax or 1700 end
+  m.dest = drivable(here, lo, hi)
+  if not m.dest then return fail("no drop-off", "Mission: never mind") end
+  m.road, m.far = roadTo(here, m.dest), flat(here, m.dest.kerb)
+  setPhase(m, "run")
+  local stars = m.bank and (cfg.missionBigStars or { 4, 5 })[1] or cfg.missionGetawayStars or 3
+  log("mission %d: go, %d stars; drop-off at %.1f, %.1f, %.1f, %.0f m by road", m.n, stars, m.dest.kerb.x, m.dest.kerb.y, m.dest.kerb.z, m.road)
+  H.setWanted(stars, "mission", m.bank and "Go, go, go! To the hideout!" or "Go! Lose the cops!")
+end
+
+function crew.update(m, dt, here)
+  local peds = taxi.peds
+  if m.phase == "meet" or m.phase == "boarding" then
+    if not pickUp(m, dt, here) then return end
+    if not m.bank or m.robbed then return go(m, here) end
+    m.job = drivable(here, cfg.missionBankMin or 350, cfg.missionBankMax or 700)
+    if not m.job then return fail("no bank", "Mission: never mind") end
+    setPhase(m, "bank")
+    log("mission %d: aboard; the bank at %.1f, %.1f, %.1f (%.0f m, %.0f by road)", m.n, m.job.kerb.x, m.job.kerb.y, m.job.kerb.z, flat(here, m.job.kerb),
+        roadTo(here, m.job))
+    hud("To the bank. Nice and easy", 4.0)
+  elseif m.phase == "bank" then
+    if leftThem(m, dt) or H.onFoot() then return end
+    if not atKerb(here, m.job, cfg.missionStopRadius or 12) then m.still = 0 return end
+    if not stoppedClean(m, dt) then return end
+    -- out, over the pavement, and in at the door
+    m.aboard = false
+    m.spot = m.job
+    peds.getOut(m.entry, m.job.walk)
+    setPhase(m, "inside")
+    hud("Wait here. Keep it running", 4.0)
+  elseif m.phase == "inside" then
+    local t = S.t - m.phaseAt
+    if not m.inside then
+      if not (peds.walk(m.entry, m.job.walk) or t > 6) then return end
+      m.inside = true
+      peds.aboard(m.entry)  -- (hidden, kept)
+    end
+    if t < (cfg.missionBankTime or 10) then return end
+    m.robbed, m.inside = true, nil
+    peds.stand(m.entry, m.job.walk, here)
+    setPhase(m, "meet")
+    hud("Here they come!", 2.0)
+  elseif m.phase == "run" then
+    if leftThem(m, dt) or H.onFoot() then return end
+    if m.bank then
+      local up = (cfg.missionBigStars or { 4, 5 })[2] or 5
+      if not m.raised and flat(here, m.dest.kerb) < m.far * 0.5 then
+        m.raised = true
+        H.setWanted(up, "mission", "Every cop in town!")
+      end
+      if atKerb(here, m.dest, cfg.missionStopRadius or 12) and H.carSpeed() < (cfg.missionHideoutSpeed or 6) then
+        m.starsAtEnd = H.wanted()
+        complete(pay(m.n), string.format(", %d stars at the hideout", m.starsAtEnd))
+        if m.starsAtEnd > 0 then H.callOff("The hideout: they've lost you") end
+      end
+      return
+    end
+    if H.wanted() == 0 and not m.lostAt then
+      m.lostAt = S.t
+      S.lineDirty = true
+      log("mission %d: the cops are lost after %.0f s", m.n, S.t - m.phaseAt)
+    end
+    if not atKerb(here, m.dest, cfg.missionStopRadius or 12) then m.still = 0 return end
+    if stoppedClean(m, dt) then complete(pay(m.n), string.format(", %.0f s", S.t - m.phaseAt)) end
+  end
+end
+
+function crew.line(m, here, place)
+  if m.phase == "inside" then return "Wait for them..." end
+  if m.phase == "meet" or m.phase == "boarding" then return meetLine(m, here, place, m.who) end
+  if H.onFoot() then return "Get back in a car!" end
+  local spot, name = m.dest, m.bank and "hideout" or "drop-off"
+  if m.phase == "bank" then spot, name = m.job, "bank" end
+  if atKerb(here, spot, cfg.missionStopRadius or 12) then return name:sub(1, 1):upper() .. name:sub(2) .. ": stop here" end
+  return place(spot.kerb, "", name)
+end
+
+function crew.hot(m, here, place, room)
+  if m.phase == "inside" then return "wait here" end
+  if m.phase == "run" and H.onFoot() then return "get a car!" end
+  if m.phase == "run" then return place(m.dest.kerb, "", m.bank and "hideout" or "drop-off", room) end
+  return place(crew.target(m), "", m.phase == "bank" and "bank" or m.who, room)
+end
+
+function crew.target(m)
+  if m.phase == "run" then return m.dest.kerb end
+  return m.phase == "bank" and m.job.kerb or m.spot.kerb
+end
+
+-------------------------------------------------------------------------------
+-- 4: the police car
+-------------------------------------------------------------------------------
+local cop = {}
+
+-- the nearest police car standing by a road, past `lo` m
+local function standingCop(here, lo)
+  local best, bestD
+  for _, c in ipairs(H.copCars()) do
+    local d = flat(c.pos, here)
+    if d > lo and d < (cfg.missionCopMax or 1500) and (not bestD or d < bestD) then
+      local s = H.kerbSpot(c.pos, c.pos, 0)
+      if s and flat(s.kerb, c.pos) < (cfg.missionCopRoad or 25) and math.abs(s.kerb.y - c.pos.y) < 4 then best, bestD = c, d end
+    end
+  end
+  return best
+end
+
+function cop.start(m, here)
+  local c = standingCop(here, 0)
+  if not c then return false end
+  m.i, m.at, m.taken = c.i, c.pos, H.copsTaken()
+  setPhase(m, "find")
+  log("mission %d: police car #%d '%s' stands at %.1f, %.1f, %.1f (%.0f m from you)", m.n, c.i, c.model, m.at.x, m.at.y, m.at.z, flat(m.at, here))
+  return true
+end
+
+function cop.update(m, dt, here)
+  if m.phase == "find" then
+    if H.copsTaken() ~= m.taken and not H.onFoot() then
+      m.switch = H.switches()
+      setPhase(m, "lose")
+      log("mission %d: in a police car ('%s')", m.n, model())
+      H.setWanted(cfg.missionCopStars or 4, "mission", "They want it back! Lose them")
+      return
+    end
+    -- the one meant drove off or was wrecked: the nearest other
+    m.lookIn = (m.lookIn or 1) - dt
+    if m.lookIn > 0 then return end
+    m.lookIn = 1
+    for _, c in ipairs(H.copCars()) do if c.i == m.i and flat(c.pos, m.at) < 10 then m.at = c.pos return end end
+    local c = standingCop(here, 0)
+    if c then
+      log("mission %d: police car #%s is gone; #%d instead (%.0f m)", m.n, tostring(m.i), c.i, flat(c.pos, here))
+      m.i, m.at = c.i, c.pos
+      S.lineDirty = true
+    else m.i = nil end
+    return
+  end
+  if H.switches() ~= m.switch then return fail("changed cars", "Mission failed: you left the police car") end
+  if H.onFoot() then
+    m.outFor = (m.outFor or 0) + dt
+    if m.outFor > (cfg.missionOutTime or 20) then fail("left the car", "Mission failed: you left the police car") end
+    return
+  end
+  m.outFor = nil
+  if H.wanted() == 0 then complete(pay(m.n), string.format(", lost them after %.0f s", S.t - m.phaseAt)) end
+end
+
+function cop.line(m, here, place)
+  if m.phase == "lose" then return "Get back in the police car!" end
+  if not m.i then return "Find a police car" end
+  if flat(here, m.at) < 12 then return H.onFoot() and "Police car: E to get in" or "Police car: get out and take it" end
+  return place(m.at, "", "police car")
+end
+
+function cop.hot(m, here, place, room)
+  if m.phase == "lose" then return H.onFoot() and "get back in!" or "lose them" end
+  return m.i and place(m.at, "", "police car", room) or nil
+end
+
+function cop.target(m) return m.phase == "find" and m.i and m.at or nil end
+
+local KIND = { ride = ride, car = car, crew = crew, cop = cop }
 
 -------------------------------------------------------------------------------
 -- the key
@@ -375,13 +602,14 @@ function Q.active() return S ~= nil and S.m ~= nil end
 function Q.lineText(here, place)
   local m = S and S.m
   local t = m and KIND[m.kind].line(m, here, place) or nil
-  return t and (t:gsub("^the ", "The "))
+  return t and (t:gsub("^%l", string.upper))
 end
 
 -- after the stars on line 2 while you're wanted
 function Q.wantedText(here, place, room)
   local m = S and S.m
   if not m then return nil end
+  if KIND[m.kind].hot then return KIND[m.kind].hot(m, here, place, room) end
   if m.phase == "ride" then return place(m.dest.kerb, clock(m.left) .. ": ", "drop-off", room, clock(m.left) .. ": ") end
   return place(KIND[m.kind].target(m), "", m.phase == "deliver" and m.inIt and "lock-up" or (m.label or "passenger"), room)
 end
@@ -406,6 +634,7 @@ end
 -- tests
 function Q.state() return S and { m = S.m, stats = S.stats, last = S.last, paid = S.paid, err = S.err, done = done() } end
 Q.LIST = LIST
+function Q.kerbSpot(p) return H.kerbSpot(p, p, 0) end
 -- tests: you're in a `name` now, 8 m up the road, your car left parked
 function Q.spareCar(name)
   local m = Player.Car:GetICS():GetMatrix()

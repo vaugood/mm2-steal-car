@@ -16,6 +16,14 @@
 --         other     2, another car of the model isn't the one: nothing;
 --                   and three cars left behind don't clear it away
 --         save      1 done, the save file read again: M starts 2
+--         getaway   mission 3: 3 stars, refused at the drop-off, the
+--                   cops called off (clearWanted), paid
+--         cop       mission 4: real E into the police car; copleft: out of
+--                   it too long; copgone: the car meant isn't there
+--         big       mission 5: the bank, 4 then 5 stars, the hideout with
+--                   them after you; bigbusted: busted at the bank
+--         drive3 / drive4 / drive5   the same with the autopilot driving
+--                   (keys) and busts on: how hard it is, no verdict on one run
 --         off       control, cfg missions false: M does nothing
 --       RESULT lines; FAIL on any step that doesn't come.
 
@@ -200,8 +208,227 @@ function MODE.car()
   ok(t and st().last.why == "done" and persist().cash() - cash == want and st().done == 2, "mission 2 paid $%d of $%d (car %.0f %%), done %d; message '%s'",
      persist().cash() - cash, H.modCfg.missionPay[2], m.cond * 100, st().done, msg())
   ok(untilTrue(3, function() return api().isOnFoot() end), "you're out of the car at the lock-up")
+  ok(untilTrue(20, function() return said("mission 3") end), "then the hint for mission 3")
+end
+
+-------------------------------------------------------------------------------
+-- 3-5. The cops are real; busts held off except in the drives
+-------------------------------------------------------------------------------
+local function chasing()
+  local n, pos = 0, {}
+  for i = 0, AIMAP.NumPolice - 1 do
+    local cop = AIMAP:Police(i)
+    if cop and cop.Car and cop.InPursuit then n = n + 1; pos[n] = cop.Car:GetICS():GetPosition() end
+  end
+  return n, pos
+end
+local function begin(n)
+  persist().data().missions = n - 1
+  local m = tapM(n)
+  H.CJ.setMap(1)
+  wait(1.5)
+  T.log("SHOT ms_start"); wait(0.4)
+  T.log("line: '%s'", line())
+  return m
+end
+local function hotText() return tostring(api().jobs.wantedText()) end
+local function paid(n, cash)
+  local t = untilTrue(4, function() return st().m == nil end)
+  wait(0.5)
+  T.log("SHOT ms_done"); wait(0.4)
+  ok(t and st().last.why == "done" and persist().cash() - cash == H.modCfg.missionPay[n] and st().done == n,
+     "mission %d paid $%d, done %d; message '%s'", n, persist().cash() - cash, st().done, msg())
+end
+local function crewAboard(m, phase, shot)
+  T.log("SHOT ms_boarding")
+  ok(untilTrue(12, function() return m.phase == phase end), "they're in: phase %s, wanted %d; message '%s'", m.phase, api().getWanted(), msg())
+  wait(1.5)
+  T.log("SHOT ms_%s", shot); wait(0.4)
+  T.log("line: '%s', after the stars '%s'", line(), hotText())
+end
+local function bank(m)
+  driveTo(m.job, "bank")
+  ok(untilTrue(3, function() return m.phase == "inside" end), "at the bank: they go in; message '%s'", msg())
+  wait(1.0)
+  T.log("SHOT ms_bank"); wait(0.4)
+  T.log("line: '%s'", line())
+  local t = untilTrue(20, function() return m.phase ~= "inside" end)
+  ok(t, "out again after %.1f s; message '%s'", (t or -1) + 1.4, msg())
+end
+
+function MODE.getaway()
+  H.modCfg.bustTime = 999
+  local m = begin(3)
+  driveTo(m.spot, "robber")
+  crewAboard(m, "run", "go")
+  ok(api().getWanted() == 3, "3 stars at once (%d)", api().getWanted())
+  wait(4)
+  T.log("%d cops after you", (chasing()))
+  driveTo(m.dest, "drop-off")
+  wait(1.5)
+  ok(st().m == m and said("Lose the cops first"), "at the drop-off with %d stars: refused", api().getWanted())
+  T.log("SHOT ms_refused"); wait(0.4)
+  local cash = persist().cash()
+  api().clearWanted()
+  wait(1)
+  if st().m then driveTo(m.dest, "drop-off") end
+  paid(3, cash)
+end
+
+-- your car 12 m from the police car, then on foot to its door, and E
+local function takeCop(m)
+  local cop = AIMAP:Police(m.i)
+  local cm = cop.Car:GetICS():GetMatrix()
+  local p, r, f = cm:GetRow(3), cm:GetRow(0), cm:GetRow(2)
+  local s = api().jobs.missions.kerbSpot(p)
+  local lane, dir = H.CJ.approachLine({ pos = s.kerb, fwd = s.fwd, walk = s.walk })
+  H.CJ.placeCar(lane - dir * 14, dir)
+  wait(1.5)
+  T.log("SHOT ms_cop"); wait(0.4)
+  T.log("line: '%s' (police car #%d, %.0f m)", line(), m.i, flat(carPos(), m.at))
+  getOut()
+  p = cop.Car:GetICS():GetPosition()
+  for _, side in ipairs({ -1, 1 }) do
+    if not api().isOnFoot() then break end
+    local at = p + r * (side * 1.9)
+    local g = PHYS:Collide(at + v(0, 2, 0), at - v(0, 4, 0))
+    api().placePed(v(at.x, g and g.Point.y or at.y, at.z), math.atan(r.x * side, r.z * side))
+    wait(0.8)
+    T.log("KEYS tap E")
+    untilTrue(5, function() return not api().isOnFoot() end)
+  end
+  ok(untilTrue(2, function() return m.phase == "lose" end), "in the police car ('%s'), %d stars; message '%s'", tostring(api().getCarName()),
+     api().getWanted(), msg())
+end
+function MODE.cop()
+  H.modCfg.bustTime = 999
+  local m = begin(4)
+  ok(m.i and flat(carPos(), m.at) < 1500, "police car #%s stands %.0f m off", tostring(m.i), flat(carPos(), m.at))
+  takeCop(m)
+  ok(api().getWanted() == H.modCfg.missionCopStars, "%d stars", api().getWanted())
+  wait(1.5)
+  T.log("SHOT ms_have"); wait(0.4)
+  T.log("after the stars '%s'", hotText())
+  wait(4)
+  T.log("%d cops after you", (chasing()))
+  local cash = persist().cash()
+  api().clearWanted()
+  paid(4, cash)
+end
+function MODE.copleft()
+  H.modCfg.missionOutTime = 4
+  H.modCfg.bustTime = 999
+  local m = begin(4)
+  takeCop(m); getOut()
+  T.log("on foot, after the stars '%s'", hotText())
+  api().clearWanted(); wait(1)
+  ok(st().m == m, "lost them on foot: not done yet; line '%s'", line())
+  failed("left the car")
+end
+function MODE.copgone()
+  local m = begin(4)
+  local i = m.i
+  local cop = AIMAP:Police(i)
+  local mt = cop.Car:GetICS():GetMatrix()
+  cop.Car:GetICS():SetMatrix(Matrix34(mt.m00, mt.m01, mt.m02, mt.m10, mt.m11, mt.m12, mt.m20, mt.m21, mt.m22, mt.m30 + 4000, mt.m31, mt.m32))
+  ok(untilTrue(4, function() return m.i and m.i ~= i end), "police car #%d gone: #%s instead, line '%s'", i, tostring(m.i), line())
+end
+
+function MODE.big()
+  H.modCfg.bustTime = 999
+  local m = begin(5)
+  driveTo(m.spot, "partner")
+  crewAboard(m, "bank", "tobank")
+  ok(api().getWanted() == 0, "not wanted yet")
+  bank(m)
+  crewAboard(m, "run", "go")
+  ok(api().getWanted() == 4, "4 stars (%d)", api().getWanted())
+  wait(4)
+  T.log("%d cops after you", (chasing()))
+  local cash = persist().cash()
+  driveTo(m.dest, "hideout")
+  T.log("stars at the hideout: %s", tostring(m.starsAtEnd))
+  ok(m.raised and m.starsAtEnd == 5, "5 stars on the way (%s)", tostring(m.starsAtEnd))
+  paid(5, cash)
+  ok(untilTrue(6, function() return api().getWanted() == 0 end), "the cops are called off")
+  wait(4)
   T.log("KEYS tap M"); wait(1.5)
   ok(st().m == nil and said("All missions done"), "M now: '%s'", msg())
+end
+function MODE.bigbusted()
+  H.modCfg.bustTime = 999
+  local m = begin(5)
+  driveTo(m.spot, "partner"); crewAboard(m, "bank", "tobank"); bank(m)
+  api().forceRespawn("busted"); failed("busted"); again(5)
+end
+
+-- real driving: the autopilot (keys) follows line 2, the cops' busts on.
+-- Only the last metres to a kerb you must stop dead at are placed.
+local function pilotTo(m, spot, label, vmax, limit, within)
+  local t0, last, most = os.clock(), os.clock(), 0
+  if not H.pilot.start(true) then ok(false, "no road for the autopilot") end
+  while st().m == m do
+    local now = os.clock()
+    local d = flat(carPos(), spot().kerb)
+    if d < within then break end
+    if now - t0 > limit then H.pilot.stop(); ok(false, "%s: not there after %.0f s (%.0f m off)", label, limit, d) end
+    local n, pos = chasing()
+    most = math.max(most, n)
+    local top = vmax
+    if within < 5 then top = d < 30 and 4 or d < 70 and 9 or vmax end
+    H.pilot.tick(now - last, top, pos)
+    last = now
+    if now - t0 > 12 and not m.driveShot then m.driveShot = true; T.log("SHOT ms_drive"); T.log("line: '%s', after the stars '%s'", line(), hotText()) end
+    coroutine.yield()
+  end
+  H.pilot.stop()
+  T.log("DRIVE %s: %.0f s, up to %d cops after you, damage %.0f %%, %s", label, os.clock() - t0, most,
+        100 * Player.Car.CarDamage.DamageAmount / Player.Car.CarDamage.MaxDamage, st().m == m and "there" or tostring(st().last and st().last.why))
+end
+local function shake(m, limit)
+  local t0, last, most = os.clock(), os.clock(), 0
+  H.pilot.start(false)
+  while st().m == m and api().getWanted() > 0 do
+    local now = os.clock()
+    if now - t0 > limit then H.pilot.stop(); ok(false, "still wanted after %.0f s", limit) end
+    local n, pos = chasing()
+    most = math.max(most, n)
+    H.pilot.tick(now - last, 36, pos)
+    last = now
+    if now - t0 > 12 and not m.driveShot then m.driveShot = true; T.log("SHOT ms_drive"); T.log("after the stars '%s'", hotText()) end
+    coroutine.yield()
+  end
+  H.pilot.stop()
+  T.log("DRIVE shaking them off: %.0f s, up to %d cops, wanted %d, %s", os.clock() - t0, most, api().getWanted(),
+        st().m == m and "on" or tostring(st().last and st().last.why))
+end
+local function drove(n, cash)
+  T.log("SHOT ms_done"); wait(0.4)
+  ok(st().last and st().last.why == "done", "mission %d driven: %s, $%d", n, tostring(st().last and st().last.why), persist().cash() - cash)
+end
+function MODE.drive3()
+  local m, cash = begin(3), persist().cash()
+  pilotTo(m, function() return m.spot end, "to the robber", 16, 120, 25)
+  driveTo(m.spot, "robber"); crewAboard(m, "run", "go")
+  shake(m, 180)
+  if st().m == m then pilotTo(m, function() return m.dest end, "to the drop-off", 18, 200, 25) end
+  if st().m == m then driveTo(m.dest, "drop-off") end
+  untilTrue(4, function() return st().m == nil end)
+  drove(3, cash)
+end
+function MODE.drive4()
+  local m, cash = begin(4), persist().cash()
+  takeCop(m)
+  shake(m, 180)
+  untilTrue(2, function() return st().m == nil end)
+  drove(4, cash)
+end
+function MODE.drive5()
+  local m, cash = begin(5), persist().cash()
+  driveTo(m.spot, "partner"); crewAboard(m, "bank", "tobank"); bank(m); crewAboard(m, "run", "go")
+  pilotTo(m, function() return m.dest end, "to the hideout", 24, 220, 3)
+  untilTrue(2, function() return st().m == nil end)
+  drove(5, cash)
 end
 function MODE.late()
   local m = toRide(); driveTo(m.spot, "passenger"); board(m)

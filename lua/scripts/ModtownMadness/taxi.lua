@@ -196,6 +196,18 @@ X.peds = {
     return walkTo(entry, c + right * (side * (cfg.taxiDoorGap or 1.4)))
   end,
   aboard = function(entry) hidePed(entry); entry.busy = true end,
+  -- out of the car on `pos`'s side, to walk there (walk: one step; true once there)
+  getOut = function(entry, pos)
+    local m = carMatrix()
+    local c, right = m:GetRow(3), flatUnit(m:GetRow(0))
+    local side = ((pos.x - c.x) * right.x + (pos.z - c.z) * right.z) >= 0 and 1 or -1
+    local door = c + right * (side * (cfg.taxiDoorGap or 1.4))
+    entry.p:Stop()
+    entry.p:SetMatrix(faceMatrix(door, right * side))
+    place(entry.p, door)
+    entry.p:Update()
+  end,
+  walk = function(entry, pos) return walkTo(entry, pos) end,
 }
 
 -------------------------------------------------------------------------------
