@@ -5952,7 +5952,7 @@ times at 10 not measured.
 ## The mission chain (missions, missions-2 branches, 2026-12-24)
 
 `missions.lua`, `mission*` in config.lua (`missions = false`: off). M starts
-the next mission anywhere, M twice gives it up; each is done once, the number
+the next mission anywhere, M twice gives it up; each pays in full once, the number
 done is in the save file (`missions=`). One hint line per level ("M: mission
 1, Running late"). While one runs, fares / cargo / getaways aren't offered
 and the car order waits. Busted or wasted fails it; M tries again.
@@ -5979,6 +5979,29 @@ A new one is a table in `KIND` with start / update / line / target (and `hot`,
 the text after the stars) and an entry in `LIST`.
 
 Tests: `mission to=<mode>` (docs/testing.md).
+
+**Polish (missions-3 branch, 2026-12-24)**, from playing 1 to 3 turn by turn
+with `tools\play.ps1` (its `near <m>` puts the car before the next stop):
+
+- Finished ones can be played again: with all five done M shows one after the
+  other, and the one left up for 3 s starts, for half its pay.
+- The "lock-up" was in the middle of the Golden Gate Bridge. Every stop now
+  has a building within 24 m of the pavement (rays at 3.5 m), isn't on a road
+  the AI map flags as a freeway or alley, and is at most 1.5 x its longest
+  straight distance by road (a ride's was 2,071 m). sf's sunken freeway (path
+  311) isn't flagged and its retaining wall passes for a building: an
+  ordinary stop can still come out there.
+- The bank is one of `missionBanks`, 5 in sf and 9 in London picked from
+  shots (`to=banks`, `to=vaults`): the nearest 350-1500 m off.
+- Picking a stop took up to 1.3 s in one frame that way. It's done while they
+  walk to the car, a try per frame: 50-60 ms at worst, usually.
+- Whoever waits puts both arms out when you're within 70 m (STAND_ANTIC); they
+  couldn't be told from the crowd.
+- Stopping 13 and 18 m short did nothing while the clock ran: 20 m now (14 m
+  for a pick-up).
+- Lines: "go to its door, E" (it said "E to get in" from 12 m); "Get a car:"
+  on foot; "Cash $1500" without "(0 jobs)"; a message about a mission given up
+  or gone past doesn't come back.
 
 Played by the autopilot with busts on, one or two runs each, none busted:
 3: lost them after 26 s (sf) / 17 s (London), 3 stars, 5 cops. 4 at 3 stars
