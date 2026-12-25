@@ -2090,6 +2090,7 @@ local function onStateBegin()
     switches = function() return eStats.switches or 0 end, exits = function() return eStats.exits or 0 end,
     setWanted = function(n, why, label) W.setStars(math.min(n, W.maxStars()), why, label) end,
     lostBy = function() return W.stats().lostBy end,
+    headStart = function(s) M.chasefix.headStart("a mission's getaway", s) end,
     city = cityName, parkCar = leaveParkedCar, switchCar = switchPlayerCar,
     -- (missions.lua) the police cars on duty you could take where they stand; how many you've taken; the cops called off
     copCars = function()

@@ -442,6 +442,7 @@ local function go(m, here)
   setPhase(m, "run")
   local stars = m.bank and (cfg.missionBigStars or { 4, 5 })[1] or cfg.missionGetawayStars or 3
   log("mission %d: go, %d stars; drop-off at %.1f, %.1f, %.1f, %.0f m by road", m.n, stars, m.dest.kerb.x, m.dest.kerb.y, m.dest.kerb.z, m.road)
+  H.headStart(cfg.missionHeadStart or 5)
   H.setWanted(stars, "mission", m.bank and "Go, go, go! To the hideout!" or "Go! Lose the cops!")
 end
 
@@ -558,6 +559,7 @@ function cop.update(m, dt, here)
       m.switch = H.switches()
       setPhase(m, "lose")
       log("mission %d: in a police car ('%s')", m.n, model())
+      H.headStart(cfg.missionHeadStart or 5)
       H.setWanted(cfg.missionCopStars or 4, "mission", "They want it back! Lose them")
       return
     end

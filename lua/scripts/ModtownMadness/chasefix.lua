@@ -47,6 +47,15 @@ local function startGrace(why)
   log("reset grace: %s: no bust for %.1f s", why, g)
 end
 
+-- s without a bust from now (missions.lua: the stars come while you stand at
+-- a kerb; with a cop parked near it you were BUSTED 2.4 s after "Go!")
+function C.headStart(why, s)
+  if s <= grace then return end
+  grace = s
+  stats.graces, stats.lastWhy = stats.graces + 1, why
+  log("head start: %s: no bust for %.1f s", why, s)
+end
+
 -- Each frame (main.lua's updateWanted). inCar: you drive `pos` (the car's
 -- position); resets: the water reset count (world.carWaterStats().resets).
 function C.update(dt, inCar, pos, resets)

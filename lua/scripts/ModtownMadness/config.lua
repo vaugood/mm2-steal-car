@@ -1322,6 +1322,7 @@ return {
   missionDropMin = 700.0,   -- ...and from there to the lock-up
   missionDropMax = 1300.0,
   missionCarDamage = 0.3,   -- damage (share of a wreck) after you take it that fails it
+  missionHeadStart = 5.0,   -- 3 to 5: s no cop can bust you once the stars come (you're standing at a kerb)
   missionGetawayStars = 3,  -- 3, the getaway: stars once they're in...
   missionGetawayMin = 800.0, -- ...and m from there to the drop-off
   missionGetawayMax = 1400.0,

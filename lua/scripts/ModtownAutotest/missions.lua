@@ -246,6 +246,11 @@ end
 local function crewAboard(m, phase, shot)
   T.log("SHOT ms_boarding")
   ok(untilTrue(12, function() return m.phase == phase end), "they're in: phase %s, wanted %d; message '%s'", m.phase, api().getWanted(), msg())
+  if phase == "run" then
+    wait(0.3)
+    local g = api().wantedInfo().grace or 0
+    ok(g > 3 and g <= 5, "a head start: no bust for %.1f s more", g)
+  end
   wait(1.5)
   T.log("SHOT ms_%s", shot); wait(0.4)
   T.log("line: '%s', after the stars '%s'", line(), hotText())

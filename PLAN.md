@@ -5999,6 +5999,12 @@ with `tools\play.ps1` (its `near <m>` puts the car before the next stop):
   couldn't be told from the crowd.
 - Stopping 13 and 18 m short did nothing while the clock ran: 20 m now (14 m
   for a pick-up).
+- With a cop parked near the kerb you were BUSTED 2.4 s after "Go, go, go!":
+  5 s without a bust when a mission's stars come (`missionHeadStart`).
+- The mission hint held the pay-off hint back while wanted (hud_queue).
+- The finale by the autopilot, busts on: made it 3 of 6 with the picked banks,
+  6 of 7 with random ones (one of those lost at the kerb, before the head
+  start). The losses at the picked banks came with it stuck on corners.
 - Lines: "go to its door, E" (it said "E to get in" from 12 m); "Get a car:"
   on foot; "Cash $1500" without "(0 jobs)"; a message about a mission given up
   or gone past doesn't come back.
