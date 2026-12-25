@@ -25,6 +25,7 @@
 --         drive3 / drive4 / drive5   the same with the autopilot driving
 --                   (keys) and busts on: how hard it is, no verdict on one run
 --         spots     48 stops picked: a building behind each; shots of 8
+--         banks / vaults   shots to pick missionBanks from / each of them
 --         replay    all five done: M picks (1, 2, .. none, 1), waits, 1 starts;
 --                   half pay, still five done; refused while wanted
 --         off       control, cfg missions false: M does nothing
@@ -501,6 +502,14 @@ end
 -- where stops come out: a building behind them, not a bridge (rays); and
 -- how long picking one takes (one frame)
 function MODE.spots()
+  for _, p in ipairs({ { -528, 542, "cutting" }, { -427, 1011, "under the freeway" }, { -581, -783, "shirts" }, { -334, 106, "wide street" }, { -724, 812, "?" }, { -626, 413, "street" }, { -1103, 973, "street" } }) do
+    pcall(function()
+      local e = require("scripts/ModtownMadness/roads").locate(v(p[1], 20, p[2])).e
+      local path = AIMAP:Path(e.id)
+      T.log("ROAD %s: path %d flags %d lanes %d/%d walks %d/%d speed %s half width %.1f", p[3], e.id, path.Flags, path:GetLaneCount(0), path:GetLaneCount(1),
+            path:GetSidewalkCount(0), path:GetSidewalkCount(1), tostring(path.SpeedLimit or path.BaseSpeedLimit), path.HalfWidth or path.Width or -1)
+    end)
+  end
   local n, bare, low, far, worst, sum = 0, 0, 0, 0, 0, 0
   local froms = {}
   for _, g in ipairs(api().jobs.garages() or {}) do froms[#froms + 1] = g.pos or (g.spot and g.spot.kerb) end
@@ -520,7 +529,7 @@ function MODE.spots()
     if not s.wall then bare = bare + 1 end
     if tall and not s.tall then low = low + 1 end
     if s.road and s.road > (tall and 700 or 1300) * 1.5 then far = far + 1 end
-    T.log("SPOT %d %s (%.0f, %.0f, %.0f) wall %s tall %s road %.0f, %.0f ms (%d steps, %.0f ms)", k, tall and "bank" or "stop", s.kerb.x, s.kerb.y, s.kerb.z,
+    T.log("SPOT %d %s (%.0f, %.0f, %.0f) flags %s wall %s tall %s road %.0f, %.0f ms (%d steps, %.0f ms)", k, tall and "bank" or "stop", s.kerb.x, s.kerb.y, s.kerb.z, tostring(s.flags),
           s.wall and string.format("%.0f", s.wall) or "-", s.tall and string.format("%.0f", s.tall) or "-", s.road or -1, t, steps, total * 1000)
     wait(0.1)
     if k <= 8 then
@@ -529,6 +538,46 @@ function MODE.spots()
     end
   end
   ok(bare <= 2 and low <= 8 and far <= 4, "%d stops: %d with no building, %d of 24 banks not tall, %d far round; longest step %.0f ms mean, worst %.0f", n, bare, low, far, sum / n, worst)
+end
+-- shots of tall-building stops all over the city, from across the road: to
+-- pick missionBanks from
+function MODE.banks()
+  local got = {}
+  math.randomseed(7)
+  for _ = 1, 400 do
+    if #got >= 24 then break end
+    local I = AIMAP:Intersection(math.random(0, AIMAP.NumIntersections - 1))
+    local s = I and Q().stopSpot(I.Center, 0, 120, true, function() end)
+    local new = s and s.tall and s.tall < 14 and s.wall < 10
+    for _, g in ipairs(got) do if new and flat(g.kerb, s.kerb) < 130 then new = false end end
+    if new then
+      got[#got + 1] = s
+      local out = v(s.kerb.x - s.walk.x, 0, s.kerb.z - s.walk.z)
+      local l = math.sqrt(out.x ^ 2 + out.z ^ 2); out = v(out.x / l, 0, out.z / l)
+      -- in the lane, nose turned to the building
+      local d = v(s.fwd.x * 0.6 - out.x * 0.8, 0, s.fwd.z * 0.6 - out.z * 0.8)
+      H.CJ.placeCar(s.kerb + out * 5 - s.fwd * 9, d)
+      wait(0.9)
+      T.log("BANK %d { %.0f, %.0f } y %.0f wall %.0f tall %.0f", #got, s.kerb.x, s.kerb.z, s.kerb.y, s.wall, s.tall)
+      T.log("SHOT bk_%02d", #got); wait(0.4)
+    end
+    coroutine.yield()
+  end
+end
+-- missionBanks: each found again, a tall building there; shots
+function MODE.vaults()
+  local good, list = 0, H.modCfg.missionBanks[string.lower(tostring(MMSTATE.CityName))]
+  for k, p in ipairs(list) do
+    H.modCfg.missionBanks = { sf = { p }, london = { p } }
+    local s = Q().bankSpot(v(p[1] + 400, 0, p[2]))
+    if s and flat(s.kerb, v(p[1], 0, p[2])) < 3 then good = good + 1 end
+    T.log("VAULT %d at %.0f, %.0f: %s", k, p[1], p[2], s and string.format("%.1f m off, y %.1f", flat(s.kerb, v(p[1], 0, p[2])), s.kerb.y) or "none")
+    if s then
+      H.CJ.placeCar(H.CJ.approachLine({ pos = s.kerb, fwd = s.fwd, walk = s.walk }) - s.fwd * 16, s.fwd)
+      wait(1.0); T.log("SHOT bk_%02d", k); wait(0.4)
+    end
+  end
+  ok(good == #list, "%d of %d banks where they should be", good, #list)
 end
 function MODE.replay()
   persist().data().missions = 5

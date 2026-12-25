@@ -154,7 +154,13 @@ local function wall(spot, h)
   return nil
 end
 
--- a stop: a kerb with a building behind it (tall: one of missionTallWall m
+-- the AI map's flags of the road there: 2 an alley, 4 a freeway
+local function roadFlags(p)
+  local good, fl = pcall(function() return AIMAP:Path(roads.locate(p).e.id).Flags end)
+  return good and fl or 0
+end
+
+-- a stop: a kerb in a street (no freeway or alley) with a building behind it (tall: one of missionTallWall m
 -- too), no more than missionRoadMax x `hi` m by road (one across the water
 -- from you was 2 km round for 500 m straight); else the best of what came
 -- up. near: the road distance doesn't matter. step: called after each try
@@ -165,7 +171,8 @@ local function drivable(here, lo, hi, tall, near, step)
     local s = kerbAt(here, lo, hi)
     if step then step() end
     if s then
-      s.wall = wall(s, 3.5)
+      s.flags = roadFlags(s.kerb)
+      s.wall = s.flags & 6 == 0 and wall(s, 3.5) or nil
       s.tall = s.wall and wall(s, cfg.missionTallWall or 14) or nil
       -- (0: right; the building first, then the way there)
       local score = (s.wall and 0 or 4) + (tall and not s.tall and 1 or 0)
@@ -185,9 +192,21 @@ end
 
 -- the next stop, worked out while they walk to the car (or you to it): m.next
 -- (false: none) once planned(m)
+-- the nearest of missionBanks, missionBankMin-Far m off; nil: none
+local function bankSpot(from)
+  local best, bestD
+  for _, p in ipairs((cfg.missionBanks or {})[H.city()] or {}) do
+    local d = flat(from, v(p[1], 0, p[2]))
+    if d >= (cfg.missionBankMin or 350) and d <= (cfg.missionBankFar or 1500) and (not bestD or d < bestD) then best, bestD = p, d end
+  end
+  if not best then return nil end
+  local p = v(best[1], best[3], best[2])
+  local s = H.kerbSpot(p, p, 0)
+  return s and flat(s.kerb, p) < 25 and s or nil
+end
 local function plan(m, from, lo, hi, tall)
   m.next = nil
-  m.planning = coroutine.create(function() return drivable(from, lo, hi, tall, false, coroutine.yield) end)
+  m.planning = coroutine.create(function() return tall and bankSpot(from) or drivable(from, lo, hi, tall, false, coroutine.yield) end)
 end
 local function planned(m)
   if not m.planning then return true end
@@ -737,6 +756,8 @@ end
 -- tests
 function Q.state() return S and { m = S.m, stats = S.stats, last = S.last, paid = S.paid, err = S.err, done = done(), pick = S.pick } end
 Q.LIST = LIST
+Q.roadFlags = roadFlags
+function Q.bankSpot(from) return bankSpot(from) end
 function Q.stopSpot(here, lo, hi, tall, step) return drivable(here, lo, hi, tall, false, step) end
 function Q.kerbSpot(p) return H.kerbSpot(p, p, 0) end
 -- tests: you're in a `name` now, 8 m up the road, your car left parked

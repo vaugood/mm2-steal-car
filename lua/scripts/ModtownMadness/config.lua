@@ -1329,7 +1329,14 @@ return {
   missionCopMax = 1500.0,   -- m from you to it at most...
   missionCopRoad = 25.0,    -- ...and from it to a kerb
   missionBigStars = { 4, 5 }, -- 5, the big one: stars as you leave the bank, and half way to the hideout
-  missionBankMin = 350.0,   -- m to the bank...
+  -- buildings that look the part ({ x, z, y }; picked from shots, mission to=banks): the nearest one...
+  missionBanks = {
+    sf = { { -184, 141, 7 }, { -373, 237, 8 }, { -1003, -142, 52 }, { -200, 459, 13 }, { -1780, 916, 54 } },
+    london = { { 879, -697, 5 }, { 446, -238, 0 }, { 493, -519, 5 }, { -598, 181, 0 }, { 346, -34, 0 }, { 324, -559, 5 },
+               { -267, -578, 5 }, { 704, -847, 5 }, { -729, -754, 5 } },
+  },
+  missionBankMin = 350.0,   -- ...this many m off at least...
+  missionBankFar = 1500.0,  -- ...and at most; none: a tall building up to missionBankMax m off
   missionBankMax = 700.0,
   missionBankTime = 10.0,   -- s they're inside
   missionHideoutMin = 1000.0, -- ...and from it to the hideout
