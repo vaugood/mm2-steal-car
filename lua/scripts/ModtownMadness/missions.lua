@@ -711,9 +711,11 @@ function Q.update(dt, here, busy)
       S.hintIn = nil
       local n = done() + 1
       local k = cfg.missionKeyName or "M"
-      if S.hintAgain then hud(k .. ": try the mission again", 4.0, "hint", "mission")
-      elseif LIST[n] then hud(string.format("%s: mission %d, %s", k, n, LIST[n].name), 4.0, "hint", "mission")
-      else hud(k .. ": play a mission again", 4.0, "hint", "mission") end
+      -- (waiting its turn when the stars come: dropped, the pay-off hint is next)
+      local key = hudline.when("mission-hint", function() return S ~= nil and not S.m and H.wanted() == 0 end)
+      if S.hintAgain then hud(k .. ": try the mission again", 4.0, "hint", key)
+      elseif LIST[n] then hud(string.format("%s: mission %d, %s", k, n, LIST[n].name), 4.0, "hint", key)
+      else hud(k .. ": play a mission again", 4.0, "hint", key) end
     end
   end
 end
