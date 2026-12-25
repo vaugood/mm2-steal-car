@@ -303,7 +303,7 @@ return {
   copGunFootAim = 0.45,   -- the same on foot (running: x 0.5)
   copGunCarHit = 0.02,    -- of the car's damage per hit...
   copGunCarMax = 0.85,    -- ...but never past this: only a crash wrecks it
-  copGunFootHit = 7,      -- health per hit (of maxHealth)
+  copGunFootHit = 4,      -- health per hit (of maxHealth; 7: 5 stars in the open killed in about 45 s)
   sirenOffOnExit = true,  -- getting out switches it off (else the parked car keeps flashing and wailing)
   -- traffic ahead of you pulls over while the siren is on (siren.lua; modtown
   -- hook: aiVehicleSpline SetSpeedCap + SetSideOffset): a car going your way

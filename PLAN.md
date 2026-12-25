@@ -6159,6 +6159,6 @@ standing no quicker but cut off a sprint, so speeds would have to come down.
   stars chasing police cars within 45 m with a clear line shoot, about one
   shot a second for all of them together, and many miss (further off,
   faster: more). In a car a hit is 2 % of its damage, never past 85 %: only
-  a crash wrecks it. On foot 7 health, no knock-down; at 0 WASTED. Not in a
+  a crash wrecks it. On foot 4 health, no knock-down; at 0 WASTED. Not in a
   mission's head start or a reset's grace, getting in or out, or respawning.
 - Then: shooting on foot, missions that use it.
