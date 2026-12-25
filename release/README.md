@@ -6,6 +6,14 @@ pedestrian, take other cars, and get chased by the police.
 
 Version and build details are in `build-info.txt`.
 
+New in 0.3.18: the missions, polished. With all five done, M picks one to
+play again for half its pay: press M for the next one, leave it for 3 seconds
+to start it. The bank is now one of a few buildings that look the part, and
+stops are by a building, not on a bridge; you can stop 20 m short of one
+(was 12). Whoever waits for you throws their arms out as you come near. In
+missions 3 to 5 no cop can bust you for the first 5 seconds after the stars
+come. Clearer messages, and old ones no longer come back up.
+
 New in 0.3.17: three more missions, five in all. "Getaway driver" (pick up a
 robber, lose the cops at 3 stars, then the drop-off, $4000), "Black and
 white" (steal a parked police car and lose the cops in it at 4 stars, $5000)
@@ -276,7 +284,7 @@ game's options.
 | First / third person | Change view (C) | |
 | Siren and lights (police car) | | G (the game's horn key does it too) |
 | Your stats (saved progress) | P | P |
-| Start the next mission (twice: give it up) | M | M |
+| Start the next mission (twice: give it up); all done: pick one to play again | M | M |
 | Pay the cops off (at a garage, wanted) | B | B (stopped) |
 | Garage shop: pay (repair / buy the car shown) | U (buy) | U (repair, stopped) |
 | Garage shop: next car / respray (wanted) | N (next car) | N (respray, stopped) |
