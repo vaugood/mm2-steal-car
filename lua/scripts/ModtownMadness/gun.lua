@@ -1,0 +1,360 @@
+-- Modtown Madness 2: shooting from the car (shooting branch, a small test).
+--
+-- F draws the gun: a crosshair comes up. F again (or held) fires. The
+-- crosshair sits on the nearest car in front of you, within gunCone degrees
+-- of the way you're going (red: on a car, nothing in between), else straight
+-- ahead (white). A traffic car smokes after gunSmokeHits hits and rolls to a
+-- stop after gunStopHits; a police car takes the game's own damage and is
+-- wrecked after gunCopHits. The gun goes away after gunAway s without a
+-- shot, and on getting out. A shot a cop sees is a crime ("shooting"),
+-- hitting a police car always is ("cop_shot"). People are never aimed at.
+--
+-- No C++: the crosshair, the tracer and the muzzle flash are drawn with the
+-- hook's vgl calls from a luaNode's Cull; sparks and smoke are the player
+-- car's own (CarDamage.Sparks, .EngineSmokeParticles) set off elsewhere.
+
+local G = {}
+
+local cfg, log, D = nil, function() end, {}
+local node, rule, ptx = nil, nil, nil
+local S = nil
+
+local function v(x, y, z) return Vector3(x, y, z) end
+
+function G.reset()
+  S = { t = 0, out = false, idle = 0, cool = 0, scanIn = 0, hurt = {}, copSmoke = {}, shots = 0, hits = 0, stopped = 0, cops = 0, drawn = 0 }
+end
+
+function G.init(config, logger, deps)
+  cfg, log, D = config, logger or log, deps or {}
+  G.reset()
+end
+
+-- where the shots leave from and the way the car points
+local function muzzle()
+  local m = Player.Car.Instance:GetMatrix()
+  local c, back, up, right = m:GetRow(3), m:GetRow(2), m:GetRow(1), m:GetRow(0)
+  local h, side = cfg.gunHeight or 0.9, cfg.gunSide or -0.9
+  return v(c.x + up.x * h + right.x * side, c.y + up.y * h + right.y * side, c.z + up.z * h + right.z * side),
+         v(-back.x, -back.y, -back.z)
+end
+
+local function along(a, d, k) return v(a.x + d.x * k, a.y + d.y * k, a.z + d.z * k) end
+
+-- a target's aim point now; nil when it's gone
+local function aimAt(t)
+  local m
+  if t.kind == "cop" then
+    local cop = AIMAP:Police(t.i)
+    if not (cop and cop.Car) or D.stolen()[t.i] or cop.IsDamagedOut then return nil end
+    m = cop.Car.Instance:GetMatrix()
+  else
+    local amb = AIMAP:Vehicle(t.i)
+    if not amb or not D.live(amb) then return nil end
+    m = amb:GetMatrix()
+  end
+  local p = m:GetRow(3)
+  return v(p.x, p.y + (cfg.gunAimHeight or 0.6), p.z)
+end
+
+-- how good a target `p` is from `from` facing `fwd` (nil: out of the cone);
+-- the angle is taken level, so hills don't matter
+local function score(p, from, fwd)
+  local dx, dz = p.x - from.x, p.z - from.z
+  local d = math.sqrt(dx * dx + dz * dz)
+  if d < 2 or d > cfg.gunRange then return nil end
+  local l = math.sqrt(fwd.x * fwd.x + fwd.z * fwd.z)
+  if l < 0.1 then return nil end
+  local off = math.deg(math.acos(math.max(-1, math.min(1, (dx * fwd.x + dz * fwd.z) / (d * l)))))
+  if off > cfg.gunCone then return nil end
+  return d / cfg.gunRange + off / cfg.gunCone, d
+end
+
+local function scan(from, fwd)
+  local cands = {}
+  local function add(kind, i, p)
+    local s, d = score(p, from, fwd)
+    if not s then return end
+    local cur = S.target
+    if cur and cur.kind == kind and cur.i == i then s = s - (cfg.gunStick or 0.3) end
+    cands[#cands + 1] = { kind = kind, i = i, s = s, d = d }
+  end
+  for i = 0, AIMAP.NumAmbientVehicles - 1 do
+    local h = S.hurt[i]
+    if not (h and h.stop) then  -- (one you've stopped is done with)
+      local amb = AIMAP:Vehicle(i)
+      if amb and D.live(amb) then add("traffic", i, amb:GetMatrix():GetRow(3)) end
+    end
+  end
+  for i = 0, AIMAP.NumPolice - 1 do
+    local cop = AIMAP:Police(i)
+    if cop and cop.Car and not cop.IsDamagedOut and not D.stolen()[i] then
+      add("cop", i, cop.Car.Instance:GetMatrix():GetRow(3))
+    end
+  end
+  table.sort(cands, function(a, b) return a.s < b.s end)
+  for k = 1, math.min(3, #cands) do
+    local p = aimAt(cands[k])
+    if p and D.lineClear(from, p) then return cands[k] end
+  end
+  return nil
+end
+
+local function wreck(i, amb, h)
+  h.stop = true
+  h.cap = math.max(0, amb.Speed or 0)
+  S.stopped = S.stopped + 1
+  S.target = nil
+  log("gun: traffic #%d stopped after %d hits", i, h.hits)
+end
+
+local function hit(t, p)
+  S.hits = S.hits + 1
+  pcall(function() Player.Car.CarDamage.Sparks:RadialBlast(cfg.gunSparks or 12, p, v(0, 2, 0)) end)
+  if t.kind == "cop" then
+    local cop = AIMAP:Police(t.i)
+    local dmg = cop.Car.CarDamage
+    dmg:AddDamage(dmg.MaxDamage / cfg.gunCopHits * 1.02)
+    D.crime("cop_shot", p)
+    if cop.IsDamagedOut or dmg.DamageAmount >= dmg.MaxDamage then
+      S.cops, S.target = S.cops + 1, nil
+      log("gun: police #%d wrecked", t.i)
+    end
+    S.copSmoke[t.i] = S.copSmoke[t.i] or 0
+    return
+  end
+  local amb = AIMAP:Vehicle(t.i)
+  local h = S.hurt[t.i] or { hits = 0, smokeIn = 0 }
+  S.hurt[t.i] = h
+  h.hits, h.pos = h.hits + 1, p
+  log("gun: hit traffic #%d (%d)", t.i, h.hits)
+  if h.hits == 1 then pcall(function() amb:PlayAvoidanceHorn() end) end
+  if h.hits >= cfg.gunStopHits and not h.stop then wreck(t.i, amb, h) end
+end
+
+local function fire(from, fwd)
+  S.shots, S.cool, S.idle = S.shots + 1, 1 / cfg.gunRate, 0
+  local p = S.target and aimAt(S.target)
+  local to = p or S.aim or along(from, fwd, cfg.gunRange)
+  S.tracer = { a = from, b = to, till = S.t + (cfg.gunTracer or 0.07) }
+  G.bang()
+  local here = Player.Car.Instance:GetMatrix():GetRow(3)
+  local wasCop = S.target and S.target.kind == "cop"
+  if p then hit(S.target, p)
+  elseif S.aimWall then pcall(function() Player.Car.CarDamage.Sparks:RadialBlast(6, to, v(0, 2, 0)) end) end
+  if not (p and wasCop) then D.crime("shooting", here) end
+end
+
+-- the cars you've hit: smoke, and the stopped ones held (a cap lasts only a
+-- few AI updates, so every frame)
+local function updateHurt(dt)
+  local here = D.playerPos()
+  for i, h in pairs(S.hurt) do
+    local amb = AIMAP:Vehicle(i)
+    local m = amb and D.live(amb) and amb:GetMatrix()
+    local p = m and m:GetRow(3)
+    -- gone far, or the game put it somewhere else: a new car
+    if not p or p:Dist(here) > (cfg.gunForget or 200) or p:Dist(h.pos) > 25 then
+      log("gun: traffic #%d forgotten (%s)", i, p and "far" or "gone")
+      S.hurt[i] = nil
+    else
+      h.pos = p
+      if h.stop then
+        h.cap = math.max(0, h.cap - (cfg.gunBrake or 6) * dt)
+        pcall(function() amb:SetSpeedCap(h.cap) end)
+      end
+      h.smokeIn = h.smokeIn - dt
+      if h.hits >= cfg.gunSmokeHits and h.smokeIn <= 0 and p:Dist(here) < 120 then
+        h.smokeIn = h.stop and 0.07 or 0.15
+        local back = m:GetRow(2)
+        local k = (amb.FrontBumperDistance or 2) * 0.7
+        G.smoke(v(p.x - back.x * k, p.y + 0.9, p.z - back.z * k), h.stop)
+      end
+    end
+  end
+end
+
+-- police cars you shot: smoke from 3 in 10 of the damage, dark when wrecked,
+-- until they're repaired (back on duty) or far off
+local function updateCops(dt)
+  local here = D.playerPos()
+  for i, wait in pairs(S.copSmoke) do
+    local cop = AIMAP:Police(i)
+    local dmg = cop and cop.Car and not D.stolen()[i] and cop.Car.CarDamage
+    local share = dmg and dmg.DamageAmount / dmg.MaxDamage or 0
+    local m = share > 0 and cop.Car.Instance:GetMatrix()
+    local p = m and m:GetRow(3)
+    if not p or p:Dist(here) > (cfg.gunForget or 200) then S.copSmoke[i] = nil
+    else
+      wait = wait - dt
+      if wait <= 0 and share >= 0.3 and p:Dist(here) < 120 then
+        local out, back = share >= 1, m:GetRow(2)
+        wait = out and 0.07 or 0.15
+        G.smoke(v(p.x - back.x * 1.7, p.y + 0.9, p.z - back.z * 1.7), out)
+      end
+      S.copSmoke[i] = wait
+    end
+  end
+end
+
+-- one puff: the game's engine smoke with our place, bigger and darker for
+-- a stopped car
+function G.smoke(p, thick, color)
+  local ok, err = pcall(function()
+    local g = vehCarDamage.EngineSmokeRule
+    rule = rule or asBirthRule()
+    for _, k in ipairs({ "Velocity", "VelocityVar", "Life", "LifeVar", "Mass", "MassVar", "Drag", "DragVar", "Damp", "DampVar", "Radius",
+                         "RadiusVar", "DRadius", "DRadiusVar", "DAlpha", "DAlphaVar", "DRotation", "DRotationVar", "TexFrameStart",
+                         "TexFrameEnd", "Gravity", "Height", "Intensity", "BirthFlags" }) do
+      rule[k] = g[k]
+    end
+    -- (as it is it's too thin and gone too soon to see from 25 m)
+    rule.Life, rule.LifeVar, rule.DAlpha, rule.DAlphaVar = 1.8, 0.4, -2, 0
+    rule.Radius, rule.RadiusVar, rule.DRadius = 0.7, 0.2, 0.02
+    rule.Velocity, rule.VelocityVar, rule.Gravity = v(0, 1.5, 0), v(0.5, 0.5, 0.5), 2
+    rule.Position, rule.PositionVar = p, v(0.25, 0.1, 0.25)
+    rule.Color = color or thick and Vector4(0.12, 0.12, 0.12, 1) or Vector4(0.75, 0.75, 0.75, 0.7)
+    if not ptx then  -- (kept for good, as the node)
+      ptx = asParticles()
+      ptx:Init(200, 2, 2)
+      ptx:SetTexture("fxpt8")
+    end
+    ptx:Blast(1, rule)
+  end)
+  if not ok and not S.smokeErr then S.smokeErr = tostring(err); log("gun: smoke error %s", S.smokeErr) end
+end
+
+-- every frame, whatever state you're in. `can`: in the car, in control
+function G.update(dt, can, pressed, held)
+  if not S or cfg.gun == false then return end
+  S.t = S.t + dt
+  S.cool = math.max(0, S.cool - dt)
+  updateHurt(dt)
+  updateCops(dt)
+  if ptx then ptx:Update() end
+  if not can then S.out, S.target, S.aim = false, nil, nil; return end
+  if not S.out then
+    if not pressed then return end
+    S.out, S.idle, S.scanIn = true, 0, 0
+    S.cool = cfg.gunDraw or 0.25
+    if not S.told then S.told = true; D.hud("F or hold F: shoot", 3.0, "info", "gun") end
+    log("gun: out")
+  end
+  S.idle = S.idle + dt
+  if S.idle > cfg.gunAway then S.out, S.target = false, nil; log("gun: away"); return end
+  local from, fwd = muzzle()
+  S.scanIn = S.scanIn - dt
+  if S.scanIn <= 0 then
+    S.scanIn = cfg.gunScan or 0.12
+    S.target = scan(from, fwd)
+    if not S.target then
+      local clear, at = D.lineClear(from, along(from, fwd, cfg.gunRange))
+      S.aimD, S.aimWall = clear and cfg.gunRange or math.max(1, (at or cfg.gunRange) - 0.2), not clear
+    end
+  end
+  local p = S.target and aimAt(S.target)
+  if S.target and not p then S.target = nil end
+  S.aim = p or along(from, fwd, S.aimD or cfg.gunRange)
+  if (pressed or held) and S.cool <= 0 then fire(from, fwd) end
+end
+
+-------------------------------------------------------------------------------
+-- drawing
+-------------------------------------------------------------------------------
+-- a flat quad, both ways round (whatever the culling is set to)
+local function quad(a, b, c, d)
+  for _, p in ipairs({ a, b, c, a, c, d, c, b, a, d, c, a }) do vglVertex3f(p) end
+end
+
+local function bar(at, r, u, x0, y0, x1, y1)
+  local function P(x, y) return v(at.x + r.x * x + u.x * y, at.y + r.y * x + u.y * y, at.z + r.z * x + u.z * y) end
+  quad(P(x0, y0), P(x1, y0), P(x1, y1), P(x0, y1))
+end
+
+local function draw()
+  if ptx and ptx.NumActive > 0 then
+    rglWorldIdentity()
+    local blend = rglEnableDisable(RGL_BLEND, true)  -- (without it: black boxes)
+    ptx:Cull()
+    rglEnableDisable(RGL_BLEND, blend)
+  end
+  if not S or not S.out or S.t == S.lastDrawn then return end
+  local cam = Player.CamView.CurrentCamera:GetMatrix()
+  local eye, r, u = cam:GetRow(3), cam:GetRow(0), cam:GetRow(1)
+  local tr = S.tracer and S.t < S.tracer.till and S.tracer or nil
+  S.drawn = S.drawn + 1
+  rglWorldIdentity()
+  vglUnbindTexture()
+  if S.aim then
+    -- drawn at the target, as big on screen whatever the distance
+    local k = math.max(3, S.aim:Dist(eye)) * (cfg.gunCrossSize or 0.045)
+    rglEnableDisable(RGL_DEPTH_TEST, false)
+    vglBegin(DRAWMODE_TRIANGLELIST, 0)
+    local on = S.target ~= nil
+    for pass = 1, 2 do  -- a dark edge, then the colour
+      local e = pass == 1 and 0.05 or 0
+      rglSetColor(pass == 1 and Vector4(0, 0, 0, 1) or (on and Vector4(1, 0.1, 0.1, 1) or Vector4(1, 1, 1, 1)))
+      local w, i, o = (0.06 + e) * k, (0.4 - e) * k, (1.0 + e) * k
+      bar(S.aim, r, u, -o, -w, -i, w)
+      bar(S.aim, r, u, i, -w, o, w)
+      bar(S.aim, r, u, -w, i, w, o)
+      bar(S.aim, r, u, -w, -o, w, -i)
+    end
+    vglEnd()
+    rglEnableDisable(RGL_DEPTH_TEST, true)
+  end
+  if tr then
+    vglBegin(DRAWMODE_TRIANGLELIST, 0)
+    rglSetColor(Vector4(1, 0.9, 0.4, 1))
+    local a, b = tr.a, tr.b
+    local w = 0.03
+    quad(v(a.x + r.x * w, a.y - w, a.z + r.z * w), v(a.x - r.x * w, a.y + w, a.z - r.z * w),
+         v(b.x - r.x * w, b.y + w, b.z - r.z * w), v(b.x + r.x * w, b.y - w, b.z + r.z * w))
+    local f = 0.22
+    bar(a, r, u, -f, -f * 0.35, f, f * 0.35)
+    bar(a, r, u, -f * 0.35, -f, f * 0.35, f)
+    vglEnd()
+  end
+end
+
+-- from the mod's onStateBegin: our node joins this game's
+function G.attach()
+  if Game == nil or cfg.gun == false then return end
+  if node == nil then
+    node = luaNode("modtownGun")  -- kept for good, as reactions.lua's
+    node.AutoDeclareCullable = true
+    node.Cull = function()
+      local ok, err = pcall(draw)
+      if not ok and not G.lastError then G.lastError = tostring(err); log("gun draw error: %s", G.lastError) end
+    end
+  end
+  Game:AddChild(node)
+  G.loadSound()
+end
+
+-- the shot: one of the game's own crash sounds, loaded at the level's start
+-- (loading a wave mid-game froze the game once: docs/lua-api-notes.md)
+local snd = nil
+function G.loadSound()
+  snd = nil
+  if not cfg.gunSound then return end
+  local ok, err = pcall(function()
+    local s = AudSoundBase(AudSoundBase.Get2DFlags(), 4)
+    log("gun: loading %s", cfg.gunSound)
+    local got = s:Load(cfg.gunSound, 0)
+    log("gun: sound loaded: %s", tostring(got))
+    if got then snd = s end
+  end)
+  if not ok then log("gun: sound error %s", tostring(err)) end
+end
+local function bang()
+  if not snd then return end
+  local ok, err = pcall(function() snd:PlayOnce(cfg.gunVolume or 0.9, cfg.gunPitch or 1.0); S.heard = snd.IsPlaying end)
+  if not ok then snd = nil; log("gun: sound error %s", tostring(err)) end
+end
+G.bang = bang
+
+-- tests
+function G.state() return S end
+
+return G

@@ -6137,3 +6137,16 @@ standing no quicker but cut off a sprint, so speeds would have to come down.
 - Only our own files are shipped. The original game files are git-ignored.
 - Mod files load on top of the stock game; uninstalling means deleting them.
 - Every release is tested on a clean install with mm2hook.
+
+## Shooting from the car (shooting branch, 2026-12-25): a small test
+
+- F draws the gun (a crosshair), F again or held shoots, 4 a second. The
+  crosshair finds cars up to 70 m off within 25 degrees of straight ahead.
+  Traffic smokes after 3 hits and rolls to a stop after 6; a police car is
+  wrecked after 10. `gun.lua`, config `gun*`, no C++.
+- A shot a cop sees is a crime (10 heat), a shot at a cop always (20).
+  People are never aimed at.
+- Waits for the user to try it. Known: chasing cops are mostly behind you,
+  where the gun does not aim; the sound is a stock crash sound.
+- Then, if fun: cops shoot back at high stars, shooting on foot, missions
+  that use it.
