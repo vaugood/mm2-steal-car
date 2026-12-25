@@ -51,6 +51,7 @@ M.footturn = require("scripts/ModtownMadness/footturn") -- turning on foot: ramp
 M.shoveguard = require("scripts/ModtownMadness/shoveguard") -- chasing cops stop short of the car you left (play-fixes-8)
 M.footwall = require("scripts/ModtownMadness/footwall") -- walls on foot: sliding, the camera off walls (play-fixes-5)
 M.footcop = require("scripts/ModtownMadness/footcop") -- an officer gets out and runs after you (foot-cops)
+M.gun = require("scripts/ModtownMadness/gun") -- shooting from the car (shooting)
 M.chasefix = require("scripts/ModtownMadness/chasefix") -- still by displacement, bust grace after a reset (chase-fixes)
 
 -------------------------------------------------------------------------------
@@ -188,7 +189,7 @@ end
 --   * otherwise make its own edge from GetKey, sampled every frame whatever
 --     state we're in (respawning, in the air, knocked down), so a held key
 --     never repeats and a press isn't lost to a frame the mod skipped.
-local KEYS = { "enterExitKey", "jumpKey", "diveKey", "sirenKey" }
+local KEYS = { "enterExitKey", "jumpKey", "diveKey", "sirenKey", "gunKey" }
 local keyHeld, keyCount, keyPress = {}, {}, {}
 local pressCount = nil      -- ioKeyboard.GetKeyPressCount if the hook has it
 local function sampleKeys()
@@ -1877,6 +1878,8 @@ local function onUpdate()
   carjack.update(dt, playerPosition())
   M.footcop.update(dt, playerPosition())  -- (a cop out on foot after you)
   updateStolenCops()
+  M.gun.update(dt, not onFoot and not respawn and not jack and not M.entrycam.busy(), keyPressed("gunKey"),
+               cfg.gunKey ~= nil and keyHeld[cfg.gunKey] == true)
   -- career stats and the stats key; paying the cops off at a garage (persist.lua, payoff.lua)
   M.persist.update(dt)
   M.payoff.update(dt)
@@ -2071,6 +2074,11 @@ local function onStateBegin()
   M.shoveguard.init(cfg, log, { parked = function() return parked end, stolen = function() return copStolen end })
   M.footwall.parked = function() return parked end  -- (the cars you left: boxes for the bust camera, play-fixes-8)
   M.chasefix.init(cfg, log)
+  M.gun.init(cfg, log, {
+    hud = hudMessage, live = reactions.live, lineClear = copsight.lineClear, playerPos = playerPosition,
+    stolen = function() return copStolen end, crime = function(kind, pos) return W.crime(kind, pos) end,
+  })
+  M.gun.attach()
   copStolen, lastEnterChoice, copPlaced = {}, nil, nil
   world.init(cfg, log)
   world.reset()
@@ -2357,6 +2365,8 @@ M.api = {
   shoveGuard = function() return M.shoveguard end,
   -- (hitch) the list of near traffic round the ped, and where that is
   nearTraffic = function() return onFoot and pedPos and M.nearTraffic(pedPos, 12), pedPos end,
+  -- shooting from the car (gun.lua): state()
+  gun = function() return M.gun end,
   -- a cop on foot (footcop.lua): state(), stats()
   footCop = function() return M.footcop end,
   -- (cam-polish) where updateCamera put the on-foot orbit camera last: { target, cam }

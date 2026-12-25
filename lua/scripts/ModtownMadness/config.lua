@@ -270,6 +270,21 @@ return {
   -- them in a police car, stock MM2; the hook's CoreMods use K / J for
   -- lights / sound alone. G is free in MM2, the hook and this mod.)
   sirenKey = DIK_G,
+
+  -- shooting from the car (gun.lua)
+  gun = true,             -- false: no gun
+  gunKey = DIK_F,         -- draws it, then shoots (hold: keeps shooting)
+  gunRate = 4,            -- shots a second
+  gunRange = 70,          -- m
+  gunCone = 25,           -- degrees either side of straight ahead the crosshair finds cars in
+  gunSmokeHits = 3,       -- a traffic car smokes after this many hits...
+  gunStopHits = 6,        -- ...and rolls to a stop after this many
+  gunCopHits = 10,        -- a police car is wrecked after this many
+  gunBrake = 6,           -- m/s2 a stopped car slows down at
+  gunSound = "impacts\\phoneimpact", -- one of the game's own crash sounds (sharp and short); false: silent
+  gunVolume = 0.9,
+  gunPitch = 1.0,
+  gunAway = 8,            -- s without a shot until the gun goes away
   sirenOffOnExit = true,  -- getting out switches it off (else the parked car keeps flashing and wailing)
   -- traffic ahead of you pulls over while the siren is on (siren.lua; modtown
   -- hook: aiVehicleSpline SetSpeedCap + SetSideOffset): a car going your way
@@ -599,6 +614,8 @@ return {
     traffic_hit = { heat = 6,  witness = "cop",    label = "Reckless driving!" },
     cop_ram     = { heat = 30, witness = "always", label = "Rammed a cop!" },
     cop_car_steal = { heat = 40, witness = "always", label = "Stole a police car!" }, -- 2 stars from nothing
+    shooting    = { heat = 10, witness = "cop",    label = "Shots fired!" },
+    cop_shot    = { heat = 20, witness = "always", label = "Shot at a cop!" },
   },
   crimeDefaultHeat = 10,
   crimeNeedsWitness = true, -- false: every crime counts, seen or not

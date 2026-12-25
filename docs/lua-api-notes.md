@@ -885,7 +885,26 @@ C++ source and disassembly (`objdump -d` on `midtown2.exe`; names from
   loaded wave being created/played from Lua mid-frame, not from the path.
   The safe way is the one the game uses: the traffic car's own horn,
   loaded with the car (`aiAmbientVehicleAudio::LoadHorn`) and played
-  through its 3D slot (`PlayAvoidanceHorn`). Don't load waves from Lua.
+  through its 3D slot (`PlayAvoidanceHorn`). Don't load waves mid-game.
+  **At the level's start it works** (shooting, gun.lua): `AudSoundBase(
+  AudSoundBase.Get2DFlags(), 4)` and `:Load("impacts\\phoneimpact", 0)` in
+  `onStateBegin`, then `:PlayOnce(volume, pitch)` any time: no freeze in
+  ~10 runs, sf and London, `IsPlaying` true (not checked by ear); with
+  `-noaudio` it does no harm.
+- **Drawing in the world from Lua (shooting, gun.lua).** A `luaNode` with
+  `AutoDeclareCullable = true` and a `Cull` function, added with
+  `Game:AddChild`, draws every frame: `rglWorldIdentity()`,
+  `vglUnbindTexture()`, `vglBegin(DRAWMODE_TRIANGLELIST, 0)`,
+  `rglSetColor(Vector4)`, `vglVertex3f(Vector3)` in world coordinates,
+  `vglEnd()`; `rglEnableDisable(RGL_DEPTH_TEST, false)` to draw over
+  everything. Shots `gun_*`.
+- **Smoke anywhere:** an own `asParticles()` (`Init(200, 2, 2)`,
+  `SetTexture("fxpt8")`, `Update()` every frame, `Cull()` from the node's
+  `Cull`) with an `asBirthRule()`. Needs `RGL_BLEND` on round the `Cull`
+  (black boxes without). Blasting the player car's own
+  `EngineSmokeParticles` shows nothing while that car is undamaged.
+  `DAlpha` is taken off the 0-255 alpha per update; the engine smoke's -9
+  is gone in half a second.
 - **Pedestrians (`aiPedestrian`)** expose `Instance`, `Audio` and
   `DrawDebug` only. Their matrix (`aiPedestrian` + 0x3C) isn't reachable:
   `aiPedestrianInstance::SetMatrix` is an empty function (`ret 4`) and the
