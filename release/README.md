@@ -6,6 +6,15 @@ pedestrian, take other cars, and get chased by the police.
 
 Version and build details are in `build-info.txt`.
 
+New in 0.3.19: shooting from the car, an early version. F draws the gun, F
+again (or held) shoots at what the crosshair is on. Hold Left Ctrl to look
+back and shoot the police cars behind you. Traffic smokes, then rolls to a
+stop after 6 hits; a police car is wrecked after 10. A pedestrian drops at
+one hit and gets up again, and those nearby scatter; cars come first for the
+crosshair. Shooting at a cop always makes you wanted, the rest only if a cop
+sees it. Turn it off with `gun = false` in config.lua, or only the
+pedestrians with `gunPeds = false`.
+
 New in 0.3.18: the missions, polished. With all five done, M picks one to
 play again for half its pay: press M for the next one, leave it for 3 seconds
 to start it. The bank is now one of a few buildings that look the part, and
@@ -280,6 +289,8 @@ game's options.
 | Turn | Steer (Left / Right) | |
 | Run | hold Handbrake (Space) | |
 | Jump | Left Shift | |
+| Shoot (first press draws the gun) | | F |
+| Look back, aim at cops behind | | hold Left Ctrl |
 | Dive (left; steer right for right) | Left Ctrl | |
 | First / third person | Change view (C) | |
 | Siren and lights (police car) | | G (the game's horn key does it too) |
