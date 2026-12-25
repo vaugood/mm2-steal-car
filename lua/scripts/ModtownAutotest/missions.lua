@@ -530,6 +530,7 @@ function MODE.replay()
   ok(untilTrue(5, function() return st().m ~= nil end) and st().m.n == 2, "M M: 2 starts")
   wait(1); M(); M()
   ok(st().m == nil, "given up")
+  local before = seen
   seen = {}
   wait(1); M()
   ok(st().pick and st().pick.n == 2, "M: 2 first now, '%s'", msg())

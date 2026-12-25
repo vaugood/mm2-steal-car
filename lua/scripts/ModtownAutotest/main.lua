@@ -2314,6 +2314,7 @@ scenarios.chaos = {
 --   map <0|1|2>                the HUD map off / small / big (the map key)
 --   garage [name]              the car put on the approach to that car-order garage
 --   cash <n>                   set the career's cash
+--   near <m>                   the car put that far before the mission's next stop
 --   quit
 -- Keys are GameKeys.ps1 names (UP DOWN LEFT RIGHT SPACE LSHIFT LCTRL E C ...).
 -- Quits after 10 minutes without a command.
@@ -2409,6 +2410,12 @@ local function playState()
     local ts = api.jobs.taxi.state(); if ts then jobPart("taxi", ts, ts.fare) end
     local ds = api.jobs.delivery.state(); if ds then jobPart("cargo", ds, ds.job) end
     local gs = api.jobs.getaway.state(); if gs then jobPart("getaway", gs, gs.job) end
+    local ms = api.jobs.missions.state(); local mm = ms and ms.m
+    if mm then
+      local function at(p) return p and string.format("%s (%.0f, %.0f)", bearing(p), p.x, p.z) or "-" end
+      parts[#parts + 1] = string.format("mission %d %s: pick-up %s, car %s, bank %s, dest %s", mm.n, tostring(mm.phase),
+        at(mm.spot and mm.spot.kerb), at(mm.at), at(mm.job and mm.job.kerb), at(mm.dest and mm.dest.kerb))
+    end
     if #parts > 0 then add("JOBS %s", table.concat(parts, " | ")) end
     -- the shown route: the word, and where the map's pink turn icon is and points (from your heading)
     local rs = api.jobs.route.state()
@@ -2495,6 +2502,17 @@ local function playCommand(id, cmd)
       local lane, dir = CJ.approachLine(found)
       pcall(CJ.placeCar, lane, dir)
       log("play: car put at the '%s' garage", tostring(found.name))
+    end
+    ROOT.Paused = false
+    play.busy = { endAt = os.clock() + 0.5 }
+  elseif verb == "near" then
+    -- near <m>: the car put that far before the mission's next stop, on the road along its kerb
+    local CJ = require("scripts/ModtownAutotest/carjobs").h
+    local ms = onfootApi().jobs.missions.state(); local mm = ms and ms.m
+    local s = mm and ((mm.phase == "meet" and mm.spot) or (mm.phase == "bank" and mm.job) or mm.dest or mm.spot)
+    if s then
+      local lane = CJ.approachLine({ pos = s.kerb, fwd = s.fwd, walk = s.walk })
+      pcall(CJ.placeCar, lane - s.fwd * (tonumber(words[2]) or 40), s.fwd)
     end
     ROOT.Paused = false
     play.busy = { endAt = os.clock() + 0.5 }
