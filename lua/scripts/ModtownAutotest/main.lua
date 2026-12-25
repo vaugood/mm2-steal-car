@@ -3973,6 +3973,7 @@ require("scripts/ModtownAutotest/missions").register(scenarios, T, {
 require("scripts/ModtownAutotest/gun").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg,
   CJ = require("scripts/ModtownAutotest/carjobs").h,
+  pilot = require("scripts/ModtownAutotest/routes").pilot,
 })
 -- hitch (hitch.lua): hitch [to=nomod_nogc_foot_...]
 require("scripts/ModtownAutotest/hitch").register(scenarios, T, { onfootApi = onfootApi, modCfg = modCfg, placeOnOpenRoad = placeOnOpenRoad })

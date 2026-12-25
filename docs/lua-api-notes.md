@@ -891,6 +891,9 @@ C++ source and disassembly (`objdump -d` on `midtown2.exe`; names from
   `onStateBegin`, then `:PlayOnce(volume, pitch)` any time: no freeze in
   ~10 runs, sf and London, `IsPlaying` true (not checked by ear); with
   `-noaudio` it does no harm.
+- **F is the game's "Rotating Map" key** (its default keys; `gun to=map`:
+  a press in the car flipped `Player.HUD.Map:GetOrient()`; `SetOrient(old)`
+  puts it back). Left Ctrl is on no action in the default key list.
 - **Drawing in the world from Lua (shooting, gun.lua).** A `luaNode` with
   `AutoDeclareCullable = true` and a `Cull` function, added with
   `Game:AddChild`, draws every frame: `rglWorldIdentity()`,
