@@ -24,6 +24,7 @@
 --                   them after you; bigbusted: busted at the bank
 --         drive3 / drive4 / drive5   the same with the autopilot driving
 --                   (keys) and busts on: how hard it is, no verdict on one run
+--         spots     48 stops picked: a building behind each; shots of 8
 --         replay    all five done: M picks (1, 2, .. none, 1), waits, 1 starts;
 --                   half pay, still five done; refused while wanted
 --         off       control, cfg missions false: M does nothing
@@ -496,6 +497,38 @@ function MODE.save()
   ok(st().done == 1 and persist().cash() == H.modCfg.missionPay[1], "the file read again: %d mission(s) done, cash $%d (%s)", st().done, persist().cash(),
      tostring(persist().stats().lastLoad))
   tapM(2)
+end
+-- where stops come out: a building behind them, not a bridge (rays); and
+-- how long picking one takes (one frame)
+function MODE.spots()
+  local n, bare, low, far, worst, sum = 0, 0, 0, 0, 0, 0
+  local froms = {}
+  for _, g in ipairs(api().jobs.garages() or {}) do froms[#froms + 1] = g.pos or (g.spot and g.spot.kerb) end
+  froms[#froms + 1] = carPos()
+  local hi = H.modCfg.missionBankMax
+  for k = 1, 48 do
+    local tall = k % 2 == 0
+    local from = froms[k % #froms + 1]
+    local t = os.clock()
+    -- (in the game's steps: the longest one is the longest frame)
+    local top, steps, total = 0, 0, 0
+    local function step() local d = os.clock() - t; top = math.max(top, d); total = total + d; steps = steps + 1; t = os.clock() end
+    local s = Q().stopSpot(from, tall and 350 or 700, tall and 700 or 1300, tall, step)
+    step(); t = top * 1000
+    worst, sum = math.max(worst, t), sum + t
+    n = n + 1
+    if not s.wall then bare = bare + 1 end
+    if tall and not s.tall then low = low + 1 end
+    if s.road and s.road > (tall and 700 or 1300) * 1.5 then far = far + 1 end
+    T.log("SPOT %d %s (%.0f, %.0f, %.0f) wall %s tall %s road %.0f, %.0f ms (%d steps, %.0f ms)", k, tall and "bank" or "stop", s.kerb.x, s.kerb.y, s.kerb.z,
+          s.wall and string.format("%.0f", s.wall) or "-", s.tall and string.format("%.0f", s.tall) or "-", s.road or -1, t, steps, total * 1000)
+    wait(0.1)
+    if k <= 8 then
+      H.CJ.placeCar(H.CJ.approachLine({ pos = s.kerb, fwd = s.fwd, walk = s.walk }) - s.fwd * 14, s.fwd)
+      wait(1.0); T.log("SHOT sp_%d", k); wait(0.4)
+    end
+  end
+  ok(bare <= 2 and low <= 8 and far <= 4, "%d stops: %d with no building, %d of 24 banks not tall, %d far round; longest step %.0f ms mean, worst %.0f", n, bare, low, far, sum / n, worst)
 end
 function MODE.replay()
   persist().data().missions = 5

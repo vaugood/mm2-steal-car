@@ -188,6 +188,8 @@ X.peds = {
     place(entry.p, pos)
     entry.p:Update()
   end,
+  -- both arms up (the game has no wave); stand() ends it
+  wave = function(entry) entry.p:PlayAnimation("STAND_ANTIC", false); entry.p:Update() end,
   -- one step to the nearer front door; true once there
   walkToCar = function(entry)
     local m = carMatrix()

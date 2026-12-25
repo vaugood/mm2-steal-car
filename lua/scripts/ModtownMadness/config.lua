@@ -1294,7 +1294,15 @@ return {
   missionHintDelay = 12.0,  -- s into a level: "M: mission 1, ..." (once)
   missionNextDelay = 8.0,   -- s after one is done: the next one's hint
   missionAgainDelay = 6.0,  -- s after a failure: "M: try the mission again"
-  missionStopRadius = 12.0, -- m from the kerb spot, stopped (missionStopSpeed m/s for missionStopTime s)
+  missionStopRadius = 20.0, -- m from the kerb spot, stopped (missionStopSpeed m/s for missionStopTime s)
+  missionPickRadius = 14.0, -- (someone waiting: they walk to the car...
+  missionBoardTime = 10.0,  -- ...and are in after this many s at most)
+  missionWave = true,       -- they wave when you're within missionWaveDist m
+  missionWaveDist = 70.0,
+  missionWaveEvery = 2.0,
+  missionWallMax = 24.0,    -- a stop has a building within this many m of the pavement (not a bridge or a park)...
+  missionTallWall = 14.0,   -- ...the bank one this high
+  missionStopTries = 40,
   missionStopSpeed = 0.8,
   missionStopTime = 0.6,
   missionMapIconIndex = 2,

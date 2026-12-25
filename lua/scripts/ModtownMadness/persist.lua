@@ -283,6 +283,7 @@ function P.cashText()
   local n = totalJobs(d)
   if d.cash < 0.5 and n == 0 then return "" end
   if S and S.cashUntil and S.t < S.cashUntil then return "" end  -- (line 1 says it right now)
+  if n == 0 then return "Cash " .. money(d.cash) end  -- (missions only)
   return string.format("Cash %s (%d job%s)", money(d.cash), n, n == 1 and "" or "s")
 end
 
