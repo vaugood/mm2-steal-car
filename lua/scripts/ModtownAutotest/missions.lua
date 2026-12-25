@@ -357,7 +357,7 @@ function MODE.big()
   ok(untilTrue(6, function() return api().getWanted() == 0 end), "the cops are called off")
   wait(4)
   T.log("KEYS tap M"); wait(1.5)
-  ok(st().m == nil and said("All missions done"), "M now: '%s'", msg())
+  ok(st().m == nil and said("1 Running late, $750"), "M now: '%s'", msg())
 end
 function MODE.bigbusted()
   H.modCfg.bustTime = 999
