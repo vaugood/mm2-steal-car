@@ -394,7 +394,7 @@ function MODE.copfootcost()
     if how == "running" then T.log("KEYS down UP"); T.log("KEYS down SPACE") end
     local t0, h0, s0, n0 = os.clock(), api().getHealth(), cg().shots, cg().foot
     untilTrue(20, function() return api().respawnPending() ~= nil end)
-    T.log("COST %s %.0f s: health %d to %d, %d shots, %d hits (%d health of them)", how, os.clock() - t0, h0, api().getHealth(), cg().shots - s0, cg().foot - n0, (cg().foot - n0) * H.modCfg.copGunFootHit)
+    T.log("COST %s %.0f s: health %.0f to %.0f, %d shots, %d hits (%d health of them)", how, os.clock() - t0, h0, api().getHealth(), cg().shots - s0, cg().foot - n0, (cg().foot - n0) * H.modCfg.copGunFootHit)
     shot("gun_fc_" .. how)
     if api().respawnPending() then break end
   end
