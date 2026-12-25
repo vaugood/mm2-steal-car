@@ -12,6 +12,8 @@
 --         ped      a pedestrian: one hit, down, up again
 --         chase    a real chase, driven by the autopilot: shooting back
 --         tap      short looks and a bust while looking back: the camera
+--         copcar, copfoot, coplow, copwait, copcost   cops shoot back: at the
+--                  car, on foot, not at 3 stars, not in a head start; the cost
 --         map      F doesn't turn the game's map round
 --         smoke    puffs of five colours side by side
 --         off      control, cfg gun false: F does nothing
@@ -306,6 +308,96 @@ function MODE.ped()
   wait(0.5); shot("gun_ped2"); wait(0.4); shot("gun_ped3")
   local up = untilTrue(12, function() return not api().peddodge.isActive(i) end)
   ok(up, "up again %.1f s later, state %s", up or -1, tostring(AIMAP:Pedestrian(i).State))
+end
+-- cops shoot back (copguns.lua). `stars` stars, a police car 20 m behind you
+-- that sees you, no busts
+local function cg() return api().copguns().state() end
+local function share() local d = Player.Car.CarDamage; return d.DamageAmount / d.MaxDamage end
+local function underFire(stars, k)
+  behindTraffic(45); wait(0.5)
+  H.modCfg.bustTime, H.modCfg.footCop = 1e6, false
+  local cop = copAt(k or 20)
+  for _ = 1, stars do api().raiseWanted("test") end
+  cop.ChasePlayers = true
+  return cop
+end
+function MODE.copcar()
+  underFire(4)
+  ok(untilTrue(15, function() return cg().shots > 0 end), "they shoot at 4 stars")
+  shot("gun_cg_car")
+  ok(untilTrue(25, function() return cg().car > 0 end), "a hit on the car, damage %.3f", share())
+  shot("gun_cg_car2")
+  -- the shot itself, looking back (its line kept 1 s for the picture)
+  H.modCfg.copGunTracer = 1
+  T.log("KEYS down LCTRL"); wait(0.6)
+  local s0 = cg().shots
+  ok(untilTrue(10, function() return cg().shots > s0 end), "another shot"); shot("gun_cg_back")
+  T.log("KEYS up LCTRL"); wait(0.3)
+  H.modCfg.copGunTracer = 0.1
+  -- never past copGunCarMax
+  local d = Player.Car.CarDamage
+  d.DamageAmount = d.MaxDamage * 0.84
+  local n = cg().hits
+  ok(untilTrue(40, function() return cg().hits >= n + 3 end), "three more hits")
+  ok(share() < 0.86, "damage stays at %.3f", share())
+  shot("gun_cg_car3")
+end
+function MODE.copfoot()
+  underFire(4); wait(0.5)
+  T.log("KEYS tap E"); wait(3)
+  ok(api().isOnFoot(), "on foot")
+  ok(untilTrue(30, function() return cg().foot > 0 end), "hit on foot, health %d", api().getHealth())
+  shot("gun_cg_foot")
+  ok(api().getHealth() < 100 and not api().respawnPending(), "hurt, still up")
+  local t0, h0, n0 = os.clock(), api().getHealth(), cg().foot
+  H.modCfg.copGunFootHit = 40
+  local gone = untilTrue(40, function() return api().respawnPending() == "wasted" end)
+  ok(gone, "WASTED (hits made bigger)")
+  shot("gun_cg_foot2"); wait(8)
+  ok(api().getHealth() == 100 and api().getWanted() == 0, "back with full health, no stars")
+end
+function MODE.coplow()
+  underFire(3); wait(20)
+  ok(api().getWanted() == 3 and cg().shots == 0, "3 stars for 20 s: %d shots", cg().shots)
+end
+function MODE.copwait()  -- a mission's head start
+  underFire(4)
+  local x = require("scripts/ModtownMadness/chasefix")
+  x.headStart("test", 12)
+  local s0 = cg().shots
+  local early = untilTrue(11, function() return cg().shots > s0 end)
+  ok(not early, "no shot in the head start")
+  ok(untilTrue(20, function() return cg().shots > s0 end), "they shoot after it")
+end
+-- how much it costs: 50 s of a 5-star chase, driven by the autopilot; the
+-- control is cfg=copGuns:false
+function MODE.copcost()
+  underFire(5, 40)
+  H.modCfg.bustTime = 1e6
+  H.pilot.start(false)
+  local t0, last, near, frames, busts, i = os.clock(), os.clock(), 0, 0, 0, 0
+  while os.clock() - t0 < 50 do
+    local now = os.clock()
+    H.pilot.tick(now - last, 25); last = now
+    if now - t0 > 12 * (i + 1) then i = i + 1; T.log("SHOT gun_cost%d", i) end
+    coroutine.yield()
+  end
+  H.pilot.stop()
+  T.log("COST %.0f s, wanted %d, %d shots, %d hits, %d blocked; bullets %.2f of the car, damage in all %.2f", os.clock() - t0, api().getWanted(), cg().shots, cg().hits, cg().blocked, cg().car, share())
+end
+-- the same on foot at 5 stars, standing for 20 s, then running for 20 s
+function MODE.copfootcost()
+  underFire(5, 20); wait(0.5)
+  T.log("KEYS tap E"); wait(3)
+  ok(api().isOnFoot(), "on foot")
+  for _, how in ipairs({ "standing", "running" }) do
+    if how == "running" then T.log("KEYS down UP"); T.log("KEYS down SPACE") end
+    local t0, h0, s0, n0 = os.clock(), api().getHealth(), cg().shots, cg().foot
+    untilTrue(20, function() return api().respawnPending() ~= nil end)
+    T.log("COST %s %.0f s: health %d to %d, %d shots, %d hits (%d health of them)", how, os.clock() - t0, h0, api().getHealth(), cg().shots - s0, cg().foot - n0, (cg().foot - n0) * H.modCfg.copGunFootHit)
+    shot("gun_fc_" .. how)
+    if api().respawnPending() then break end
+  end
 end
 -- does F turn the game's map round (its "Rotating Map" key)?
 function MODE.map()

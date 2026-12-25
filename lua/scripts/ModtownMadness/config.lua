@@ -292,6 +292,18 @@ return {
   gunVolume = 0.9,
   gunPitch = 1.0,
   gunAway = 8,            -- s without a shot until the gun goes away
+  -- cops shoot back (copguns.lua)
+  copGuns = true,         -- false: they never shoot
+  copGunStars = 4,        -- stars from which they do
+  copGunRange = 45,       -- m
+  copGunFirst = 3,        -- s at those stars before the first shot
+  copGunEvery = 0.9,      -- s between shots, all cops together (about)
+  copGunEach = 2.0,       -- s between one cop's shots (about)
+  copGunCarAim = 0.7,     -- chance a shot hits your car close up and slow; less far off (x 0.4) and fast (x 0.5)
+  copGunFootAim = 0.45,   -- the same on foot (running: x 0.5)
+  copGunCarHit = 0.02,    -- of the car's damage per hit...
+  copGunCarMax = 0.85,    -- ...but never past this: only a crash wrecks it
+  copGunFootHit = 7,      -- health per hit (of maxHealth)
   sirenOffOnExit = true,  -- getting out switches it off (else the parked car keeps flashing and wailing)
   -- traffic ahead of you pulls over while the siren is on (siren.lua; modtown
   -- hook: aiVehicleSpline SetSpeedCap + SetSideOffset): a car going your way

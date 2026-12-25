@@ -52,6 +52,7 @@ M.shoveguard = require("scripts/ModtownMadness/shoveguard") -- chasing cops stop
 M.footwall = require("scripts/ModtownMadness/footwall") -- walls on foot: sliding, the camera off walls (play-fixes-5)
 M.footcop = require("scripts/ModtownMadness/footcop") -- an officer gets out and runs after you (foot-cops)
 M.gun = require("scripts/ModtownMadness/gun") -- shooting from the car (shooting)
+M.copguns = require("scripts/ModtownMadness/copguns") -- cops shoot back at high stars (shooting)
 M.chasefix = require("scripts/ModtownMadness/chasefix") -- still by displacement, bust grace after a reset (chase-fixes)
 
 -------------------------------------------------------------------------------
@@ -819,6 +820,22 @@ local function getHit(vel, who)
   end
   log("hit by %s at %.1f m/s; health %d", who, speed, math.floor(health + 0.5))
   startDive(push, math.min(cfg.knockMax, 1.0 + speed * cfg.knockPerMps))
+end
+
+-- Shot by a cop (copguns.lua): health only, no knock-down until it's gone.
+local function getShot(amount, who)
+  if respawn or wasted then return end
+  health = math.max(0, health - amount)
+  log("shot by cop #%s; health %d", tostring(who), math.floor(health + 0.5))
+  if health > 0 then
+    hudMessage(string.format("Health %d", math.floor(health + 0.5)), 2.0, "info", "health")
+    return
+  end
+  wasted = true
+  respawn = { kind = "wasted", t = 0 }
+  log("WASTED")
+  hudMessage("WASTED", 3.0)
+  if not action and not air then startDive(leftOf(heading), cfg.diveDistance) end
 end
 
 -- Checks every nearby car against the ped; a car moving fast enough whose
@@ -1883,6 +1900,8 @@ local function onUpdate()
   updateStolenCops()
   M.gun.update(dt, not onFoot and not respawn and not jack and not M.entrycam.busy(), keyPressed("gunKey"),
                cfg.gunKey ~= nil and keyHeld[cfg.gunKey] == true, cfg.gunBackKey ~= nil and keyHeld[cfg.gunBackKey] == true)
+  M.copguns.update(dt, not respawn and not wasted and not jack and not M.entrycam.busy() and M.chasefix.graceLeft() <= 0,
+                   playerPosition(), onFoot, onFoot and (moving == "run" and 6 or moving and 2 or 0) or carSpeed(Player.Car), W.wanted())
   -- career stats and the stats key; paying the cops off at a garage (persist.lua, payoff.lua)
   M.persist.update(dt)
   M.payoff.update(dt)
@@ -2087,6 +2106,10 @@ local function onStateBegin()
       peddodge.startle(p, 12, 7, 6, 0.5)
       return down
     end,
+  })
+  M.copguns.init(cfg, log, {
+    hud = hudMessage, lineClear = copsight.lineClear, stolen = function() return copStolen end,
+    officerOut = function(i) return M.footcop.isOut(i) end, tracer = M.gun.theirShot, hurt = getShot,
   })
   M.gun.attach()
   copStolen, lastEnterChoice, copPlaced = {}, nil, nil
@@ -2302,6 +2325,7 @@ M.api = {
   getPed = function() return ped end,
   ownGroundSnap = function() return ownSnap() end,
   -- tests: start the busted / wasted respawn now (the real respawn path)
+  copguns = function() return M.copguns end,
   forceRespawn = function(kind) if not respawn then respawn = { kind = kind or "wasted", t = 0 } end end,
   -- tests: stop the mod driving the camera
   setCameraOverride = function(on) cameraOverride = on end,

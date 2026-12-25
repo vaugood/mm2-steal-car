@@ -321,8 +321,9 @@ function G.stopLooking() if look then lookBack(false) end end
 
 -- every frame, whatever state you're in. `can`: in the car, in control
 function G.update(dt, can, pressed, held, back)
-  if not S or cfg.gun == false then return end
-  S.t = S.t + dt
+  if not S then return end
+  S.t = S.t + dt  -- (also the cops' tracers' clock)
+  if cfg.gun == false then return end
   S.cool = math.max(0, S.cool - dt)
   updateHurt(dt)
   updateCops(dt)
@@ -370,6 +371,28 @@ local function bar(at, r, u, x0, y0, x1, y1)
   quad(P(x0, y0), P(x1, y0), P(x1, y1), P(x0, y1))
 end
 
+-- a shot: the line it takes and the flash where it starts
+local function line(a, b, r, u, w, f)
+  vglBegin(DRAWMODE_TRIANGLELIST, 0)
+  rglSetColor(Vector4(1, 0.9, 0.4, 1))
+  quad(v(a.x + r.x * w, a.y - w, a.z + r.z * w), v(a.x - r.x * w, a.y + w, a.z - r.z * w),
+       v(b.x - r.x * w, b.y + w, b.z - r.z * w), v(b.x + r.x * w, b.y - w, b.z + r.z * w))
+  bar(a, r, u, -f, -f * 0.35, f, f * 0.35)
+  bar(a, r, u, -f * 0.35, -f, f * 0.35, f)
+  vglEnd()
+end
+
+-- the cops' shots (copguns.lua)
+local function drawTheirs()
+  local t = S.theirs
+  if not t then return end
+  if S.t >= t.till then S.theirs = nil; return end
+  local cam = Player.CamView.CurrentCamera:GetMatrix()
+  rglWorldIdentity()
+  vglUnbindTexture()
+  line(t.a, t.b, cam:GetRow(0), cam:GetRow(1), 0.04, 0.45)
+end
+
 local function draw()
   if ptx and ptx.NumActive > 0 then
     rglWorldIdentity()
@@ -377,7 +400,9 @@ local function draw()
     ptx:Cull()
     rglEnableDisable(RGL_BLEND, blend)
   end
-  if not S or not S.out or S.t == S.lastDrawn then return end
+  if not S then return end
+  drawTheirs()
+  if not S.out or S.t == S.lastDrawn then return end
   local cam = Player.CamView.CurrentCamera:GetMatrix()
   local eye, r, u = cam:GetRow(3), cam:GetRow(0), cam:GetRow(1)
   local tr = S.tracer and S.t < S.tracer.till and S.tracer or nil
@@ -402,23 +427,12 @@ local function draw()
     vglEnd()
     rglEnableDisable(RGL_DEPTH_TEST, true)
   end
-  if tr then
-    vglBegin(DRAWMODE_TRIANGLELIST, 0)
-    rglSetColor(Vector4(1, 0.9, 0.4, 1))
-    local a, b = tr.a, tr.b
-    local w = 0.03
-    quad(v(a.x + r.x * w, a.y - w, a.z + r.z * w), v(a.x - r.x * w, a.y + w, a.z - r.z * w),
-         v(b.x - r.x * w, b.y + w, b.z - r.z * w), v(b.x + r.x * w, b.y - w, b.z + r.z * w))
-    local f = 0.22
-    bar(a, r, u, -f, -f * 0.35, f, f * 0.35)
-    bar(a, r, u, -f * 0.35, -f, f * 0.35, f)
-    vglEnd()
-  end
+  if tr then line(tr.a, tr.b, r, u, 0.03, 0.22) end
 end
 
 -- from the mod's onStateBegin: our node joins this game's
 function G.attach()
-  if Game == nil or cfg.gun == false then return end
+  if Game == nil or (cfg.gun == false and not cfg.copGuns) then return end
   if node == nil then
     node = luaNode("modtownGun")  -- kept for good, as reactions.lua's
     node.AutoDeclareCullable = true
@@ -446,12 +460,19 @@ function G.loadSound()
   end)
   if not ok then log("gun: sound error %s", tostring(err)) end
 end
-local function bang()
+local function bang(vol)
   if not snd then return end
-  local ok, err = pcall(function() snd:PlayOnce(cfg.gunVolume or 0.9, cfg.gunPitch or 1.0); S.heard = snd.IsPlaying end)
+  local ok, err = pcall(function() snd:PlayOnce(vol or cfg.gunVolume or 0.9, cfg.gunPitch or 1.0); S.heard = snd.IsPlaying end)
   if not ok then snd = nil; log("gun: sound error %s", tostring(err)) end
 end
 G.bang = bang
+
+-- a cop's shot from a to b: quieter further off
+function G.theirShot(a, b)
+  if not S then return end
+  S.theirs = { a = a, b = b, till = S.t + (cfg.copGunTracer or 0.1) }
+  bang((cfg.gunVolume or 0.9) * math.max(0.25, 0.9 - a:Dist(b) / 80))
+end
 
 -- tests
 function G.state() return S end
