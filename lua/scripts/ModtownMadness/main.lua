@@ -193,9 +193,11 @@ local KEYS = { "enterExitKey", "jumpKey", "diveKey", "sirenKey", "gunKey", "gunB
 local keyHeld, keyCount, keyPress = {}, {}, {}
 local pressCount = nil      -- ioKeyboard.GetKeyPressCount if the hook has it
 local function sampleKeys()
+  local done = {}  -- (one key for two things, Left Ctrl: read twice, its press was lost)
   for _, name in ipairs(KEYS) do
     local k = cfg[name]
-    if k ~= nil then  -- (a key set to nil in config.lua: off)
+    if k ~= nil and not done[k] then  -- (a key set to nil in config.lua: off)
+      done[k] = true
       local down = ioKeyboard.GetKey(k)
       local pressed = down and not keyHeld[k]
       if pressCount then
