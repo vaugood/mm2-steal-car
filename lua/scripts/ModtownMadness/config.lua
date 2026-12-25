@@ -1288,10 +1288,21 @@ return {
   missionKey = DIK_M,       -- (twice: give it up)
   missionKeyName = "M",
   missionPay = { 1500, 3000, 4000, 5000, 10000 }, -- $ per mission; the car's (2) less up to half for damage
+  missionReplayPay = 0.5,   -- all done: one played again pays this share
+  missionRoadMax = 1.5,     -- a stop is at most this x its longest straight distance by road (best of 5 tries)
+  missionPickTime = 3.0,    -- s without the key until the one shown starts
   missionHintDelay = 12.0,  -- s into a level: "M: mission 1, ..." (once)
   missionNextDelay = 8.0,   -- s after one is done: the next one's hint
   missionAgainDelay = 6.0,  -- s after a failure: "M: try the mission again"
-  missionStopRadius = 12.0, -- m from the kerb spot, stopped (missionStopSpeed m/s for missionStopTime s)
+  missionStopRadius = 20.0, -- m from the kerb spot, stopped (missionStopSpeed m/s for missionStopTime s)
+  missionPickRadius = 14.0, -- (someone waiting: they walk to the car...
+  missionBoardTime = 10.0,  -- ...and are in after this many s at most)
+  missionWave = true,       -- they wave when you're within missionWaveDist m
+  missionWaveDist = 70.0,
+  missionWaveEvery = 2.0,
+  missionWallMax = 24.0,    -- a stop has a building within this many m of the pavement (not a bridge or a park)...
+  missionTallWall = 14.0,   -- ...the bank one this high
+  missionStopTries = 40,
   missionStopSpeed = 0.8,
   missionStopTime = 0.6,
   missionMapIconIndex = 2,
@@ -1311,6 +1322,7 @@ return {
   missionDropMin = 700.0,   -- ...and from there to the lock-up
   missionDropMax = 1300.0,
   missionCarDamage = 0.3,   -- damage (share of a wreck) after you take it that fails it
+  missionHeadStart = 5.0,   -- 3 to 5: s no cop can bust you once the stars come (you're standing at a kerb)
   missionGetawayStars = 3,  -- 3, the getaway: stars once they're in...
   missionGetawayMin = 800.0, -- ...and m from there to the drop-off
   missionGetawayMax = 1400.0,
@@ -1318,7 +1330,14 @@ return {
   missionCopMax = 1500.0,   -- m from you to it at most...
   missionCopRoad = 25.0,    -- ...and from it to a kerb
   missionBigStars = { 4, 5 }, -- 5, the big one: stars as you leave the bank, and half way to the hideout
-  missionBankMin = 350.0,   -- m to the bank...
+  -- buildings that look the part ({ x, z, y }; picked from shots, mission to=banks): the nearest one...
+  missionBanks = {
+    sf = { { -184, 141, 7 }, { -373, 237, 8 }, { -1003, -142, 52 }, { -200, 459, 13 }, { -1780, 916, 54 } },
+    london = { { 879, -697, 5 }, { 446, -238, 0 }, { 493, -519, 5 }, { -598, 181, 0 }, { 346, -34, 0 }, { 324, -559, 5 },
+               { -267, -578, 5 }, { 704, -847, 5 }, { -729, -754, 5 } },
+  },
+  missionBankMin = 350.0,   -- ...this many m off at least...
+  missionBankFar = 1500.0,  -- ...and at most; none: a tall building up to missionBankMax m off
   missionBankMax = 700.0,
   missionBankTime = 10.0,   -- s they're inside
   missionHideoutMin = 1000.0, -- ...and from it to the hideout

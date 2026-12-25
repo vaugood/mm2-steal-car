@@ -24,6 +24,10 @@
 --                   them after you; bigbusted: busted at the bank
 --         drive3 / drive4 / drive5   the same with the autopilot driving
 --                   (keys) and busts on: how hard it is, no verdict on one run
+--         spots     48 stops picked: a building behind each; shots of 8
+--         banks / vaults   shots to pick missionBanks from / each of them
+--         replay    all five done: M picks (1, 2, .. none, 1), waits, 1 starts;
+--                   half pay, still five done; refused while wanted
 --         off       control, cfg missions false: M does nothing
 --       RESULT lines; FAIL on any step that doesn't come.
 
@@ -242,6 +246,11 @@ end
 local function crewAboard(m, phase, shot)
   T.log("SHOT ms_boarding")
   ok(untilTrue(12, function() return m.phase == phase end), "they're in: phase %s, wanted %d; message '%s'", m.phase, api().getWanted(), msg())
+  if phase == "run" then
+    wait(0.3)
+    local g = api().wantedInfo().grace or 0
+    ok(g > 3 and g <= 5, "a head start: no bust for %.1f s more", g)
+  end
   wait(1.5)
   T.log("SHOT ms_%s", shot); wait(0.4)
   T.log("line: '%s', after the stars '%s'", line(), hotText())
@@ -353,7 +362,7 @@ function MODE.big()
   ok(untilTrue(6, function() return api().getWanted() == 0 end), "the cops are called off")
   wait(4)
   T.log("KEYS tap M"); wait(1.5)
-  ok(st().m == nil and said("All missions done"), "M now: '%s'", msg())
+  ok(st().m == nil and said("1 Running late, $750"), "M now: '%s'", msg())
 end
 function MODE.bigbusted()
   H.modCfg.bustTime = 999
@@ -494,6 +503,130 @@ function MODE.save()
   ok(st().done == 1 and persist().cash() == H.modCfg.missionPay[1], "the file read again: %d mission(s) done, cash $%d (%s)", st().done, persist().cash(),
      tostring(persist().stats().lastLoad))
   tapM(2)
+end
+-- where stops come out: a building behind them, not a bridge (rays); and
+-- how long picking one takes (one frame)
+function MODE.spots()
+  for _, p in ipairs({ { -528, 542, "cutting" }, { -427, 1011, "under the freeway" }, { -581, -783, "shirts" }, { -334, 106, "wide street" }, { -724, 812, "?" }, { -626, 413, "street" }, { -1103, 973, "street" } }) do
+    pcall(function()
+      local e = require("scripts/ModtownMadness/roads").locate(v(p[1], 20, p[2])).e
+      local path = AIMAP:Path(e.id)
+      T.log("ROAD %s: path %d flags %d lanes %d/%d walks %d/%d speed %s half width %.1f", p[3], e.id, path.Flags, path:GetLaneCount(0), path:GetLaneCount(1),
+            path:GetSidewalkCount(0), path:GetSidewalkCount(1), tostring(path.SpeedLimit or path.BaseSpeedLimit), path.HalfWidth or path.Width or -1)
+    end)
+  end
+  local n, bare, low, far, worst, sum = 0, 0, 0, 0, 0, 0
+  local froms = {}
+  for _, g in ipairs(api().jobs.garages() or {}) do froms[#froms + 1] = g.pos or (g.spot and g.spot.kerb) end
+  froms[#froms + 1] = carPos()
+  local hi = H.modCfg.missionBankMax
+  for k = 1, 48 do
+    local tall = k % 2 == 0
+    local from = froms[k % #froms + 1]
+    local t = os.clock()
+    -- (in the game's steps: the longest one is the longest frame)
+    local top, steps, total = 0, 0, 0
+    local function step() local d = os.clock() - t; top = math.max(top, d); total = total + d; steps = steps + 1; t = os.clock() end
+    local s = Q().stopSpot(from, tall and 350 or 700, tall and 700 or 1300, tall, step)
+    step(); t = top * 1000
+    worst, sum = math.max(worst, t), sum + t
+    n = n + 1
+    if not s.wall then bare = bare + 1 end
+    if tall and not s.tall then low = low + 1 end
+    if s.road and s.road > (tall and 700 or 1300) * 1.5 then far = far + 1 end
+    T.log("SPOT %d %s (%.0f, %.0f, %.0f) flags %s wall %s tall %s road %.0f, %.0f ms (%d steps, %.0f ms)", k, tall and "bank" or "stop", s.kerb.x, s.kerb.y, s.kerb.z, tostring(s.flags),
+          s.wall and string.format("%.0f", s.wall) or "-", s.tall and string.format("%.0f", s.tall) or "-", s.road or -1, t, steps, total * 1000)
+    wait(0.1)
+    if k <= 8 then
+      H.CJ.placeCar(H.CJ.approachLine({ pos = s.kerb, fwd = s.fwd, walk = s.walk }) - s.fwd * 14, s.fwd)
+      wait(1.0); T.log("SHOT sp_%d", k); wait(0.4)
+    end
+  end
+  ok(bare <= 2 and low <= 8 and far <= 4, "%d stops: %d with no building, %d of 24 banks not tall, %d far round; longest step %.0f ms mean, worst %.0f", n, bare, low, far, sum / n, worst)
+end
+-- shots of tall-building stops all over the city, from across the road: to
+-- pick missionBanks from
+function MODE.banks()
+  local got = {}
+  math.randomseed(7)
+  for _ = 1, 400 do
+    if #got >= 24 then break end
+    local I = AIMAP:Intersection(math.random(0, AIMAP.NumIntersections - 1))
+    local s = I and Q().stopSpot(I.Center, 0, 120, true, function() end)
+    local new = s and s.tall and s.tall < 14 and s.wall < 10
+    for _, g in ipairs(got) do if new and flat(g.kerb, s.kerb) < 130 then new = false end end
+    if new then
+      got[#got + 1] = s
+      local out = v(s.kerb.x - s.walk.x, 0, s.kerb.z - s.walk.z)
+      local l = math.sqrt(out.x ^ 2 + out.z ^ 2); out = v(out.x / l, 0, out.z / l)
+      -- in the lane, nose turned to the building
+      local d = v(s.fwd.x * 0.6 - out.x * 0.8, 0, s.fwd.z * 0.6 - out.z * 0.8)
+      H.CJ.placeCar(s.kerb + out * 5 - s.fwd * 9, d)
+      wait(0.9)
+      T.log("BANK %d { %.0f, %.0f } y %.0f wall %.0f tall %.0f", #got, s.kerb.x, s.kerb.z, s.kerb.y, s.wall, s.tall)
+      T.log("SHOT bk_%02d", #got); wait(0.4)
+    end
+    coroutine.yield()
+  end
+end
+-- missionBanks: each found again, a tall building there; shots
+function MODE.vaults()
+  local good, list = 0, H.modCfg.missionBanks[string.lower(tostring(MMSTATE.CityName))]
+  for k, p in ipairs(list) do
+    H.modCfg.missionBanks = { sf = { p }, london = { p } }
+    local s = Q().bankSpot(v(p[1] + 400, 0, p[2]))
+    if s and flat(s.kerb, v(p[1], 0, p[2])) < 3 then good = good + 1 end
+    T.log("VAULT %d at %.0f, %.0f: %s", k, p[1], p[2], s and string.format("%.1f m off, y %.1f", flat(s.kerb, v(p[1], 0, p[2])), s.kerb.y) or "none")
+    if s then
+      H.CJ.placeCar(H.CJ.approachLine({ pos = s.kerb, fwd = s.fwd, walk = s.walk }) - s.fwd * 16, s.fwd)
+      wait(1.0); T.log("SHOT bk_%02d", k); wait(0.4)
+    end
+  end
+  ok(good == #list, "%d of %d banks where they should be", good, #list)
+end
+function MODE.replay()
+  persist().data().missions = 5
+  ok(untilTrue(20, function() return said("play a mission again") end), "the hint to play one again")
+  local function M() T.log("KEYS tap M"); wait(0.7) end
+  local names = Q().LIST
+  for n = 1, 5 do
+    M()
+    ok(st().m == nil and st().pick and st().pick.n == n and msg():find(names[n].name, 1, true), "M shows %d: '%s'", n, msg())
+    if n == 3 then T.log("SHOT ms_pick"); wait(0.3) end
+  end
+  M(); ok(st().pick and st().pick.n == 6, "then none: '%s'", msg())
+  wait(4); ok(st().m == nil and st().pick == nil, "none: nothing starts")
+  api().raiseWanted("test"); wait(0.5)
+  M(); ok(st().pick == nil and said("Lose the cops first"), "wanted: refused '%s'", msg())
+  api().clearWanted(); wait(4)
+  M(); api().raiseWanted("test"); wait(3.5)
+  ok(st().m == nil and st().pick == nil, "wanted while picking: not started ('%s')", msg())
+  api().clearWanted(); wait(4)
+  M()
+  ok(untilTrue(5, function() return st().m ~= nil end) and st().m.n == 1, "left alone: 1 starts, '%s'", msg())
+  local m = st().m
+  driveTo(m.spot, "passenger"); board(m)
+  local cash = persist().cash()
+  driveTo(m.dest, "drop-off")
+  local t = untilTrue(4, function() return st().m == nil end)
+  wait(0.4); T.log("SHOT ms_done"); wait(0.4)
+  local got = persist().cash() - cash
+  ok(t and got == H.modCfg.missionPay[1] * 0.5 and st().done == 5, "again paid $%d, done %d; '%s'", got, st().done, msg())
+  -- given up: that one first
+  wait(1); M(); M()
+  ok(untilTrue(5, function() return st().m ~= nil end) and st().m.n == 2, "M M: 2 starts")
+  wait(1); M(); M()
+  ok(st().m == nil, "given up")
+  local before = seen
+  seen = {}
+  wait(1); M()
+  ok(st().pick and st().pick.n == 2, "M: 2 first now, '%s'", msg())
+  wait(2)
+  ok(not said("Mission 2:"), "given up: its name doesn't come back up")
+  -- one gone past doesn't come back on line 1: "3 Getaway" did, twice
+  local n3 = 0
+  for _, s in ipairs(before) do if s:find("3 Getaway driver", 1, true) then n3 = n3 + 1 end end
+  ok(n3 == 1, "'3 Getaway driver' came up %d time(s), picked once", n3)
 end
 function MODE.off()
   T.log("KEYS tap M"); wait(2)
