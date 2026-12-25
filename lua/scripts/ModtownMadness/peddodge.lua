@@ -447,6 +447,15 @@ function P.forceReact(i, lat, dirX, dirZ)
   if ped then react(i, ped, lat, dirX, dirZ, os.clock()) end
   return active[i] ~= nil
 end
+-- shot at (gun.lua): ped i dives as if something came along (dirX, dirZ),
+-- and gets up again; true when it did
+function P.knock(i, dirX, dirZ)
+  if supported == nil then checkSupport() end
+  local ped = supported and AIMAP:Pedestrian(i)
+  if not ped then return false end
+  react(i, ped, math.random() < 0.5 and -1 or 1, dirX, dirZ, os.clock())
+  return active[i] ~= nil
+end
 function P.stats() return stats end
 function P.isActive(i) return active[i] ~= nil end
 function P.activeList()
@@ -455,5 +464,6 @@ function P.activeList()
   return list
 end
 function P.supported() return supported end
+function P.ready() if supported == nil then checkSupport() end return supported end
 
 return P

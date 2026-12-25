@@ -189,7 +189,7 @@ end
 --   * otherwise make its own edge from GetKey, sampled every frame whatever
 --     state we're in (respawning, in the air, knocked down), so a held key
 --     never repeats and a press isn't lost to a frame the mod skipped.
-local KEYS = { "enterExitKey", "jumpKey", "diveKey", "sirenKey", "gunKey" }
+local KEYS = { "enterExitKey", "jumpKey", "diveKey", "sirenKey", "gunKey", "gunBackKey" }
 local keyHeld, keyCount, keyPress = {}, {}, {}
 local pressCount = nil      -- ioKeyboard.GetKeyPressCount if the hook has it
 local function sampleKeys()
@@ -258,6 +258,7 @@ local function aimCamera(cam, pos)
 end
 
 local function useOnFootCamera()
+  if M.gun then M.gun.stopLooking() end
   local cam = Player.XCam
   if savedCamera == nil then
     savedCamera = {}
@@ -1879,7 +1880,7 @@ local function onUpdate()
   M.footcop.update(dt, playerPosition())  -- (a cop out on foot after you)
   updateStolenCops()
   M.gun.update(dt, not onFoot and not respawn and not jack and not M.entrycam.busy(), keyPressed("gunKey"),
-               cfg.gunKey ~= nil and keyHeld[cfg.gunKey] == true)
+               cfg.gunKey ~= nil and keyHeld[cfg.gunKey] == true, cfg.gunBackKey ~= nil and keyHeld[cfg.gunBackKey] == true)
   -- career stats and the stats key; paying the cops off at a garage (persist.lua, payoff.lua)
   M.persist.update(dt)
   M.payoff.update(dt)
@@ -2077,6 +2078,13 @@ local function onStateBegin()
   M.gun.init(cfg, log, {
     hud = hudMessage, live = reactions.live, lineClear = copsight.lineClear, playerPos = playerPosition,
     stolen = function() return copStolen end, crime = function(kind, pos) return W.crime(kind, pos) end,
+    pedsOk = peddodge.ready, pedDown = peddodge.isActive,
+    -- a pedestrian shot: down it goes; those near it dive or cower
+    knockPed = function(i, p, from)
+      local down = peddodge.knock(i, p.x - from.x, p.z - from.z)
+      peddodge.startle(p, 12, 7, 6, 0.5)
+      return down
+    end,
   })
   M.gun.attach()
   copStolen, lastEnterChoice, copPlaced = {}, nil, nil
@@ -2189,6 +2197,7 @@ local function onStateEnd()
 end
 
 local function onReset()
+  if M.gun then M.gun.stopLooking() end
   M.footcop.putAway("reset")
   respawn = nil
   jack = nil

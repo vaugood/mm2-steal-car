@@ -274,6 +274,13 @@ return {
   -- shooting from the car (gun.lua)
   gun = true,             -- false: no gun
   gunKey = DIK_F,         -- draws it, then shoots (hold: keeps shooting)
+  gunBackKey = DIK_LCONTROL, -- held: look back and aim at the police cars behind you (on foot it's the dive)
+  gunBackCone = 40,       -- degrees either side of straight back
+  gunPeds = true,         -- false: pedestrians aren't aimed at
+  gunPedRange = 35,       -- m...
+  gunPedCone = 12,        -- ...and degrees they're aimed at in
+  gunPedLast = 0.25,      -- how much cars come first (0: whichever is nearer and nearer the middle)
+  gunCopFirst = 0.3,      -- how much police cars come before the rest
   gunRate = 4,            -- shots a second
   gunRange = 70,          -- m
   gunCone = 25,           -- degrees either side of straight ahead the crosshair finds cars in
@@ -616,6 +623,7 @@ return {
     cop_car_steal = { heat = 40, witness = "always", label = "Stole a police car!" }, -- 2 stars from nothing
     shooting    = { heat = 10, witness = "cop",    label = "Shots fired!" },
     cop_shot    = { heat = 20, witness = "always", label = "Shot at a cop!" },
+    ped_shot    = { heat = 20, witness = "cop",    label = "Shot a pedestrian!" },
   },
   crimeDefaultHeat = 10,
   crimeNeedsWitness = true, -- false: every crime counts, seen or not

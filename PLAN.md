@@ -6145,8 +6145,15 @@ standing no quicker but cut off a sprint, so speeds would have to come down.
   Traffic smokes after 3 hits and rolls to a stop after 6; a police car is
   wrecked after 10. `gun.lua`, config `gun*`, no C++.
 - A shot a cop sees is a crime (10 heat), a shot at a cop always (20).
-  People are never aimed at.
-- Waits for the user to try it. Known: chasing cops are mostly behind you,
-  where the gun does not aim; the sound is a stock crash sound.
+- The user tried it ("works ok") and asked for two more:
+  - **Behind you:** Left Ctrl held looks back over the car; the gun then
+    aims at police cars behind only (40 degrees either side, `gunBackCone`).
+    Let go, the camera you had is back. The game itself has no key there.
+  - **Pedestrians** up to 35 m off and 12 degrees from the middle, cars
+    first (`gunPedLast`), police cars before all (`gunCopFirst`). One hit:
+    the stock dive, then up again; those round it dive or cower. Crime
+    `ped_shot` (20 heat, only if a cop sees it). `gunPeds = false`: never.
+- F is also the game's "Rotating Map" key: the gun takes that turn back.
+- Known: the sound is a stock crash sound.
 - Then, if fun: cops shoot back at high stars, shooting on foot, missions
   that use it.
