@@ -24,6 +24,8 @@
 --                   them after you; bigbusted: busted at the bank
 --         drive3 / drive4 / drive5   the same with the autopilot driving
 --                   (keys) and busts on: how hard it is, no verdict on one run
+--         replay    all five done: M picks (1, 2, .. none, 1), waits, 1 starts;
+--                   half pay, still five done; refused while wanted
 --         off       control, cfg missions false: M does nothing
 --       RESULT lines; FAIL on any step that doesn't come.
 
@@ -494,6 +496,49 @@ function MODE.save()
   ok(st().done == 1 and persist().cash() == H.modCfg.missionPay[1], "the file read again: %d mission(s) done, cash $%d (%s)", st().done, persist().cash(),
      tostring(persist().stats().lastLoad))
   tapM(2)
+end
+function MODE.replay()
+  persist().data().missions = 5
+  ok(untilTrue(20, function() return said("play a mission again") end), "the hint to play one again")
+  local function M() T.log("KEYS tap M"); wait(0.7) end
+  local names = Q().LIST
+  for n = 1, 5 do
+    M()
+    ok(st().m == nil and st().pick and st().pick.n == n and msg():find(names[n].name, 1, true), "M shows %d: '%s'", n, msg())
+    if n == 3 then T.log("SHOT ms_pick"); wait(0.3) end
+  end
+  M(); ok(st().pick and st().pick.n == 6, "then none: '%s'", msg())
+  wait(4); ok(st().m == nil and st().pick == nil, "none: nothing starts")
+  api().raiseWanted("test"); wait(0.5)
+  M(); ok(st().pick == nil and said("Lose the cops first"), "wanted: refused '%s'", msg())
+  api().clearWanted(); wait(4)
+  M(); api().raiseWanted("test"); wait(3.5)
+  ok(st().m == nil and st().pick == nil, "wanted while picking: not started ('%s')", msg())
+  api().clearWanted(); wait(4)
+  M()
+  ok(untilTrue(5, function() return st().m ~= nil end) and st().m.n == 1, "left alone: 1 starts, '%s'", msg())
+  local m = st().m
+  driveTo(m.spot, "passenger"); board(m)
+  local cash = persist().cash()
+  driveTo(m.dest, "drop-off")
+  local t = untilTrue(4, function() return st().m == nil end)
+  wait(0.4); T.log("SHOT ms_done"); wait(0.4)
+  local got = persist().cash() - cash
+  ok(t and got == H.modCfg.missionPay[1] * 0.5 and st().done == 5, "again paid $%d, done %d; '%s'", got, st().done, msg())
+  -- given up: that one first
+  wait(1); M(); M()
+  ok(untilTrue(5, function() return st().m ~= nil end) and st().m.n == 2, "M M: 2 starts")
+  wait(1); M(); M()
+  ok(st().m == nil, "given up")
+  seen = {}
+  wait(1); M()
+  ok(st().pick and st().pick.n == 2, "M: 2 first now, '%s'", msg())
+  wait(2)
+  ok(not said("Mission 2:"), "given up: its name doesn't come back up")
+  -- one gone past doesn't come back on line 1: "3 Getaway" did, twice
+  local n3 = 0
+  for _, s in ipairs(before) do if s:find("3 Getaway driver", 1, true) then n3 = n3 + 1 end end
+  ok(n3 == 1, "'3 Getaway driver' came up %d time(s), picked once", n3)
 end
 function MODE.off()
   T.log("KEYS tap M"); wait(2)

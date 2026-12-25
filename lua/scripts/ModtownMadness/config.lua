@@ -1288,6 +1288,9 @@ return {
   missionKey = DIK_M,       -- (twice: give it up)
   missionKeyName = "M",
   missionPay = { 1500, 3000, 4000, 5000, 10000 }, -- $ per mission; the car's (2) less up to half for damage
+  missionReplayPay = 0.5,   -- all done: one played again pays this share
+  missionRoadMax = 1.5,     -- a stop is at most this x its longest straight distance by road (best of 5 tries)
+  missionPickTime = 3.0,    -- s without the key until the one shown starts
   missionHintDelay = 12.0,  -- s into a level: "M: mission 1, ..." (once)
   missionNextDelay = 8.0,   -- s after one is done: the next one's hint
   missionAgainDelay = 6.0,  -- s after a failure: "M: try the mission again"

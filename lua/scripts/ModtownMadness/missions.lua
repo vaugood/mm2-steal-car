@@ -5,6 +5,8 @@
 -- gives one up; a failed one is started again with M. Nothing happens
 -- without the key but one hint line per level. While a mission runs the
 -- other jobs wait (jobs.lua: no offers, the car order kept but quiet).
+-- With all of them done M picks one to play again, for missionReplayPay of
+-- its pay: each M shows the next, missionPickTime s without one starts it.
 --
 --   1 "Running late" (kind "ride"): a passenger waits at a kerb a few
 --     streets off; stop beside them, they get in, and must be at the
@@ -60,7 +62,8 @@ local function on() return cfg and cfg.carJobs and cfg.missions and true or fals
 local function v(x, y, z) return Vector3(x, y, z) end
 local function done() return math.floor(career.data().missions or 0) end
 local function model() return string.lower(tostring(H.carModel())) end
-local function pay(n) return (cfg.missionPay or {})[n] or 1500 end
+local function price(n, again) return math.floor(((cfg.missionPay or {})[n] or 1500) * (again and cfg.missionReplayPay or 1)) end
+local function pay(m) return price(m.n, m.again) end
 
 local function setPhase(m, phase)
   m.phase, m.phaseAt, m.still = phase, S.t, 0
@@ -128,6 +131,19 @@ local function destination(here, lo, hi)
   return K.destination(H, rnd, here, lo, hi, 10, cfg.jobDestSnapMax or 200)
 end
 
+-- a destination no more than missionRoadMax x `hi` m by road (one across the
+-- water from you was 2 km round for 500 m straight), else the shortest of 5
+local function drivable(here, lo, hi)
+  local best, bestD
+  for _ = 1, 5 do
+    local s = destination(here, lo, hi)
+    local d = s and roadTo(here, s)
+    if d and (not bestD or d < bestD) then best, bestD = s, d end
+    if bestD and bestD <= hi * (cfg.missionRoadMax or 1.5) then break end
+  end
+  return best
+end
+
 -------------------------------------------------------------------------------
 -- 1: the ride
 -------------------------------------------------------------------------------
@@ -185,7 +201,7 @@ function ride.start(m, here) return waiting(m, here) end
 function ride.update(m, dt, here)
   if m.phase == "meet" or m.phase == "boarding" then
     if not pickUp(m, dt, here) then return end
-    m.dest = destination(here, cfg.missionRideMin or 700, cfg.missionRideMax or 1300)
+    m.dest = drivable(here, cfg.missionRideMin or 700, cfg.missionRideMax or 1300)
     if not m.dest then return fail("no drop-off", "Mission: never mind") end
     m.road = roadTo(here, m.dest)
     m.time = m.road / (cfg.missionRideSpeed or 13) + (cfg.missionRideGrace or 25)
@@ -201,7 +217,7 @@ function ride.update(m, dt, here)
     if leftThem(m, dt) or H.onFoot() then return end
     if not atKerb(here, m.dest, cfg.missionStopRadius or 12) then m.still = 0 return end
     if stoppedClean(m, dt) then
-      complete(pay(m.n), string.format(", %.0f s left of %.0f", m.left, m.time))
+      complete(pay(m), string.format(", %.0f s left of %.0f", m.left, m.time))
     end
   end
 end
@@ -273,7 +289,7 @@ function car.update(m, dt, here)
   local inIt = driving(m, here)
   if m.phase == "find" then
     if not inIt then return end
-    m.dest = destination(here, cfg.missionDropMin or 700, cfg.missionDropMax or 1300)
+    m.dest = drivable(here, cfg.missionDropMin or 700, cfg.missionDropMax or 1300)
     if not m.dest then return fail("no lock-up", "Mission: never mind") end
     m.car = nil
     m.dmg0, m.cond, m.warned = K.carDamage(), 1, 1
@@ -307,7 +323,7 @@ function car.update(m, dt, here)
   if not atKerb(here, m.dest, cfg.missionStopRadius or 12) then m.still = 0 return end
   if stoppedClean(m, dt) then
     local name = m.model
-    complete(math.floor(pay(m.n) * (0.5 + 0.5 * m.cond) + 0.5), string.format(", car %.0f %%", m.cond * 100))
+    complete(math.floor(pay(m) * (0.5 + 0.5 * m.cond) + 0.5), string.format(", car %.0f %%", m.cond * 100))
     H.deliverCar(name)
   end
 end
@@ -333,19 +349,6 @@ function crew.start(m, here)
   m.bank = LIST[m.n].bank
   m.who = m.bank and "partner" or "robber"
   return waiting(m, here)
-end
-
--- a destination no more than twice `hi` m by road (one across the water
--- from you was 2 km round for 500 m straight), else the shortest of 5
-local function drivable(here, lo, hi)
-  local best, bestD
-  for _ = 1, 5 do
-    local s = destination(here, lo, hi)
-    local d = s and roadTo(here, s)
-    if d and (not bestD or d < bestD) then best, bestD = s, d end
-    if bestD and bestD <= hi * 2 then break end
-  end
-  return best
 end
 
 local function go(m, here)
@@ -403,7 +406,7 @@ function crew.update(m, dt, here)
       end
       if atKerb(here, m.dest, cfg.missionStopRadius or 12) and H.carSpeed() < (cfg.missionHideoutSpeed or 6) then
         m.starsAtEnd = H.wanted()
-        complete(pay(m.n), string.format(", %d stars at the hideout", m.starsAtEnd))
+        complete(pay(m), string.format(", %d stars at the hideout", m.starsAtEnd))
         if m.starsAtEnd > 0 then H.callOff("The hideout: they've lost you") end
       end
       return
@@ -414,7 +417,7 @@ function crew.update(m, dt, here)
       log("mission %d: the cops are lost after %.0f s", m.n, S.t - m.phaseAt)
     end
     if not atKerb(here, m.dest, cfg.missionStopRadius or 12) then m.still = 0 return end
-    if stoppedClean(m, dt) then complete(pay(m.n), string.format(", %.0f s", S.t - m.phaseAt)) end
+    if stoppedClean(m, dt) then complete(pay(m), string.format(", %.0f s", S.t - m.phaseAt)) end
   end
 end
 
@@ -496,7 +499,7 @@ function cop.update(m, dt, here)
     return
   end
   m.outFor = nil
-  if H.wanted() == 0 then complete(pay(m.n), string.format(", lost them after %.0f s", S.t - m.phaseAt)) end
+  if H.wanted() == 0 then complete(pay(m), string.format(", lost them after %.0f s", S.t - m.phaseAt)) end
 end
 
 function cop.line(m, here, place)
@@ -520,7 +523,7 @@ local KIND = { ride = ride, car = car, crew = crew, cop = cop }
 -------------------------------------------------------------------------------
 local function start(n, here)
   local d = LIST[n]
-  local m = { n = n, kind = d.kind, name = d.name, startedAt = S.t }
+  local m = { n = n, kind = d.kind, name = d.name, startedAt = S.t, again = n <= done() }
   S.m = m
   local ok, made = pcall(KIND[d.kind].start, m, here)
   if not ok then log("mission %d: start error: %s", n, tostring(made)); S.err = tostring(made) end
@@ -532,13 +535,49 @@ local function start(n, here)
   end
   S.stats.started = S.stats.started + 1
   S.hintIn = nil
-  H.hud(string.format("Mission %d: %s", n, d.name), 4.0, nil, nil, true)
+  -- (given up at once: its name doesn't come back up after "Mission given up")
+  H.hud(string.format("Mission %d: %s", n, d.name), 4.0, nil, hudline.when("mission-start", function() return S ~= nil and S.m == m end), true)
   return true
 end
 
+-- (answers to the key: up at once, whatever line 1 shows)
+local function answer(text, secs, kind, key) H.hud(text, secs, kind, key, true) end
+
+-- why a mission can't start now (said): true
+local function refused(busy)
+  if busy then answer("Finish your job first", 3.0) return true end
+  if H.wanted() == 0 then return false end
+  answer(cfg.carJobRefuseText or "Lose the cops first", 3.0, nil, hudline.when("job-wanted", function() return H.wanted() > 0 end))
+  return true
+end
+
+local function begin(n, here)
+  S.giveUpAt = nil
+  if start(n, here) and Q.onStart then Q.onStart() end
+end
+
+-- all done: the one to play again (n past the last: none)
+local function pick(n)
+  local k, d = cfg.missionKeyName or "M", LIST[n]
+  local t = cfg.missionPickTime or 3.0
+  S.pick = { n = n, left = t }
+  S.hintIn = nil
+  -- (one you've gone past, or that has started, doesn't come back up)
+  local key = hudline.when("mission-pick", function() return S ~= nil and S.pick ~= nil end)
+  if d then answer(string.format("%d %s, %s (%s: next)", n, d.name, money(price(n, true)), k), t + 0.5, nil, key)
+  else answer(string.format("No mission (%s: the first)", k), t, nil, key) end
+end
+
+local function updatePick(dt, here, busy)
+  local p = S.pick
+  p.left = p.left - dt
+  if p.left > 0 then return end
+  S.pick = nil
+  if LIST[p.n] and not refused(busy) then begin(p.n, here) end
+end
+
 local function keyPressed(here, busy)
-  -- (answers to the key: up at once, whatever line 1 shows)
-  local function hud(text, secs, kind, key) H.hud(text, secs, kind, key, true) end
+  local hud = answer
   if S.m then
     if S.giveUpAt and S.t - S.giveUpAt < 4 then
       S.giveUpAt = nil
@@ -552,13 +591,11 @@ local function keyPressed(here, busy)
     return
   end
   local n = done() + 1
-  if not LIST[n] then return hud("All missions done", 3.0) end
-  if busy then return hud("Finish your job first", 3.0) end
-  if H.wanted() > 0 then
-    return hud(cfg.carJobRefuseText or "Lose the cops first", 3.0, nil, hudline.when("job-wanted", function() return H.wanted() > 0 end))
-  end
-  S.giveUpAt = nil
-  if start(n, here) and Q.onStart then Q.onStart() end
+  if refused(busy) then S.pick = nil return end
+  if LIST[n] then return begin(n, here) end
+  -- (a failed or given up one first)
+  if S.pick then pick(LIST[S.pick.n] and S.pick.n + 1 or 1)
+  else pick(S.last and S.last.why ~= "done" and S.last.n or 1) end
 end
 
 -------------------------------------------------------------------------------
@@ -579,6 +616,7 @@ function Q.update(dt, here, busy)
     return
   end
   if career.pressed(cfg.missionKey) then keyPressed(here, busy) end
+  if S.pick then updatePick(dt, here, busy) end
   if S.m then
     local ok, err = pcall(KIND[S.m.kind].update, S.m, dt, here)
     if not ok then
@@ -592,7 +630,8 @@ function Q.update(dt, here, busy)
       local n = done() + 1
       local k = cfg.missionKeyName or "M"
       if S.hintAgain then hud(k .. ": try the mission again", 4.0, "hint", "mission")
-      elseif LIST[n] then hud(string.format("%s: mission %d, %s", k, n, LIST[n].name), 4.0, "hint", "mission") end
+      elseif LIST[n] then hud(string.format("%s: mission %d, %s", k, n, LIST[n].name), 4.0, "hint", "mission")
+      else hud(k .. ": play a mission again", 4.0, "hint", "mission") end
     end
   end
 end
@@ -623,6 +662,7 @@ function Q.mapTarget() local m = S and S.m; return m and KIND[m.kind].target(m) 
 function Q.countDraw() if S then S.stats.mapDraws = S.stats.mapDraws + 1 end end
 
 function Q.respawning(kind)
+  if S then S.pick = nil end
   if S and S.m then fail(kind, kind == "busted" and "Mission failed: busted" or "Mission failed: wasted") end
 end
 
@@ -632,7 +672,7 @@ function Q.stop()
 end
 
 -- tests
-function Q.state() return S and { m = S.m, stats = S.stats, last = S.last, paid = S.paid, err = S.err, done = done() } end
+function Q.state() return S and { m = S.m, stats = S.stats, last = S.last, paid = S.paid, err = S.err, done = done(), pick = S.pick } end
 Q.LIST = LIST
 function Q.kerbSpot(p) return H.kerbSpot(p, p, 0) end
 -- tests: you're in a `name` now, 8 m up the road, your car left parked
