@@ -276,18 +276,20 @@ end
 
 function drops.line(m, here, place, room)
   local c, t = m.case, X.clock(m.left) .. ": "
-  local name = string.format("case %d", m.got + 1)
   local d = flat(here, c.at)
   if H.onFoot() then
     -- (the last bit; else back to the car)
     if d < c.walk + 40 then return straight(t, "Case", here, c.at, room) end
     return first({ t .. "Back to your car", "Back to your car" }, room)
   end
-  if d < c.walk + 25 or flat(here, c.road) < 25 then
+  -- (by its road, not just near: Coit Tower from below the hill is a minute's run)
+  local out = cfg.missionDropsOut or 30
+  if d < out * 0.7 or flat(here, c.road) < out then
     local s = straight("", "", here, c.at):gsub("^ ", "")
     return first({ t .. "Get out: case " .. s, t .. "Out: case " .. s, t .. "Get out: " .. s, t .. "out: " .. s, t .. s, t .. "get out" }, room)
   end
-  return place(c.road, room and t or "Time " .. t, name, room, t)
+  -- (no number: "case 1 380 m" reads as 1380)
+  return place(c.road, room and t or "Time " .. t, "case", room, t)
 end
 drops.hot = drops.line
 
@@ -438,7 +440,7 @@ end
 
 function noise.line(m, here, place, room)
   if m.phase == "lose" then return "Lose the cops" end
-  local pre = string.format("%d left: ", m.left)
+  local pre = string.format("%d to go: ", m.left)
   local c = m.cop
   if not c then return first({ pre .. "find a police car", pre .. "find one" }, room) end
   if flat(here, c.p) < 80 then return room and string.format("wreck %d more", m.left) or first({ pre .. "wreck that police car", pre .. "wreck it" }) end

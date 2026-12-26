@@ -521,7 +521,7 @@ function MODE.drive7()
     local c = m.case
     -- (someone run over on the way: off with the cops first)
     -- (out where line 2 says so)
-    local function there() return flat(carPos(), c.at) < c.walk + 20 or flat(carPos(), c.road) < 20 end
+    local function there() return flat(carPos(), c.at) < 18 or flat(carPos(), c.road) < 25 end
     while st().m == m and not there() do
       if api().getWanted() > 0 then shake(m) end
       local close = flat(carPos(), c.road) < 45
@@ -554,11 +554,13 @@ function MODE.drive7()
     local there, back = {}, {}
     for k = #way, 1, -1 do there[#there + 1] = way[k] end
     for k = 1, #way do back[k] = way[k] end
-    ok(go(there, "to case " .. c.n, function() return c.got end), "case %d reached", c.n)
+    local got = go(there, "to case " .. c.n, function() return c.got end)
     if st().m ~= m or m.got == 3 then break end
+    ok(got, "case %d reached", c.n)
     -- (traffic may shove it meanwhile: where it is now)
     back[#back + 1] = carPos()
     ok(go(back, "back", function() back[#back] = carPos(); return flat(api().getPosition(), carPos()) < 2.5 end), "back at the car")
+    if st().m ~= m then break end
     local into
     for _ = 1, 3 do
       key("tap", "E")
