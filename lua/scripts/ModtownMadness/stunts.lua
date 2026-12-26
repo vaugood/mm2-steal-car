@@ -280,7 +280,14 @@ local function updateNear(p, vel, speed, m)
       e.gap, e.speed, e.closing = gap, speed, sqrt(vx * vx + vz * vz)
       e.theirs = sqrt(theirVel.x * theirVel.x + theirVel.z * theirVel.z)
     end
-    if gap < cfg.stuntTouchGap then e.touched = true; S.touchAt = S.t end
+    e.now = gap
+    if gap < cfg.stuntTouchGap then
+      e.touched = true
+      -- (a police car at your side pushes without a jolt; the boxes of a
+      -- traffic car just passed can meet too, with no contact at all: only
+      -- a bump makes that a shove)
+      if key < 0 then S.touchAt = S.t end
+    end
     if e.ahead and not e.done and along > 0 and (gap > GONE or along > mine.hl + other.hl) then
       e.done = true
       passed(e)
@@ -315,7 +322,11 @@ end
 local function bump(jolt, damage)
   S.stats.bumps = S.stats.bumps + 1
   trace("bump", { jolt = jolt, damage = damage })
-  for _, e in pairs(S.near) do e.touched = true end
+  for _, e in pairs(S.near) do
+    e.touched = true
+    -- (shoved: a real jolt with a moving car right there; e.now is a frame old)
+    if jolt > cfg.stuntBump and (e.now or 99) < 1 and (e.theirs or 0) > cfg.stuntNearMoving then S.touchAt = S.t end
+  end
   S.pend = {}
   endCombo()
 end

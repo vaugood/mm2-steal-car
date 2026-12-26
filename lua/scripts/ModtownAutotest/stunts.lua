@@ -13,6 +13,7 @@
 --         shots    4 stars, the cops' shots made quick and sure: a hit is no bump
 --         hurt     combo with a shot's damage every 0.3 s, a star after the first
 --                  one: still paid, told once at its end
+--         shoved   hop with a police car leaning on you till the take-off: nothing
 --         busted   busted, then E pressed, in the air: nothing paid; back in the
 --                  car (real E) a jump pays again
 --         chase    three stars, the autopilot at 30 m/s for 45 s: what a chase pays
@@ -159,15 +160,29 @@ local function crests(n)
   end
   return out
 end
--- how long X.update takes, from here on: { n, sum, max } (s)
+-- how long X.update takes, from here on: { n, sum, max, saves, saveMax } (s),
+-- less this test's own logging in it (trace) and the save file, timed apart
 local cost = nil
 local function timed()
-  cost = { n = 0, sum = 0, max = 0 }
-  local inner = X().update
-  X().update = function(...)
+  cost = { n = 0, sum = 0, max = 0, saves = 0, saveMax = 0 }
+  local apart = 0
+  local mod, P = X(), api().persist
+  local inner, trace, save = mod.update, mod.trace, P.save
+  mod.trace = function(...) local t = os.clock(); trace(...); apart = apart + os.clock() - t end
+  P.save = function(...)
     local t = os.clock()
+    local res = save(...)
+    t = os.clock() - t
+    apart, cost.saves, cost.saveMax = apart + t, cost.saves + 1, math.max(cost.saveMax, t)
+    return res
+  end
+  mod.update = function(...)
+    apart = 0
+    local kb, t = collectgarbage("count"), os.clock()
     inner(...)
     t = os.clock() - t
+    if t > 0.004 then T.log("SLOW %.1f ms, %.1f of it logging or saving, memory %+.0f kB", 1000 * t, 1000 * apart, collectgarbage("count") - kb) end
+    t = t - apart
     cost.n, cost.sum, cost.max = cost.n + 1, cost.sum + t, math.max(cost.max, t)
   end
 end
@@ -214,7 +229,12 @@ function MODE.hills() crestRuns("hills", { 20 }, true) end
 
 function MODE.drive() watch(); timed(); drive(50, 20); summary("drive") end
 function MODE.fast()
+  local P = api().persist
+  P.useFile()
   watch(); timed(); drive(50, 35); summary("fast")
+  for _ = 1, 10 do P.save("test"); wait(0.2) end
+  T.log("RESULT the save file: %d written, longest %.1f ms", cost.saves, 1000 * cost.saveMax)
+  os.remove(P.file()); os.remove(P.file() .. ".bak")
   T.log("RESULT cost a frame: mean %.3f ms, max %.3f ms (%d frames)", 1000 * cost.sum / cost.n, 1000 * cost.max, cost.n)
 end
 
@@ -345,14 +365,37 @@ function MODE.hurt()
 end
 
 -- up in the air at 25 m/s on the open road
-local function hopNow(up)
+local function hopNow(up, each)
   H.placeOnOpenRoad(T); wait(0.5)
   local b = Player.Car.Instance:GetMatrix():GetRow(2)
   Player.Car:GetICS().Velocity = v(-b.x * 25, 0, -b.z * 25)
   T.log("KEYS down UP")
-  wait(1.6)
+  local t0 = os.clock()
+  while os.clock() - t0 < 1.6 do if each then each() end; coroutine.yield() end
   Player.Car:GetICS().Velocity = v(-b.x * 25, up, -b.z * 25)
   return untilTrue(1, function() return st().fly and st().t - st().fly.at > 0.3 end)
+end
+function MODE.shoved()
+  watch()
+  local cop, placed = AIMAP:Police(0), false
+  local good = hopNow(13, function()
+    local m, mine = Player.Car.Instance:GetMatrix(), Player.Car:GetICS()
+    local p, r, b = m:GetRow(3), m:GetRow(0), m:GetRow(2)
+    if not placed then
+      placed = true
+      cop.Car.CarSim.ResetPosition = p + r * 2.4 + v(0, 0.4, 0)
+      cop.Car.CarSim.ResetRotation = math.atan(b.x, b.z)
+      cop:Reset(); cop.ChasePlayers = false
+    end
+    local w = mine.Velocity
+    cop.Car:GetICS().Velocity = v(w.x - r.x * 1.5, w.y, w.z - r.z * 1.5)
+  end)
+  ok(good, "in the air")
+  T.log("SHOT stunts_shoved")
+  wait(3); T.log("KEYS up UP"); summary("shoved")
+  local f
+  for _, e in ipairs(seen.flights) do if e.air > 0.9 then f = e end end
+  ok(f and f.fault == "shoved" and st().stats.jumps == 0, "%.2f s in the air: %s", f and f.air or 0, f and tostring(f.fault) or "no flight")
 end
 function MODE.busted()
   watch()
@@ -375,8 +418,11 @@ function MODE.busted()
   ok(untilTrue(10, function() return not api().isOnFoot() and not api().entryCam().busy() end), "in the car again")
   wait(1)
   ok(st().stats.jumps == n, "getting in paid nothing")
-  ok(hopNow(11), "in the air")
-  ok(untilTrue(5, function() return st().stats.jumps > n end), "a jump pays again")
+  -- (traffic can be in the way: three goes)
+  for _ = 1, 3 do
+    if hopNow(11) and untilTrue(4, function() return st().stats.jumps > n end) then break end
+  end
+  ok(st().stats.jumps > n, "a jump pays again")
   T.log("KEYS up UP"); shot("stunts_again"); summary("busted")
 end
 
