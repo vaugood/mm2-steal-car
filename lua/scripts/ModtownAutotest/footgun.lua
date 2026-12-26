@@ -18,6 +18,11 @@
 --         mark     G.prefer: the marked traffic car, not the police car nearer
 --         busy     no shots in the air, diving, getting in, busted; the gun is
 --                  still out after a jump and a dive, away in the car
+--         jack     a carjack with the gun out and F held: no shots, then the
+--                  car is yours and F draws the gun in it
+--         reset    the mod's onReset (called from Lua) with the gun out: in the
+--                  car, gun away, the car's camera
+--         level    shoot, end the level (Game:BeDone), shoot again in the next
 --         map      F on foot doesn't turn the game's map round
 --         wall     nothing to aim at: the shots go straight ahead
 --         fps      what it costs a frame, gun out and away
@@ -349,6 +354,52 @@ function MODE.busy()
   if not st().out then key("tap", "F"); wait(0.4) end
   ok(st().out, "F draws it in the car"); wait(0.3); shot("busy_incar")
 end
+function MODE.jack()
+  getOut()
+  local t = behindTraffic(12); wait(0.8)
+  local m = t.amb:GetMatrix()
+  local c, r = m:GetRow(3), m:GetRow(0)
+  local q = v(c.x - r.x * 2.2, c.y, c.z - r.z * 2.2)
+  q.y = groundY(q) or c.y
+  api().placePed(q, math.atan(r.x, r.z)); wait(0.3)
+  key("tap", "F"); wait(0.6); ok(st().out, "drawn"); shot("jack1")
+  key("tap", "E"); wait(0.2)
+  local s0, bad = st().shots, 0
+  key("down", "F")
+  local n = untilTrue(10, function()
+    if api().isOnFoot() and st().shots > s0 then bad = bad + 1 end
+    return not api().isOnFoot()
+  end)
+  key("up", "F"); held = {}
+  ok(n and bad == 0, "the car is yours (%s), no shot during the carjack", tostring(api().getCarName()))
+  ok(not st().foot, "the gun on foot is away"); wait(0.5)
+  if not st().out then key("tap", "F"); wait(0.4) end
+  ok(st().out, "F draws it in the car"); shot("jack2")
+end
+function MODE.reset()
+  getOut()
+  key("tap", "F"); wait(1); ok(st().out and st().foot, "drawn")
+  modsystem.getMod("modtownmadness").onReset(); wait(1)
+  ok(not api().isOnFoot() and not st().out and not st().foot, "after the reset: in the car, the gun away")
+  ok(Player.CamView:IsCurrentCamera(Player.NearCam), "the car's camera"); shot("reset")
+end
+local FLAG = "modtown_footgun_level.txt"
+function MODE.level()
+  local f = io.open(FLAG, "r")
+  local second = f ~= nil
+  if f then f:close(); os.remove(FLAG) end
+  getOut(); behindTraffic(18)
+  key("tap", "F"); ok(target("traffic"), "%s level: the crosshair is on a car", second and "second" or "first")
+  key("down", "F")
+  ok(untilTrue(5, function() return #hits >= 2 end), "%d hits, onHit called %d times", st().hits, #hits)
+  T.log("SHOT fg_level%d", second and 2 or 1); wait(0.4)
+  if second then key("up", "F"); return end
+  key("release", "")
+  f = io.open(FLAG, "w"); f:write("1"); f:close()
+  T.log("ending the level (Game:BeDone)")
+  Game:BeDone()
+  wait(60)
+end
 function MODE.map()
   getOut()
   local function orient() return tostring(Player.HUD.Map:GetOrient()) end
@@ -389,7 +440,10 @@ end
 function MODE.off()
   ok(H.modCfg.footGun == false, "control: footGun off")
   getOut()
-  key("tap", "F"); wait(0.6); key("down", "F"); wait(1); shot("off_foot"); key("up", "F")
+  local a = tostring(Player.HUD.Map:GetOrient())
+  key("tap", "F"); wait(0.6)
+  T.log("RESULT ok (without footGun) the map's way round: %s, F on foot: %s", a, tostring(Player.HUD.Map:GetOrient()))
+  key("down", "F"); wait(1); shot("off_foot"); key("up", "F")
   ok(not st().out and st().shots == 0, "F on foot: nothing")
   key("tap", "E"); wait(5)
   ok(not api().isOnFoot(), "in the car")
