@@ -33,7 +33,7 @@
 --     shove a stopped car about, so no full stop) and they're called off.
 --   In 3 and 5 they follow you into another car; missionOutTime s on foot
 --   fails it.
---   6 to 8: missions2.lua.
+--   6 to 10: missions2.lua.
 --
 -- Busted or wasted fails any of them. The passenger is one of taxi.lua's peds,
 -- the car one of main.lua's parked cars (entry.keep: not cleared away when
@@ -105,6 +105,7 @@ local function complete(amount, note)
   career.missionDone(m.n, amount)
   log("mission %d done: paid %s%s", m.n, money(amount), note or "")
   S.paid = { n = m.n, pay = amount, condition = m.cond, left = m.left }
+  S.finale = m.n == #LIST and not m.again
   finish("done")
   hud(string.format("Mission %d done! %s", m.n, money(amount)), 4.0)
   S.hintIn, S.hintAgain = cfg.missionNextDelay or 8.0, false
@@ -223,6 +224,7 @@ end
 -- where someone who gets in wants to go
 local function planRide(m, from)
   if m.kind == "ride" then plan(m, from, cfg.missionRideMin or 700, cfg.missionRideMax or 1300)
+  elseif m.kind == "film" then plan(m, from, cfg.missionFilmMin or 500, cfg.missionFilmMax or 1000)
   elseif m.bank and not m.robbed then plan(m, from, cfg.missionBankMin or 350, cfg.missionBankMax or 700, true)
   elseif m.bank then plan(m, from, cfg.missionHideoutMin or 1000, cfg.missionHideoutMax or 1700)
   else plan(m, from, cfg.missionGetawayMin or 800, cfg.missionGetawayMax or 1400) end
@@ -698,6 +700,7 @@ function Q.init(config, logger, hooks, rndFn, hudFn)
   more.init(cfg, log, H, rnd, hud, {
     setPhase = setPhase, fail = fail, complete = complete, pay = pay, atKerb = atKerb, stoppedClean = stoppedClean, roadTo = roadTo,
     plan = plan, planned = planned, clock = clock, now = function() return S.t end,
+    waiting = waiting, pickUp = pickUp, leftThem = leftThem, meetLine = meetLine,
     running = function(m) return S ~= nil and S.m == m end, dirty = function() S.lineDirty = true end,
   })
 end
@@ -727,6 +730,7 @@ function Q.update(dt, here, busy)
       -- (waiting its turn when the stars come: dropped, the pay-off hint is next)
       local key = hudline.when("mission-hint", function() return S ~= nil and not S.m and H.wanted() == 0 end)
       if S.hintAgain then hud(k .. ": try the mission again", 4.0, "hint", key)
+      elseif S.finale then S.finale = nil; hud("The end! " .. k .. ": replay any mission", 6.0)
       elseif LIST[n] then hud(string.format("%s: mission %d, %s", k, n, LIST[n].name), 4.0, "hint", key)
       else hud(k .. ": play a mission again", 4.0, "hint", key) end
     end

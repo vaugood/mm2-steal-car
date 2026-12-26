@@ -1,4 +1,4 @@
--- Modtown Madness 2: missions 6 to 8 of the chain (missions.lua runs them).
+-- Modtown Madness 2: missions 6 to 10 of the chain (missions.lua runs them).
 --
 --   6 "Loose ends" (kind "loose"): someone ran off with your money. Their car
 --     (quarry.lua: marked) is near; within missionLooseFlee m it runs. Stop
@@ -15,6 +15,14 @@
 --     cops. None near at the start: missionNoiseStars stars. The game never
 --     repairs a wrecked police car, so when few are left the wrecks out of
 --     your sight are put back at their posts.
+--   9 "Stunt driver" (kind "film"): a director waits at a kerb; with them
+--     aboard missionFilmGoal points in missionFilmTime s: near misses and
+--     jumps (stunts.lua tells of them). Then to the studio, no cops after
+--     you. Crashes only make them complain; out of the car as in 1, 3, 5.
+--   10 "The last job" (kind "vault"): a courier's car (quarry.lua) runs as
+--     in 6. Stopped, its case lies on the ground beside it: taken on foot
+--     only. missionVaultStars[1] stars then, [2] half way to the hideout;
+--     there, on foot or slowly in any car, the cops are called off.
 --
 -- For missions.lua: LIST (added to its own), init, stop(m, why) (however a
 -- mission ends; also when it couldn't start), and KIND[kind] with
@@ -26,12 +34,15 @@
 -- X is what it gets from missions.lua: setPhase, fail(why, text),
 -- complete(amount, note), pay(m), atKerb, stoppedClean, roadTo, plan /
 -- planned (a stop picked over some frames: m.next), clock(s), now(),
--- running(m), dirty() (line 2 anew).
+-- running(m), dirty() (line 2 anew); someone waiting at a kerb: waiting,
+-- pickUp, leftThem, meetLine.
 
 local M = { LIST = {
   { kind = "loose", name = "Loose ends" },
   { kind = "drops", name = "Dead drops" },
   { kind = "noise", name = "Make some noise" },
+  { kind = "film", name = "Stunt driver" },
+  { kind = "vault", name = "The last job" },
 } }
 
 local K = require("scripts/ModtownMadness/jobkit")
@@ -43,6 +54,7 @@ local police = require("scripts/ModtownMadness/police")
 local gun = require("scripts/ModtownMadness/gun")
 local copunstick = require("scripts/ModtownMadness/copunstick")
 local spots = require("scripts/ModtownMadness/missionspots")
+local world = require("scripts/ModtownMadness/world")
 
 local cfg, log, H, rnd, hud, X
 local flat = K.flat
@@ -71,22 +83,21 @@ local function brief(m, text)
 end
 
 -------------------------------------------------------------------------------
--- 6: loose ends
+-- a car that runs from you (6 and 10); m.who: "thief"
 -------------------------------------------------------------------------------
-local loose = {}
-
-local function findThief(m)
-  local c = quarry.pick({ near = cfg.missionLooseNear or 130, far = cfg.missionLooseFar or 450 })
+local function findRunner(m)
+  local c = quarry.pick({ near = m.from, far = m.to })
   if not c then return false end
   m.mine, m.label = true, c.label
-  log("mission %d: the thief is in a '%s', %.0f m from you", m.n, c.model, quarry.dist())
+  log("mission %d: the %s is in a '%s', %.0f m from you", m.n, m.who, c.model, quarry.dist())
   return true
 end
 
-function loose.start(m)
+local function runnerStart(m, who, near, far)
   -- (a police call has the one car there is: it'd let ours go later)
   police.withdraw("mission")
-  if not findThief(m) then return false end
+  m.who, m.from, m.to = who, near, far
+  if not findRunner(m) then return false end
   X.setPhase(m, "find")
   return true
 end
@@ -96,16 +107,15 @@ local function lineOften(m)
   if m.phase ~= "run" and X.now() - (m.lineAt or 0) > 0.2 then m.lineAt = X.now(); X.dirty() end
 end
 
-function loose.update(m, dt, here)
+-- phases "find" and "chase": true once it has stopped
+local function runDown(m)
   local st = quarry.state()
-  lineOften(m)
   if m.phase == "find" then
-    brief(m, first({ "A thief has your money: get it back", "Get your money back" }))
     if st == "gone" or st == "none" then
       -- (you drove off the other way; else the game took the car: another one)
       if quarry.why() == "far" then return X.fail("got away", "Mission failed: they got away") end
       m.tries = (m.tries or 0) + 1
-      if m.tries > 5 or not findThief(m) then return X.fail("no thief", "Mission: never mind") end
+      if m.tries > 5 or not findRunner(m) then return X.fail("no " .. m.who, "Mission: never mind") end
       X.dirty()
       return
     end
@@ -114,17 +124,43 @@ function loose.update(m, dt, here)
       X.setPhase(m, "chase")
       hud("They're running! Stop them", 3.0)
     end
-  elseif m.phase == "chase" then
-    if st == "gone" or st == "none" then
-      log("mission %d: the thief is gone (%s)", m.n, tostring(quarry.why()))
-      return X.fail("got away", "Mission failed: they got away")
-    end
-    if st ~= "stopped" then return end
-    m.stoppedBy, m.chased = quarry.why(), X.now() - m.phaseAt
-    m.at = quarry.pos()
+    return
+  end
+  if st == "gone" or st == "none" then
+    log("mission %d: the %s is gone (%s)", m.n, m.who, tostring(quarry.why()))
+    return X.fail("got away", "Mission failed: they got away")
+  end
+  if st ~= "stopped" then return end
+  m.stoppedBy, m.chased = quarry.why(), X.now() - m.phaseAt
+  m.at = quarry.pos()
+  log("mission %d: the %s stopped (%s) after %.0f s", m.n, m.who, m.stoppedBy, m.chased)
+  return true
+end
+
+-- line 2 meanwhile
+local function runnerLine(m, here, place, room)
+  local p = quarry.pos()
+  if not p or quarry.state() == "gone" then return "Where did they go?" end
+  if quarry.dist() < (cfg.missionLooseLine or 120) then
+    return straight("", m.phase == "chase" and "Stop them:" or m.who:sub(1, 1):upper() .. m.who:sub(2) .. ":", here, p, room)
+  end
+  return place(quarry.navTarget(), "", m.who, room)
+end
+
+-------------------------------------------------------------------------------
+-- 6: loose ends
+-------------------------------------------------------------------------------
+local loose = {}
+
+function loose.start(m) return runnerStart(m, "thief", cfg.missionLooseNear or 130, cfg.missionLooseFar or 450) end
+
+function loose.update(m, dt, here)
+  lineOften(m)
+  if m.phase == "find" or m.phase == "chase" then
+    if m.phase == "find" then brief(m, first({ "A thief has your money: get it back", "Get your money back" })) end
+    if not runDown(m) then return end
     X.plan(m, m.at, cfg.missionLooseDropMin or 700, cfg.missionLooseDropMax or 1300)
     X.setPhase(m, "bag")
-    log("mission %d: the thief stopped (%s) after %.0f s", m.n, m.stoppedBy, m.chased)
     hud("Got them! Now take the bag", 3.0)
   elseif m.phase == "bag" then
     local ready = X.planned(m)
@@ -162,10 +198,7 @@ function loose.line(m, here, place, room)
     if not H.onFoot() and flat(here, m.at) < (cfg.missionBagCar or 9) then return "Stop here: take the bag" end
     return straight("", "The bag:", here, m.at, room)
   end
-  local p = quarry.pos()
-  if not p or quarry.state() == "gone" then return "Where did they go?" end
-  if quarry.dist() < (cfg.missionLooseLine or 120) then return straight("", m.phase == "chase" and "Stop them:" or "Thief:", here, p, room) end
-  return place(quarry.navTarget(), "", "thief", room)
+  return runnerLine(m, here, place, room)
 end
 loose.hot = loose.line
 
@@ -458,7 +491,259 @@ function noise.stop(m)
 end
 
 -------------------------------------------------------------------------------
-M.KIND = { loose = loose, drops = drops, noise = noise }
+-- 9: stunt driver
+-------------------------------------------------------------------------------
+local film = {}
+local GRUMBLES = { "Miss them, I said!", "Mind my camera!", "Easy! I'm filming here!", "Cut! That was no stunt!" }
+
+local function perCity(t, default) return t and (t[H.city()] or t.default) or default end
+
+function film.start(m, here)
+  m.got, m.goal, m.time = 0, perCity(cfg.missionFilmGoal, 6), perCity(cfg.missionFilmTime, 180)
+  return X.waiting(m, here)
+end
+
+-- a stunt (stunts.lua): its points; a crash: they complain
+local function filmed(m, kind, e)
+  local now = X.now()
+  if kind == "bump" then
+    if H.onFoot() or e.jolt < (cfg.missionFilmCrash or 4) or now - (m.grumbledAt or -99) < (cfg.missionFilmGrumble or 6) then return end
+    m.grumbledAt, m.crashes = now, (m.crashes or 0) + 1
+    H.hud(GRUMBLES[(m.crashes - 1) % #GRUMBLES + 1], 2.0, nil, "film-crash", true)
+    return
+  end
+  if m.phase ~= "shoot" then return end
+  local points, what = 1, "Near miss!"
+  if kind == "jump" then
+    what = "Great jump!"
+    points = (cfg.missionFilmJump or 2) + (e.metres >= (cfg.missionFilmLong or 25) and 1 or 0)
+    for _, p in ipairs(m.jumps) do
+      if flat(p, e.from) < (cfg.missionFilmSpot or 40) then hud("We have that jump already", 2.5) return end
+    end
+    m.jumps[#m.jumps + 1] = e.from
+  elseif e.n > 1 then points, what = cfg.missionFilmCombo or 2, string.format("Near miss x%d!", e.n) end
+  m.got = math.min(m.goal, m.got + points)
+  log("mission %d: %s, %d point(s): %d of %d, %.0f s left", m.n, kind == "jump" and e.metres .. " m jump" or "near miss", points, m.got, m.goal, m.left)
+  if m.got < m.goal then H.hud(string.format("%s %d of %d", what, m.got, m.goal), 2.0, nil, "film", true) end
+  X.dirty()
+end
+
+function film.update(m, dt, here)
+  if m.phase == "meet" or m.phase == "boarding" then
+    brief(m, first({ "A film director wants stunts", "Meet the film director" }))
+    if not X.pickUp(m, dt, here) then return end
+    m.dest = m.next
+    if not m.dest then return X.fail("no studio", "Mission: never mind") end
+    m.told, m.left, m.jumps, m.listening = true, m.time, {}, true
+    H.stunts.listen("film", function(kind, e) if X.running(m) then filmed(m, kind, e) end end)
+    X.setPhase(m, "shoot")
+    log("mission %d: aboard; %d points in %.0f s, the studio at %.1f, %.1f, %.1f", m.n, m.goal, m.time, m.dest.kerb.x, m.dest.kerb.y, m.dest.kerb.z)
+    hud("Action! Just miss moving cars!", 4.0)
+    -- (London has next to no jumps)
+    if H.city() ~= "london" then hud("Jumps count for 2 or 3", 3.0, nil, hudline.when("film-jumps", function() return X.running(m) end)) end
+    return
+  end
+  if m.phase == "shoot" then
+    if m.got >= m.goal then
+      X.setPhase(m, "studio")
+      log("mission %d: on film with %.0f s left of %.0f", m.n, m.left, m.time)
+      H.hud("That's a wrap! To the studio", 4.0, nil, "film", true)
+      -- (you drove a long way off for it: another studio, nearer)
+      m.moving = flat(here, m.dest.kerb) > (cfg.missionFilmFar or 1200)
+      if m.moving then X.plan(m, here, cfg.missionFilmMin or 500, cfg.missionFilmMax or 1000) end
+      return
+    end
+    m.left = m.left - dt
+    if m.left <= 0 then return X.fail("too slow", "Mission failed: too few stunts") end
+  end
+  if m.moving and X.planned(m) then
+    m.moving, m.dest = nil, m.next or m.dest
+    log("mission %d: a studio nearer to you: %.1f, %.1f, %.1f", m.n, m.dest.kerb.x, m.dest.kerb.y, m.dest.kerb.z)
+    X.dirty()
+  end
+  if X.leftThem(m, dt) or H.onFoot() or m.phase == "shoot" then return end
+  if not X.atKerb(here, m.dest, cfg.missionStopRadius or 20) then m.still = 0 return end
+  if X.stoppedClean(m, dt) then X.complete(X.pay(m), string.format(", on film with %.0f s left of %.0f", m.left, m.time)) end
+end
+
+function film.line(m, here, place, room)
+  if m.phase == "meet" or m.phase == "boarding" then
+    if room then return place(m.spot.kerb, "", "director", room) end
+    return X.meetLine(m, here, place, "director")
+  end
+  if m.phase == "shoot" then
+    local t = X.clock(m.left) .. ": "
+    if H.onFoot() then return first({ t .. "Get back in the car!", t .. "get back in!" }, room) end
+    local n = string.format("%s%d of %d", t, m.got, m.goal)
+    return first({ n .. " - near misses, jumps", n .. " - near misses", n .. " near misses", n .. " stunts", n }, room)
+  end
+  if H.onFoot() then return room and "get a car!" or "Get back in a car!" end
+  if X.atKerb(here, m.dest, cfg.missionStopRadius or 20) and not room then return "Studio: stop here" end
+  return place(m.dest.kerb, "", "studio", room)
+end
+film.hot = film.line
+
+function film.target(m) return m.dest and m.dest.kerb or m.spot.kerb end
+
+function film.stop(m)
+  if m.listening then m.listening = nil; H.stunts.listen("film", nil) end
+end
+
+-------------------------------------------------------------------------------
+-- 10: the last job
+-------------------------------------------------------------------------------
+local vault = {}
+
+function vault.start(m) return runnerStart(m, "courier", cfg.missionVaultNear or 130, cfg.missionVaultFar or 450) end
+
+-- is p under a car's box (+ `more` m round it)? mt its matrix, w half its
+-- width, front and back from its middle
+local function inBox(p, mt, w, front, back, more)
+  local q, r, b = mt:GetRow(3), mt:GetRow(0), mt:GetRow(2)
+  local x, z = p.x - q.x, p.z - q.z
+  local along = x * b.x + z * b.z  -- (+: behind)
+  return math.abs(p.y - q.y) < 3 and math.abs(x * r.x + z * r.z) < w + more and along < back + more and along > -front - more
+end
+-- the cars about `at`, for covered(): yours, those left standing, the
+-- courier's, police, traffic
+local function carsBy(at)
+  local list = {}
+  local function add(mt, front, back, w) list[#list + 1] = { mt = mt, front = front, back = back, w = w } end
+  local function own(car) local s = car.CarSim.Size; add(car:GetICS():GetMatrix(), s.z / 2, s.z / 2, s.x / 2) end
+  own(Player.Car)
+  for _, e in ipairs(H.parked()) do if flat(e.car:GetICS():GetPosition(), at) < 20 then own(e.car) end end
+  H.carsNear(at, 20, function(_, mt, _, front, back, side) add(mt, front, back, side) end)
+  return list
+end
+local function covered(p, more, cars)
+  for _, c in ipairs(cars) do if inBox(p, c.mt, c.w, c.front, c.back, more) then return true end end
+  return false
+end
+
+-- the ground by its car: a side (the one nearest you), else before it, else
+-- behind (where the traffic it holds up stops). No wall between, not much
+-- higher or lower, dry, no car on it; nil: nowhere
+local function caseSpot(car, here, cars)
+  local mt, s = car:GetICS():GetMatrix(), car.CarSim.Size
+  local q, b = mt:GetRow(3), mt:GetRow(2)
+  -- (it may lie on its side: the way it points on the ground)
+  local l = math.sqrt(b.x * b.x + b.z * b.z)
+  local fx, fz = l > 0.3 and b.x / l or 1, l > 0.3 and b.z / l or 0
+  local y = world.groundAt(q)
+  if not y then return nil end
+  local list = {}
+  for k, far in ipairs({ 1.6, 2.6 }) do
+    for n, d in ipairs({ { fz, -fx, s.x / 2 }, { -fz, fx, s.x / 2 }, { -fx, -fz, s.z / 2 }, { fx, fz, s.z / 2 } }) do
+      local p = v(q.x + d[1] * (d[3] + far), y, q.z + d[2] * (d[3] + far))
+      list[#list + 1] = { p = p, x = d[1], z = d[2], d = flat(p, here) + 1000 * math.max(2, n) + 100 * k }
+    end
+  end
+  table.sort(list, function(a, c) return a.d < c.d end)
+  for _, c in ipairs(list) do
+    local p = c.p
+    local g = world.groundAt(p)
+    if g and math.abs(g - y) < 1.2 and not PHYS:Collide(v(q.x, y + 1.0, q.z), v(p.x + c.x * 0.6, math.max(y, g) + 1.0, p.z + c.z * 0.6))
+       and not world.wetSpot(v(p.x, g, p.z)) and not covered(p, 0.6, cars) then return v(p.x, g, p.z) end
+  end
+  return nil
+end
+
+-- the case put down, again once a car has stood on it for a second. Nowhere
+-- to: reaching the car on foot does (m.loose)
+local function layCase(m, dt, here)
+  m.lookIn = (m.lookIn or 0) - dt
+  if m.lookIn > 0 then return end
+  m.lookIn = 0.5
+  local car = quarry.car()
+  if not car then m.loose = not m.shown return end
+  local w = car:GetICS().Velocity
+  if not m.shown and w.x * w.x + w.z * w.z > 1 and X.now() - m.phaseAt < 4 then return end  -- (it still rolls)
+  local cars = carsBy(quarry.pos())
+  if m.shown then
+    m.under = covered(m.at, 0.3, cars) and (m.under or 0) + 1 or 0
+    if m.under == 0 then m.loose = false end
+    if m.under < 2 then return end
+  end
+  local at = caseSpot(car, here, cars)
+  if not at then
+    m.loose = true
+    if not m.shown then m.at = quarry.pos() or m.at end
+    return
+  end
+  log("mission %d: the case lies at %.1f, %.1f, %.1f, %.1f m from the middle of its car%s", m.n, at.x, at.y, at.z, flat(at, quarry.pos()), m.shown and " (moved)" or "")
+  m.at, m.shown, m.loose, m.under = at, true, false, 0
+  pickups.show("vault", at, function() m.taken = true end)
+end
+
+local function away(m, here)
+  m.dest = m.next
+  if not m.dest then return X.fail("no hideout", "Mission: never mind") end
+  vault.stop(m)
+  X.setPhase(m, "run")
+  m.road, m.far = X.roadTo(here, m.dest), flat(here, m.dest.kerb)
+  log("mission %d: the case taken; the hideout at %.1f, %.1f, %.1f, %.0f m by road", m.n, m.dest.kerb.x, m.dest.kerb.y, m.dest.kerb.z, m.road)
+  H.headStart(cfg.missionHeadStart or 5)
+  local stars = (cfg.missionVaultStars or { 4, 5 })[1]
+  if H.wanted() >= stars then hud("You have it! To the hideout!", 4.0)
+  else H.setWanted(stars, "mission", "You have it! To the hideout!") end
+end
+
+function vault.update(m, dt, here)
+  lineOften(m)
+  if m.phase == "find" or m.phase == "chase" then
+    if m.phase == "find" then brief(m, "A courier has the vault's case") end
+    if not runDown(m) then return end
+    X.plan(m, m.at, cfg.missionHideoutMin or 1000, cfg.missionHideoutMax or 1700)
+    X.setPhase(m, "case")
+    hud("Got them! Get out for the case", 4.0)
+  elseif m.phase == "case" then
+    local ready = X.planned(m)
+    if not m.taken then
+      layCase(m, dt, here)
+      m.taken = m.loose and H.onFoot() and flat(here, m.at) < (cfg.missionBagFoot or 6.5) and math.abs(here.y - m.at.y) < 4
+    end
+    if m.taken and ready then away(m, here) end
+  elseif m.phase == "run" then
+    if not m.raised and flat(here, m.dest.kerb) < m.far * 0.5 then
+      m.raised = true
+      H.setWanted((cfg.missionVaultStars or { 4, 5 })[2], "mission", "Every cop in town!")
+    end
+    if not X.atKerb(here, m.dest, cfg.missionStopRadius or 20) then return end
+    if not H.onFoot() and H.carSpeed() >= (cfg.missionHideoutSpeed or 6) then return end
+    m.starsAtEnd = H.wanted()
+    X.complete(X.pay(m), string.format(", %s, %d stars at the hideout, %.0f s with the case", H.onFoot() and "on foot" or "in a car", m.starsAtEnd, X.now() - m.phaseAt))
+    if m.starsAtEnd > 0 then H.callOff("The hideout: they've lost you") end
+  end
+end
+
+function vault.line(m, here, place, room)
+  if m.phase == "run" then
+    if X.atKerb(here, m.dest, cfg.missionStopRadius or 20) and not H.onFoot() then return room and "hideout: slow down" or "Hideout: slow down" end
+    return place(m.dest.kerb, "", "hideout", room)
+  end
+  if m.phase == "case" then
+    local d = flat(here, m.at)
+    if d > (cfg.missionLooseLine or 120) then return place(m.at, "", "the case", room) end
+    if H.onFoot() or d > (cfg.missionVaultOut or 25) then return straight("", "The case:", here, m.at, room) end
+    local s = straight("", "", here, m.at):gsub("^ ", "")
+    return first({ "Get out: the case, " .. s, "Get out: case " .. s, "Get out: " .. s, "Get out" }, room)
+  end
+  return runnerLine(m, here, place, room)
+end
+vault.hot = vault.line
+
+function vault.target(m)
+  if m.phase == "run" then return m.dest.kerb end
+  return m.phase == "case" and m.at or quarry.mapTarget()
+end
+
+function vault.stop(m)
+  if m.shown then m.shown = nil; pickups.hide("vault") end
+  if m.mine then m.mine = nil; quarry.release() end  -- (stopped: a parked car from now on)
+end
+
+-------------------------------------------------------------------------------
+M.KIND = { loose = loose, drops = drops, noise = noise, film = film, vault = vault }
 
 function M.init(config, logger, hooks, rndFn, hudFn, tools)
   cfg, log, H, rnd, hud, X = config, logger, hooks, rndFn, hudFn, tools

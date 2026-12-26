@@ -1,5 +1,5 @@
--- Modtown Madness 2 autotest: missions 6 to 8 (missions2.lua). Registered
--- from main.lua.
+-- Modtown Madness 2 autotest: missions 6 to 10 (missions2.lua; the modes
+-- for 9 and 10 are in missions3.lua here). Registered from main.lua.
 --
 --   mission2 to=<mode> [city=london]
 --       Real M starts one. The travel is staged where it says so.
@@ -23,6 +23,7 @@
 --         busted_<n>, wasted_<n>, giveup_<n>, level_<n>  mission n ended so
 --         nowhere_<n>  control: nowhere to do it: "try another street"
 --         save, pick   6 done, the file read again; the picker
+--         (9 and 10: see missions3.lua)
 --         drive6, drive7, drive8  no staging, busts on, the autopilot (keys)
 --         spots    works out missionspots.lua: for each hidden package's place
 --                  a spot some way back towards the road, with the way there
@@ -190,7 +191,7 @@ local function pilot(m, label, follow, vmax, limit, fn, each)
     if now - t0 > limit then H.pilot.stop(); ok(false, "%s: not done after %.0f s", label, limit) end
     local n, pos = chasing()
     most = math.max(most, n)
-    H.pilot.tick(now - last, vmax, pos)
+    H.pilot.tick(now - last, type(vmax) == "function" and vmax() or vmax, pos)
     last = now
     if each then each() end
     coroutine.yield()
@@ -235,9 +236,9 @@ local function hunt(m, seconds, over, keep)
     if on ~= held then held = on; key(on and "down" or "up", "F") end
     if quarry().fleeing() then
       far = math.max(far, quarry().dist())
-      if n == 0 then n = os.clock() elseif n > 0 and os.clock() - n > 2 then n = -1; T.log("line: '%s'", line()); T.log("SHOT m2_6_chase") end
+      if n == 0 then n = os.clock() elseif n > 0 and os.clock() - n > 2 then n = -1; T.log("line: '%s'", line()); T.log("SHOT m2_%d_chase", m.n) end
     end
-    return m.phase == "bag" or st().m ~= m
+    return m.phase == "bag" or m.phase == "case" or st().m ~= m
   end)
   if held then key("up", "F") end
   chaser().halt()
@@ -352,6 +353,9 @@ function MODE.nowhere(n)
   c.missionLooseNear, c.missionLooseFar = 1, 2
   c.missionDropsAll = 50
   c.missionNoiseKeep = 0
+  c.missionVaultNear, c.missionVaultFar = 1, 2
+  c.taxiFares = false
+  if n == 9 then require("scripts/ModtownMadness/taxi").peds.take = function() return nil end end  -- (nobody to wait)
   for i = 0, AIMAP.NumPolice - 1 do
     local cop = n == 8 and AIMAP:Police(i)
     if cop and cop.Car then cop.Car.CarDamage:AddDamage(cop.Car.CarDamage.MaxDamage * 1.1) end
@@ -783,11 +787,11 @@ function MODE.save()
      tostring(persist().stats().lastLoad))
   tapM(7)
 end
--- 8 done: M picks; 7 again pays half; a player with 5 done is offered 6
+-- all done: M picks; 7 again pays half; a player with 5 done is offered 6
 function MODE.pick()
   persist().data().missions = 5
   ok(untilTrue(20, function() return said("mission 6, Loose ends") end), "5 done: the hint offers 6")
-  persist().data().missions = 8
+  persist().data().missions = #Q().LIST
   local function M() key("tap", "M"); wait(0.7) end
   for _ = 1, 7 do M() end
   ok(st().pick and st().pick.n == 7 and msg():find("7 Dead drops, $3000", 1, true), "the picker: '%s'", msg())
@@ -796,12 +800,18 @@ function MODE.pick()
   local m, cash = st().m, persist().cash()
   outOfCar()
   while st().m == m do api().placePed(v(m.case.at.x + 3, m.case.at.y, m.case.at.z), math.rad(-90)); wait(0.5); api().placePed(m.case.at, 0); wait(0.8) end
-  ok(st().last.why == "done" and persist().cash() - cash == 3000 and st().done == 8, "again pays $%d, %d done", persist().cash() - cash, st().done)
+  ok(st().last.why == "done" and persist().cash() - cash == 3000 and st().done == #Q().LIST, "again pays $%d, %d done", persist().cash() - cash, st().done)
   -- (failed or given up: that one first)
 end
 
 function F.register(scenarios, t, h)
   T, H = t, h
+  require("scripts/ModtownAutotest/missions3").add(MODE, {
+    T = T, H = H, api = api, st = st, Q = Q, persist = persist, v = v, flat = flat, carPos = carPos, line = line, msg = msg, ok = ok, wait = wait,
+    untilTrue = untilTrue, shot = shot, said = said, outOfCar = outOfCar, chaser = chaser, P = P, quarry = quarry,
+    key = key, hotText = hotText, here = here, tapM = tapM, begin = begin, paid = paid, clean = clean, failed = failed, again = again,
+    driveTo = driveTo, chasing = chasing, pilot = pilot, pilotTo = pilotTo, shake = shake, hunt = hunt,
+  })
   scenarios.mission2 = {
     { at = 30, run = function()
         local c = H.modCfg

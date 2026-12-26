@@ -558,6 +558,36 @@ local function speedPlan(speed, vmax)
   return lim, at
 end
 
+-- F.ap.daring(gap): past the next moving car ahead at that gap (m between the
+-- bodies), the side that needs less steering and is free: the offset to
+-- drive at till it's behind, or nil (missions3.lua, near misses on purpose)
+local function daringOffset(obs, myV, room, base, probes)
+  local now = os.clock()
+  if ap.dare and now < ap.dare.till then return ap.dare.off end
+  ap.dare = nil
+  -- (the one that takes the least steering in the time there is; 3 m/s sideways at most)
+  local best, o, bestK
+  for _, c in ipairs(obs) do
+    if c.half and c.ahead > 6 and c.closing > 8 and math.abs(myV - c.closing) > 2 then
+      local time = c.ahead / c.closing
+      for side = -1, 1, 2 do
+        local off = c.lat + side * (Player.Car.CarSim.Size.x / 2 + c.half + ap.daring)
+        local k = math.abs(off - (ap.lat or 0)) / math.max(0.1, time - 0.4) + time * 0.3
+        local free = math.abs(off) <= room + 0.5 and math.abs(off - (ap.lat or 0)) < 3 * math.max(0, time - 0.4) + 0.6
+        for _, x in ipairs(obs) do
+          if x ~= c and x.ahead < c.ahead + 15 and math.abs(x.lat - off) < 2.2 then free = false end
+        end
+        for d, sh in pairs(probes) do if sh < c.ahead + 12 and math.abs(base + d - off) < 1.4 then free = false end end
+        if free and (not best or k < bestK) then best, o, bestK = off, c, k end
+      end
+    end
+  end
+  -- (held till it's alongside: that near it isn't in the list any more)
+  if best then ap.dared = { off = best, at = now } end
+  if best and o.ahead < 10 then ap.dare = { off = best, till = now + (o.ahead + 4) / o.closing } end
+  return best
+end
+
 -- sideways offsets from the route the autopilot may drive at (m, + right)
 local OFFSETS = { 0, -1.8, 1.8, -3.6, 3.6, -5.4, 5.4, -7.2, 7.2 }
 
@@ -624,12 +654,12 @@ end
 -- objects ahead; returns the offset and the distance to anything that
 -- can't be passed
 local function avoid(here, fwd, speed)
-  local look = 10 + speed * 1.4
+  local look = ap.daring and 90 or 10 + speed * 1.4
   local obs = {}
   local myV = fdot(Player.Car:GetICS().Velocity, fwd)
   local prev, seen = ap.obsPrev or {}, {}
   -- (speeds from the positions a frame apart: ambient cars have no velocity here)
-  local function consider(key, p, dt)
+  local function consider(key, p, dt, half)
     seen[key] = p
     local rel = p - here
     local ahead = fdot(rel, fwd)
@@ -639,7 +669,7 @@ local function avoid(here, fwd, speed)
       if closing > 2 then
         local q, u = polyAt(ap.s + ahead)
         local lat = (p.x - q.x) * -u.z + (p.z - q.z) * u.x
-        obs[#obs + 1] = { ahead = ahead, lat = lat, closing = closing }
+        obs[#obs + 1] = { ahead = ahead, lat = lat, closing = closing, half = half }
       end
     end
   end
@@ -649,7 +679,7 @@ local function avoid(here, fwd, speed)
     local amb = AIMAP:Vehicle(i)
     if amb then
       local p = amb:GetMatrix():GetRow(3)
-      if flat(p, here) < look + 15 then consider("a" .. i, p, dt) end
+      if flat(p, here) < look + 15 then consider("a" .. i, p, dt, math.max(amb.LSideDistance, amb.RSideDistance)) end
     end
   end
   for i = 0, AIMAP.NumPolice - 1 do
@@ -677,6 +707,13 @@ local function avoid(here, fwd, speed)
   if med > 0 and not probeOff then base = laneSide() * math.min(med, hw - 2) end
   local room = math.max(0, hw - 1.6)
   local probes = probeStatic(here, speed, room, base)
+  if ap.daring then
+    local off = daringOffset(obs, myV, room, base, probes)
+    if off then return off, nil end
+    local near = {}
+    for _, x in ipairs(obs) do if x.ahead < 10 + speed * 1.4 then near[#near + 1] = x end end
+    obs = near
+  end
   if #obs == 0 and not probes[0] then return base, nil end
   local best, bestCost, bestBlock
   for _, d in ipairs(OFFSETS) do
@@ -1446,6 +1483,7 @@ F.ap = {
   start = function(T0) return apStart(T0) end,
   tick = function(T0, dt, vmax, copPos) apTick(T0, dt, vmax, copPos or {}) end,
   stop = function() apStop() end,
+  daring = function(gap) ap.daring = gap end,
   setChooser = function(fn) chooser = fn end,
   newRoute = function(T0, why, back) return newRoute(T0, why, back) end,
   setLookahead = function(m) lookahead = m or 160 end,

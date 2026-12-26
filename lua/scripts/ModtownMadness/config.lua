@@ -1411,7 +1411,7 @@ return {
   missions = true,
   missionKey = DIK_M,       -- (twice: give it up)
   missionKeyName = "M",
-  missionPay = { 1500, 3000, 4000, 5000, 10000, 5000, 6000, 8000 }, -- $ per mission; the car's (2) less up to half for damage
+  missionPay = { 1500, 3000, 4000, 5000, 10000, 5000, 6000, 8000, 7000, 20000 }, -- $ per mission; the car's (2) less up to half for damage
   missionReplayPay = 0.5,   -- all done: one played again pays this share
   missionRoadMax = 1.5,     -- a stop is at most this x its longest straight distance by road (best of 5 tries)
   missionPickTime = 3.0,    -- s without the key until the one shown starts
@@ -1502,6 +1502,25 @@ return {
   missionNoiseRamMin = 5.0,  -- ...at this many m/s towards it: a ram
   missionNoiseRam = 60.0,    -- m/s of rams in all that wreck one (the game's own damage: 20 rams)
   -- ==== missions 6 to 8: end ====
+  -- ==== missions 9 and 10 (missions2.lua): begin ====
+  -- 9, stunt driver (what counts as a near miss or a jump: stunt*)
+  missionFilmGoal = { default = 6, london = 4 }, -- points to get (the autopilot trying, in 180 s: sf 3-10, London 2-5)...
+  missionFilmTime = { default = 180, london = 180 }, -- ...in this many s
+  missionFilmCombo = 2,      -- a near miss is 1 point; from the second in a row (stuntComboTime): this many
+  missionFilmJump = 2,       -- a jump...
+  missionFilmLong = 25,      -- ...and one of this many m or more: one more
+  missionFilmSpot = 40,      -- m; a take-off this near one they have on film counts for nothing
+  missionFilmCrash = 4.0,    -- m/s of a jolt at which they complain...
+  missionFilmGrumble = 6.0,  -- ...at most once in this many s
+  missionFilmMin = 500.0,    -- m from where they get in to the studio
+  missionFilmMax = 1000.0,
+  missionFilmFar = 1200.0,   -- further off than this once it's all on film: another studio, as far from you as the first was
+  -- 10, the last job (the chase as in 6: missionLooseFlee, missionLooseLine; the hideout as in 5)
+  missionVaultNear = 130.0,  -- m from you to the courier's car at least...
+  missionVaultFar = 450.0,   -- ...and at most
+  missionVaultOut = 25.0,    -- m from the case: line 2 says get out
+  missionVaultStars = { 4, 5 }, -- stars as you pick it up, and half way to the hideout
+  -- ==== missions 9 and 10: end ====
 
   -- car-theft orders (jobs.lua, car-jobs branch): a garage posts an order
   -- for a car type that's in the city's traffic; steal one, drive it into

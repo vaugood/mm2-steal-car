@@ -2196,6 +2196,7 @@ local function onStateBegin()
       for _, e in ipairs(parked) do if e.car:GetICS():GetPosition():Dist(p) < 7 then clear = false end end
       return clear and Player.Car:GetICS():GetPosition():Dist(p) > 7
     end,
+    stunts = M.stunts, carsNear = forEachCarNear,  -- (missions2.lua)
     -- the ped's own heading on foot (route words, foot-polish), flat unit
     footFwd = function() return forwardFromHeading(heading) end,
   })

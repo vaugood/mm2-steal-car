@@ -567,6 +567,9 @@ function MODE.off()
   ok(st().t == 0 and st().stats.misses == 0 and st().stats.jumps == 0 and cash() == before, "control: nothing ran, cash the same")
 end
 
+-- (for missions3.lua) three cars to pass a hair's breadth off; up in the air
+F.convoy, F.hop = convoy, hopNow
+
 function F.register(scenarios, t, h)
   T, H = t, h
   scenarios.stunts = {

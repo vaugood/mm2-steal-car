@@ -47,7 +47,20 @@ end
 
 function X.init(config, logger, deps)
   cfg, log, D = config, logger or log, deps
+  listeners = {}
   X.reset()
+end
+
+-- missions: fn(kind, e) at each near miss ("miss": e.n in a row), jump ("jump":
+-- e.metres, e.from) and bump ("bump": e.jolt, m/s). nil: no more. All gone at
+-- the next level's start. With stunts = false they're told all the same, no cash
+local listeners = {}
+function X.listen(name, fn) listeners[name] = fn end
+local function tell(kind, e)
+  for name, fn in pairs(listeners) do
+    local ok, err = pcall(fn, kind, e)
+    if not ok then log("stunt: listener '%s' error: %s", name, tostring(err)) end
+  end
 end
 
 local function money(n) return string.format("$%d", n) end
@@ -65,6 +78,7 @@ local function lineFree()
 end
 
 local function say(text, secs, kind, wait)
+  if not cfg.stunts then return false end
   local free = lineFree()
   if not free and not wait then return false end
   D.hud(text, secs, kind, KEY)
@@ -76,6 +90,7 @@ local function say(text, secs, kind, wait)
 end
 
 local function pay(amount, jump, combo)
+  if not cfg.stunts then return false end
   S.stats.cash = S.stats.cash + amount
   S.unsaved = true
   return career.stunt(amount, jump, combo)
@@ -113,6 +128,7 @@ local function jumped(f)
   local text = string.format("%s %d m, %.1f s", best and "Best jump!" or "Jump!", metres, f.air)
   if amount > 0 then text = text .. "  " .. money(amount) end
   say(text, 2.5, quiet() and "hint" or "info", true)
+  tell("jump", { metres = metres, from = f.from })
 end
 
 -- why a flight doesn't count, or nil
@@ -229,6 +245,7 @@ local function missed(e)
   S.stats.misses = S.stats.misses + 1
   local best = pay(amount, nil, c.n)
   log("stunt: near miss of %s, %.2f m at %.0f m/s, x%d: $%d%s", e.key, e.gap, e.speed, c.n, amount, best and " (best)" or "")
+  tell("miss", { n = c.n })
   if quiet() then c.quiet = true; return end
   local text = c.n == 1 and "Near miss!  " .. money(amount)
                or string.format("%s x%d  %s", best and "Best near miss" or "Near miss", c.n, money(amount))
@@ -322,6 +339,7 @@ end
 local function bump(jolt, damage)
   S.stats.bumps = S.stats.bumps + 1
   trace("bump", { jolt = jolt, damage = damage })
+  tell("bump", { jolt = jolt })
   for _, e in pairs(S.near) do
     e.touched = true
     -- (shoved: a real jolt with a moving car right there; e.now is a frame old)
@@ -344,7 +362,7 @@ local function save()
 end
 
 function X.update(dt, active)
-  if not S or not cfg.stunts then return end
+  if not S or not (cfg.stunts or next(listeners)) then return end
   S.t, S.dt = S.t + dt, dt
   if not active then
     if S.last then drop(); save() end
