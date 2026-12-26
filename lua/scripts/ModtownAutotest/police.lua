@@ -19,6 +19,7 @@
 --         hold     F held all the time, 1 s longer than it takes to stop it: no crime (control: cfg=quarryShotAfter:0)
 --         wasted, water   what else ends a call, and what doesn't
 --         ramcop   rammed with a police car watching: no stars
+--         steal    (car=vpbullet) a police car stolen with E, the siren on with stars: no call; stars lost: a call
 --         box      your car against it, both still: boxed in
 
 local F = {}
@@ -469,8 +470,8 @@ end
 function MODE.crimes()
   getCall()
   H.modCfg.policeFleeAt = 0
-  T.log("KEYS tap F"); wait(0.5)
   behindIt(25)
+  T.log("KEYS tap F"); wait(0.5)  -- (not before: the gun goes away by itself after 8 s)
   -- a police car behind you, watching
   local cop = AIMAP:Police(0)
   local m = Player.Car.Instance:GetMatrix()
@@ -480,12 +481,25 @@ function MODE.crimes()
   sim.ResetRotation = math.atan(b.x, b.z)
   cop:Reset()
   cop.ChasePlayers = false
-  local s = untilTrue(8, function() local t = api().gun().state().target return t and t.kind == "quarry" end)
+  drive = { over = 3, keep = 20 }  -- (it drives on: after it, or it's out of the gun's reach)
+  local s = untilTrue(15, function() local t = api().gun().state().target return t and t.kind == "quarry" end)
   ok(s, "the crosshair is on it, %.0f m off", Q().dist())
   key("F", true)
-  drive = { over = 3, keep = 20 }
   T.log("SHOT pol_crimes")
-  untilTrue(12, function() return Q().debug().stats.hits >= 5 end)
+  local at = 0
+  untilTrue(12, function()
+    -- (kept about 15 m behind you, watching)
+    if os.clock() - at > 1.0 then
+      at = os.clock()
+      local cm = Player.Car.Instance:GetMatrix()
+      local cp, cb = cm:GetRow(3), cm:GetRow(2)
+      sim.ResetPosition = v(cp.x + cb.x * 15, cp.y + cb.y * 15 + 0.3, cp.z + cb.z * 15)
+      sim.ResetRotation = math.atan(cb.x, cb.z)
+      cop:Reset()
+      cop.ChasePlayers = false
+    end
+    return Q().debug().stats.hits >= 5
+  end)
   key("F", false)
   local d = cop.Car.Instance:GetMatrix():GetRow(3):Dist(T.carPos())
   stopDriving()
@@ -499,7 +513,7 @@ function MODE.crimes()
   api().getWanted()
   local near = api().crime and api().crime("shooting", T.carPos())
   wait(0.5)
-  T.log("RESULT ok control: a 'shooting' crime there now: %d star(s) (%s)", api().getWanted(), tostring(near))
+  ok(near and api().getWanted() > 0, "control: a 'shooting' crime there now: %d star(s) (%s)", api().getWanted(), tostring(near))
 end
 function MODE.yield()
   getCall()
@@ -632,6 +646,47 @@ function MODE.ramcop()
   local q = P().state().paid
   T.log("%d tries, paid %s (%s)", n, tostring(q and q.pay), tostring(q and q.why))
   ok(Q().debug().stats.rams > 1 and api().getWanted() == 0, "%d rams with a cop about; stars %d, crimes: %s", Q().debug().stats.rams, api().getWanted(), table.concat(seen, ", "))
+end
+function MODE.steal()
+  local c = H.modCfg
+  c.bustTime, c.escapeDistance, c.escapeTime, c.sightLoseTime = 999, 0, 2.0, 0.5
+  T.log("KEYS tap E"); wait(2.5)
+  ok(api().isOnFoot(), "E: out of the '%s'", tostring(MMSTATE.VehicleName))
+  local list, here = {}, T.carPos()
+  for i = 0, AIMAP.NumPolice - 1 do
+    local cop = AIMAP:Police(i)
+    if cop and cop.Car and not cop.InPursuit and cop.Car:GetICS().Velocity:Mag() < 0.5 then
+      local m = cop.Car:GetICS():GetMatrix()
+      list[#list + 1] = { m = m, d = m:GetRow(3):Dist(here) }
+    end
+  end
+  table.sort(list, function(a, b) return a.d < b.d end)
+  for k = 1, math.min(4, #list) do
+    for _, side in ipairs({ 1, -1 }) do
+      if api().isOnFoot() then
+        local p, r = list[k].m:GetRow(3), list[k].m:GetRow(0)
+        api().placePed(v(p.x + r.x * side * 1.7, p.y, p.z + r.z * side * 1.7), math.atan(-r.x * side, -r.z * side))
+        wait(0.6)
+        T.log("KEYS tap E"); wait(5)
+      end
+    end
+  end
+  ok(not api().isOnFoot() and api().getWanted() >= 2, "E: in a stolen police car, %d stars", api().getWanted())
+  shot("pol_stolen")
+  siren()
+  wait(3)
+  ok(api().siren.isOn() and not P().active(), "siren on with %d stars: no call", api().getWanted())
+  c.alertRange, c.dispatchRange = 0, 0
+  local n, at = 0, 0
+  local s = untilTrue(40, function()
+    if os.clock() - at > 1.5 then at, n = os.clock(), n + 1; key("UP", n % 2 == 1); key("DOWN", n % 2 == 0) end
+    return api().getWanted() == 0
+  end)
+  stopDriving()
+  ok(s, "stars gone after %.0f s", s or -1)
+  if not api().siren.isOn() then siren() end
+  ok(untilTrue(15, function() return P().state().call end), "a call, line 1 '%s'", tostring(F.hud))
+  shot("pol_steal_call")
 end
 -- your car across its nose, both standing
 function MODE.box()

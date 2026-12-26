@@ -771,10 +771,10 @@ function Q.matrix()
   return D.live(q.amb) and q.amb:GetMatrix() or nil
 end
 -- for gun.lua: where shots are meant for it: as Q.matrix, and quarryShotAfter s after it
--- stopped (the trigger still held: no crime, nobody else shot)
+-- stopped (the trigger still held: no crime, nobody else shot), then with true: whichever way you face
 function Q.guard()
   local q = S and (S.q or S.last)
-  if q and q.done == "stopped" and q.car and S.t - q.doneAt < (cfg.quarryShotAfter or 1.5) then return q.car:GetICS():GetMatrix() end
+  if q and q.done == "stopped" and q.car and S.t - q.doneAt < (cfg.quarryShotAfter or 1.5) then return q.car:GetICS():GetMatrix(), true end
   return Q.matrix()
 end
 -- the car itself once it's ours (stopped too), for main.lua's and wanted.lua's car lists

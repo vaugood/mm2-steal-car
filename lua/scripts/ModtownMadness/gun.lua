@@ -93,8 +93,9 @@ end
 -- (further off than quarryAimRange, or just out of the cone, the shots hit the traffic,
 -- people and cops there: stars). `cone` 180: near you at all
 local function after(from, fwd, cone)
-  local m = D.quarry and D.quarry.guard()
-  return m ~= nil and score(m:GetRow(3), from, fwd, cfg.quarryShotFree or 120, cone or 90) ~= nil
+  if not D.quarry then return false end
+  local m, stopped = D.quarry.guard()
+  return m ~= nil and score(m:GetRow(3), from, fwd, cfg.quarryShotFree or 120, stopped and 180 or cone or 90) ~= nil
 end
 
 local function scan(from, fwd, back)
