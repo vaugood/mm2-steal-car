@@ -53,6 +53,7 @@ M.footwall = require("scripts/ModtownMadness/footwall") -- walls on foot: slidin
 M.footcop = require("scripts/ModtownMadness/footcop") -- an officer gets out and runs after you (foot-cops)
 M.gun = require("scripts/ModtownMadness/gun") -- shooting from the car (shooting)
 M.copguns = require("scripts/ModtownMadness/copguns") -- cops shoot back at high stars (shooting)
+M.quarry = require("scripts/ModtownMadness/quarry") -- a car that runs from you (police-work)
 M.chasefix = require("scripts/ModtownMadness/chasefix") -- still by displacement, bust grace after a reset (chase-fixes)
 
 -------------------------------------------------------------------------------
@@ -518,6 +519,11 @@ local function forEachCarNear(pos, radius, fn, only)
       local m = car.Instance:GetMatrix()
       if m:GetRow(3):Dist(pos) < radius then fn("police #" .. i, m, carForwardSpeed(car, m), 2.4, 2.4, 1.0) end
     end
+  end
+  local q = M.quarry.car()  -- (the car that runs from you: police-work)
+  if q then
+    local m, s = q.Instance:GetMatrix(), q.CarSim.Size
+    if m:GetRow(3):Dist(pos) < radius then fn("quarry", m, carForwardSpeed(q, m), s.z / 2, s.z / 2, s.x / 2) end
   end
 end
 
@@ -1030,7 +1036,7 @@ local function nearestEnterableCar(jackable)
   for _, e in ipairs(parked) do
     local s = e.car.CarSim.Size
     local m = e.car:GetICS():GetMatrix()
-    consider({ kind = "parked", parked = e }, distanceToCar(pedPos, m, s.z / 2, s.z / 2, s.x / 2), m)
+    if not e.driver then consider({ kind = "parked", parked = e }, distanceToCar(pedPos, m, s.z / 2, s.z / 2, s.x / 2), m) end
   end
   if cfg.copSteal then
     for i = 0, AIMAP.NumPolice - 1 do
@@ -1153,7 +1159,7 @@ end
 local function updateParkedCars(here)
   for _, e in ipairs(parked) do
     local car = e.car
-    if car:GetICS():GetPosition():Dist(here) < cfg.parkedSimRange then
+    if not e.driver and car:GetICS():GetPosition():Dist(here) < cfg.parkedSimRange then  -- (driver: quarry.lua drives it)
       car.CarSim.Handbrake = 1
       if cfg.parkHold then car.CarSim.Brake = 1 end
       PHYS:DeclareMover(car.Instance, 2, 0x1B)
@@ -1900,6 +1906,7 @@ local function onUpdate()
   updateStolenCops()
   M.gun.update(dt, not onFoot and not respawn and not jack and not M.entrycam.busy(), keyPressed("gunKey"),
                cfg.gunKey ~= nil and keyHeld[cfg.gunKey] == true, cfg.gunBackKey ~= nil and keyHeld[cfg.gunBackKey] == true)
+  M.quarry.update(dt)  -- (in every state: it's a car on the road)
   M.copguns.update(dt, not respawn and not wasted and not jack and not M.entrycam.busy() and M.chasefix.graceLeft() <= 0,
                    playerPosition(), onFoot, onFoot and (moving == "run" and 6 or moving and 2 or 0) or carSpeed(Player.Car), W.wanted())
   -- career stats and the stats key; paying the cops off at a garage (persist.lua, payoff.lua)
@@ -2088,7 +2095,8 @@ local function onStateBegin()
   })
   M.footcop.reset()
   siren.init(cfg, log, { copOnDuty = function(i) return not copStolen[i] end, playerPos = playerPosition,
-                         parkedCars = function() return parked end, wanted = function() return W.wanted() end })
+                         parkedCars = function() return parked end, wanted = function() return W.wanted() end,
+                         ignore = M.quarry.isTraffic })
   siren.reset()
   jack = nil
   M.entrycam.reset()
@@ -2106,12 +2114,19 @@ local function onStateBegin()
       peddodge.startle(p, 12, 7, 6, 0.5)
       return down
     end,
+    quarry = M.quarry,
   })
   M.copguns.init(cfg, log, {
     hud = hudMessage, lineClear = copsight.lineClear, stolen = function() return copStolen end,
     officerOut = function(i) return M.footcop.isOut(i) end, tracer = M.gun.theirShot, hurt = getShot,
   })
   M.gun.attach()
+  M.quarry.init(cfg, log, {
+    live = reactions.live, playerPos = playerPosition, canDrive = hasPlayerTuning, parkCar = leaveParkedCar,
+    parked = function() return parked end, removeParked = removeParked, smoke = M.gun.smoke,
+    label = function(model) return cfg.carJobModels and cfg.carJobModels[model] end,
+  })
+  M.quarry.attach()
   copStolen, lastEnterChoice, copPlaced = {}, nil, nil
   world.init(cfg, log)
   world.reset()
@@ -2402,6 +2417,7 @@ M.api = {
   nearTraffic = function() return onFoot and pedPos and M.nearTraffic(pedPos, 12), pedPos end,
   -- shooting from the car (gun.lua): state()
   gun = function() return M.gun end,
+  quarry = function() return M.quarry end,
   -- a cop on foot (footcop.lua): state(), stats()
   footCop = function() return M.footcop end,
   -- (cam-polish) where updateCamera put the on-foot orbit camera last: { target, cam }

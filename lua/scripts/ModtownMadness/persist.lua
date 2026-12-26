@@ -63,11 +63,12 @@ local FIELDS = {
   { "resprays", "resprays (a star less) at a garage" },
   { "foot_m", "metres on foot" },
   { "missions", "missions done (the next one is this + 1)" },
+  { "jobs_police", "suspects stopped in a police car" },
 }
 local KNOWN = {}
 for _, f in ipairs(FIELDS) do KNOWN[f[1]] = true end
 -- P.earn kinds -> their counter
-local JOB_KEY = { car = "jobs_car", fare = "jobs_fare", delivery = "jobs_delivery", getaway = "jobs_getaway" }
+local JOB_KEY = { car = "jobs_car", fare = "jobs_fare", delivery = "jobs_delivery", getaway = "jobs_getaway", police = "jobs_police" }
 -- P.spend kinds -> their counter (shop.lua: repair, car, respray)
 local SPEND_KEY = { payoff = "payoffs", repair = "repairs", car = "cars_bought", respray = "resprays" }
 local MAX_VALUE = 1e12
@@ -268,7 +269,7 @@ end
 -- on screen
 -------------------------------------------------------------------------------
 local function totalJobs(d)
-  return (d.jobs_car or 0) + (d.jobs_fare or 0) + (d.jobs_delivery or 0) + (d.jobs_getaway or 0)
+  return (d.jobs_car or 0) + (d.jobs_fare or 0) + (d.jobs_delivery or 0) + (d.jobs_getaway or 0) + (d.jobs_police or 0)
 end
 
 local function hud(text, seconds, kind, key, now)
@@ -300,6 +301,7 @@ function P.statsPages()
     string.format("Repairs %d  cars bought %d  resprays %d", d.repairs, d.cars_bought, d.resprays),
   }
   if (d.missions or 0) > 0 then pages[#pages + 1] = string.format("Missions done %d", d.missions) end
+  if (d.jobs_police or 0) > 0 then pages[#pages + 1] = string.format("Suspects stopped %d", d.jobs_police) end
   return pages
 end
 

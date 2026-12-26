@@ -447,7 +447,7 @@ local function liveCars()
   local list = {}
   for i = 0, AIMAP.NumAmbientVehicles - 1 do
     local amb = AIMAP:Vehicle(i)
-    if amb and yielding[i] == nil and amb.Instance.Flags ~= 0 then
+    if amb and yielding[i] == nil and amb.Instance.Flags ~= 0 and not (opts and opts.ignore and opts.ignore(i)) then
       local am = amb:GetMatrix()
       list[#list + 1] = { i = i, amb = amb, am = am, p = cfg.sirenScanNear and am:GetRow(3) or nil }
     end

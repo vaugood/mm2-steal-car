@@ -299,7 +299,11 @@ local function checkCrash(lastVel, dv, jolt, ddmg)
     -- (foot-chase-4, copRamShare: its velocity the frame before, as ours)
     if p:Dist(me) < 12 then consider("cop", i, p, crimeWatch.copVel and crimeWatch.copVel[i] or cop.Car:GetICS().Velocity) end
   end)
+  -- (the car you're chasing, quarry.lua: hitting it is no crime)
+  local q = M.quarry.car()
+  if q and q.Instance:GetMatrix():GetRow(3):Dist(me) < 12 then consider("quarry", 0, q.Instance:GetMatrix():GetRow(3), q:GetICS().Velocity) end
   if not best then return end
+  if best.kind == "traffic" and M.quarry.isTraffic(best.i) then M.quarry.flee("hit") return end
   crimeWatch.lastCrash = { kind = best.kind, i = best.i, mine = best.mine, closing = best.mine - best.theirs,
                            jolt = jolt, damage = ddmg, push = best.push, at = os.clock() }
   log("crash into %s #%d: %.1f m/s towards it (closing %.1f), jolt %.1f m/s (%s), damage +%.0f",

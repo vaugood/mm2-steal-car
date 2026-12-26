@@ -709,7 +709,7 @@ function Q.update(dt, here, busy)
     end
   elseif S.hintIn then
     S.hintIn = S.hintIn - dt
-    if S.hintIn <= 0 and not busy and H.wanted() == 0 then
+    if S.hintIn <= 0 and not busy and not Q.quiet and H.wanted() == 0 then  -- (quiet: police work, police.lua)
       S.hintIn = nil
       local n = done() + 1
       local k = cfg.missionKeyName or "M"

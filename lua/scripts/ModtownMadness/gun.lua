@@ -59,6 +59,9 @@ local function aimAt(t)
     if t.pos and p:Dist(t.pos) > 10 then return nil end  -- (the game put it somewhere else)
     t.pos = p
     return v(p.x, p.y + 1.0, p.z)
+  elseif t.kind == "quarry" then
+    m = D.quarry.matrix()
+    if not m then return nil end
   elseif t.kind == "cop" then
     local cop = AIMAP:Police(t.i)
     if not (cop and cop.Car) or D.stolen()[t.i] or cop.IsDamagedOut then return nil end
@@ -98,7 +101,7 @@ local function scan(from, fwd, back)
   end
   for i = 0, back and -1 or AIMAP.NumAmbientVehicles - 1 do
     local h = S.hurt[i]
-    if not (h and h.stop) then  -- (one you've stopped is done with)
+    if not (h and h.stop) and not (D.quarry and D.quarry.isTraffic(i)) then  -- (one you've stopped is done with)
       local amb = AIMAP:Vehicle(i)
       if amb and D.live(amb) then add("traffic", i, amb:GetMatrix():GetRow(3)) end
     end
@@ -109,6 +112,8 @@ local function scan(from, fwd, back)
       add("cop", i, cop.Car.Instance:GetMatrix():GetRow(3), nil, back and cfg.gunBackCone, -(cfg.gunCopFirst or 0.3))
     end
   end
+  local qm = D.quarry and D.quarry.matrix()  -- the car you're after (quarry.lua), before anything else
+  if qm then add("quarry", 0, qm:GetRow(3), cfg.quarryAimRange, back and cfg.gunBackCone, -(cfg.quarryAimFirst or 0.8)) end
   if cfg.gunPeds and not back and D.pedsOk() then
     for i = 0, AIMAP.NumPedestrians - 1 do
       local ped = AIMAP:Pedestrian(i)
@@ -143,6 +148,7 @@ local function hit(t, p, from)
     return
   end
   pcall(function() Player.Car.CarDamage.Sparks:RadialBlast(cfg.gunSparks or 12, p, v(0, 2, 0)) end)
+  if t.kind == "quarry" then D.quarry.hit() return end
   if t.kind == "cop" then
     local cop = AIMAP:Police(t.i)
     local dmg = cop.Car.CarDamage
@@ -175,7 +181,9 @@ local function fire(from, fwd)
   if S.looking then S.back = S.back + 1 end
   if p then hit(S.target, p, from)
   elseif S.aimWall then pcall(function() Player.Car.CarDamage.Sparks:RadialBlast(6, to, v(0, 2, 0)) end) end
-  if not (p and wasCop) then D.crime("shooting", here) end
+  -- (nor is a shot after the car you're chasing that found nothing to hit)
+  local after = not p and D.quarry and D.quarry.fleeing() and D.quarry.dist() < (cfg.quarryShotFree or 120)
+  if not (p and wasCop) and not after then D.crime("shooting", here) end
 end
 
 -- the cars you've hit: smoke, and the stopped ones held (a cap lasts only a
