@@ -53,6 +53,7 @@ M.footwall = require("scripts/ModtownMadness/footwall") -- walls on foot: slidin
 M.footcop = require("scripts/ModtownMadness/footcop") -- an officer gets out and runs after you (foot-cops)
 M.gun = require("scripts/ModtownMadness/gun") -- shooting from the car (shooting)
 M.copguns = require("scripts/ModtownMadness/copguns") -- cops shoot back at high stars (shooting)
+M.stunts = require("scripts/ModtownMadness/stunts") -- cash for jumps and near misses (stunts)
 M.chasefix = require("scripts/ModtownMadness/chasefix") -- still by displacement, bust grace after a reset (chase-fixes)
 
 -------------------------------------------------------------------------------
@@ -1902,6 +1903,7 @@ local function onUpdate()
                cfg.gunKey ~= nil and keyHeld[cfg.gunKey] == true, cfg.gunBackKey ~= nil and keyHeld[cfg.gunBackKey] == true)
   M.copguns.update(dt, not respawn and not wasted and not jack and not M.entrycam.busy() and M.chasefix.graceLeft() <= 0,
                    playerPosition(), onFoot, onFoot and (moving == "run" and 6 or moving and 2 or 0) or carSpeed(Player.Car), W.wanted())
+  M.stunts.update(dt, not onFoot and not respawn and not jack and not M.entrycam.busy())
   -- career stats and the stats key; paying the cops off at a garage (persist.lua, payoff.lua)
   M.persist.update(dt)
   M.payoff.update(dt)
@@ -2110,6 +2112,12 @@ local function onStateBegin()
   M.copguns.init(cfg, log, {
     hud = hudMessage, lineClear = copsight.lineClear, stolen = function() return copStolen end,
     officerOut = function(i) return M.footcop.isOut(i) end, tracer = M.gun.theirShot, hurt = getShot,
+  })
+  M.stunts.init(cfg, log, {
+    hud = hudMessage, live = reactions.live, nearTraffic = M.nearTraffic, stolen = function() return copStolen end,
+    wanted = function() return W.wanted() end, switches = function() return eStats.switches or 0 end,
+    waterEntries = function() return world.carWaterStats().entered end,
+    line2 = function() local j = jobs.state(); return j and j.line end,
   })
   M.gun.attach()
   copStolen, lastEnterChoice, copPlaced = {}, nil, nil
@@ -2402,6 +2410,8 @@ M.api = {
   nearTraffic = function() return onFoot and pedPos and M.nearTraffic(pedPos, 12), pedPos end,
   -- shooting from the car (gun.lua): state()
   gun = function() return M.gun end,
+  -- jumps and near misses (stunts.lua): state(), trace
+  stunts = function() return M.stunts end,
   -- a cop on foot (footcop.lua): state(), stats()
   footCop = function() return M.footcop end,
   -- (cam-polish) where updateCamera put the on-foot orbit camera last: { target, cam }

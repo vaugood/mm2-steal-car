@@ -26,8 +26,8 @@
 -- What's kept (FIELDS below): cash (what you have; jobs add, pay-offs
 -- spend), earned / spent totals, jobs done per type, cars stolen, escapes
 -- and the best (shortest) escape time, busts, wasteds, pay-offs, metres
--- walked / run on foot, and what the garages sold you (shop.lua: repairs,
--- cars bought, resprays).
+-- walked / run on foot, what the garages sold you (shop.lua: repairs,
+-- cars bought, resprays), and the best stunts (stunts.lua).
 --
 -- On screen: jobs.lua's "Cash $X (N jobs)" line (HUD line 2 between car
 -- orders) shows this cash (P.cashText); a short stats line on the first
@@ -63,6 +63,9 @@ local FIELDS = {
   { "resprays", "resprays (a star less) at a garage" },
   { "foot_m", "metres on foot" },
   { "missions", "missions done (the next one is this + 1)" },
+  { "best_jump", "longest jump (m, stunts.lua)" },
+  { "best_combo", "most near misses in a row" },
+  { "stunt_cash", "all stunt pay ($)" },
 }
 local KNOWN = {}
 for _, f in ipairs(FIELDS) do KNOWN[f[1]] = true end
@@ -300,6 +303,10 @@ function P.statsPages()
     string.format("Repairs %d  cars bought %d  resprays %d", d.repairs, d.cars_bought, d.resprays),
   }
   if (d.missions or 0) > 0 then pages[#pages + 1] = string.format("Missions done %d", d.missions) end
+  if (d.best_jump or 0) > 0 or (d.best_combo or 0) > 0 then
+    pages[#pages + 1] = string.format("Best jump %d m", d.best_jump)
+                        .. (d.best_combo > 0 and string.format("  near misses x%d", d.best_combo) or "")
+  end
   return pages
 end
 
@@ -341,6 +348,19 @@ function P.earn(kind, amount)
   if k then d[k] = d[k] + 1 end
   say("+%s (%s): cash %s", money(amount), tostring(kind), money(d.cash))
   save(tostring(kind) .. " paid")
+end
+
+-- a stunt paid `amount` (stunts.lua): a jump of `jump` m, or a near miss,
+-- the `combo`-th in a row. True when it beats an earlier best. Not saved here:
+-- stunts.lua calls P.save when the combo is over.
+function P.stunt(amount, jump, combo)
+  local d = ensure()
+  d.cash, d.stunt_cash = d.cash + amount, d.stunt_cash + amount
+  local k, n = jump and "best_jump" or "best_combo", jump or combo
+  local old = d[k]
+  if n <= old then return false end
+  d[k] = n
+  return old > 0 and (jump ~= nil or n > 2)
 end
 
 -- mission `n` done, paid `amount` (missions.lua)

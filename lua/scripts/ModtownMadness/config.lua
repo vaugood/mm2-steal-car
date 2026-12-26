@@ -304,6 +304,35 @@ return {
   copGunCarHit = 0.02,    -- of the car's damage per hit...
   copGunCarMax = 0.85,    -- ...but never past this: only a crash wrecks it
   copGunFootHit = 4,      -- health per hit (of maxHealth; 7: 5 stars in the open killed in about 45 s)
+
+  -- stunts: cash for jumps and near misses (stunts.lua) ----------------------
+  stunts = true,          -- false: none of it runs
+  -- jumps
+  stuntAirMin = 0.9,      -- s with all wheels off the ground (the steepest hills at 20 m/s: 0.5-0.8; at 35-40: 0.8-1.7)
+  stuntJumpSpeed = 12,    -- m/s at take-off
+  stuntJumpDist = 12,     -- m
+  stuntJumpBase = 50,     -- $ for stuntAirMin s...
+  stuntJumpPerSec = 150,  -- ...and for each second more...
+  stuntJumpMax = 300,     -- ...up to this
+  stuntFallMin = 5,       -- m/s2 it fell at in the air (free fall in this game: 19)
+  stuntLandTime = 0.7,    -- s after touching down it's checked...
+  stuntLandSpeed = 5,     -- ...still going this fast (m/s), upright...
+  stuntLandDamage = 0.2,  -- ...and with no more than this share of its damage from the landing
+  stuntSpotRange = 40,    -- m: a take-off this near an earlier one is the same spot
+  stuntSpotPay = { 1, 0.5, 0.25 }, -- its pay the 1st, 2nd, 3rd time, then nothing...
+  stuntSpotForget = 600,  -- ...until this many s after the last
+  -- near misses
+  stuntNearGap = 0.8,     -- m between the two car bodies (a lane off: 1.1 at least)
+  stuntTouchGap = 0.03,   -- m: nearer than this they touched
+  stuntNearSpeed = 15,    -- m/s you drive
+  stuntNearClosing = 8,   -- m/s past the other car
+  stuntNearMoving = 2,    -- m/s the other car drives
+  stuntNearPay = { 10, 25 }, -- $: just near enough .. a hair's breadth
+  stuntComboTime = 4,     -- s for the next one to add to the combo
+  stuntComboPay = { 1, 1.5, 2, 2.5, 3 }, -- x the pay for the 1st, 2nd, .. (the last for the rest)
+  stuntCarAgain = 30,     -- s until the same car pays again
+  stuntBump = 2.0,        -- m/s of sudden change in speed that counts as a bump
+  -- (end of stunts) ----------------------------------------------------------
   sirenOffOnExit = true,  -- getting out switches it off (else the parked car keeps flashing and wailing)
   -- traffic ahead of you pulls over while the siren is on (siren.lua; modtown
   -- hook: aiVehicleSpline SetSpeedCap + SetSideOffset): a car going your way
