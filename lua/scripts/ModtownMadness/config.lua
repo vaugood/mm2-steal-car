@@ -333,7 +333,8 @@ return {
   quarryHurtSlow = 0.35,   -- nearly stopped by hits or shots it does this share less
   quarryStopHits = 10,     -- shots that stop it (gunStopHits, 6, was over in 1.5 s)
   quarryAimRange = 45,     -- m the gun reaches it from (gunRange, 70, is where it starts to run)
-  quarryShotFree = 120,    -- m; a shot that hits nothing is no crime with it running this near
+  quarryShotFree = 120,    -- m; with it this near a shot that hits nothing is no crime, and with it ahead of you nothing else is aimed at
+  quarryShotAfter = 1.5,   -- s that goes on for once it's stopped (F still held)
   quarryBoxTime = 3,       -- s in all under 3 m/s with your car...
   quarryBoxNear = 5,       -- ...this near: boxed in, stopped
   quarryWedged = 7,        -- s stuck in one place with you within 60 m: crashed, stopped

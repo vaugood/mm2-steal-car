@@ -15,6 +15,11 @@
 --         stock    not in a police car: no calls
 --         off      control, cfg policeWork false: the siren gives no call
 --         cost     the time it takes a frame, running
+--         aim      F held with the suspect ahead but out of the gun's reach of it: nobody else is hit
+--         hold     F held all the time, 1 s longer than it takes to stop it: no crime (control: cfg=quarryShotAfter:0)
+--         wasted, water   what else ends a call, and what doesn't
+--         ramcop   rammed with a police car watching: no stars
+--         box      your car against it, both still: boxed in
 
 local F = {}
 local T, H, co
@@ -29,6 +34,7 @@ local function ok(c, fmt, ...)
   if not c then error("stop", 0) end
 end
 local function wait(s) local t = os.clock(); while os.clock() - t < s do coroutine.yield() end end
+local function clampOne(x) return math.max(-1, math.min(1, x)) end
 local function untilTrue(s, fn)
   local t = os.clock()
   while os.clock() - t < s do
@@ -510,6 +516,147 @@ function MODE.yield()
   local a, m = stats(list)
   T.log("RESULT ok behind it with the siren: it does %.1f m/s on average, %.1f the fastest, %d s yielding", a, m, caps)
   ok(caps == 0, "it didn't pull over")
+end
+-- F held after a suspect that's in front of you but further off than quarryAimRange
+function MODE.aim()
+  H.modCfg.quarryStopHits, H.modCfg.quarryRamStop, H.modCfg.quarryEaseFrom = 999, 999, 40
+  getCall()
+  T.log("KEYS tap F")
+  behindIt(60)
+  Q().flee("the test")
+  local hits, kinds, frames, held = 0, {}, 0, false
+  local g = api().gun().state()
+  local h0 = g.hits
+  local q0 = Q().debug().stats.hits
+  chase("pol_aim", 40, 4, 56, function()
+    local p = Q().pos()
+    if not p then return end
+    local m = Player.Car:GetICS():GetMatrix()
+    local me, b = m:GetRow(3), m:GetRow(2)
+    local dx, dz = p.x - me.x, p.z - me.z
+    local d = math.max(0.1, flat(p, me))
+    local off = math.deg(math.acos(clampOne(-(dx * b.x + dz * b.z) / d)))
+    local on = d > 47 and d < 100 and off < 18
+    if on then
+      frames = frames + 1
+      local t = g.target
+      if t then kinds[t.kind] = (kinds[t.kind] or 0) + 1 end
+    end
+    if on ~= held then held = on; key("F", on) end
+  end)
+  key("F", false)
+  stopDriving()
+  local list = {}
+  for k, n in pairs(kinds) do list[#list + 1] = k .. " " .. n end
+  hits = (g.hits - h0) - (Q().debug().stats.hits - q0)
+  T.log("%d stars, %s", api().getWanted(), P().active() and "still on duty" or "off duty (" .. tostring(P().state().lastWhy) .. ")")
+  ok(hits == 0, "%d shots hit someone else (aimed at: %s)", hits, table.concat(list, ", "))
+  ok(frames > 60, "%d frames of F with the suspect ahead, 47-100 m off; aimed at: %s", frames, table.concat(list, ", "))
+end
+function MODE.hold()
+  getCall()
+  T.log("KEYS tap F")
+  behindIt(25)
+  Q().flee("the test")
+  local n0 = #api().crimes()
+  local g = api().gun().state()
+  key("F", true)
+  local s = chase("pol_hold", 40, 4, 25)
+  local at = g.shots
+  untilTrue(1.0, function() return false end)
+  key("F", false)
+  stopDriving()
+  local more = {}
+  for k, c in ipairs(api().crimes()) do if k > n0 and (c.kind == "shooting" or c.kind:find("shot")) then more[#more + 1] = c.kind end end
+  ok(s and P().state().stats.stopped > 0, "stopped (%s), %d shots after it", tostring((P().state().paid or {}).why), g.shots - at)
+  ok(g.shots > at and #more == 0, "%d shooting crimes: %s", #more, table.concat(more, ", "))
+end
+function MODE.wasted()
+  begin()
+  api().forceRespawn("wasted")
+  wait(0.5)
+  ok(not P().active() and Q().state() == "none", "wasted: off duty (%s)", tostring(P().state().lastWhy))
+  ok(untilTrue(20, function() return api().respawnPending() == nil end), "respawned")
+  wait(2)
+  ok(not P().active() and not Q().debug().err, "no call after it, error %s", tostring(Q().debug().err))
+end
+-- into the bay (sf, as water_reset): the game puts the car back on a road
+function MODE.water()
+  begin()
+  local p = v(-575, 1.0, -835)
+  local sim = Player.Car.CarSim
+  local r = sim.ResetPosition
+  local keep = v(r.x, r.y, r.z)
+  sim.ResetPosition = p
+  Player.Car:Reset()
+  sim.ResetPosition = keep
+  Player.Car:GetICS():SetMatrix(Matrix34(1, 0, 0, 0, 1, 0, 0, 0, 1, p.x, p.y, p.z))
+  T.log("in the bay, the suspect %.0f m off", Q().dist())
+  local s = untilTrue(20, function() local c = T.carPos() return c:Dist(p) > 20 and c.y > -0.5 end)
+  ok(s, "put back on land after %.1f s, siren %s", s or -1, tostring(api().siren.isOn()))
+  wait(1); shot("pol_water")
+  T.log("on duty %s, call %s, %s %.0f m off, line 1 '%s'", tostring(P().active()), tostring(P().state().call ~= nil), Q().state(), Q().dist() or -1, tostring(F.hud))
+  if not api().siren.isOn() then siren() end
+  ok(untilTrue(30, function() return P().state().call and Q().state() ~= "gone" end), "a call is on again, %s, error %s", Q().state(), tostring(Q().debug().err))
+end
+-- rammed with a police car watching
+function MODE.ramcop()
+  getCall()
+  behindIt(40)
+  Q().flee("the test")
+  local cop = AIMAP:Police(0)
+  -- (thrown at it from behind, the police car 15 m behind you each time)
+  local n, at = 0, 0
+  local stop0 = P().state().stats.stopped
+  untilTrue(30, function()
+    if P().state().stats.stopped > stop0 or api().getWanted() > 0 then return true end
+    if os.clock() - at < 2.5 or not Q().debug().q or not Q().debug().q.car then return end
+    at, n = os.clock(), n + 1
+    local qi = Q().debug().q.car:GetICS()
+    local qm, w = qi:GetMatrix(), qi.Velocity
+    local qp, qb = qm:GetRow(3), qm:GetRow(2)
+    H.CJ.placeCar(v(qp.x + qb.x * 9, qp.y, qp.z + qb.z * 9), v(-qb.x, 0, -qb.z))
+    Player.Car:GetICS().Velocity = v(w.x - qb.x * 9, w.y, w.z - qb.z * 9)
+    if n == 2 then T.log("SHOT pol_ramcop") end
+    local m = Player.Car:GetICS():GetMatrix()
+    local p, b = m:GetRow(3), m:GetRow(2)
+    cop.Car.CarSim.ResetPosition = v(p.x + b.x * 15, p.y + b.y * 15 + 0.3, p.z + b.z * 15)
+    cop.Car.CarSim.ResetRotation = math.atan(b.x, b.z)
+    cop:Reset()
+    cop.ChasePlayers = false
+  end)
+  local seen, bad = {}, 0
+  for _, c in ipairs(api().crimes()) do
+    seen[#seen + 1] = c.kind .. (c.seen and " seen" or "")
+  end
+  local q = P().state().paid
+  T.log("%d tries, paid %s (%s)", n, tostring(q and q.pay), tostring(q and q.why))
+  ok(Q().debug().stats.rams > 1 and api().getWanted() == 0, "%d rams with a cop about; stars %d, crimes: %s", Q().debug().stats.rams, api().getWanted(), table.concat(seen, ", "))
+end
+-- your car across its nose, both standing
+function MODE.box()
+  getCall()
+  H.modCfg.quarryWedged, H.modCfg.quarryRamStop, H.modCfg.quarryHurtSlow = 60, 9999, 0
+  behindIt(40)
+  Q().flee("the test")
+  wait(3.5)
+  H.modCfg.quarrySpeed, H.modCfg.quarryEaseSpeed = 0, 0  -- (it stands: held in by traffic, say)
+  untilTrue(8, function() return Q().speed() < 1 end)
+  key("SPACE", true)
+  local c0, at = P().state().stats.stopped, 0
+  local s = untilTrue(25, function()
+    if os.clock() - at > 1.2 and P().state().call and Q().dist() > 7 then
+      at = os.clock()
+      local m = Q().debug().q.car:GetICS():GetMatrix()
+      local p, b, r = m:GetRow(3), m:GetRow(2), m:GetRow(0)
+      H.CJ.placeCar(v(p.x - b.x * 5, p.y, p.z - b.z * 5), v(r.x, 0, r.z))
+    end
+    return P().state().stats.stopped > c0
+  end)
+  key("SPACE", false)
+  local p = P().state().paid
+  ok(s, "stopped after %.1f s: %s (%d rams)", s or -1, tostring(p and p.why), Q().debug().stats.rams)
+  shot("pol_box")
 end
 function MODE.cost()
   begin(60)

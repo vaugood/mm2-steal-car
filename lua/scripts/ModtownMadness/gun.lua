@@ -89,6 +89,14 @@ local function score(p, from, fwd, range, cone)
   return d / range + off / cone, d
 end
 
+-- the car you're after (quarry.lua) anywhere on that side of you: nothing else is aimed at
+-- (further off than quarryAimRange, or just out of the cone, the shots hit the traffic,
+-- people and cops there: stars). `cone` 180: near you at all
+local function after(from, fwd, cone)
+  local m = D.quarry and D.quarry.guard()
+  return m ~= nil and score(m:GetRow(3), from, fwd, cfg.quarryShotFree or 120, cone or 90) ~= nil
+end
+
 local function scan(from, fwd, back)
   local cands = {}
   local function add(kind, i, p, range, cone, more)
@@ -99,22 +107,22 @@ local function scan(from, fwd, back)
     if cur and cur.kind == kind and cur.i == i then s = s - (cfg.gunStick or 0.3) end
     cands[#cands + 1] = { kind = kind, i = i, s = s, d = d }
   end
-  for i = 0, back and -1 or AIMAP.NumAmbientVehicles - 1 do
+  local only, qm = after(from, fwd), D.quarry and D.quarry.matrix()
+  for i = 0, (back or only) and -1 or AIMAP.NumAmbientVehicles - 1 do
     local h = S.hurt[i]
     if not (h and h.stop) and not (D.quarry and D.quarry.isTraffic(i)) then  -- (one you've stopped is done with)
       local amb = AIMAP:Vehicle(i)
       if amb and D.live(amb) then add("traffic", i, amb:GetMatrix():GetRow(3)) end
     end
   end
-  for i = 0, AIMAP.NumPolice - 1 do
+  for i = 0, only and -1 or AIMAP.NumPolice - 1 do
     local cop = AIMAP:Police(i)
     if cop and cop.Car and not cop.IsDamagedOut and not D.stolen()[i] then
       add("cop", i, cop.Car.Instance:GetMatrix():GetRow(3), nil, back and cfg.gunBackCone, -(cfg.gunCopFirst or 0.3))
     end
   end
-  local qm = D.quarry and D.quarry.matrix()  -- the car you're after (quarry.lua), before anything else
   if qm then add("quarry", 0, qm:GetRow(3), cfg.quarryAimRange, back and cfg.gunBackCone, -(cfg.quarryAimFirst or 0.8)) end
-  if cfg.gunPeds and not back and D.pedsOk() then
+  if cfg.gunPeds and not back and not only and D.pedsOk() then
     for i = 0, AIMAP.NumPedestrians - 1 do
       local ped = AIMAP:Pedestrian(i)
       if ped and ped.State == 0 and not D.pedDown(i) then
@@ -182,8 +190,8 @@ local function fire(from, fwd)
   if p then hit(S.target, p, from)
   elseif S.aimWall then pcall(function() Player.Car.CarDamage.Sparks:RadialBlast(6, to, v(0, 2, 0)) end) end
   -- (nor is a shot after the car you're chasing that found nothing to hit)
-  local after = not p and D.quarry and D.quarry.fleeing() and D.quarry.dist() < (cfg.quarryShotFree or 120)
-  if not (p and wasCop) and not after then D.crime("shooting", here) end
+  local free = not p and after(from, fwd, 180)
+  if not (p and wasCop) and not free then D.crime("shooting", here) end
 end
 
 -- the cars you've hit: smoke, and the stopped ones held (a cap lasts only a
@@ -360,6 +368,7 @@ function G.update(dt, can, pressed, held, back)
       S.aimD, S.aimWall = clear and cfg.gunRange or math.max(1, (at or cfg.gunRange) - 0.2), not clear
     end
   end
+  if S.target and S.target.kind ~= "quarry" and after(from, fwd) then S.target = nil end  -- (between scans)
   local p = S.target and aimAt(S.target)
   if S.target and not p then S.target = nil end
   S.aim = p or along(from, fwd, S.aimD or cfg.gunRange)
