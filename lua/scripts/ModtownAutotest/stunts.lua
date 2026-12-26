@@ -285,12 +285,13 @@ end
 function MODE.quiet()
   watch()
   local lines = {}
-  api().watchHud(function(t) lines[#lines + 1] = t; T.log("HUD '%s'", t) end)
+  api().watchHud(function(t) lines[#lines + 1] = t; T.log("HUD '%s'", t); if t:find("near misses") then F.told = os.clock() end end)
   H.modCfg.carJobs = true
   wait(1); T.log("KEYS tap M"); wait(5)
   ok(require("scripts/ModtownMadness/missions").active(), "a mission runs")
   convoy(2.7, 5)
-  T.log("SHOT stunts_quiet"); wait(2)
+  untilTrue(4, function() return F.told end)
+  shot("stunts_quiet"); wait(1)
   summary("quiet")
   local each, all = 0, 0
   for _, t in ipairs(lines) do
@@ -369,8 +370,10 @@ end
 function MODE.hop()
   watch()
   local b = Player.Car.Instance:GetMatrix():GetRow(2)
-  Player.Car:GetICS().Velocity = v(-b.x * 25, 10, -b.z * 25)
   T.log("KEYS down UP")
+  Player.Car:GetICS().Velocity = v(-b.x * 25, 0, -b.z * 25)
+  wait(1.6)  -- (clear of the traffic at the start)
+  Player.Car:GetICS().Velocity = v(-b.x * 25, 11, -b.z * 25)
   local before = cash()
   ok(untilTrue(5, function() return st().stats.jumps > 0 end), "a jump paid $%d", cash() - before)
   T.log("KEYS up UP"); shot("stunts_hop"); summary("hop")

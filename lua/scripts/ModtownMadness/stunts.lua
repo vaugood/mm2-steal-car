@@ -39,7 +39,7 @@ local TRACK = 14    -- m between the middles of two cars (plus their half length
 local GONE = 6      -- m between the bodies at which a pass is over
 
 function X.reset()
-  S = { t = 0, near = {}, paidCar = {}, spots = {}, cops = {}, copsIn = 0, combo = nil, pend = {},
+  S = { t = 0, near = {}, skip = {}, paidCar = {}, spots = {}, cops = {}, copsIn = 0, combo = nil, pend = {},
         last = nil, vel = nil, fly = nil, land = nil, touchAt = -99, unsaved = false,
         stats = { jumps = 0, flights = 0, misses = 0, passes = 0, bumps = 0, cash = 0, teleports = 0 } }
 end
@@ -249,23 +249,31 @@ end
 local function updateNear(p, vel, speed, m)
   local size = Player.Car.CarSim.Size
   local mine = nil
+  -- key: a traffic index, or -1 - a police index; theirVel(om): asked for only when it's near
   local function look(key, om, theirVel, front, back, side)
     local op = om:GetRow(3)
     local e = S.near[key]
     local far = TRACK + front + size.z / 2
     local dx, dz = op.x - p.x, op.z - p.z
-    if dx * dx + dz * dz > far * far or abs(op.y - p.y) > 2.5 then return end
+    local d2 = dx * dx + dz * dz
+    if d2 > far * far then
+      -- (not looked at again before it could be here, both of us at 45 m/s)
+      S.skip[key] = S.t + min(0.4, (sqrt(d2) - far) / 90)
+      return
+    end
+    if abs(op.y - p.y) > 2.5 then return end
     mine = mine or box(m, size.z / 2, size.z / 2, size.x / 2)
     local other = mine and box(om, front, back, side)
     if not other then return end
     local along = (other.x - mine.x) * mine.bx + (other.z - mine.z) * mine.bz  -- (+: behind you)
     if not e then
-      e = { key = key, ahead = along < 0, gap = math.huge }
+      e = { key = key < 0 and "police #" .. (-1 - key) or "traffic #" .. key, ahead = along < 0, gap = math.huge }
       S.near[key] = e
     end
     e.seen = S.t
     local gap = gapOf(mine, other)
     if gap < e.gap then
+      theirVel = theirVel(om)
       local vx, vz = vel.x - theirVel.x, vel.z - theirVel.z
       e.gap, e.speed, e.closing = gap, speed, sqrt(vx * vx + vz * vz)
       e.theirs = sqrt(theirVel.x * theirVel.x + theirVel.z * theirVel.z)
@@ -277,10 +285,9 @@ local function updateNear(p, vel, speed, m)
     end
   end
   for _, i in ipairs(D.nearTraffic(p, 25) or {}) do
-    local amb = AIMAP:Vehicle(i)
+    local amb = S.t >= (S.skip[i] or 0) and AIMAP:Vehicle(i)
     if amb and D.live(amb) then
-      local am = amb:GetMatrix()
-      look("traffic #" .. i, am, am:GetRow(2) * -(amb.Speed or 0), amb.FrontBumperDistance, amb.BackBumperDistance,
+      look(i, amb:GetMatrix(), function(om) return om:GetRow(2) * -(amb.Speed or 0) end, amb.FrontBumperDistance, amb.BackBumperDistance,
            max(amb.LSideDistance, amb.RSideDistance))
     end
   end
@@ -294,8 +301,10 @@ local function updateNear(p, vel, speed, m)
     end
   end
   for _, i in ipairs(S.cops) do
-    local car = AIMAP:Police(i).Car
-    if not D.stolen()[i] then look("police #" .. i, car.Instance:GetMatrix(), car:GetICS().Velocity, 2.4, 2.4, 1.0) end
+    if not D.stolen()[i] and S.t >= (S.skip[-1 - i] or 0) then
+      local car = AIMAP:Police(i).Car
+      look(-1 - i, car.Instance:GetMatrix(), function() return car:GetICS().Velocity end, 2.4, 2.4, 1.0)
+    end
   end
   for key, e in pairs(S.near) do if e.seen ~= S.t then S.near[key] = nil end end
 end
@@ -313,7 +322,7 @@ end
 -- every frame. active: you drive (not on foot, getting in or out, busted...)
 -------------------------------------------------------------------------------
 local function drop()
-  S.near, S.pend, S.fly, S.land, S.last, S.vel = {}, {}, nil, nil, nil, nil
+  S.near, S.skip, S.pend, S.fly, S.land, S.last, S.vel = {}, {}, {}, nil, nil, nil, nil
   endCombo()
 end
 

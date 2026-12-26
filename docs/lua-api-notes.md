@@ -1884,6 +1884,14 @@ needed):
 - **`vehCarSim:OnGround()`** (number, 0 in the air) tells a car in the air
   without a ground probe; `stars_run` uses it for the "rose more than its
   take-off speed explains" launch check.
+  It is also 0 for a car sliding on its roof (London, 4.8 s "in the air"),
+  so a jump needs a second check (stunts branch): **a car in the air falls
+  at 19.2-19.3 m/s2, twice real gravity** (vertical `GetICS().Velocity` at
+  take-off and just before touching down, 30-odd flights in both cities);
+  on its roof the same sum gives 1.2. (`stars_run`'s RISE check still
+  reckons with 9.81, so it allows too much, not too little.) Air times of
+  the player's car off the steepest streets: 0.5-0.8 s at 20 m/s, 0.8-1.8 s
+  at 35-40 m/s; a kerb or a junction's edge 0.05-0.3 s.
 - **The game resets a stuck car in the water by itself**: driven into
   sf's bay off the waterfront apron at (-72, -330) (y -1.9), the player's
   car stood still ~4 s and then jumped 278-292 m to a road at (-343, 25,
