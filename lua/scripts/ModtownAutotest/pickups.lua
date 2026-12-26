@@ -14,6 +14,7 @@
 --                  the P stats page; nothing again after
 --         kit      at full health it stays; hurt it heals, is gone, comes
 --                  back; in a car
+--         kitcar   the car on a kit, hurt: nothing
 --         save     found ones written to the test save, an old save without
 --                  them, read back; then the level ended and begun again
 --         hint     the hint near one: a few times only
@@ -335,6 +336,15 @@ function MODE.kit()
   check(untilTrue(8, function() return api().getHealth() > 30 end), "back after %d s: health %.0f", H.modCfg.firstAidBack, api().getHealth())
   api().setHealth(90); untilTrue(12, function() return api().getHealth() > 90 end)
   check(api().getHealth() == 100, "never over full: %.0f", api().getHealth())
+end
+
+function MODE.kitcar()
+  local s = P().spots(st().city).firstaid[4]  -- (level ground)
+  api().setHealth(40)
+  H.CJ.placeCar(v(s[1], s[2], s[3]), v(0, 0, 1)); wait(2)
+  shot("kitcar")
+  check(not api().isOnFoot() and flat(T.carPos(), v(s[1], s[2], s[3])) < 1.5 and api().getHealth() == 40,
+        "in the car on kit 4 (%.1f m): health %.0f", flat(T.carPos(), v(s[1], s[2], s[3])), api().getHealth())
 end
 
 function MODE.save()
