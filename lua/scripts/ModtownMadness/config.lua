@@ -292,6 +292,25 @@ return {
   gunVolume = 0.9,
   gunPitch = 1.0,
   gunAway = 8,            -- s without a shot until the gun goes away
+  -- ===== shooting on foot (footgun.lua, gun.lua; branch foot-gun) =====
+  footGun = true,         -- false: F on foot does nothing (gun = false: neither here nor in the car)
+  footGunRate = 3,        -- shots a second
+  footGunRange = 60,      -- m
+  footGunCone = 25,       -- degrees either side of the way you face the crosshair finds cars and cops in
+  footGunPedRange = 30,   -- m...
+  footGunPedCone = 14,    -- ...and degrees pedestrians are aimed at in
+  footGunOfficerFirst = 0.5, -- how much an officer on foot comes before the rest (police cars: gunCopFirst)
+  footGunOfficerDown = 1.2, -- s he stays down on top of the fall and getting up (2.6 s)
+  footGunOfficerQuit = 3, -- hits after which he goes back to his car
+  footGunHeight = 1.3,    -- m above your feet the shots leave from (the chest)...
+  footGunAhead = 0.55,    -- ...and are seen to: ahead...
+  footGunSide = 0.25,     -- ...and to the right (the hand)
+  footGunEyeAhead = 1.2,  -- the same in first person, so that the shot is in the picture
+  footGunEyeSide = 0.3,
+  footGunEyeHeight = 1.4,
+  footGunShoulder = 0.7,  -- m the third-person camera moves to the right with the gun out (0: not at all)
+  gunMarkFirst = 3,       -- how much a mission's marked target (gun.lua, prefer) comes first; also in the car
+  -- ===== end of shooting on foot =====
   -- cops shoot back (copguns.lua)
   copGuns = true,         -- false: they never shoot
   copGunStars = 4,        -- stars from which they do

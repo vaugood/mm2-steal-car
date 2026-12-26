@@ -151,6 +151,13 @@ Limits found in the C++ source:
 - `PlayAnimation` never switches the internal state to "general animation",
   so the code that moves the ped during an animation doesn't run; animations
   play in place. Fine for now, worth knowing.
+- **A pose can be held by leaving `Update()` out** (`footgun_poses`): the
+  ped is still drawn, its animation stands still, and it runs on at the next
+  `Update()`. Held on the ground 34 frames into `WALK_LDIVE` for 2 s, then
+  got up as usual (footcop.lua: an officer who was shot).
+- **No stock sequence suits holding something out in front** (screenshots of
+  STAND, STAND2, ANTIC, ANTIC2, WALK_ANTIC, STAND_ANTIC, BACKUP,
+  BACKUP_WALK): the ANTIC ones spread the arms sideways or raise both.
 - No way to remove it from the level from Lua beyond letting it be garbage
   collected; cleanup on exit/reset needs testing.
 

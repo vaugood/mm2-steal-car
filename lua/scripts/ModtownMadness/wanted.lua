@@ -150,9 +150,11 @@ local function setStars(n, reason, label)
   chaseTime, calmFor, recruitIn = 0, 0, 0
   log("wanted %d (%s), heat %.0f", wanted, reason, heat)
   if cfg.starsHud and starsOn() then
-    hudMessage(label or reason, 3.0)  -- (the stars are on the line below)
+    -- (one key for the wanted messages: the newest replaces the rest, or
+    -- "BUSTED!" waited behind the crimes' and never showed; footgun to=bustmsg)
+    hudMessage(label or reason, 3.0, "event", "wanted")  -- (the stars are on the line below)
   else
-    hudMessage(string.format("%s  WANTED %s", label or reason, stars(wanted)), 3.0)
+    hudMessage(string.format("%s  WANTED %s", label or reason, stars(wanted)), 3.0, "event", "wanted")
   end
 end
 
@@ -170,7 +172,7 @@ local function addHeat(amount, label)
     setStars(n, label)
   else
     log("heat %.0f (+%.0f, %s), wanted %d", heat, amount, label, wanted)
-    if wanted > 0 then hudMessage(label, 2.0) end
+    if wanted > 0 then hudMessage(label, 2.0, "event", "wanted") end
   end
 end
 
@@ -876,7 +878,7 @@ local function clearWanted(message)
   copblock.release("wanted cleared")
   copunstick.chaseOver()
   log("wanted cleared: %s", message)
-  hudMessage(message, 3.0)
+  hudMessage(message, 3.0, "event", "wanted")
 end
 
 function copsCoolingEnd()

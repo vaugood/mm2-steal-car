@@ -3975,6 +3975,11 @@ require("scripts/ModtownAutotest/gun").register(scenarios, T, {
   CJ = require("scripts/ModtownAutotest/carjobs").h,
   pilot = require("scripts/ModtownAutotest/routes").pilot,
 })
+-- shooting on foot (footgun.lua): footgun to=<mode>, footgun_poses
+require("scripts/ModtownAutotest/footgun").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg,
+  CJ = require("scripts/ModtownAutotest/carjobs").h,
+})
 -- hitch (hitch.lua): hitch [to=nomod_nogc_foot_...]
 require("scripts/ModtownAutotest/hitch").register(scenarios, T, { onfootApi = onfootApi, modCfg = modCfg, placeOnOpenRoad = placeOnOpenRoad })
 -- all-traffic (alltraffic.lua): all_traffic [to=<model>,...|none]

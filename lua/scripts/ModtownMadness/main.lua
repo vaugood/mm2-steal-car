@@ -52,6 +52,7 @@ M.shoveguard = require("scripts/ModtownMadness/shoveguard") -- chasing cops stop
 M.footwall = require("scripts/ModtownMadness/footwall") -- walls on foot: sliding, the camera off walls (play-fixes-5)
 M.footcop = require("scripts/ModtownMadness/footcop") -- an officer gets out and runs after you (foot-cops)
 M.gun = require("scripts/ModtownMadness/gun") -- shooting from the car (shooting)
+M.footgun = require("scripts/ModtownMadness/footgun") -- shooting on foot, with gun.lua (foot-gun)
 M.copguns = require("scripts/ModtownMadness/copguns") -- cops shoot back at high stars (shooting)
 M.chasefix = require("scripts/ModtownMadness/chasefix") -- still by displacement, bust grace after a reset (chase-fixes)
 
@@ -314,6 +315,8 @@ local function updateCamera()
     dist, height, incline = lead, 0.0, 0.0
   else
     target = pedPos + v(0, cfg.camLookHeight, 0)
+    local aside = M.footgun.shoulder(target, M.footDt or 0)  -- (the gun out: you're not in front of the crosshair)
+    if aside then target = target + aside end
     dist, height, incline = cfg.camDistance, cfg.camHeight - cfg.camLookHeight, 0.0
     if M.footwall.camOn() then
       -- (play-fixes-5) three pull-in rays, kept off walls: footwall.lua
@@ -1898,8 +1901,10 @@ local function onUpdate()
   carjack.update(dt, playerPosition())
   M.footcop.update(dt, playerPosition())  -- (a cop out on foot after you)
   updateStolenCops()
+  M.footgun.update(dt, onFoot and not respawn and not wasted and not jack and not M.entrycam.busy(),
+                   action ~= nil or air ~= nil or world.waterStats().inFor > 0)
   M.gun.update(dt, not onFoot and not respawn and not jack and not M.entrycam.busy(), keyPressed("gunKey"),
-               cfg.gunKey ~= nil and keyHeld[cfg.gunKey] == true, cfg.gunBackKey ~= nil and keyHeld[cfg.gunBackKey] == true)
+               cfg.gunKey ~= nil and keyHeld[cfg.gunKey] == true, cfg.gunBackKey ~= nil and keyHeld[cfg.gunBackKey] == true, M.footgun)
   M.copguns.update(dt, not respawn and not wasted and not jack and not M.entrycam.busy() and M.chasefix.graceLeft() <= 0,
                    playerPosition(), onFoot, onFoot and (moving == "run" and 6 or moving and 2 or 0) or carSpeed(Player.Car), W.wanted())
   -- career stats and the stats key; paying the cops off at a garage (persist.lua, payoff.lua)
@@ -2106,6 +2111,16 @@ local function onStateBegin()
       peddodge.startle(p, 12, 7, 6, 0.5)
       return down
     end,
+  })
+  M.footgun.init(cfg, log, {
+    pos = playerPosition, fwd = function() return forwardFromHeading(heading) end, firstPerson = function() return firstPerson end,
+    out = function() return M.gun.state().out end, moving = function() return moving end,
+    -- (as turning on the spot does: updateWalking)
+    face = function()
+      ped:SetMatrix(lookAtMatrix(pedPos, pedPos + forwardFromHeading(heading)))
+      setPedPos(pedPos)
+    end,
+    officer = M.footcop.target, shootOfficer = M.footcop.shot,
   })
   M.copguns.init(cfg, log, {
     hud = hudMessage, lineClear = copsight.lineClear, stolen = function() return copStolen end,
@@ -2400,7 +2415,8 @@ M.api = {
   shoveGuard = function() return M.shoveguard end,
   -- (hitch) the list of near traffic round the ped, and where that is
   nearTraffic = function() return onFoot and pedPos and M.nearTraffic(pedPos, 12), pedPos end,
-  -- shooting from the car (gun.lua): state()
+  -- shooting (gun.lua; on foot with footgun.lua): state(); for missions
+  -- onHit(name, fn(hit)) and prefer(kind, index): see there
   gun = function() return M.gun end,
   -- a cop on foot (footcop.lua): state(), stats()
   footCop = function() return M.footcop end,
