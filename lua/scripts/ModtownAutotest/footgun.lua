@@ -15,6 +15,7 @@
 --         officer  the officer who gets out after you: hit, down, up, after
 --                  you again; footGunOfficerQuit hits: back to his car
 --         officer2 the same, BUSTED while he's down, then respawned
+--         bustmsg  shooting till a real bust: BUSTED! shows at once
 --         mark     G.prefer: the marked traffic car, not the police car nearer
 --         busy     no shots in the air, diving, getting in, busted; the gun is
 --                  still out after a jump and a dive, away in the car
@@ -312,6 +313,29 @@ function MODE.officer2()
   ok(O() == nil, "the officer is gone (%s)", tostring(api().footCop().stats().lastEnd))
   key("tap", "F"); wait(0.6)
   ok(st().out and st().foot, "F draws again after the respawn"); shot("respawned")
+end
+function MODE.bustmsg()
+  -- shooting till the bust: "BUSTED!" is read before you're taken away, not
+  -- after the crimes' own messages
+  getOut(); behindTraffic(45)
+  H.modCfg.gunCopHits = 1000
+  local cop, said = copAhead(6), nil
+  api().watchHud(function(text) T.log("INFO HUD '%s'", text); if text == "BUSTED!" then said = said or os.clock() end end)
+  wait(0.5)
+  for _ = 1, 2 do api().raiseWanted("test") end
+  cop.ChasePlayers = true
+  key("tap", "F"); wait(0.4); key("down", "F")
+  local kinds, k, t0 = { "cop_shot", "ped_shot", "shooting" }, 0, 0
+  ok(untilTrue(40, function()
+    -- (what holding F into a crowd with cops about does)
+    if os.clock() - t0 > 0.4 then t0 = os.clock(); k = k + 1; api().crime(kinds[k % 3 + 1]) end
+    return api().respawnPending()
+  end), "%s", tostring(api().respawnPending()))
+  local b = os.clock()
+  wait(1); T.log("SHOT fg_bustmsg")
+  untilTrue(12, function() return not api().respawnPending() end)
+  key("up", "F")
+  ok(said and said - b < 0.5, "BUSTED! on the HUD %.1f s after the bust", said and said - b or -1)
 end
 function MODE.mark()
   getOut()
