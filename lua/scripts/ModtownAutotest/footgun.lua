@@ -403,6 +403,7 @@ end
 function MODE.map()
   getOut()
   local function orient() return tostring(Player.HUD.Map:GetOrient()) end
+  Player.HUD.Map:SetMapMode(1); wait(0.5)
   local a = orient(); shot("map1")
   key("tap", "F"); wait(0.6); local b = orient(); shot("map2")
   key("tap", "F"); wait(0.6); local c = orient()
@@ -440,6 +441,7 @@ end
 function MODE.off()
   ok(H.modCfg.footGun == false, "control: footGun off")
   getOut()
+  Player.HUD.Map:SetMapMode(1); wait(0.5)
   local a = tostring(Player.HUD.Map:GetOrient())
   key("tap", "F"); wait(0.6)
   T.log("RESULT ok (without footGun) the map's way round: %s, F on foot: %s", a, tostring(Player.HUD.Map:GetOrient()))
