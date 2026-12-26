@@ -14,6 +14,11 @@
 -- better target: one hit knocks them down (their own stock dive, then they
 -- get up and walk on, peddodge.lua) and those round them dive or cower.
 --
+-- On foot (footgun.lua, the `foot` below) it works the same way, with an
+-- officer on foot as a target too and no looking back.
+-- For missions: G.onHit(name, fn) is told of every hit, G.prefer(kind, i)
+-- marks a target the crosshair goes to first.
+--
 -- No C++: the crosshair, the tracer and the muzzle flash are drawn with the
 -- hook's vgl calls from a luaNode's Cull; sparks and smoke are the player
 -- car's own (CarDamage.Sparks, .EngineSmokeParticles) set off elsewhere.
@@ -24,6 +29,7 @@ local cfg, log, D = nil, function() end, {}
 local node, rule, ptx = nil, nil, nil
 local S = nil
 local lookBack
+local mark, listeners = nil, {}  -- (missions': a target to prefer, who is told of hits)
 local look, camTarget = nil, nil  -- (looking back: what to put back; the camera's target)
 
 local function v(x, y, z) return Vector3(x, y, z) end
@@ -35,7 +41,32 @@ end
 function G.init(config, logger, deps)
   look = nil  -- (a new level: its cameras are new too)
   cfg, log, D = config, logger or log, deps or {}
+  mark, listeners = nil, {}
   G.reset()
+end
+
+-- Missions: fn(hit) is called for every shot that hits, until onHit(name, nil)
+-- or the level's end (register in your init, which runs after gun.lua's).
+-- hit = { kind = "traffic" / "cop" / "ped" / "officer" (a cop on foot),
+--   index = its AIMAP index (officer: his car's), pos = where it was hit,
+--   done = traffic stopped / police car wrecked / person down by this hit,
+--   hits = hits on that traffic car so far, onFoot = you were on foot }
+function G.onHit(name, fn) listeners[name] = fn end
+
+-- A target the crosshair goes to first, in the car and on foot, while it's in
+-- range and in front of you: prefer("traffic" or "cop", index); prefer(nil):
+-- none. Dropped once it's stopped or wrecked and at the level's end; a
+-- traffic index is another car once the game reuses it, so take it back
+-- when your car is gone.
+function G.prefer(kind, i) mark = kind and { kind = kind, i = i } or nil end
+function G.preferred() return mark end
+
+local function tell(t, p, done, hits)
+  if done and mark and mark.kind == t.kind and mark.i == t.i then mark = nil end
+  for name, fn in pairs(listeners) do
+    local ok, err = pcall(fn, { kind = t.kind, index = t.i, pos = p, done = done == true, hits = hits, onFoot = S.foot ~= nil })
+    if not ok then log("gun: onHit '%s' error: %s", tostring(name), tostring(err)) end
+  end
 end
 
 -- where the shots leave from and the way the car points
@@ -59,6 +90,10 @@ local function aimAt(t)
     if t.pos and p:Dist(t.pos) > 10 then return nil end  -- (the game put it somewhere else)
     t.pos = p
     return v(p.x, p.y + 1.0, p.z)
+  elseif t.kind == "officer" then
+    local p, i = nil, nil
+    if S.foot then p, i = S.foot.officer() end
+    return p and i == t.i and v(p.x, p.y + 1.1, p.z) or nil
   elseif t.kind == "cop" then
     local cop = AIMAP:Police(t.i)
     if not (cop and cop.Car) or D.stolen()[t.i] or cop.IsDamagedOut then return nil end
@@ -78,7 +113,7 @@ local function score(p, from, fwd, range, cone)
   local dx, dz = p.x - from.x, p.z - from.z
   local d = math.sqrt(dx * dx + dz * dz)
   range, cone = range or cfg.gunRange, cone or cfg.gunCone
-  if d < 2 or d > range then return nil end
+  if d < (S.foot and 0.6 or 2) or d > range then return nil end
   local l = math.sqrt(fwd.x * fwd.x + fwd.z * fwd.z)
   if l < 0.1 then return nil end
   local off = math.deg(math.acos(math.max(-1, math.min(1, (dx * fwd.x + dz * fwd.z) / (d * l)))))
@@ -86,36 +121,49 @@ local function score(p, from, fwd, range, cone)
   return d / range + off / cone, d
 end
 
+-- fn(i) for each index in `list`, or 0 to n - 1 without one
+local function each(list, n, fn)
+  if list then for _, i in ipairs(list) do fn(i) end return end
+  for i = 0, n - 1 do fn(i) end
+end
+
 local function scan(from, fwd, back)
-  local cands = {}
+  local cands, foot = {}, S.foot
+  local range, cone = nil, nil  -- (nil: the car's)
+  if foot then range, cone = cfg.footGunRange, cfg.footGunCone end
   local function add(kind, i, p, range, cone, more)
     local s, d = score(p, from, fwd, range, cone)
     if not s then return end
     s = s + (more or 0)
     local cur = S.target
     if cur and cur.kind == kind and cur.i == i then s = s - (cfg.gunStick or 0.3) end
+    if mark and mark.kind == kind and mark.i == i then s = s - (cfg.gunMarkFirst or 3) end
     cands[#cands + 1] = { kind = kind, i = i, s = s, d = d }
   end
-  for i = 0, back and -1 or AIMAP.NumAmbientVehicles - 1 do
+  each(foot and foot.traffic, back and 0 or AIMAP.NumAmbientVehicles, function(i)
     local h = S.hurt[i]
     if not (h and h.stop) then  -- (one you've stopped is done with)
       local amb = AIMAP:Vehicle(i)
-      if amb and D.live(amb) then add("traffic", i, amb:GetMatrix():GetRow(3)) end
+      if amb and D.live(amb) then add("traffic", i, amb:GetMatrix():GetRow(3), range, cone) end
     end
-  end
+  end)
   for i = 0, AIMAP.NumPolice - 1 do
     local cop = AIMAP:Police(i)
     if cop and cop.Car and not cop.IsDamagedOut and not D.stolen()[i] then
-      add("cop", i, cop.Car.Instance:GetMatrix():GetRow(3), nil, back and cfg.gunBackCone, -(cfg.gunCopFirst or 0.3))
+      add("cop", i, cop.Car.Instance:GetMatrix():GetRow(3), range, back and cfg.gunBackCone or cone, -(cfg.gunCopFirst or 0.3))
     end
   end
+  if foot then
+    local p, i = foot.officer()
+    if p then add("officer", i, p, range, cone, -cfg.footGunOfficerFirst) end
+  end
   if cfg.gunPeds and not back and D.pedsOk() then
-    for i = 0, AIMAP.NumPedestrians - 1 do
+    each(foot and foot.peds, AIMAP.NumPedestrians, function(i)
       local ped = AIMAP:Pedestrian(i)
       if ped and ped.State == 0 and not D.pedDown(i) then
-        add("ped", i, ped.Position, cfg.gunPedRange, cfg.gunPedCone, cfg.gunPedLast)
+        add("ped", i, ped.Position, foot and cfg.footGunPedRange or cfg.gunPedRange, foot and cfg.footGunPedCone or cfg.gunPedCone, cfg.gunPedLast)
       end
-    end
+    end)
   end
   table.sort(cands, function(a, b) return a.s < b.s end)
   for k = 1, math.min(3, #cands) do
@@ -140,6 +188,15 @@ local function hit(t, p, from)
     local down = D.knockPed(t.i, p, from)
     log("gun: ped #%d hit (%s)", t.i, down and "down" or "not down")
     D.crime("ped_shot", p)
+    tell(t, p, down)
+    return
+  end
+  if t.kind == "officer" then
+    S.officers, S.target = (S.officers or 0) + 1, nil
+    local down = S.foot.shootOfficer(p.x - from.x, p.z - from.z)
+    log("gun: officer of cop #%d hit (%s)", t.i, down and "down" or "not down")
+    D.crime("cop_shot", p)
+    tell(t, p, down)
     return
   end
   pcall(function() Player.Car.CarDamage.Sparks:RadialBlast(cfg.gunSparks or 12, p, v(0, 2, 0)) end)
@@ -153,6 +210,7 @@ local function hit(t, p, from)
       log("gun: police #%d wrecked", t.i)
     end
     S.copSmoke[t.i] = S.copSmoke[t.i] or 0
+    tell(t, p, S.target == nil)
     return
   end
   local amb = AIMAP:Vehicle(t.i)
@@ -162,15 +220,19 @@ local function hit(t, p, from)
   log("gun: hit traffic #%d (%d)", t.i, h.hits)
   if h.hits == 1 then pcall(function() amb:PlayAvoidanceHorn() end) end
   if h.hits >= cfg.gunStopHits and not h.stop then wreck(t.i, amb, h) end
+  tell(t, p, h.stop, h.hits)
 end
 
+local function reach() return S.foot and cfg.footGunRange or cfg.gunRange end
+
 local function fire(from, fwd)
-  S.shots, S.cool, S.idle = S.shots + 1, 1 / cfg.gunRate, 0
+  S.shots, S.cool, S.idle = S.shots + 1, 1 / (S.foot and cfg.footGunRate or cfg.gunRate), 0
   local p = S.target and aimAt(S.target)
-  local to = p or S.aim or along(from, fwd, cfg.gunRange)
-  S.tracer = { a = from, b = to, till = S.t + (cfg.gunTracer or 0.07) }
+  local to = p or S.aim or along(from, fwd, reach())
+  S.tracer = { a = from, foot = S.foot, b = to, till = S.t + (cfg.gunTracer or 0.07) }
   G.bang()
-  local here = Player.Car.Instance:GetMatrix():GetRow(3)
+  if S.foot then S.foot.fired() end
+  local here = D.playerPos()
   local wasCop = S.target and S.target.kind ~= "traffic"  -- (its own crime)
   if S.looking then S.back = S.back + 1 end
   if p then hit(S.target, p, from)
@@ -320,7 +382,8 @@ end
 function G.stopLooking() if look then lookBack(false) end end
 
 -- every frame, whatever state you're in. `can`: in the car, in control
-function G.update(dt, can, pressed, held, back)
+-- (on foot: `foot`, footgun.lua, with its .on)
+function G.update(dt, can, pressed, held, back, foot)
   if not S then return end
   S.t = S.t + dt  -- (also the cops' tracers' clock)
   if cfg.gun == false then return end
@@ -328,33 +391,44 @@ function G.update(dt, can, pressed, held, back)
   updateHurt(dt)
   updateCops(dt)
   if ptx then ptx:Update() end
-  if can then keepMap(pressed) end
+  if foot and not foot.on then foot = nil end
+  if can or foot then keepMap(pressed) end
+  if S.foot ~= foot then  -- (in or out of the car: the gun goes away)
+    S.foot, S.out, S.target, S.aim, S.tracer = foot, false, nil, nil, nil
+  end
+  if foot then
+    can, back = true, false
+    if foot.hold then S.target, S.aim, S.scanIn = nil, nil, 0; return end
+  end
   if not can then lookBack(false); S.out, S.target, S.aim = false, nil, nil; return end
   if not S.out then
     if not pressed and not back then return end
     S.out, S.idle, S.scanIn = true, 0, 0
     S.cool = cfg.gunDraw or 0.25
-    if not S.told then S.told = true; D.hud("F: shoot. Hold Left Ctrl: aim behind", 3.0, "info", "gun") end
-    log("gun: out")
+    if foot then
+      if not S.toldFoot then S.toldFoot = true; D.hud("F: shoot. Left Ctrl: dive", 3.0, "info", "gun") end
+    elseif not S.told then S.told = true; D.hud("F: shoot. Hold Left Ctrl: aim behind", 3.0, "info", "gun") end
+    log("gun: out%s", foot and " (on foot)" or "")
   end
   S.idle = S.idle + dt
   if back then S.idle = 0 end
   lookBack(back)
   if S.idle > cfg.gunAway then S.out, S.target = false, nil; log("gun: away"); return end
-  local from, fwd = muzzle()
+  local from, fwd
+  if foot then from, fwd = foot.aim() else from, fwd = muzzle() end
   if S.looking then fwd = v(-fwd.x, -fwd.y, -fwd.z) end
   S.scanIn = S.scanIn - dt
   if S.scanIn <= 0 then
     S.scanIn = cfg.gunScan or 0.12
     S.target = scan(from, fwd, S.looking)
     if not S.target then
-      local clear, at = D.lineClear(from, along(from, fwd, cfg.gunRange))
-      S.aimD, S.aimWall = clear and cfg.gunRange or math.max(1, (at or cfg.gunRange) - 0.2), not clear
+      local clear, at = D.lineClear(from, along(from, fwd, reach()))
+      S.aimD, S.aimWall = clear and reach() or math.max(1, (at or reach()) - 0.2), not clear
     end
   end
   local p = S.target and aimAt(S.target)
   if S.target and not p then S.target = nil end
-  S.aim = p or along(from, fwd, S.aimD or cfg.gunRange)
+  S.aim = p or along(from, fwd, S.aimD or reach())
   if (pressed or held) and S.cool <= 0 then fire(from, fwd) end
 end
 
@@ -427,7 +501,11 @@ local function draw()
     vglEnd()
     rglEnableDisable(RGL_DEPTH_TEST, true)
   end
-  if tr then line(tr.a, tr.b, r, u, 0.03, 0.22) end
+  if tr then
+    local a, near = tr.a, false
+    if tr.foot then a, near = tr.foot.hand() end  -- (moves with you)
+    line(a, tr.b, r, u, near and 0.008 or 0.03, near and 0.06 or 0.22)
+  end
 end
 
 -- from the mod's onStateBegin: our node joins this game's

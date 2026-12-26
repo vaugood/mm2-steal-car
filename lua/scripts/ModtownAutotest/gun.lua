@@ -7,7 +7,7 @@
 --         moving   the same with the car driving on: it rolls to a stop
 --         cop      a police car put 25 m ahead: wrecked by gunCopHits
 --         wall     nothing to aim at: the shots go straight ahead
---         keys     F on foot does nothing; the gun goes away by itself
+--         keys     the gun goes away by itself; F on foot draws it too (no look-back)
 --         back     Left Ctrl held: looking back, F wrecks a police car behind
 --         ped      a pedestrian: one hit, down, up again
 --         chase    a real chase, driven by the autopilot: shooting back
@@ -413,7 +413,9 @@ function MODE.keys()
   T.log("KEYS tap E"); wait(4)
   ok(api().isOnFoot(), "on foot")
   T.log("KEYS tap F"); wait(1)
-  ok(not st().out and st().shots == 0, "F on foot: nothing")
+  ok(st().out and st().foot and st().shots == 0, "F on foot: drawn")
+  T.log("KEYS down LCTRL"); wait(0.5); T.log("KEYS up LCTRL")
+  ok(not st().looking and api().isDown(), "Left Ctrl on foot: the dive, no looking back")
 end
 function MODE.off()
   T.log("KEYS tap F"); wait(1); T.log("KEYS down F"); wait(1.5); T.log("KEYS up F")

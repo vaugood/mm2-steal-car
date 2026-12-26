@@ -407,7 +407,12 @@ local function knocked(dt)
     local vel = Player.Car:GetICS().Velocity
     check(m, s.z / 2, s.z / 2, s.x / 2, -(vel.x * m:GetRow(2).x + vel.z * m:GetRow(2).z))
   end
-  if not hit then return end
+  if hit then F.knock(hit, "knocked down by a car") end
+end
+
+-- down he goes, along `hit` (flat unit), lying `lie` s longer than the dive;
+-- he gets up and goes on with what he was doing (`after`: this instead)
+function F.knock(hit, why, lie, after)
   stats.falls = stats.falls + 1
   local dist, at = 2.5, o.pos + v(0, cfg.wallCheckHeight, 0)
   local w = PHYS:Collide(at, at + hit * 3.0)
@@ -417,9 +422,21 @@ local function knocked(dt)
   p:SetMatrix(carjack.faceMatrix(o.pos, v(-hit.z, 0, hit.x)))
   carjack.place(p, o.pos)
   p:PlayAnimation("WALK_LDIVE", false)
-  o.after = o.phase
+  o.after, o.lie = after or o.phase, lie or 0
   o.from, o.away, o.dist, o.going, o.dir = o.pos, hit, dist, false, nil
-  go("fall", "knocked down by a car")
+  go("fall", why)
+end
+
+-- for gun.lua, on foot (footgun.lua): where he is and his car's index while
+-- he can be shot at; a shot from (dirX, dirZ)'s other end: down he goes
+function F.target() if o and o.phase ~= "fall" then return o.pos, o.i end end
+function F.shot(dirX, dirZ)
+  if not o or o.phase == "fall" then return false end
+  o.shots = (o.shots or 0) + 1
+  -- (had enough: back to his car)
+  local quit = o.shots >= (cfg.footGunOfficerQuit or 3) and o.phase ~= "stand"
+  F.knock(unit(dirX, dirZ), "shot", cfg.footGunOfficerDown or 0, quit and "back" or nil)
+  return true
 end
 
 -------------------------------------------------------------------------------
@@ -460,9 +477,11 @@ function F.update(dt, here)
   if o.phase == "fall" then
     local k = math.min(1, o.t / DIVE_MOVE_TIME)
     carjack.place(p, o.from + o.away * (o.dist * (1 - (1 - k) * (1 - k))))
-    p:Update()
+    -- (lying there: the animation stands still without Update)
+    if o.t < DIVE_MOVE_TIME or o.t > DIVE_MOVE_TIME + o.lie then p:Update() end
     o.pos = p:GetMatrix():GetRow(3)
-    if o.t >= DIVE_TOTAL_TIME then p:Stop(); go(o.after == "fall" and "chase" or o.after, "up again") end
+    if respawning and respawning.kind == "busted" then o.busted = true end
+    if o.t >= DIVE_TOTAL_TIME + o.lie then p:Stop(); go(o.after == "fall" and "chase" or o.after, "up again") end
     return
   end
   if respawning then
