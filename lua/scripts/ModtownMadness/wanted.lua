@@ -114,6 +114,11 @@ local function starsText(n)
   if n <= 0 then return "" end
   -- (a running job's target after the stars: a getaway's drop-off, a hot order's garage; jobs.lua)
   local job = jobs.wantedText()
+  -- on foot and hurt: your health, where the crimes' messages on line 1
+  -- can't cover it (in place of the job's target only just after a hit)
+  local health, ago = nil, nil
+  if cfg.healthByStars then health, ago = P.hurt() end
+  if health and (not job or ago < cfg.healthByStars) then job = "Health " .. health end
   -- (the small HUD map on: no room for the word, play-test 22)
   local word = (job and M.hudline.lineMax(40) < 40) and "" or "WANTED "
   return word .. string.rep("*", n) .. string.rep("-", math.max(0, maxStars() - n)) .. (job and ("  " .. job) or "")

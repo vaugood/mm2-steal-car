@@ -41,6 +41,7 @@
 -- P.earn(kind, amount) once per payout.
 
 local P = {}
+local hudline = require("scripts/ModtownMadness/hudline")
 
 local VERSION = 1
 -- the file's keys, in the order they're written, with what they count
@@ -291,24 +292,40 @@ function P.cashText()
   return string.format("Cash %s (%d job%s)", money(d.cash), n, n == 1 and "" or "s")
 end
 
--- the stats pages (statsKey), each one HUD line
+-- the stats pages (statsKey), each one HUD line that fits: a page too long
+-- for the line now (with the small map on it would jump mid-screen) goes on
+-- as another one
 function P.statsPages()
   local d = ensure()
   local n = totalJobs(d)
-  local esc = (d.best_escape or 0) > 0 and string.format(d.best_escape < 10 and "best escape %.1f s" or "best escape %.0f s", d.best_escape) or "no escapes yet"
-  local pages = {
-    string.format("Cash %s, %d job%s done", money(d.cash), n, n == 1 and "" or "s"),
-    string.format("Orders %d  fares %d  cargo %d  getaways %d", d.jobs_car, d.jobs_fare, d.jobs_delivery, d.jobs_getaway),
-    string.format("Cars stolen %d  %s", d.cars_stolen, esc),
-    string.format("Busted %d  wasted %d  on foot %.1f km", d.busted, d.wasted, (d.foot_m or 0) / 1000),
-    string.format("Repairs %d  cars bought %d  resprays %d", d.repairs, d.cars_bought, d.resprays),
-  }
-  if (d.missions or 0) > 0 then pages[#pages + 1] = string.format("Missions done %d", d.missions) end
-  if (d.jobs_police or 0) > 0 then pages[#pages + 1] = string.format("Suspects stopped %d", d.jobs_police) end
+  local max = hudline.lineMax((cfg and cfg.jobLineMax) or 40)
+  local pages = {}
+  local function add(list)
+    local line = nil
+    for _, t in ipairs(list) do
+      if line and #line + 2 + #t <= max then line = line .. "  " .. t
+      else
+        pages[#pages + 1] = line
+        line = t:gsub("^%l", string.upper)
+      end
+    end
+    pages[#pages + 1] = line
+  end
+  local f = string.format
+  add({ f("Cash %s, %d job%s done", money(d.cash), n, n == 1 and "" or "s") })
+  add({ f("orders %d", d.jobs_car), f("fares %d", d.jobs_fare), f("cargo %d", d.jobs_delivery), f("getaways %d", d.jobs_getaway) })
+  add({ f("cars stolen %d", d.cars_stolen),
+        (d.best_escape or 0) > 0 and f(d.best_escape < 10 and "best escape %.1f s" or "best escape %.0f s", d.best_escape) or "no escapes yet" })
+  add({ f("busted %d", d.busted), f("wasted %d", d.wasted), f("on foot %.1f km", (d.foot_m or 0) / 1000) })
+  add({ f("repairs %d", d.repairs), f("cars bought %d", d.cars_bought), f("resprays %d", d.resprays) })
+  local more = {}
+  if (d.missions or 0) > 0 then more[1] = f("missions done %d", d.missions) end
+  if (d.jobs_police or 0) > 0 then more[#more + 1] = f("suspects stopped %d", d.jobs_police) end
+  add(more)
   local best = {}
-  if (d.best_jump or 0) > 0 then best[1] = string.format("Best jump %d m", d.best_jump) end
-  if (d.best_combo or 0) > 0 then best[#best + 1] = string.format("%s x%d", best[1] and "near miss" or "Best near miss", d.best_combo) end
-  if best[1] then pages[#pages + 1] = table.concat(best, "  ") end
+  if (d.best_jump or 0) > 0 then best[1] = f("best jump %d m", d.best_jump) end
+  if (d.best_combo or 0) > 0 then best[#best + 1] = f("%s x%d", best[1] and "near miss" or "best near miss", d.best_combo) end
+  add(best)
   local packages = H and H.packages and H.packages()  -- (pickups.lua)
   if packages then pages[#pages + 1] = packages end
   return pages
@@ -316,6 +333,7 @@ end
 
 local function showPages(why)
   S.pages, S.page, S.pageIn, S.asked = P.statsPages(), 0, 0, why == "key"
+  S.pageHeld, S.pageUp, S.pageAgain = 0, 0, nil
   say("stats shown (%s): %s", why, table.concat(S.pages, " | "))
 end
 
@@ -327,8 +345,20 @@ end
 
 local function updatePages(dt)
   if not S.pages then return end
+  -- other news on the line: the page waits for it (a job's message used to
+  -- eat whole pages), but not for ever
+  local c = hudline.state()
+  c = c and c.cur
+  if S.page > 0 and c and c.up and c.key ~= "stats" and c.kind ~= "hint" then
+    S.pageHeld = (S.pageHeld or 0) + dt
+    if S.pageHeld > (cfg.statsPageWait or 8) then S.pages = nil end
+    return
+  elseif c and c.up and c.key == "stats" then S.pageHeld, S.pageUp = 0, (S.pageUp or 0) + dt end
   S.pageIn = S.pageIn - dt
   if S.pageIn > 0 then return end
+  -- (hardly seen: the same one again)
+  if S.page > 0 and (S.pageUp or 0) < 1 and not S.pageAgain then S.page, S.pageAgain = S.page - 1, true else S.pageAgain = nil end
+  S.pageUp = 0
   S.page = S.page + 1
   local text = S.pages[S.page]
   if not text then S.pages = nil; return end

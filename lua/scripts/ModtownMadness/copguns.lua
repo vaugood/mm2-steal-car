@@ -76,8 +76,9 @@ local function shoot(c, eye, speed, onFoot)
     local dmg = Player.Car.CarDamage
     local room = dmg.MaxDamage * cfg.copGunCarMax - dmg.DamageAmount
     if room > 0 then
-      dmg:AddDamage(math.min(room, dmg.MaxDamage * cfg.copGunCarHit))
-      S.car = S.car + cfg.copGunCarHit
+      local add = math.min(room, dmg.MaxDamage * cfg.copGunCarHit)
+      dmg:AddDamage(add)
+      S.car = S.car + add / dmg.MaxDamage
     end
     pcall(function() dmg.Sparks:RadialBlast(8, to, v(0, 2, 0)) end)
   end

@@ -8,7 +8,9 @@
 -- policePay, policePayStep more for each one in a row (at most policePayMax),
 -- and the next call after policeNextDelay s. One that gets away pays
 -- nothing; the row goes on. Off duty the row ends: the siren off, out of
--- the car, stars, busted, wasted, a mission started.
+-- the car, stars, busted, wasted, a mission started. Out of the car within
+-- policeFootNear m of the suspect you have policeFootTime s: stop it on
+-- foot, or get back in and put the siren on again.
 -- Ramming or shooting the suspect is no crime (it isn't a traffic car any
 -- more); everything else you do still is.
 -- On duty the other jobs make no offers, as while a mission runs.
@@ -70,6 +72,7 @@ local function offDuty(why, text)
   elseif not had then text = nil end
   if text then hud(text, 3.0, "info", "police") end
   S.duty, S.call, S.row, S.earned, S.lineDirty, S.lastWhy, S.quietSaid = false, nil, 0, 0, true, why, nil
+  S.footLeft = nil
 end
 
 local function finish(text)
@@ -105,8 +108,15 @@ end
 function P.update(dt, busy)
   if not S then return end
   S.t = S.t + dt
+  -- out of the car by the suspect: a while to stop it on foot, or to get back in and G
+  if H.onFoot() and S.call and not S.footLeft and (quarry.dist() or 1e9) < cfg.policeFootNear then S.footLeft = cfg.policeFootTime end
+  if S.footLeft then
+    S.footLeft = S.footLeft - dt
+    if S.footLeft <= 0 or siren.isOn() and not H.onFoot() then S.footLeft = nil end
+  end
   local why, text
   if not on() then why = "switched off"
+  elseif S.footLeft then if H.wanted() > 0 then why = "wanted" elseif busy then why = "another job" end
   elseif H.onFoot() then why, text = "out of the car", "Call dropped"
   elseif not siren.isOn() then why, text = "siren off", "Call dropped"
   elseif H.wanted() > 0 then why = "wanted"
@@ -120,6 +130,7 @@ function P.update(dt, busy)
     log("police: on duty in '%s'", tostring(H.carModel()))
   end
   if S.call then updateCall() return end
+  if S.footLeft then return end  -- (no new call before you're back)
   S.nextIn = S.nextIn - dt
   if S.nextIn <= 0 then call() end
 end

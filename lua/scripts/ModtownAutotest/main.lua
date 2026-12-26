@@ -4001,6 +4001,11 @@ require("scripts/ModtownAutotest/pickups").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg,
   CJ = require("scripts/ModtownAutotest/carjobs").h,
 })
+-- nextfix (nextfix.lua): the fixes after the 0.3.19+ play-test, nextfix to=<mode>
+require("scripts/ModtownAutotest/nextfix").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg,
+  CJ = require("scripts/ModtownAutotest/carjobs").h, pilot = require("scripts/ModtownAutotest/routes").pilot,
+})
 -- hitch (hitch.lua): hitch [to=nomod_nogc_foot_...]
 require("scripts/ModtownAutotest/hitch").register(scenarios, T, { onfootApi = onfootApi, modCfg = modCfg, placeOnOpenRoad = placeOnOpenRoad })
 -- all-traffic (alltraffic.lua): all_traffic [to=<model>,...|none]

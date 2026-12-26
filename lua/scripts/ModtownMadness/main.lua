@@ -815,6 +815,16 @@ local function updateAir(dt)
   if air.t > 5 then land(ground or pedPos.y) end -- fell out of the world
 end
 
+-- your health on line 1, unless it's after the stars already (wanted.lua)
+function M.sayHealth()
+  M.hurtAt = os.clock()
+  if cfg.healthByStars and W.wanted() > 0 and W.info().hud then return end
+  hudMessage(string.format("Health %d", math.floor(health + 0.5)), 2.0, "info", "health")
+end
+
+-- (at once, over the last crime's message: it's the wanted messages' key, as BUSTED! has)
+function M.sayWasted() hudMessage("WASTED", 3.0, "event", "wanted", true) end
+
 -- Knocked down by a car moving at `vel` (m/s).
 local function getHit(vel, who)
   local speed = math.sqrt(vel.x * vel.x + vel.z * vel.z)
@@ -825,9 +835,9 @@ local function getHit(vel, who)
     wasted = true
     respawn = { kind = "wasted", t = 0 }
     log("WASTED")
-    hudMessage("WASTED", 3.0)
+    M.sayWasted()
   else
-    hudMessage(string.format("Health %d", math.floor(health + 0.5)), 2.0, "info", "health")
+    M.sayHealth()
   end
   log("hit by %s at %.1f m/s; health %d", who, speed, math.floor(health + 0.5))
   startDive(push, math.min(cfg.knockMax, 1.0 + speed * cfg.knockPerMps))
@@ -838,14 +848,11 @@ local function getShot(amount, who)
   if respawn or wasted then return end
   health = math.max(0, health - amount)
   log("shot by cop #%s; health %d", tostring(who), math.floor(health + 0.5))
-  if health > 0 then
-    hudMessage(string.format("Health %d", math.floor(health + 0.5)), 2.0, "info", "health")
-    return
-  end
+  if health > 0 then return M.sayHealth() end
   wasted = true
   respawn = { kind = "wasted", t = 0 }
   log("WASTED")
-  hudMessage("WASTED", 3.0)
+  M.sayWasted()
   if not action and not air then startDive(leftOf(heading), cfg.diveDistance) end
 end
 
@@ -896,6 +903,11 @@ W.init(cfg, log, {
   onFoot = function() return onFoot end, moving = function() return moving end,
   copStolen = function() return copStolen end,
   respawn = function() return respawn end, setRespawn = function(r) respawn = r end,
+  -- on foot and hurt: your health, and how long ago the last hit was (s)
+  hurt = function()
+    if not onFoot or health >= cfg.maxHealth then return nil end
+    return math.floor(health + 0.5), os.clock() - (M.hurtAt or -99)
+  end,
 })
 
 -------------------------------------------------------------------------------
@@ -1140,7 +1152,7 @@ local function leaveParkedCar(basename, variant, mtx)
     entry = { car = car, basename = basename }
     table.insert(keepAlive, entry)
   end
-  entry.variant = variant
+  entry.variant, entry.hurt = variant, nil
   pcall(function() entry.car.Instance:SetVariant(variant) end)
   -- Reset puts the model and physics at the reset position (in a room);
   -- then the exact matrix
@@ -1336,6 +1348,9 @@ local function finishEnter(kind, dist)
   ped:SetPosition(hiddenSpot)
   ped:Update()
   moving = nil
+  -- (a jump or a dive still going would last for good in the car: E was refused, no way out)
+  if air then air = nil; hookSnap(true) end
+  action = nil
 
   onFoot = false
   parkCar(false)
@@ -1395,7 +1410,9 @@ local function takeParkedCar(target)
   local e = target.parked
   local mtx = copyMatrix(e.car:GetICS():GetMatrix())
   removeParked(e)  -- first, so the car we leave behind can reuse it
+  local hurt = e.hurt
   switchPlayerCar(e.basename, e.variant, mtx)
+  if hurt then pcall(function() local d = Player.Car.CarDamage; d:AddDamage(d.MaxDamage * hurt) end) end  -- (quarry.lua's)
   log("back in your '%s'", e.basename)
   return true
 end
@@ -2022,6 +2039,9 @@ local function onUpdate()
     elseif air then
       updateAir(dt)
       if air then checkCarHits() end
+    elseif ePressed and (jack or M.entrycam.busy()) then
+      -- getting in or out since this frame's E: no jump, dive or knock-down with it
+      updateWalking(dt)
     elseif keyPressed("jumpKey") and canJump() then
       startJump()
       updateAir(dt)
@@ -2040,7 +2060,7 @@ local function onUpdate()
     if world.updateWater(dt, pedPos, air ~= nil or respawn ~= nil) then
       health, wasted, action = 0, true, nil
       respawn = { kind = "wasted", t = 0 }
-      hudMessage("WASTED", 3.0)
+      M.sayWasted()
     end
     if not cameraOverride then
       updateCamera()
@@ -2187,6 +2207,7 @@ local function onStateBegin()
       return list
     end,
     copsTaken = function() return copStealStats.done end,
+    shotDamage = function() return M.copguns.state().car end,  -- what the cops' shots did to your car so far (missions.lua)
     stolen = function() return copStolen end,
     callOff = function(message) if W.wanted() > 0 then W.stats().lostBy = "mission"; W.clearWanted(message) end end,
     -- no car standing within 7 m of a kerb spot (missions.lua)

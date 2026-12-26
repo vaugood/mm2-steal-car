@@ -371,6 +371,10 @@ local function stop(q, why)
   if q.done then return end
   q.done, q.why, q.doneAt, q.fleeing = "stopped", why, S.t, false
   S.stats.stopped = S.stats.stopped + 1
+  -- (yours if you take it: with the damage you did to it)
+  if q.entry then
+    q.entry.hurt = (cfg.quarryHurtLeft or 0) * math.min(1, q.ram / (cfg.quarryRamStop or 22) + q.hits / (cfg.quarryStopHits or 10))
+  end
   log("quarry: '%s' stopped: %s (%d hits, rammed %.0f m/s in all)", q.model, why, q.hits, q.ram)
 end
 

@@ -323,6 +323,7 @@ return {
   copGunCarHit = 0.02,    -- of the car's damage per hit...
   copGunCarMax = 0.85,    -- ...but never past this: only a crash wrecks it
   copGunFootHit = 4,      -- health per hit (of maxHealth; 7: 5 stars in the open killed in about 45 s)
+  healthByStars = 1.5,    -- on foot and hurt: your health after the stars on line 2 (this many s after a hit also in place of a job's target; false: line 1 only)
   -- police work (police.lua) and the car that runs (quarry.lua): begin
   policeWork = true,       -- false: no calls, nothing of it runs
   policePay = 250,         -- $ for the first suspect stopped...
@@ -331,6 +332,8 @@ return {
   policeCallDelay = 1.5,   -- s from the siren on to the first call
   policeNextDelay = 6.0,   -- s from one call's end to the next
   policeFleeAt = 70,       -- m; the suspect runs once you're this near
+  policeFootNear = 45,     -- m; out of the car this near the suspect...
+  policeFootTime = 20,     -- ...the call goes on this many s: stop it on foot, or back in and the siren on (0: dropped at once)
   policeLineNear = 120,    -- m; line 2 says "Suspect: 85 m left" from here on, not the way there
   policeMapIconIndex = 2,  -- its map icon's colour
   quarryNear = 150,        -- m; a car is picked at least this far off...
@@ -350,6 +353,7 @@ return {
   quarryRamMin = 3,        -- m/s; a hit slower than this doesn't count
   quarryRamStop = 22,      -- m/s of hits in all that stop it
   quarryHurtSlow = 0.35,   -- nearly stopped by hits or shots it does this share less
+  quarryHurtLeft = 0.5,    -- damage (share of a wreck) a car shot or rammed to a stop has if you take it (0: none, as any car left behind)
   quarryStopHits = 10,     -- shots that stop it (gunStopHits, 6, was over in 1.5 s)
   quarryAimRange = 45,     -- m the gun reaches it from (gunRange, 70, is where it starts to run)
   quarryShotFree = 120,    -- m; with it this near a shot that hits nothing is no crime, and with it ahead of you nothing else is aimed at
@@ -1849,6 +1853,7 @@ return {
   statsKey = DIK_P,           -- career stats ("progress"), five HUD pages (nil: no key; K and J are the hook's siren keys)
   statsHint = " (P: stats)",  -- after the start line
   statsPageTime = 2.5,        -- s per page
+  statsPageWait = 8,          -- s the pages wait for other messages, then they're dropped
   careerStartLine = true,     -- "Cash $X, N jobs" on the first line at the level start (when there's anything saved)
   careerStartDelay = 0.5,     -- s after the start (the first car order comes at carJobFirstDelay)
   careerStartTime = 2.0,      -- s on screen

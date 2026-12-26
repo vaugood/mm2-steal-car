@@ -17,8 +17,8 @@
 --   2 "One careful owner" (kind "car"): a car of missionCars is parked at
 --     a kerb; take it (E) and stop at the lock-up with it. The damage from
 --     then on, as a share of missionCarDamage, is its condition: at 0 % the
---     mission fails, and up to half the pay goes with it. Leaving it is
---     fine: the line leads back to it.
+--     mission fails, and up to half the pay goes with it (your driving: the
+--     cops' shots don't count). Leaving it is fine: the line leads back to it.
 --
 --   3 "Getaway driver" (kind "crew"): someone waits at a kerb; once they're
 --     in, missionGetawayStars stars at once. Lose the cops, then stop at
@@ -383,6 +383,7 @@ function car.update(m, dt, here)
     if not m.dest then return fail("no lock-up", "Mission: never mind") end
     m.car = nil
     m.dmg0, m.cond, m.warned = K.carDamage(), 1, 1
+    m.dmgWas, m.shot, m.shotSeen = m.dmg0, 0, H.shotDamage()
     m.road = roadTo(here, m.dest)
     career.count("carsStolen")
     setPhase(m, "deliver")
@@ -398,12 +399,16 @@ function car.update(m, dt, here)
       end
       if not m.car then return fail("the car is gone", "Mission failed: the car is gone") end
     end
-    m.still = 0
+    m.still, m.shotSeen = 0, H.shotDamage()
     return
   end
   if m.car then m.car.keep = nil; m.car = nil end
   m.at = v(here.x, here.y, here.z)
-  m.cond = math.max(0, 1 - math.max(0, K.carDamage() - m.dmg0) / (cfg.missionCarDamage or 0.3))
+  -- (less the cops' shots; mended, by a change of cars or a repair, those are gone too)
+  local dmg, shots = K.carDamage(), H.shotDamage()
+  m.shot = dmg < m.dmgWas - 0.001 and 0 or m.shot + shots - m.shotSeen
+  m.dmgWas, m.shotSeen = dmg, shots
+  m.cond = math.max(0, 1 - math.max(0, dmg - m.dmg0 - m.shot) / (cfg.missionCarDamage or 0.3))
   if m.cond <= 0 then return fail("smashed up", "Mission failed: you smashed it up") end
   if m.warned - m.cond >= 0.15 then
     m.warned = m.cond
