@@ -153,6 +153,9 @@ local function walkIn(way, n, name, done)
   return got
 end
 
+-- ("nothing there" only counts when the ped got there)
+local function onSpot(got) check(got, "the ped is on the spot") end
+
 local function onFootNow()
   if api().isOnFoot() then return end
   T.log("KEYS tap E")
@@ -228,7 +231,7 @@ function MODE.foot()
   wait(2)
   local e = way[math.min(#way, 10)]
   api().placePed(v(e.x, e.y, e.z), heading(e, p)); wait(0.5)
-  walkIn(way, 10, "foot_again", function() return flat(api().getPosition(), p) < 0.5 end)
+  onSpot(walkIn(way, 10, "foot_again", function() return flat(api().getPosition(), p) < 0.5 end))
   wait(1); shot("foot_none")
   check(persist.cash() == cash + 200 and P().found(st().city) == 1, "the same spot again: nothing (cash +%d)", persist.cash() - cash)
 end
@@ -306,7 +309,7 @@ function MODE.last()
   check(said("Package 20 of 20: $200"), "the package's own message")
   local e = way[8]
   api().placePed(v(e.x, e.y, e.z), heading(e, way[1])); wait(0.5)
-  walkIn(way, 8, nil, function() return flat(api().getPosition(), way[1]) < 0.5 end); wait(0.5)
+  onSpot(walkIn(way, 8, nil, function() return flat(api().getPosition(), way[1]) < 0.5 end)); wait(0.5)
   check(persist.cash() == cash + 10200, "again: nothing (cash +%d)", persist.cash() - cash)
   texts = {}
   wait(4)
@@ -359,7 +362,7 @@ function MODE.save()
           tostring(persist.stats().lastLoad), a, b, persist.cash())
     onFootNow()
     local way = wayOut(package(2))
-    walkIn(way, 12, "save_again", function() return flat(api().getPosition(), way[1]) < 0.5 end)
+    onSpot(walkIn(way, 12, "save_again", function() return flat(api().getPosition(), way[1]) < 0.5 end))
     wait(1)
     check(persist.cash() == 700, "the found one isn't there any more: cash %d", persist.cash())
     return
@@ -492,7 +495,7 @@ function MODE.off()
   local s = P().spots(string.lower(tostring(MMSTATE.CityName))).packages[1]
   local p, cash = v(s[1], s[2], s[3]), persist.cash()
   local way = wayOut(p)
-  walkIn(way, 12, "off", function() return flat(api().getPosition(), p) < 0.5 end)
+  onSpot(walkIn(way, 12, "off", function() return flat(api().getPosition(), p) < 0.5 end))
   wait(1); shot("off2")
   check(persist.cash() == cash and persist.extra("packages_sf") == nil, "walked over package 1's spot: nothing")
   local pages = table.concat(persist.statsPages(), " | ")

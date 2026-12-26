@@ -2413,7 +2413,7 @@ M.api = {
   gun = function() return M.gun end,
   -- hidden packages and first-aid kits (pickups.lua): state(), found(city), spots(city)
   pickups = function() return M.pickups end,
-  setHealth = function(h) health = h end,  -- (tests)
+  setHealth = function(h) health = tonumber(h) or health end,  -- (tests; play.ps1 passes text)
   -- a cop on foot (footcop.lua): state(), stats()
   footCop = function() return M.footcop end,
   -- (cam-polish) where updateCamera put the on-foot orbit camera last: { target, cam }
