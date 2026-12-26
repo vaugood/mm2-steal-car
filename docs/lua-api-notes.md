@@ -908,6 +908,27 @@ C++ source and disassembly (`objdump -d` on `midtown2.exe`; names from
   `rglSetColor(Vector4)`, `vglVertex3f(Vector3)` in world coordinates,
   `vglEnd()`; `rglEnableDisable(RGL_DEPTH_TEST, false)` to draw over
   everything. Shots `gun_*`.
+- **Drawing objects without garbage (pickups, pickups.lua).** In the same
+  node: `rglWorldMatrix(Matrix34)` puts what follows at a place and a turn,
+  and `vglVertex(x, y, z)` takes plain numbers, so a shape's vertices are
+  made once and nothing is allocated per vertex (`vglVertex3f` needs a
+  `Vector3` each). One matrix is enough: set its `m00`..`m32` per object;
+  `rglWorldIdentity()` afterwards. The colours are unlit: as bright at
+  night as by day. `rglEnableDisable(state, on)` returns the old value to
+  put back. With the depth test on, walls hide them (shots `view_wall`).
+  Twelve small objects take ~0.7 ms a frame to draw (`pickups to=cost`;
+  frames are capped at 60 Hz, so the frame time itself hides it).
+- **More of the game's sounds load at the level's start:** by plain name,
+  without a folder: `waypoint`, `lastwaypoint`, `messagenote` (`Load`
+  true; not checked by ear).
+- **A level at night:** `MMSTATE.TimeOfDay = 3` before the level loads. The
+  tests skip the menu, so set it in a scenario's `menuLoaded`; `menuTick`
+  never ran and the level stayed in daylight (`pickups to=view_night`).
+- **Short probes miss some of what stops the ped.** `PHYS:Collide` and the
+  props mask, 0.9 m over the ground, found a way through Buckingham
+  Palace's railings; the ped stood at them. A run-up probe also went
+  through a pillar of Marble Arch and a corner of the Albert Hall. Try a
+  place with the real keys before calling it reachable (`pickups to=way_`).
 - **Smoke anywhere:** an own `asParticles()` (`Init(200, 2, 2)`,
   `SetTexture("fxpt8")`, `Update()` every frame, `Cull()` from the node's
   `Cull`) with an `asBirthRule()`. Needs `RGL_BLEND` on round the `Cull`

@@ -3990,6 +3990,11 @@ require("scripts/ModtownAutotest/police").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg,
   CJ = require("scripts/ModtownAutotest/carjobs").h,
 })
+-- hidden packages and first-aid kits (pickups.lua): pickups to=<mode>
+require("scripts/ModtownAutotest/pickups").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg,
+  CJ = require("scripts/ModtownAutotest/carjobs").h,
+})
 -- hitch (hitch.lua): hitch [to=nomod_nogc_foot_...]
 require("scripts/ModtownAutotest/hitch").register(scenarios, T, { onfootApi = onfootApi, modCfg = modCfg, placeOnOpenRoad = placeOnOpenRoad })
 -- all-traffic (alltraffic.lua): all_traffic [to=<model>,...|none]

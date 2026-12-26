@@ -309,6 +309,8 @@ function P.statsPages()
   if (d.best_jump or 0) > 0 then best[1] = string.format("Best jump %d m", d.best_jump) end
   if (d.best_combo or 0) > 0 then best[#best + 1] = string.format("%s x%d", best[1] and "near miss" or "Best near miss", d.best_combo) end
   if best[1] then pages[#pages + 1] = table.concat(best, "  ") end
+  local packages = H and H.packages and H.packages()  -- (pickups.lua)
+  if packages then pages[#pages + 1] = packages end
   return pages
 end
 
@@ -394,6 +396,11 @@ function P.count(what)
 end
 
 function P.cash() return ensure().cash end
+
+-- (pickups) a value of a key this file doesn't count, as text (nil: none);
+-- setting one doesn't save: the next save (P.earn...) does
+function P.extra(key) return ensure().extra[key] end
+function P.setExtra(key, text) ensure().extra[key] = text end
 
 -------------------------------------------------------------------------------
 -- module interface (main.lua)

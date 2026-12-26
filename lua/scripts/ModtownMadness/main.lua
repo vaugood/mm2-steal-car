@@ -56,6 +56,7 @@ M.footgun = require("scripts/ModtownMadness/footgun") -- shooting on foot, with 
 M.copguns = require("scripts/ModtownMadness/copguns") -- cops shoot back at high stars (shooting)
 M.quarry = require("scripts/ModtownMadness/quarry") -- a car that runs from you (police-work)
 M.stunts = require("scripts/ModtownMadness/stunts") -- cash for jumps and near misses (stunts)
+M.pickups = require("scripts/ModtownMadness/pickups") -- hidden packages, first-aid kits (pickups)
 M.chasefix = require("scripts/ModtownMadness/chasefix") -- still by displacement, bust grace after a reset (chase-fixes)
 
 -------------------------------------------------------------------------------
@@ -1918,6 +1919,7 @@ local function onUpdate()
   M.stunts.update(dt, not onFoot and not respawn and not jack and not M.entrycam.busy())
   -- career stats and the stats key; paying the cops off at a garage (persist.lua, payoff.lua)
   M.persist.update(dt)
+  M.pickups.update(dt, not respawn and not wasted and not jack and not M.entrycam.busy(), playerPosition(), onFoot)
   M.payoff.update(dt)
   M.shop.update(dt)
   if respawn then
@@ -2200,8 +2202,15 @@ local function onStateBegin()
   M.persist.init(cfg, log, {
     hud = hudMessage, wanted = function() return W.wanted() end, lostBy = function() return W.stats().lostBy end,
     respawnKind = function() return respawn and respawn.kind or nil end, onFoot = function() return onFoot end,
-    playerPos = playerPosition,
+    playerPos = playerPosition, packages = M.pickups.statsLine,
   })
+  -- hidden packages and first-aid kits (pickups.lua)
+  M.pickups.init(cfg, log, {
+    hud = hudMessage, city = cityName, persist = M.persist, wanted = function() return W.wanted() end,
+    health = function() return health end,
+    heal = function(n) health = math.min(cfg.maxHealth, health + n); return health end,
+  })
+  M.pickups.attach()
   M.payoff.init(cfg, log, {
     hud = hudMessage, wanted = function() return W.wanted() end, respawning = function() return respawn ~= nil end,
     onFoot = function() return onFoot end, playerPos = playerPosition, carSpeed = function() return carSpeed(Player.Car) end,
@@ -2445,6 +2454,9 @@ M.api = {
   quarry = function() return M.quarry end,
   -- jumps and near misses (stunts.lua): state(), trace
   stunts = function() return M.stunts end,
+  -- hidden packages and first-aid kits (pickups.lua): state(), found(city), spots(city)
+  pickups = function() return M.pickups end,
+  setHealth = function(h) health = tonumber(h) or health end,  -- (tests; play.ps1 passes text)
   -- a cop on foot (footcop.lua): state(), stats()
   footCop = function() return M.footcop end,
   -- (cam-polish) where updateCamera put the on-foot orbit camera last: { target, cam }
