@@ -830,7 +830,7 @@ end
 
 -- from the mod's onStateBegin: our node joins this game's
 function Q.attach()
-  if Game == nil or cfg.policeWork == false then return end
+  if Game == nil or cfg.policeWork == false and not cfg.missions then return end  -- (missions2.lua has one too)
   if node == nil then
     node = luaNode("modtownQuarry")  -- (kept for good, as gun.lua's)
     node.AutoDeclareCullable = true

@@ -666,6 +666,13 @@ Limits found in the C++ source:
   `CancelPursuit()` then `ChaseVehicle()` routes it anew (`ChaseVehicle`
   on a cop already chasing that car returns true and changes nothing).
   `cop.IsDamagedOut` is read-only; a wrecked cop refuses `ChaseVehicle`.
+  The game never repairs a wrecked police car: it stays a wreck for the rest
+  of the level, so shooting them all leaves a city without police. Only
+  `cop:Reset()` brings one back, whole, at `CarSim.ResetPosition` (its post);
+  after that it takes `ChaseVehicle` again (`mission2 to=noisefew`: 7 put
+  back, the one tried took it; 2026-12-26).
+  Ramming one hardly hurts it: 14 rams at 19-43 m/s left it 26 % damaged
+  (`dmg:AddDamage` by speed is what mission 8 adds).
 - Frame counts aren't seconds: test runs often go below 60 fps. Time
   things with `os.clock()` (what the mod's `dt` uses).
 - `AIMAP.PoliceForce` (`aiPoliceForce`): `.NumPerps`,

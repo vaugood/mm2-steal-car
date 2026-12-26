@@ -9,6 +9,8 @@
 --   * first-aid kits: a few fixed spots per city, on foot only. One gives firstAidHeal
 --     health when you need it (at full health it stays) and is back
 --     firstAidBack s later. Not saved.
+--   * things a mission puts down for a while (P.show, P.hide), on foot only:
+--     not parcels, not saved, there with the feature off too.
 --
 -- Drawn with the hook's vgl calls from a luaNode's Cull, as gun.lua's
 -- crosshair, but with one world matrix per object and vertices made once:
@@ -20,6 +22,7 @@ local cfg, log, D = nil, function() end, {}
 local spots = require("scripts/ModtownMadness/pickupspots")
 local S = nil
 local node, sounds = nil, {}
+local extra = { t = 0, all = {}, taken = 0, drawn = 0 }  -- (the missions')
 
 -- the career file's keys (persist.lua keeps keys it doesn't know)
 local function packagesKey(city) return "packages_" .. city end
@@ -53,7 +56,7 @@ end
 
 function P.init(config, logger, deps)
   cfg, log, D = config, logger or log, deps
-  S = nil
+  S, extra = nil, { t = 0, all = {}, taken = 0, drawn = 0 }
   if not cfg.pickups then return end
   local city = D.city()
   local c = spots[city]
@@ -117,7 +120,7 @@ end
 
 -- "there's one here": the first packageHints times, one a package
 local function hint()
-  if S.hintIn > 0 or D.wanted() > 0 then return end
+  if S.hintIn > 0 or D.wanted() > 0 or next(extra.all) then return end
   local n = tonumber(D.persist.extra(HINTS) or "") or 0
   if n >= cfg.packageHints then return end
   for _, e in ipairs(S.near) do
@@ -130,8 +133,33 @@ local function hint()
   end
 end
 
+-- Missions: something lies at `at` (the ground there) until you touch it on
+-- foot: it's gone, then fn(name) is called. The same name again moves it.
+-- kind: "case" (an orange one). All gone at the next level's start.
+function P.show(name, at, fn, kind)
+  extra.all[name] = { kind = kind or "case", i = #name, x = at.x, y = at.y, z = at.z, fn = fn }
+end
+function P.hide(name) extra.all[name] = nil end
+
+local function updateExtra(dt, can, here, onFoot)
+  extra.t = extra.t + dt
+  if not can or not onFoot then return end
+  local got = nil
+  for name, e in pairs(extra.all) do
+    if math.abs(e.y - here.y) < 2.5 and (e.x - here.x) ^ 2 + (e.z - here.z) ^ 2 < cfg.pickupReach ^ 2 then got = name end
+  end
+  if not got then return end
+  local fn = extra.all[got].fn
+  extra.all[got], extra.taken = nil, extra.taken + 1
+  log("pickups: '%s' taken", got)
+  play("case")
+  local ok, err = pcall(fn, got)
+  if not ok then log("pickups: '%s' error: %s", got, tostring(err)) end
+end
+
 -- every frame. `can`: in control; here: your feet, or your car's origin
 function P.update(dt, can, here, onFoot)
+  if next(extra.all) then updateExtra(dt, can, here, onFoot) end
   if not S or not cfg.pickups then return end
   S.t = S.t + dt
   S.lookIn, S.hintIn = S.lookIn - dt, S.hintIn - dt
@@ -165,6 +193,7 @@ end
 -------------------------------------------------------------------------------
 -- a shape: boxes { colour, x, y, z, half sizes } round the object's middle
 local PURPLE, GOLD, WHITE, RED = { 0.62, 0.22, 0.95 }, { 1.0, 0.85, 0.15 }, { 1, 1, 1 }, { 0.95, 0.1, 0.1 }
+local ORANGE, BLACK = { 1.0, 0.45, 0.05 }, { 0.12, 0.12, 0.12 }
 local SHAPES = {
   package = {
     { PURPLE, 0, 0, 0, 0.36, 0.30, 0.36 },
@@ -175,6 +204,11 @@ local SHAPES = {
     { WHITE, 0, 0, 0, 0.42, 0.32, 0.18 },
     { RED, 0, 0, 0, 0.20, 0.065, 0.195 }, { RED, 0, 0, 0, 0.065, 0.20, 0.195 },  -- the cross, both sides
     { RED, 0, 0.38, 0, 0.14, 0.025, 0.04 }, { RED, -0.12, 0.35, 0, 0.025, 0.04, 0.04 }, { RED, 0.12, 0.35, 0, 0.025, 0.04, 0.04 },  -- the handle
+  },
+  case = {
+    { ORANGE, 0, 0, 0, 0.55, 0.34, 0.13 },
+    { BLACK, 0, 0, 0, 0.565, 0.03, 0.145 }, { BLACK, -0.3, 0, 0, 0.04, 0.355, 0.145 }, { BLACK, 0.3, 0, 0, 0.04, 0.355, 0.145 },  -- the lid, the straps
+    { BLACK, 0, 0.47, 0, 0.18, 0.03, 0.04 }, { BLACK, -0.15, 0.41, 0, 0.03, 0.07, 0.04 }, { BLACK, 0.15, 0.41, 0, 0.03, 0.07, 0.04 },  -- the handle
   },
 }
 -- six faces: the way each looks, and its corners (signs of the half sizes)
@@ -226,26 +260,28 @@ local function tone(f, s, c)
 end
 
 local function draw()
-  if not S or not cfg.pickups or #S.near == 0 then return end
+  if not cfg then return end
+  local own = S and cfg.pickups and #S.near or 0
+  if own == 0 and not next(extra.all) then return end
   if not mtx then build() end
   local cam = Player.CamView.CurrentCamera:GetMatrix()
   local eye, back = cam:GetRow(3), cam:GetRow(2)
   local begun, cull, depth = false, nil, nil
-  for _, e in ipairs(S.near) do
+  local function one(e, now, count)
     local ex, ey, ez = e.x - eye.x, e.y - eye.y, e.z - eye.z
     -- (only what's in front of the camera, which looks down its -Z)
-    if ex * back.x + ey * back.y + ez * back.z < 2 and not (e.kind == "aid" and S.t < e.back) then
+    if ex * back.x + ey * back.y + ez * back.z < 2 and not (e.kind == "aid" and now < e.back) then
       if not begun then
         begun = true
         vglUnbindTexture()
         cull, depth = rglEnableDisable(RGL_CULL_FACE, false), rglEnableDisable(RGL_DEPTH_TEST, true)
       end
-      local a = S.t * cfg.pickupSpin + e.i
+      local a = now * cfg.pickupSpin + e.i
       local s, c = math.sin(a), math.cos(a)
       mtx.m00, mtx.m01, mtx.m02 = c, 0, -s
       mtx.m10, mtx.m11, mtx.m12 = 0, 1, 0
       mtx.m20, mtx.m21, mtx.m22 = s, 0, c
-      mtx.m30, mtx.m31, mtx.m32 = e.x, e.y + cfg.pickupHeight + cfg.pickupBob * math.sin(S.t * 2.5 + e.i), e.z
+      mtx.m30, mtx.m31, mtx.m32 = e.x, e.y + cfg.pickupHeight + cfg.pickupBob * math.sin(now * 2.5 + e.i), e.z
       rglWorldMatrix(mtx)
       -- (the eye in the object's own turn: faces that look away are left out)
       local lx, ly, lz = ex * c - ez * s, ey + cfg.pickupHeight, ex * s + ez * c
@@ -258,8 +294,12 @@ local function draw()
         end
       end
       vglEnd()
-      S.drawn = S.drawn + 1
+      count.drawn = count.drawn + 1
     end
+  end
+  for k = 1, own do one(S.near[k], S.t, S) end
+  for _, e in pairs(extra.all) do
+    if (e.x - eye.x) ^ 2 + (e.z - eye.z) ^ 2 < (cfg.missionCaseRange or 150) ^ 2 then one(e, extra.t, extra) end
   end
   if begun then
     rglWorldIdentity()
@@ -284,7 +324,7 @@ end
 -- from the mod's onStateBegin, after init: our node joins this game's
 function P.attach()
   sounds = {}
-  if Game == nil or not S then return end
+  if Game == nil or not S and not cfg.missions then return end
   if node == nil then
     node = luaNode("modtownPickups")  -- kept for good, as gun.lua's
     node.AutoDeclareCullable = true
@@ -296,6 +336,8 @@ function P.attach()
     end
   end
   Game:AddChild(node)
+  if cfg.missions then load("case", cfg.missionCaseSound) end
+  if not S then return end
   load("package", cfg.packageSound)
   load("all", cfg.packageAllSound)
   load("aid", cfg.firstAidSound)
@@ -303,6 +345,7 @@ end
 
 -- tests
 function P.state() return S end
+function P.extras() return extra end
 function P.spots(city) return spots[city] end
 
 return P

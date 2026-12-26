@@ -2187,6 +2187,7 @@ local function onStateBegin()
       return list
     end,
     copsTaken = function() return copStealStats.done end,
+    stolen = function() return copStolen end,
     callOff = function(message) if W.wanted() > 0 then W.stats().lostBy = "mission"; W.clearWanted(message) end end,
     -- no car standing within 7 m of a kerb spot (missions.lua)
     kerbClear = function(p)

@@ -1411,7 +1411,7 @@ return {
   missions = true,
   missionKey = DIK_M,       -- (twice: give it up)
   missionKeyName = "M",
-  missionPay = { 1500, 3000, 4000, 5000, 10000 }, -- $ per mission; the car's (2) less up to half for damage
+  missionPay = { 1500, 3000, 4000, 5000, 10000, 5000, 6000, 8000 }, -- $ per mission; the car's (2) less up to half for damage
   missionReplayPay = 0.5,   -- all done: one played again pays this share
   missionRoadMax = 1.5,     -- a stop is at most this x its longest straight distance by road (best of 5 tries)
   missionPickTime = 3.0,    -- s without the key until the one shown starts
@@ -1467,6 +1467,40 @@ return {
   missionHideoutMin = 1000.0, -- ...and from it to the hideout
   missionHideoutMax = 1700.0,
   missionHideoutSpeed = 6.0, -- m/s: slower than this there and you're in, cops or not
+  -- ==== missions 6 to 8 (missions2.lua): begin ====
+  -- 6, loose ends (how the car runs: quarry*)
+  missionLooseNear = 130.0,  -- m from you to the thief's car at least...
+  missionLooseFar = 450.0,   -- ...and at most
+  missionLooseFlee = 60.0,   -- m; it runs once you're this near
+  missionLooseLine = 120.0,  -- m; line 2 says "Thief: 85 m left" from here on, not the way there
+  missionBagCar = 9.0,       -- m from the stopped car, stopped too: you have the bag...
+  missionBagFoot = 6.5,      -- ...or this near on foot
+  missionLooseStars = 2,     -- stars then
+  missionLooseDropMin = 700.0, -- m from there to the drop-off
+  missionLooseDropMax = 1300.0,
+  -- 7, dead drops (where: missionspots.lua)
+  missionDropsNear = 80.0,   -- m from you to the first case at least, and from one to the next...
+  missionDropsLeg = 1100.0,  -- ...and at most (straight)...
+  missionDropsAll = 2400.0,  -- ...all three ways together
+  missionDropsRoad = 3000.0, -- m by road: a round longer than this is drawn again...
+  missionDropsTries = 5,     -- ...so many times at most, the shortest taken
+  missionDropsSpeed = 11.0,  -- m/s along the roads the time is worked out with...
+  missionDropsRun = 5.5,     -- ...m/s on foot, there and back...
+  missionDropsStop = 9.0,    -- ...s for each stop, out and in...
+  missionDropsGrace = 45.0,  -- ...plus this many s
+  missionCaseRange = 150.0,  -- m a case is drawn within
+  missionCaseSound = "waypoint",
+  -- 8, make some noise
+  missionNoiseCars = 3,      -- police cars to wreck
+  missionNoiseNear = 300.0,  -- m; none this near at the start: missionNoiseStars stars, so that they come
+  missionNoiseStars = 3,
+  missionNoiseEnd = 2,       -- stars at least once the last one is wrecked (there's something to lose)
+  missionNoiseKeep = 8,      -- fewer whole ones than this in the city: wrecks are put back on duty...
+  missionNoiseClear = 150.0, -- ...one every 2 s, this far from you and out of your view
+  missionNoiseReach = 7.0,   -- m between the cars' middles: a crash with you...
+  missionNoiseRamMin = 5.0,  -- ...at this many m/s towards it: a ram
+  missionNoiseRam = 60.0,    -- m/s of rams in all that wreck one (the game's own damage: 20 rams)
+  -- ==== missions 6 to 8: end ====
 
   -- car-theft orders (jobs.lua, car-jobs branch): a garage posts an order
   -- for a car type that's in the city's traffic; steal one, drive it into

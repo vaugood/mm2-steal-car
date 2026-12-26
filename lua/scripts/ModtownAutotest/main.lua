@@ -3969,6 +3969,12 @@ require("scripts/ModtownAutotest/missions").register(scenarios, T, {
   CJ = require("scripts/ModtownAutotest/carjobs").h, TJ = require("scripts/ModtownAutotest/taxijobs").h,
   pilot = require("scripts/ModtownAutotest/routes").pilot,
 })
+-- missions 6 to 8 (missions2.lua): mission2 to=<mode>
+require("scripts/ModtownAutotest/missions2").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg,
+  CJ = require("scripts/ModtownAutotest/carjobs").h, TJ = require("scripts/ModtownAutotest/taxijobs").h,
+  pilot = require("scripts/ModtownAutotest/routes").pilot,
+})
 -- stunts (stunts.lua): stunts to=<mode>
 require("scripts/ModtownAutotest/stunts").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg,

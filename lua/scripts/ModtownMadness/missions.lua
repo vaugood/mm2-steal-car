@@ -33,6 +33,7 @@
 --     shove a stopped car about, so no full stop) and they're called off.
 --   In 3 and 5 they follow you into another car; missionOutTime s on foot
 --   fails it.
+--   6 to 8: missions2.lua.
 --
 -- Busted or wasted fails any of them. The passenger is one of taxi.lua's peds,
 -- the car one of main.lua's parked cars (entry.keep: not cleared away when
@@ -45,6 +46,7 @@ local roads = require("scripts/ModtownMadness/roads")
 local hudline = require("scripts/ModtownMadness/hudline")
 local career = require("scripts/ModtownMadness/persist")
 local taxi = require("scripts/ModtownMadness/taxi")
+local more = require("scripts/ModtownMadness/missions2")
 
 local LIST = {
   { kind = "ride", name = "Running late" },
@@ -53,6 +55,7 @@ local LIST = {
   { kind = "cop", name = "Black and white" },
   { kind = "crew", name = "The big one", bank = true },
 }
+for _, d in ipairs(more.LIST) do LIST[#LIST + 1] = d end
 
 local cfg, log, H, rnd, hud
 local S = nil
@@ -84,6 +87,7 @@ local function finish(why)
     else taxi.peds.hide(m.entry) end
   end
   if m.car then m.car.keep = nil end
+  more.stop(m, why)
 end
 
 local function fail(why, text)
@@ -601,6 +605,7 @@ end
 function cop.target(m) return m.phase == "find" and m.i and m.at or nil end
 
 local KIND = { ride = ride, car = car, crew = crew, cop = cop }
+for k, kind in pairs(more.KIND) do KIND[k] = kind end
 
 -------------------------------------------------------------------------------
 -- the key
@@ -613,6 +618,7 @@ local function start(n, here)
   if not ok then log("mission %d: start error: %s", n, tostring(made)); S.err = tostring(made) end
   if not (ok and made) then
     if m.entry then taxi.peds.hide(m.entry) end
+    more.stop(m, "no start")
     S.m = nil
     H.hud("No mission here: try another street", 3.0, nil, nil, true)
     return false
@@ -689,6 +695,11 @@ function Q.init(config, logger, hooks, rndFn, hudFn)
   cfg, log, H, rnd, hud = config, logger, hooks, rndFn, hudFn
   S = { t = 0, m = nil, hintIn = cfg.missionHintDelay or 12.0, lineDirty = false,
         stats = { started = 0, done = 0, failed = 0, refused = 0, mapDraws = 0 } }
+  more.init(cfg, log, H, rnd, hud, {
+    setPhase = setPhase, fail = fail, complete = complete, pay = pay, atKerb = atKerb, stoppedClean = stoppedClean, roadTo = roadTo,
+    plan = plan, planned = planned, clock = clock, now = function() return S.t end,
+    running = function(m) return S ~= nil and S.m == m end, dirty = function() S.lineDirty = true end,
+  })
 end
 
 -- busy: another job is running
@@ -754,6 +765,7 @@ end
 
 function Q.stop()
   if S and S.m and S.m.entry then taxi.peds.hide(S.m.entry) end
+  if S and S.m then more.stop(S.m, "level end") end
   S = nil
 end
 

@@ -119,6 +119,19 @@ local function behindIt(back)
   T.log("put %.0f m behind it", Q().dist())
 end
 
+-- (for missions2.lua) the driver above: tick every frame; go(over, keep) after it,
+-- from the place of its way nearest you if you're by it; halt(); behindIt(m)
+F.chaser = {
+  tick = function() crumb(); if drive then steer() end end,
+  go = function(over, keep)
+    local p, near, nearD = T.carPos(), nil, 40
+    for i = 1, #crumbs do local d = flat(crumbs[i], p); if d < nearD then near, nearD = i, d end end
+    if not near then crumbs = {} else for _ = 1, near - 1 do table.remove(crumbs, 1) end end
+    drive = { over = over, keep = keep }
+  end,
+  halt = stopDriving, behindIt = behindIt, key = key,
+}
+
 local MODE = {}
 
 -- line of speeds: every second

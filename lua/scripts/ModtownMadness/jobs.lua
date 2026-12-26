@@ -684,6 +684,7 @@ function J.init(config, logger, hooks)
     if H.exitCar then H.exitCar() end
     S.spent = { pos = pos, model = model, switches = H.switches and H.switches() or 0 }
   end
+  H.direction = direction
   missions.init(cfg, log, H, rnd, hud)
   missions.onStart = function() taxi.withdraw(); delivery.withdraw(); getaway.withdraw(); police.withdraw("mission") end
   police.init(cfg, log, H, session, hud)

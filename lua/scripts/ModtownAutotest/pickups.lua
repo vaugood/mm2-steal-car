@@ -506,7 +506,7 @@ function MODE.off()
   check(not pages:find("Packages"), "no stats page: %s", pages)
 end
 
-F.wayOut = wayOut
+F.wayOut, F.walkIn = wayOut, walkIn  -- (missions2.lua)
 
 function F.register(scenarios, t, h)
   T, H = t, h
