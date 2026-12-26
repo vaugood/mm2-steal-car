@@ -1779,6 +1779,27 @@ return {
                                -- chasing cop within shopCopRange: N would be refused ($0, a cop 8-10 m off; false: always)
   shopResprayUnseen = 6.0,    -- s since a cop last saw you (no chasing cop near, without the cop-sight hook)
 
+  -- ==== pickups (pickups.lua): hidden packages and first-aid kits ====
+  pickups = true,             -- false: none of it
+  packagePay = 200,           -- $ for each hidden package (20 a city; pickupspots.lua)
+  packageAllPay = 10000,      -- $ more for the last one of a city
+  packageHints = 3,           -- how many times ever "A package is hidden near here" shows (0: never)
+  packageHintDist = 60,       -- m from one for that
+  packageHintEvery = 60,      -- s at least between two hints
+  firstAidHeal = 50,          -- health a kit gives (of maxHealth)
+  firstAidBack = 180,         -- s until a used kit is back
+  pickupReach = 1.3,          -- m from you (flat), on foot
+  pickupCarReach = 0.6,       -- m round your car's body
+  pickupRange = 80,           -- m they're drawn within
+  pickupHeight = 0.8,         -- m over the ground...
+  pickupBob = 0.12,           -- ...and this much up and down
+  pickupSpin = 1.8,           -- rad/s
+  packageSound = "waypoint",  -- the game's own sounds (false: silent)
+  packageAllSound = "lastwaypoint",
+  firstAidSound = "messagenote",
+  pickupVolume = 0.6,
+  -- ==== end of pickups ====
+
   -- third-person camera
   camDistance = 4.5,      -- m behind the pedestrian
   camHeight = 2.0,        -- m above the feet

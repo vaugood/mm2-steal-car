@@ -300,6 +300,8 @@ function P.statsPages()
     string.format("Repairs %d  cars bought %d  resprays %d", d.repairs, d.cars_bought, d.resprays),
   }
   if (d.missions or 0) > 0 then pages[#pages + 1] = string.format("Missions done %d", d.missions) end
+  local packages = H and H.packages and H.packages()  -- (pickups.lua)
+  if packages then pages[#pages + 1] = packages end
   return pages
 end
 
@@ -372,6 +374,11 @@ function P.count(what)
 end
 
 function P.cash() return ensure().cash end
+
+-- (pickups) a value of a key this file doesn't count, as text (nil: none);
+-- setting one doesn't save: the next save (P.earn...) does
+function P.extra(key) return ensure().extra[key] end
+function P.setExtra(key, text) ensure().extra[key] = text end
 
 -------------------------------------------------------------------------------
 -- module interface (main.lua)
