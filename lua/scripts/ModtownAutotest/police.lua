@@ -16,7 +16,7 @@
 --         off      control, cfg policeWork false: the siren gives no call
 --         cost     the time it takes a frame, running
 --         aim      F held with the suspect ahead but out of the gun's reach of it: nobody else is hit
---         hold     F held all the time, 1 s longer than it takes to stop it: no crime (control: cfg=quarryShotAfter:0)
+--         hold     F held whenever it's on the side you face and near, 1 s longer than it takes to stop it: no crime (control: cfg=quarryShotAfter:0)
 --         wasted, water   what else ends a call, and what doesn't
 --         ramcop   rammed with a police car watching: no stars
 --         steal    (car=vpbullet) a police car stolen with E, the siren on with stars: no call; stars lost: a call
@@ -574,8 +574,15 @@ function MODE.hold()
   Q().flee("the test")
   local n0 = #api().crimes()
   local g = api().gun().state()
-  key("F", true)
-  local s = chase("pol_hold", 40, 4, 25)
+  local s = chase("pol_hold", 40, 4, 25, function()
+    -- (behind you or a long way off, what you shoot is a crime as ever)
+    local p = Q().pos()
+    if not p or not P().state().call then return end
+    local m = Player.Car:GetICS():GetMatrix()
+    local me, b = m:GetRow(3), m:GetRow(2)
+    local d = math.max(0.1, flat(p, me))
+    key("F", d < 110 and -((p.x - me.x) * b.x + (p.z - me.z) * b.z) / d > 0.2)
+  end)
   local at = g.shots
   untilTrue(1.0, function() return false end)
   key("F", false)
