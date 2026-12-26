@@ -909,7 +909,7 @@ C++ source and disassembly (`objdump -d` on `midtown2.exe`; names from
   `rglWorldIdentity()` afterwards. The colours are unlit: as bright at
   night as by day. `rglEnableDisable(state, on)` returns the old value to
   put back. With the depth test on, walls hide them (shots `view_wall`).
-  Twelve small objects take ~1 ms a frame to draw (`pickups to=cost`;
+  Twelve small objects take ~0.7 ms a frame to draw (`pickups to=cost`;
   frames are capped at 60 Hz, so the frame time itself hides it).
 - **More of the game's sounds load at the level's start:** by plain name,
   without a folder: `waypoint`, `lastwaypoint`, `messagenote` (`Load`
