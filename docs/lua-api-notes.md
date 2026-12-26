@@ -1888,7 +1888,7 @@ needed):
   so a jump needs a second check (stunts branch): **a car in the air falls
   at 19.2-19.3 m/s2, twice real gravity** (vertical `GetICS().Velocity` at
   take-off and just before touching down, 30-odd flights in both cities);
-  on its roof the same sum gives 1.2. (`stars_run`'s RISE check still
+  on its roof the same sum gives 1.2, tipped or hung up in a crash 0-14. (`stars_run`'s RISE check still
   reckons with 9.81, so it allows too much, not too little.) Air times of
   the player's car off the steepest streets: 0.5-0.8 s at 20 m/s, 0.8-1.8 s
   at 35-40 m/s; a kerb or a junction's edge 0.05-0.3 s.

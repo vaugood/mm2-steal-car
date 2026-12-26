@@ -14,6 +14,8 @@
 --         hurt     combo with a shot's damage every 0.3 s, a star after the first
 --                  one: still paid, told once at its end
 --         shoved   hop with a police car leaning on you till the take-off: nothing
+--         hung     1.1 s with no wheel down but falling at 8 m/s2 (a car tipped
+--                  or hung up in a crash): nothing; control cfg=stuntFallMin:5
 --         busted   busted, then E pressed, in the air: nothing paid; back in the
 --                  car (real E) a jump pays again
 --         chase    three stars, the autopilot at 30 m/s for 45 s: what a chase pays
@@ -374,6 +376,20 @@ local function hopNow(up, each)
   while os.clock() - t0 < 1.6 do if each then each() end; coroutine.yield() end
   Player.Car:GetICS().Velocity = v(-b.x * 25, up, -b.z * 25)
   return untilTrue(1, function() return st().fly and st().t - st().fly.at > 0.3 end)
+end
+function MODE.hung()
+  watch()
+  hopNow(6.5)
+  local ics, t0 = Player.Car:GetICS(), os.clock() - 0.3
+  untilTrue(3, function()
+    local w = ics.Velocity
+    ics.Velocity = v(w.x, 6.5 - 8 * (os.clock() - t0), w.z)
+    return not st().fly
+  end)
+  wait(2); T.log("KEYS up UP"); shot("stunts_hung"); summary("hung")
+  local f = seen.flights[#seen.flights]
+  for _, e in ipairs(seen.flights) do if e.air > 0.9 then f = e end end
+  ok(f and f.air > 0.9 and st().stats.jumps == 0, "%.2f s in the air falling at %.1f: %s", f and f.air or 0, f and f.fall or 0, f and tostring(f.fault) or "no flight")
 end
 function MODE.shoved()
   watch()
