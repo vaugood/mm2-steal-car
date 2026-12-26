@@ -211,13 +211,18 @@ function MODE.walk()
 end
 function MODE.cop()
   getOut(); behindTraffic(45)
-  -- (held where it is: hit, it's after you, and once drove past and BUSTED you)
+  -- (hit, it's after you: it drives off round the traffic, out of the crosshair's
+  -- cone after 4 or 5 hits unless you turn with it, and could bust you first)
   H.modCfg.bustTime = 1e6
   local cop = copAhead(18); wait(1)
   key("tap", "F")
   ok(target("cop"), "the crosshair is on the police car"); shot("cop1")
   key("down", "F")
-  local n = untilTrue(10, function() cop:SetSpeedCap(0); return st().cops > 0 end)
+  local n = untilTrue(20, function()
+    local p, c = api().getPosition(), cop.Car.Instance:GetMatrix():GetRow(3)
+    api().setHeading(math.atan(c.x - p.x, c.z - p.z))
+    return st().cops > 0
+  end)
   key("up", "F")
   ok(n and cop.IsDamagedOut, "wrecked after %d shots, wanted %d", st().shots, api().getWanted())
   ok(api().getWanted() > 0, "wanted for it")
