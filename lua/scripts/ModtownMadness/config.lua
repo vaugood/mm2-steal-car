@@ -322,7 +322,7 @@ return {
   stuntSpotPay = { 1, 0.5, 0.25 }, -- its pay the 1st, 2nd, 3rd time, then nothing...
   stuntSpotForget = 600,  -- ...until this many s after the last
   -- near misses
-  stuntNearGap = 0.8,     -- m between the two car bodies (a lane off: 1.1 at least)
+  stuntNearGap = 0.8,     -- m between the two car bodies (the next lane: about 1.1 or more)
   stuntTouchGap = 0.03,   -- m: nearer than this they touched
   stuntNearSpeed = 15,    -- m/s you drive
   stuntNearClosing = 8,   -- m/s past the other car
