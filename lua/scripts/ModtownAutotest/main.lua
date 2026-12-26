@@ -2316,6 +2316,7 @@ scenarios.chaos = {
 --   cash <n>                   set the career's cash
 --   near <m>                   the car put that far before the mission's next stop
 --   quit
+--   and for missions: playmore.lua's (missions, set, auto, stunts, chase, noise, walk, behind, carat, stars)
 -- Keys are GameKeys.ps1 names (UP DOWN LEFT RIGHT SPACE LSHIFT LCTRL E C ...).
 -- Quits after 10 minutes without a command.
 -------------------------------------------------------------------------------
@@ -2416,6 +2417,7 @@ local function playState()
       parts[#parts + 1] = string.format("mission %d %s: pick-up %s, car %s, bank %s, dest %s", mm.n, tostring(mm.phase),
         at(mm.spot and mm.spot.kerb), at(mm.at), at(mm.job and mm.job.kerb), at(mm.dest and mm.dest.kerb))
     end
+    require("scripts/ModtownAutotest/playmore").state(add)
     if #parts > 0 then add("JOBS %s", table.concat(parts, " | ")) end
     -- the shown route: the word, and where the map's pink turn icon is and points (from your heading)
     local rs = api.jobs.route.state()
@@ -2596,6 +2598,12 @@ local function playCommand(id, cmd)
     play.pendingReply, play.replyAt = { "bye" }, os.clock()
     play.quitting = true
   else
+    local co = require("scripts/ModtownAutotest/playmore").command(words)
+    if co then
+      ROOT.Paused = false
+      play.busy = { co = co }
+      return
+    end
     play.pendingReply, play.replyAt = { "unknown command '" .. cmd .. "'" }, os.clock()
   end
 end
@@ -2622,6 +2630,12 @@ local function playTick(T)
     return
   end
   if play.busy then
+    local more = require("scripts/ModtownAutotest/playmore")
+    more.tick()
+    if play.busy.co then
+      if not more.resume(play.busy.co) then return end
+      play.busy = { releaseAt = os.clock(), endAt = os.clock() + 0.35 }
+    end
     if play.busy.again and now >= play.busy.again and play.nearAt then
       play.busy.again = nil
       pcall(require("scripts/ModtownAutotest/carjobs").h.placeCar, play.nearAt[1], play.nearAt[2])
@@ -3967,6 +3981,11 @@ require("scripts/ModtownAutotest/ptraffic").register(scenarios, T, {
 require("scripts/ModtownAutotest/missions").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg,
   CJ = require("scripts/ModtownAutotest/carjobs").h, TJ = require("scripts/ModtownAutotest/taxijobs").h,
+  pilot = require("scripts/ModtownAutotest/routes").pilot,
+})
+-- play's commands for missions (playmore.lua)
+require("scripts/ModtownAutotest/playmore").register(scenarios, T, {
+  onfootApi = onfootApi, modCfg = modCfg, CJ = require("scripts/ModtownAutotest/carjobs").h,
   pilot = require("scripts/ModtownAutotest/routes").pilot,
 })
 -- missions 6 to 10 (missions2.lua, missions3.lua): mission2 to=<mode>

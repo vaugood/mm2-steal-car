@@ -680,10 +680,14 @@ local function keyPressed(here, busy)
       S.giveUpAt = nil
       log("mission %d given up", S.m.n)
       finish("given up")
-      hud("Mission given up", 3.0)
+      -- (nor this one over a mission started at once)
+      hud("Mission given up", 3.0, nil, hudline.when("mission-over", function() return S ~= nil and S.m == nil end))
     else
       S.giveUpAt = S.t
-      hud((cfg.missionKeyName or "M") .. " again: give up the mission", 3.0)
+      -- (given up: it doesn't come back up after "Mission given up")
+      local m = S.m
+      hud((cfg.missionKeyName or "M") .. " again: give up the mission", 3.0, nil,
+          hudline.when("mission-giveup", function() return S ~= nil and S.m == m and S.giveUpAt ~= nil end))
     end
     return
   end
@@ -706,7 +710,7 @@ function Q.init(config, logger, hooks, rndFn, hudFn)
     setPhase = setPhase, fail = fail, complete = complete, pay = pay, atKerb = atKerb, stoppedClean = stoppedClean, roadTo = roadTo,
     plan = plan, planned = planned, clock = clock, now = function() return S.t end,
     waiting = waiting, pickUp = pickUp, leftThem = leftThem, meetLine = meetLine,
-    running = function(m) return S ~= nil and S.m == m end, dirty = function() S.lineDirty = true end,
+    current = function() return S and S.m end, running = function(m) return S ~= nil and S.m == m end, dirty = function() S.lineDirty = true end,
   })
 end
 

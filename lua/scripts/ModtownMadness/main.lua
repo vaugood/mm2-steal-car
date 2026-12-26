@@ -2297,6 +2297,10 @@ local function onReset()
   M.footcop.putAway("reset")
   respawn = nil
   jack = nil
+  -- (reset in the middle of a jump, a dive or WASTED: left on, E did
+  -- nothing from then on, "in the air" in the car)
+  action, air = nil, nil
+  if wasted then health, wasted = cfg.maxHealth, false end
   M.entrycam.cancel("reset")
   if onFoot then
     onFoot = false

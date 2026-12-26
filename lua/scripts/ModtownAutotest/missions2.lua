@@ -1,5 +1,6 @@
 -- Modtown Madness 2 autotest: missions 6 to 10 (missions2.lua; the modes
--- for 9 and 10 are in missions3.lua here). Registered from main.lua.
+-- for 9 and 10 are in missions3.lua here, every phase of each and mixes
+-- with police work in missions4.lua). Registered from main.lua.
 --
 --   mission2 to=<mode> [city=london]
 --       Real M starts one. The travel is staged where it says so.
@@ -807,12 +808,15 @@ end
 
 function F.register(scenarios, t, h)
   T, H = t, h
-  require("scripts/ModtownAutotest/missions3").add(MODE, {
+  local tools = {
     T = T, H = H, api = api, st = st, Q = Q, persist = persist, v = v, flat = flat, carPos = carPos, line = line, msg = msg, ok = ok, wait = wait,
     untilTrue = untilTrue, shot = shot, said = said, outOfCar = outOfCar, chaser = chaser, P = P, quarry = quarry,
     key = key, hotText = hotText, here = here, tapM = tapM, begin = begin, paid = paid, clean = clean, failed = failed, again = again,
     driveTo = driveTo, chasing = chasing, pilot = pilot, pilotTo = pilotTo, shake = shake, hunt = hunt,
-  })
+    seen = seen, secondLevel = secondLevel, endLevel = endLevel,
+  }
+  require("scripts/ModtownAutotest/missions3").add(MODE, tools)
+  require("scripts/ModtownAutotest/missions4").add(MODE, tools)
   scenarios.mission2 = {
     { at = 30, run = function()
         local c = H.modCfg

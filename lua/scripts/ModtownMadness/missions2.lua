@@ -746,7 +746,19 @@ end
 M.KIND = { loose = loose, drops = drops, noise = noise, film = film, vault = vault }
 
 function M.init(config, logger, hooks, rndFn, hudFn, tools)
-  cfg, log, H, rnd, hud, X = config, logger, hooks, rndFn, hudFn, tools
+  cfg, log, H, rnd, X = config, logger, hooks, rndFn, tools
+  -- (a mission's own message waiting for line 1 goes when the mission does:
+  -- "They're running!" came up after "Mission given up"; each its own key,
+  -- so they still wait for one another)
+  local said = 0
+  hud = function(text, secs, kind, key, now)
+    local m = X.current()
+    if not key and m then
+      said = said + 1
+      key = hudline.when("mission-said" .. said, function() return X.running(m) end)
+    end
+    hudFn(text, secs, kind, key, now)
+  end
 end
 
 function M.stop(m, why)

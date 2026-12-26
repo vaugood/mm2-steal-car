@@ -72,5 +72,8 @@ if (Test-Path $inFile) {
   $last = Get-Content $inFile | Where-Object { $_ -match '^\d+ ' } | Select-Object -Last 1
   if ($last) { $id = [int]($last -split ' ')[0] + 1 }
 }
-Add-Content $inFile "$id $($Command -join ' ')"
+# (the game may be reading it just now)
+for ($try = 0; ; $try++) {
+  try { Add-Content $inFile "$id $($Command -join ' ')" -ErrorAction Stop; break } catch { if ($try -ge 10) { throw }; Start-Sleep -Milliseconds 50 }
+}
 [void](Wait-Reply $id $TimeoutSec)
