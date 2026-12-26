@@ -255,6 +255,7 @@ local function toBag(m)
   T.log("%.0f m to it, %.1f s; line '%s'", d0, t or -1, line())
   local got = untilTrue(6, function() return m.phase == "run" or st().m ~= m end)
   key("up", "SPACE")
+  T.log("stopped %.1f m from it at %.1f m/s, drop-off %s", flat(carPos(), quarry().pos() or m.at), H.carSpeed and H.carSpeed() or -1, m.next and "picked" or "not picked yet")
   ok(got and m.phase == "run", "stopped beside it: the bag, %d stars; message '%s'", api().getWanted(), msg())
 end
 local function sixth()

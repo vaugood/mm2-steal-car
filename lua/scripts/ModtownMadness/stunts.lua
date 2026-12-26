@@ -45,16 +45,17 @@ function X.reset()
         stats = { jumps = 0, flights = 0, misses = 0, passes = 0, bumps = 0, cash = 0, teleports = 0 } }
 end
 
+-- missions: fn(kind, e) at each near miss ("miss": e.n in a row), jump ("jump":
+-- e.metres, e.from) and bump ("bump": e.jolt, m/s). nil: no more. All gone at
+-- the next level's start. With stunts = false they're told all the same, no cash
+local listeners = {}
+
 function X.init(config, logger, deps)
   cfg, log, D = config, logger or log, deps
   listeners = {}
   X.reset()
 end
 
--- missions: fn(kind, e) at each near miss ("miss": e.n in a row), jump ("jump":
--- e.metres, e.from) and bump ("bump": e.jolt, m/s). nil: no more. All gone at
--- the next level's start. With stunts = false they're told all the same, no cash
-local listeners = {}
 function X.listen(name, fn) listeners[name] = fn end
 local function tell(kind, e)
   for name, fn in pairs(listeners) do
