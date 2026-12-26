@@ -1891,6 +1891,21 @@ needed):
 - **`vehCarSim:OnGround()`** (number, 0 in the air) tells a car in the air
   without a ground probe; `stars_run` uses it for the "rose more than its
   take-off speed explains" launch check.
+  It is also 0 for a car sliding on its roof (London, 4.8 s "in the air"),
+  so a jump needs a second check (stunts branch): **a car in the air falls
+  at 19.2-19.3 m/s2, twice real gravity** (vertical `GetICS().Velocity` at
+  take-off and just before touching down, 30-odd flights in both cities);
+  on its roof the same sum gives 1.2, tipped or hung up in a crash 0-14. (`stars_run`'s RISE check still
+  reckons with 9.81, so it allows too much, not too little.) Air times of
+  the player's car off the steepest streets: 0.5-0.8 s at 20 m/s, 0.8-1.8 s
+  at 35-40 m/s; a kerb or a junction's edge 0.05-0.3 s.
+- **Damage given with `CarDamage:AddDamage` looks like a crash** to anything
+  that watches `DamageAmount` for steps: a cop's shot (copguns.lua) is a step
+  of 2 % of `MaxDamage` with no jolt (0.0-0.4 m/s that frame). stunts.lua
+  takes `copguns.state().car` off its sum. wanted.lua's `checkCrash` does not:
+  a shot that hits while you drive at a cop car within `crashReach` is logged
+  as `crash into cop #0 .. jolt 0.1 m/s, damage +3438` and counts as "Rammed a
+  cop!" (seen at 4 stars in `stunts to=shots`, with the shots made quick).
 - **The game resets a stuck car in the water by itself**: driven into
   sf's bay off the waterfront apron at (-72, -330) (y -1.9), the player's
   car stood still ~4 s and then jumped 278-292 m to a road at (-343, 25,
