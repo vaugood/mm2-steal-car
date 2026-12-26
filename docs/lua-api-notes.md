@@ -2418,6 +2418,38 @@ From the disassembly (`midtown2.map` names) and runs of `player_traffic`:
   police car's `CarSim.Size` reads (1.92, 1.20, 4.77), its origin 0.49 m
   over the road.
 
+### Traffic that flees (police-work branch)
+
+- **Lua can't make a traffic car faster.** Its speed is the AI's
+  `SpeedLimit` (0x56D6A0: the road's base limit plus an exceed limit),
+  worked out again every AI update. Bound are only `SetSpeedCap` (a cap),
+  `CurSpeed` / `State` / `Speed` (read-only) and `CityData.SpeedLimit`
+  (read-only); the path's own limit isn't bound. Moving the car by
+  its live matrix is undone at the next AI update. (From the hook's
+  source.) Measured (`police to=speed`): moving traffic 14.5 m/s on average
+  in sf, 14.1 in London (10.3 / 8.9 with the waiting ones), whole-second
+  peaks of 23.4 in sf.
+- **A `vehCar` of our own can be driven from Lua instead** (quarry.lua):
+  `vehCar()` + `Init`, as for the cars left behind, put where the traffic
+  car stood (that one hidden with `Instance.Flags = 0`), then every frame
+  `PHYS:DeclareMover(car.Instance, 2, 0x1B)` and `ICS.Velocity` /
+  `ICS.AngVelocity` written. Unlike a traffic car nothing rewrites it, and
+  collisions with it stay the game's: it's knocked about when rammed. It
+  works hundreds of metres from the player. The same measure: 21.3 m/s on
+  average over 24 s in sf (512 m, corners included), 20.2 in London, 26 at
+  most (the limit set). Notes:
+  - The engine, gears and drag take speed off again between our writes:
+    asking for 6 m/s2 gave about 2. quarry.lua measures the loss and adds
+    it.
+  - The tyres fight a turn asked for by `AngVelocity` alone at low speed;
+    `CarSim.Steering` (+ is right) the same way helps.
+  - The first `Init` of a model took 45-72 ms, a pooled or already loaded one
+    6-20 ms.
+- **Some paths count lanes that have no points**: `GetLaneCount` 1 or more,
+  but every `GetLaneVertex` is 0, 0, 0 (362 such points in sf, in paths from
+  379 on; 439 in London, from 540 on). A car sent along one heads for the
+  world's origin: check a vertex before using the road.
+
 ## Lua's garbage collector and the freezes (hitch branch, 2026-12-23)
 
 - **The game froze for 0.1-0.45 s every few seconds because of Lua's garbage

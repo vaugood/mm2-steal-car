@@ -323,6 +323,45 @@ return {
   copGunCarHit = 0.02,    -- of the car's damage per hit...
   copGunCarMax = 0.85,    -- ...but never past this: only a crash wrecks it
   copGunFootHit = 4,      -- health per hit (of maxHealth; 7: 5 stars in the open killed in about 45 s)
+  -- police work (police.lua) and the car that runs (quarry.lua): begin
+  policeWork = true,       -- false: no calls, nothing of it runs
+  policePay = 250,         -- $ for the first suspect stopped...
+  policePayStep = 75,      -- ...more for each one in a row...
+  policePayMax = 1000,     -- ...but never more than this
+  policeCallDelay = 1.5,   -- s from the siren on to the first call
+  policeNextDelay = 6.0,   -- s from one call's end to the next
+  policeFleeAt = 70,       -- m; the suspect runs once you're this near
+  policeLineNear = 120,    -- m; line 2 says "Suspect: 85 m left" from here on, not the way there
+  policeMapIconIndex = 2,  -- its map icon's colour
+  quarryNear = 150,        -- m; a car is picked at least this far off...
+  quarryFar = 400,         -- ...and at most this
+  quarryNot = { va_bus_f = true, va_ddbus_l = true, vpcentury = true },  -- never these
+  quarryNearDist = 80,     -- m; "near"
+  quarrySpeed = 26,        -- m/s it runs at on a straight (traffic does about 10-15)
+  quarryTiresAfter = 30,   -- s into the chase it starts to tire, over the next 30 s to...
+  quarryTired = 6,         -- ...this much slower (m/s; still faster than traffic)
+  quarryEaseFrom = 60,     -- m; with you further off than this it eases off, by 60 m more to...
+  quarryEaseSpeed = 17,    -- ...this
+  quarryCalmSpeed = 11,    -- m/s before it runs, once the game recycled its traffic car
+  quarryPull = 8,          -- m/s2 it speeds up with
+  quarryBrake = 10,        -- m/s2 it brakes with
+  quarryGrip = 11,         -- m/s2 sideways in bends
+  quarryLost = 350,        -- m; it got away once you're this far off for 2 s
+  quarryRamMin = 3,        -- m/s; a hit slower than this doesn't count
+  quarryRamStop = 22,      -- m/s of hits in all that stop it
+  quarryHurtSlow = 0.35,   -- nearly stopped by hits or shots it does this share less
+  quarryStopHits = 10,     -- shots that stop it (gunStopHits, 6, was over in 1.5 s)
+  quarryAimRange = 45,     -- m the gun reaches it from (gunRange, 70, is where it starts to run)
+  quarryShotFree = 120,    -- m; with it this near a shot that hits nothing is no crime, and with it ahead of you nothing else is aimed at
+  quarryShotAfter = 1.5,   -- s that goes on for once it's stopped (F still held)
+  quarryBoxTime = 3,       -- s in all under 3 m/s with your car...
+  quarryBoxNear = 5,       -- ...this near: boxed in, stopped
+  quarryWedged = 7,        -- s stuck in one place with you within 60 m: crashed, stopped
+  quarryClear = 150,       -- m; a stopped one is put away with you this far off
+  quarryAimFirst = 0.8,    -- the gun prefers it to other targets by this
+  quarryMarkRange = 400,   -- m the marker over it is drawn to
+  quarryMarkSize = 0.032,  -- its size, m per m off (at least 0.55 m)
+  -- police work: end
   sirenOffOnExit = true,  -- getting out switches it off (else the parked car keeps flashing and wailing)
   -- traffic ahead of you pulls over while the siren is on (siren.lua; modtown
   -- hook: aiVehicleSpline SetSpeedCap + SetSideOffset): a car going your way
