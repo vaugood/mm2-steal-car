@@ -1901,7 +1901,8 @@ local function onUpdate()
   carjack.update(dt, playerPosition())
   M.footcop.update(dt, playerPosition())  -- (a cop out on foot after you)
   updateStolenCops()
-  M.footgun.update(dt, onFoot and not respawn and not wasted and not jack and not M.entrycam.busy(), action ~= nil or air ~= nil)
+  M.footgun.update(dt, onFoot and not respawn and not wasted and not jack and not M.entrycam.busy(),
+                   action ~= nil or air ~= nil or world.waterStats().inFor > 0)
   M.gun.update(dt, not onFoot and not respawn and not jack and not M.entrycam.busy(), keyPressed("gunKey"),
                cfg.gunKey ~= nil and keyHeld[cfg.gunKey] == true, cfg.gunBackKey ~= nil and keyHeld[cfg.gunBackKey] == true, M.footgun)
   M.copguns.update(dt, not respawn and not wasted and not jack and not M.entrycam.busy() and M.chasefix.graceLeft() <= 0,

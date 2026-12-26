@@ -4,7 +4,7 @@
 -- smoke, crimes, sound, drawing. This is what's different on foot, handed to
 -- it every frame (gun.lua's `foot`):
 --   * on: you're on foot and in control (not getting in or out, busted,
---     wasted); hold: in the air, diving or knocked down: the gun stays out,
+--     wasted); hold: in the air, diving, knocked down or drowning: the gun stays out,
 --     but no crosshair and no shots;
 --   * where shots come from (the chest, so a wall in front of you stops
 --     them) and where they're seen to come from (the hand), and the way you

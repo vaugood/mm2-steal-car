@@ -24,6 +24,9 @@
 --                  car, gun away, the car's camera
 --         level    shoot, end the level (Game:BeDone), shoot again in the next
 --         map      F on foot doesn't turn the game's map round
+--         drown    off sf's pier with UP and F held: a real drowning
+--         stage    listeners registered from an onHit call: from the next hit on
+--         markcar  prefer() from the car
 --         wall     nothing to aim at: the shots go straight ahead
 --         fps      what it costs a frame, gun out and away
 --         off      control, cfg footGun false: F on foot does nothing, F in
@@ -118,7 +121,7 @@ local function untilTrue(s, fn)
 end
 local function shot(n) T.log("SHOT fg_%s", n); wait(0.4) end
 local function key(how, k) T.log("KEYS %s %s", how, k) end
-local held, hits = {}, {}
+local held, hits, failed = {}, {}, false
 local function flat(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.z - b.z) ^ 2) end
 local function lineAt(a, b) return (api().copsight.lineClear(v(a.x, a.y + 1.2, a.z), v(b.x, b.y + 1.2, b.z))) end
 local function groundY(p) local g = PHYS:Collide(v(p.x, p.y + 2, p.z), v(p.x, p.y - 3, p.z)); return g and g.Point.y end
@@ -208,11 +211,13 @@ function MODE.walk()
 end
 function MODE.cop()
   getOut(); behindTraffic(45)
+  -- (held where it is: hit, it's after you, and once drove past and BUSTED you)
+  H.modCfg.bustTime = 1e6
   local cop = copAhead(18); wait(1)
   key("tap", "F")
   ok(target("cop"), "the crosshair is on the police car"); shot("cop1")
   key("down", "F")
-  local n = untilTrue(10, function() return st().cops > 0 end)
+  local n = untilTrue(10, function() cop:SetSpeedCap(0); return st().cops > 0 end)
   key("up", "F")
   ok(n and cop.IsDamagedOut, "wrecked after %d shots, wanted %d", st().shots, api().getWanted())
   ok(api().getWanted() > 0, "wanted for it")
@@ -418,6 +423,74 @@ function MODE.wall()
   key("tap", "C"); wait(1); shot("wall3_fp"); key("down", "F"); wait(0.6); shot("wall4_fp"); key("up", "F")
   ok(st().shots >= 4 and st().hits == 0, "%d shots straight ahead, no hits", st().shots)
 end
+function MODE.drown()
+  -- (respawnfix.lua's pier) into the bay with UP and F held: a real drowning
+  getOut()
+  H.modCfg.gunAway = 60
+  api().placePed(v(-665, 2, -800), math.pi); wait(0.5)
+  key("tap", "F"); wait(0.6); ok(st().out and st().foot, "drawn"); shot("drown1")
+  key("down", "UP"); key("down", "F")
+  local wet, last = 0, st().shots
+  ok(untilTrue(25, function()
+    -- (under water, before you've drowned: no shots either)
+    local n = st().shots
+    if api().waterStats().inFor > 0.05 and n > last then wet = wet + 1 end
+    last = n
+    return api().respawnPending()
+  end), "%s at %s", tostring(api().respawnPending()), T.vecStr(api().getPosition()))
+  ok(last > 5 and wet == 0, "%d shots on the way, %d while drowning", last, wet)
+  wait(0.1)
+  local s0 = st().shots
+  shot("drown2")
+  untilTrue(12, function() return not api().respawnPending() end)
+  ok(st().shots == s0 and not st().out, "WASTED: no shots with F held, the gun is away"); key("release", ""); wait(1)
+  ok(api().isOnFoot() and not st().out, "on land again, the gun away"); shot("drown3")
+  key("tap", "F"); wait(0.6); ok(st().out and st().foot, "F draws again"); shot("drown4")
+end
+function MODE.stage()
+  -- a mission's next stage registered from onHit: not told of the hit that started it
+  getOut(); behindTraffic(18)
+  local n1, late = 0, 0
+  G().onHit("s1", function()
+    n1 = n1 + 1
+    G().onHit("s1", nil)
+    for k = 1, 12 do G().onHit("s2_" .. k, function() late = late + 1 end) end
+  end)
+  key("tap", "F"); ok(target("traffic"), "the crosshair is on a car"); wait(0.3)
+  key("tap", "F"); wait(0.8)
+  ok(#hits == 1 and n1 == 1, "one hit, the first stage told once")
+  ok(late == 0, "the next stage's listeners told of it %d times", late)
+  key("tap", "F"); wait(0.8)
+  ok(#hits == 2 and n1 == 1 and late == 12, "the next hit: only the next stage (%d of 12)", late)
+end
+function MODE.markcar()
+  -- prefer() from the car: a marked traffic car over a police car nearer
+  H.modCfg.gunCone = 40
+  local best
+  for i = 0, AIMAP.NumAmbientVehicles - 1 do
+    local amb = AIMAP:Vehicle(i)
+    if not best and amb and api().reactions.live(amb) and amb.State == 0 and amb.Speed > 3 then
+      local t = amb:GetMatrix()
+      local p, k = t:GetRow(3), t:GetRow(2)
+      local q = v(p.x + k.x * 30, p.y + k.y * 30, p.z + k.z * 30)
+      local y = groundY(q)
+      if math.abs(k.y) < 0.05 and y and math.abs(y - p.y) < 1.5 and lineAt(q, p) then best = { i = i, amb = amb, q = v(q.x, y + 0.5, q.z), f = v(-k.x, 0, -k.z) } end
+    end
+  end
+  ok(best, "a traffic car ahead"); held[1] = best.amb
+  H.CJ.placeCar(best.q, best.f); wait(1)
+  local m = Player.Car.Instance:GetMatrix()
+  local c, b = m:GetRow(3), m:GetRow(2)
+  local cop = AIMAP:Police(0)
+  cop.Car.CarSim.ResetPosition = v(c.x - b.x * 12 + b.z * 3.5, c.y + 0.5, c.z - b.z * 12 - b.x * 3.5)
+  cop.Car.CarSim.ResetRotation = math.atan(b.x, b.z); cop:Reset(); cop.ChasePlayers = false; wait(1)
+  key("tap", "F"); ok(target("cop"), "unmarked: the police car")
+  G().prefer("traffic", best.i)
+  ok(untilTrue(2, function() local x = st().target; return x and x.kind == "traffic" and x.i == best.i end), "marked: traffic #%d", best.i)
+  shot("markcar")
+  key("down", "F"); ok(untilTrue(8, function() return st().stopped > 0 end), "stopped"); key("up", "F")
+  ok(G().preferred() == nil and hits[#hits].index == best.i and hits[#hits].onFoot == false, "the mark is dropped, onHit: not on foot")
+end
 function MODE.fps()
   H.modCfg.gunAway = 60
   getOut()
@@ -473,13 +546,16 @@ function F.register(scenarios, t, h)
         for _, a in ipairs(held) do a:SetSpeedCap(0) end
         if not co then return end
         local good, err = coroutine.resume(co)
+        if failed then return end
         if coroutine.status(co) == "dead" then
           co = nil
           T.log("KEYS release")
           if not good and err ~= "stop" then T.log("RESULT FAIL footgun: %s", tostring(err)) end
-          if not good then T.log("SHOT fg_zz_fail") end
           T.log("INFO shots %d hits %d drawn %d, draw error %s, health %s", st().shots, st().hits, st().drawn, tostring(G().lastError), tostring(api().getHealth()))
-          T.quit()
+          if good then T.quit() return end
+          failed = true
+          -- (a moment before quitting: the picture was of nothing)
+          co = coroutine.create(function() shot("zz_fail"); wait(0.3); T.quit() end)
         end
       end },
   }

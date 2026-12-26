@@ -63,7 +63,9 @@ function G.preferred() return mark end
 
 local function tell(t, p, done, hits)
   if done and mark and mark.kind == t.kind and mark.i == t.i then mark = nil end
-  for name, fn in pairs(listeners) do
+  local now = {}  -- (a copy: fn may add or drop listeners, a mission's next stage)
+  for name, fn in pairs(listeners) do now[name] = fn end
+  for name, fn in pairs(now) do
     local ok, err = pcall(fn, { kind = t.kind, index = t.i, pos = p, done = done == true, hits = hits, onFoot = S.foot ~= nil })
     if not ok then log("gun: onHit '%s' error: %s", tostring(name), tostring(err)) end
   end
