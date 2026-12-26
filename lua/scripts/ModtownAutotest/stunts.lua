@@ -10,6 +10,11 @@
 --         combo    three police cars rolling, passed at half a metre: x2 or x3
 --         still, lane, touch   the same standing, a lane off, scraped: nothing
 --         quiet    combo in a mission (real M): told once at its end
+--         shots    4 stars, the cops' shots made quick and sure: a hit is no bump
+--         hurt     combo with a shot's damage every 0.3 s, a star after the first
+--                  one: still paid, told once at its end
+--         busted   busted, then E pressed, in the air: nothing paid; back in the
+--                  car (real E) a jump pays again
 --         chase    three stars, the autopilot at 30 m/s for 45 s: what a chase pays
 --         jump     a crest four times: full pay, then less; the save, the P page
 --         hop      thrown up on a flat road: a paid jump anywhere
@@ -41,7 +46,7 @@ local function shot(n) T.log("SHOT %s", n); wait(0.4) end
 -- every flight and pass the module sees, whatever it makes of them
 local seen = nil
 local function watch()
-  seen = { flights = {}, passes = {}, bumps = 0, landings = {}, faults = {} }
+  seen = { flights = {}, passes = {}, bumps = 0, shotBumps = 0, landings = {}, faults = {} }
   X().trace = function(kind, e)
     if kind == "flight" then
       seen.flights[#seen.flights + 1] = e
@@ -58,6 +63,7 @@ local function watch()
       T.log("PASS-BY %s gap %.2f m, %.1f m/s, closing %.1f, theirs %.1f: %s", e.key, e.gap, e.speed, e.closing, e.theirs, k)
     elseif kind == "bump" then
       seen.bumps = seen.bumps + 1
+      if e.jolt < 0.3 and math.abs(e.damage - Player.Car.CarDamage.MaxDamage * H.modCfg.copGunCarHit) < 3 then seen.shotBumps = seen.shotBumps + 1 end
       T.log("BUMP jolt %.1f m/s, damage +%.0f", e.jolt, e.damage)
     elseif kind == "combo" then T.log("COMBO x%d $%d", e.n, e.cash)
     else T.log("%s %.1f m (could %.1f)", kind, e.moved or -1, e.could or -1) end
@@ -215,7 +221,7 @@ end
 -- three police cars 28, 44 and 60 m ahead, `off` m to your right (middle to
 -- middle) rolling at `theirs` m/s; you pass them at 25 m/s with real UP
 -- (held on that line by the test, beside wherever you are across the road)
-local function convoy(off, theirs, vmax)
+local function convoy(off, theirs, vmax, each)
   H.placeOnOpenRoad(T); wait(0.5)
   local m = Player.Car.Instance:GetMatrix()
   local p, b, r = m:GetRow(3), m:GetRow(2), m:GetRow(0)
@@ -236,6 +242,7 @@ local function convoy(off, theirs, vmax)
   Player.Car:GetICS().Velocity = v(-b.x * 25, 0, -b.z * 25)
   local t0, up = os.clock(), nil
   while os.clock() - t0 < 6.5 do
+    if each then each() end
     local me = Player.Car:GetICS():GetPosition()
     local side = (me.x - p.x) * r.x + (me.z - p.z) * r.z + off
     for _, cop in ipairs(cars) do
@@ -298,7 +305,79 @@ function MODE.quiet()
     if t:find("^Near miss") or t:find("^Best near") then each = each + 1 end
     if t:find("near misses") then all = all + 1 end
   end
-  ok(st().stats.misses >= 2 and each == 0 and all <= 1, "%d near misses, told one by one %d, as a combo %d", st().stats.misses, each, all)
+  ok(st().stats.misses >= 2 and each == 0 and all == 1, "%d near misses, told one by one %d, as a combo %d", st().stats.misses, each, all)
+end
+
+-- shot at while passing them: the hits are damage, not bumps
+function MODE.shots()
+  local c = H.modCfg
+  c.copGunFirst, c.copGunEvery, c.copGunEach, c.copGunCarAim, c.copGunRange, c.copGunCarHit = 0, 0.2, 0, 100, 150, 0.01
+  watch()
+  for _ = 1, 4 do api().raiseWanted("test") end
+  convoy(4.0, 0)
+  wait(5)
+  shot("stunts_shots")
+  summary("shots")
+  local hits, one = api().copguns().state().hits, Player.Car.CarDamage.MaxDamage * c.copGunCarHit
+  T.log("stars %d, hits on the car %d, bumps from a shot alone %d", api().getWanted(), hits, seen.shotBumps)
+  ok(hits >= 3, "%d shots hit the car", hits)
+  ok(seen.shotBumps == 0, "a shot (%.0f) taken for a bump %d times", one, seen.shotBumps)
+end
+function MODE.hurt()
+  watch()
+  local told, nextAt, one = nil, 0, 0.005
+  api().watchHud(function(t) T.log("HUD '%s'", t); if t:find("near misses") then told = t end end)
+  local starred = false
+  convoy(2.7, 5, nil, function()
+    -- (what copguns.lua does on a hit)
+    if os.clock() >= nextAt then
+      nextAt = os.clock() + 0.3
+      local dmg, cg = Player.Car.CarDamage, api().copguns().state()
+      dmg:AddDamage(dmg.MaxDamage * one)
+      cg.car = cg.car + one
+    end
+    if st().stats.misses == 1 and not starred then starred = true; api().raiseWanted("test") end
+  end)
+  untilTrue(6, function() return told end)
+  shot("stunts_hurt")
+  summary("hurt")
+  ok(st().stats.misses >= 2 and told ~= nil, "%d near misses while shot at, told '%s'", st().stats.misses, tostring(told))
+end
+
+-- up in the air at 25 m/s on the open road
+local function hopNow(up)
+  H.placeOnOpenRoad(T); wait(0.5)
+  local b = Player.Car.Instance:GetMatrix():GetRow(2)
+  Player.Car:GetICS().Velocity = v(-b.x * 25, 0, -b.z * 25)
+  T.log("KEYS down UP")
+  wait(1.6)
+  Player.Car:GetICS().Velocity = v(-b.x * 25, up, -b.z * 25)
+  return untilTrue(1, function() return st().fly and st().t - st().fly.at > 0.3 end)
+end
+function MODE.busted()
+  watch()
+  -- E in the air
+  ok(hopNow(14), "in the air")
+  T.log("KEYS up UP"); T.log("KEYS tap E")
+  wait(4)
+  T.log("E in the air: on foot %s, jumps paid %d", tostring(api().isOnFoot()), st().stats.jumps)
+  if api().isOnFoot() then T.log("KEYS tap E"); untilTrue(6, function() return not api().isOnFoot() and not api().entryCam().busy() end) end
+  local n = st().stats.jumps
+  ok(hopNow(14), "in the air")
+  api().forceRespawn("busted")
+  T.log("KEYS up UP"); shot("stunts_busted")
+  ok(untilTrue(12, function() return api().isOnFoot() and not api().respawnPending() end), "released")
+  wait(2)
+  ok(st().stats.jumps == n and not st().fly and not st().land and not st().combo, "nothing paid, nothing left over")
+  local m = Player.Car.Instance:GetMatrix()
+  api().placePed(m:GetRow(3) + m:GetRow(0) * -1.8)
+  wait(0.5); T.log("KEYS tap E")
+  ok(untilTrue(10, function() return not api().isOnFoot() and not api().entryCam().busy() end), "in the car again")
+  wait(1)
+  ok(st().stats.jumps == n, "getting in paid nothing")
+  ok(hopNow(11), "in the air")
+  ok(untilTrue(5, function() return st().stats.jumps > n end), "a jump pays again")
+  T.log("KEYS up UP"); shot("stunts_again"); summary("busted")
 end
 
 function MODE.chase()
@@ -381,7 +460,7 @@ end
 -- in the air: put elsewhere; then sliding on the roof
 function MODE.tele()
   watch()
-  local list = crests(4)
+  local list, moved = crests(4), 0
   for _, c in ipairs(list) do
     launch(c.p, c.d, 35)
     T.log("KEYS down UP")
@@ -390,6 +469,7 @@ function MODE.tele()
     if air then
       H.placeOnOpenRoad(T)
       wait(2)
+      moved = moved + 1
       T.log("moved in the air (%s)", tostring(air))
     end
   end
@@ -401,6 +481,7 @@ function MODE.tele()
   ics.Velocity = v(-b.x * 25, 0, -b.z * 25)
   wait(1.2); shot("stunts_roof"); wait(4)
   summary("tele")
+  ok(moved > 0, "%d times moved in the air", moved)
   ok(st().stats.jumps == 0, "no jump paid")
 end
 -- off sf's pier into the bay at full speed

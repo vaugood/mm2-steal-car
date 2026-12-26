@@ -2118,6 +2118,7 @@ local function onStateBegin()
     wanted = function() return W.wanted() end, switches = function() return eStats.switches or 0 end,
     waterEntries = function() return world.carWaterStats().entered end,
     line2 = function() local j = jobs.state(); return j and j.line end,
+    shotDamage = function() return M.copguns.state().car end,
   })
   M.gun.attach()
   copStolen, lastEnterChoice, copPlaced = {}, nil, nil

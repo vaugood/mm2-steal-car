@@ -12,7 +12,8 @@
 -- you and is behind you now, its body never further than stuntNearGap from
 -- yours when you passed it, untouched, at stuntNearSpeed or more and
 -- stuntNearClosing or more past it. Another within stuntComboTime s counts
--- up the combo (stuntComboPay). Any bump ends it. The same car pays again
+-- up the combo (stuntComboPay). Any bump ends it (a cop's bullet is damage
+-- too, but no bump: D.shotDamage). The same car pays again
 -- only after stuntCarAgain s.
 --
 -- The cash and the personal bests are persist.lua's (P.stunt); the file is
@@ -213,7 +214,8 @@ local function endCombo()
   if not c then return end
   trace("combo", c)
   if c.n > 1 then log("stunt: %d near misses in a row: $%d", c.n, c.cash) end
-  if c.quiet and c.n > 1 then say(string.format("%d near misses  %s", c.n, money(c.cash)), 1.5, "hint") end
+  -- (waits for a free line: in a chase one is nearly always up)
+  if c.quiet and c.n > 1 then say(string.format("%d near misses  %s", c.n, money(c.cash)), 1.5, "hint", true) end
 end
 
 local function missed(e)
@@ -355,14 +357,17 @@ function X.update(dt, active)
   local speed = sqrt(vel.x * vel.x + vel.z * vel.z)
   if S.last then
     local jolt = sqrt((vel.x - S.vel.x) ^ 2 + (vel.z - S.vel.z) ^ 2)
-    local hurt = dmg.DamageAmount - S.dmg
-    if jolt > cfg.stuntBump + 20 * dt or hurt > 0 then bump(jolt, hurt) end
+    -- (less what the cops' shots did: copguns.lua adds its hits up)
+    local shots = D.shotDamage()
+    local hurt = dmg.DamageAmount - S.dmg - max(0, shots - S.shots) * dmg.MaxDamage
+    if jolt > cfg.stuntBump + 20 * dt or hurt > 1 then bump(jolt, hurt) end
     if speed > 8 then updateNear(p, vel, speed, car.Instance:GetMatrix()) elseif next(S.near) then S.near = {} end
     updateJump(p, vel, speed, ics:GetMatrix(), dmg)
     if S.pend[1] and S.t >= S.pend[1].at then missed(table.remove(S.pend, 1).e) end
     if S.combo and not S.pend[1] and S.t - S.combo.at > cfg.stuntComboTime then endCombo() end
     save()
   end
+  S.shots = D.shotDamage()
   S.last, S.vel, S.dmg, S.switches, S.speed3 = p, vel, dmg.DamageAmount, switches, sqrt(speed * speed + vel.y * vel.y)
 end
 

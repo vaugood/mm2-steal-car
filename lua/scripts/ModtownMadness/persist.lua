@@ -303,10 +303,10 @@ function P.statsPages()
     string.format("Repairs %d  cars bought %d  resprays %d", d.repairs, d.cars_bought, d.resprays),
   }
   if (d.missions or 0) > 0 then pages[#pages + 1] = string.format("Missions done %d", d.missions) end
-  if (d.best_jump or 0) > 0 or (d.best_combo or 0) > 0 then
-    pages[#pages + 1] = string.format("Best jump %d m", d.best_jump)
-                        .. (d.best_combo > 0 and string.format("  near misses x%d", d.best_combo) or "")
-  end
+  local best = {}
+  if (d.best_jump or 0) > 0 then best[1] = string.format("Best jump %d m", d.best_jump) end
+  if (d.best_combo or 0) > 0 then best[#best + 1] = string.format("%s x%d", best[1] and "near miss" or "Best near miss", d.best_combo) end
+  if best[1] then pages[#pages + 1] = table.concat(best, "  ") end
   return pages
 end
 
