@@ -14,6 +14,7 @@
 --         looseram       6 with cfg=gun:false: rammed to a stop with real keys
 --         courier        E at the courier's stopped car, yours far away
 --         dutyafter      (car=vpcop) a police call after a mission and the other way round
+--         above          (sf) 7's line at the foot of the wall below a case says so
 --         resetjump      the mod's onReset (a restart of the race or level) in the middle of a jump or dive: E still works
 
 local F = {}
@@ -210,6 +211,25 @@ function F.add(MODE, t)
       key("tap", "M"); wait(0.6); key("tap", "M"); wait(0.6)
     end
     call("and after them")
+  end
+  -- (sf only: the terrace's wall is 4 m high)
+  function MODE.above()
+    persist().data().missions = 6
+    local m = t.tapM(7)
+    m.case.at, m.case.walk = v(-372.0, 69.82, -445.5), 62
+    t.outOfCar()
+    local function at(p, what)
+      api().placePed(p, math.atan(m.case.at.x - p.x, m.case.at.z - p.z)); wait(1.2)
+      local q = api().getPosition()
+      T.log("%s: you at %s, line '%s'", what, T.vecStr(q), line())
+      return line()
+    end
+    H.CJ.setMap(1)
+    local below = at(v(-370.0, 66.1, -438.8), "at the foot of the wall")
+    shot("7_above")
+    local level = at(v(-372.0, 69.9, -449.5), "beside it")
+    ok(m.got > 0 or not level:find("above"), "control: on its level nothing about above")
+    ok(below:find("above") and #below <= 30, "the foot of the wall: '%s' (%d)", below, #below)
   end
   function MODE.resetjump()
     for _, k in ipairs({ "LSHIFT", "LCTRL" }) do

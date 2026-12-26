@@ -106,13 +106,19 @@ end
 function V.walk(w)
   local _, m = st()
   local phase, got, t0 = m and m.phase, m and m.got, os.clock()
+  local was, wasAt, aside, side = here(), t0, 0, 1
   while os.clock() - t0 < (tonumber(w[2]) or 5) do
     local _, now = st()
     local to = w[3] == "car" and carPos() or place(m)
     if not to or not api().isOnFoot() or now ~= m or m and (m.phase ~= phase or m.got ~= got) then break end
     local p = api().getPosition()
     if w[3] == "car" and flat(p, to) < 2.3 then break end
-    api().setHeading(math.atan(to.x - p.x, to.z - p.z))
+    -- (stopped by something, your own car mostly: aside for a moment, the other way next time)
+    if os.clock() - wasAt > 0.8 then
+      if flat(p, was) < 0.6 then aside, side = os.clock() + 1.0, -side end
+      was, wasAt = p, os.clock()
+    end
+    api().setHeading(math.atan(to.x - p.x, to.z - p.z) + (os.clock() < aside and 1.7 * side or 0))
     key("UP", true); key("SPACE", true)
     coroutine.yield()
   end

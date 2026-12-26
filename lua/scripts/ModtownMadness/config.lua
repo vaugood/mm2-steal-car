@@ -1492,6 +1492,7 @@ return {
   missionDropsRun = 5.5,     -- ...m/s on foot, there and back...
   missionDropsStop = 9.0,    -- ...s for each stop, out and in...
   missionDropsOut = 30.0,    -- m from where the way on foot starts: line 2 says get out
+  missionDropsLevel = 2.5,   -- m higher or lower than you: the line on foot says "above" or "below"
   missionDropsGrace = 45.0,  -- ...plus this many s
   missionCaseRange = 150.0,  -- m a case is drawn within
   missionCaseSound = "waypoint",

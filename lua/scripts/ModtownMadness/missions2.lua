@@ -312,7 +312,12 @@ function drops.line(m, here, place, room)
   local d = flat(here, c.at)
   if H.onFoot() then
     -- (the last bit; else back to the car)
-    if d < c.walk + 40 then return straight(t, "Case", here, c.at, room) end
+    if d < c.walk + 40 then
+      local s, up = straight(t, "Case", here, c.at, room), c.at.y - here.y
+      -- (under Coit Tower's terrace "5 m ahead" is a bare wall: up the steps)
+      if d < 25 and math.abs(up) > (cfg.missionDropsLevel or 2.5) then return first({ s .. (up > 0 and ", above" or ", below"), s }, room) end
+      return s
+    end
     return first({ t .. "Back to your car", "Back to your car" }, room)
   end
   -- (by its road, not just near: Coit Tower from below the hill is a minute's run)
