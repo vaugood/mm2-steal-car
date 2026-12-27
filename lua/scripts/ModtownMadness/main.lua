@@ -58,6 +58,9 @@ M.quarry = require("scripts/ModtownMadness/quarry") -- a car that runs from you 
 M.stunts = require("scripts/ModtownMadness/stunts") -- cash for jumps and near misses (stunts)
 M.pickups = require("scripts/ModtownMadness/pickups") -- hidden packages, first-aid kits (pickups)
 M.chasefix = require("scripts/ModtownMadness/chasefix") -- still by displacement, bust grace after a reset (chase-fixes)
+M.screen = require("scripts/ModtownMadness/screen") -- drawing on the screen: block letters, boxes (gta-hud)
+M.hudbar = require("scripts/ModtownMadness/hudbar") -- cash, stars, health, where the cops are (gta-hud)
+M.outcome = require("scripts/ModtownMadness/outcome") -- BUSTED / WASTED: the scene, the bill, a fairer arrest (gta-hud)
 
 -------------------------------------------------------------------------------
 -- state
@@ -111,7 +114,7 @@ local function hudMessage(text, seconds, kind, key, now)
 end
 M.showLine1 = function(text, seconds, pos)
   local hud = Player and Player.HUD
-  if hud then hud:SetMessage(text, seconds or 2.0, pos or 0) end
+  if hud then hud:SetMessage(M.outcome.covers(text) and "" or text, seconds or 2.0, pos or 0) end
   W.refreshStarsHud()
   -- (tests: api.watchHud; without hudline's padding for the HUD map)
   if M.hudWatch and text ~= "" then pcall(M.hudWatch, (text:gsub("%s+$", "")), seconds) end
@@ -833,7 +836,7 @@ local function getHit(vel, who)
   local push = normalize(v(vel.x, 0, vel.z))
   if health <= 0 then
     wasted = true
-    respawn = { kind = "wasted", t = 0 }
+    respawn = { kind = "wasted", t = 0, by = "car" }
     log("WASTED")
     M.sayWasted()
   else
@@ -850,7 +853,7 @@ local function getShot(amount, who)
   log("shot by cop #%s; health %d", tostring(who), math.floor(health + 0.5))
   if health > 0 then return M.sayHealth() end
   wasted = true
-  respawn = { kind = "wasted", t = 0 }
+  respawn = { kind = "wasted", t = 0, by = "shot" }
   log("WASTED")
   M.sayWasted()
   if not action and not air then startDive(leftOf(heading), cfg.diveDistance) end
@@ -1858,7 +1861,7 @@ local function doRespawn(kind)
     useOnFootCamera()
   end
   health, wasted = cfg.maxHealth, false
-  local msg = kind == "busted" and "Released on bail" or "Discharged from hospital"
+  local msg = M.outcome.released(kind) or (kind == "busted" and "Released on bail" or "Discharged from hospital")
   lastRespawn = string.format("respawn (%s, city '%s'): from %.0f, %.0f to %.1f, %.1f, %.1f (%s); car '%s' at kerb (lane-sidewalk %.1f m)",
       kind, cityName(), here.x, here.z, walk.x, walk.y, walk.z, tostring(spot.name or "nearest pavement"),
       tostring(homeCar), spot.gap or -1)
@@ -1870,6 +1873,7 @@ end
 local function updateRespawn(dt)
   if respawn.t == 0 then
     log("%s: respawning in %.1f s", respawn.kind, cfg.respawnDelay[respawn.kind])
+    M.outcome.begin(respawn.kind, respawn.by, cfg.respawnDelay[respawn.kind])
     if onFoot then
       if not action and not air then ped:Stop(); moving = nil end
     else
@@ -1915,6 +1919,8 @@ local function onUpdate()
 
   if homeCar == nil then homeCar = MMSTATE.VehicleName or Player.Car.CarDamage.Name end
   M.hudline.update(dt)  -- (messages waiting for line 1)
+  M.outcome.update(dt)
+  M.hudbar.update(dt)
   sampleKeys()
   local ePressed = keyPressed("enterExitKey")
   if ePressed then eStats.presses = eStats.presses + 1 end
@@ -2059,7 +2065,7 @@ local function onUpdate()
     -- deep water: drowned (world.lua)
     if world.updateWater(dt, pedPos, air ~= nil or respawn ~= nil) then
       health, wasted, action = 0, true, nil
-      respawn = { kind = "wasted", t = 0 }
+      respawn = { kind = "wasted", t = 0, by = "water" }
       M.sayWasted()
     end
     if not cameraOverride then
@@ -2111,7 +2117,11 @@ local function onStateBegin()
   reactions.ignore = function(i) return jack ~= nil and jack.target.kind == "traffic" and jack.target.index == i end
   peddodge.init(cfg, log)
   peddodge.reset()
-  copsight.init(cfg, log, function(text) hudMessage(text, 2.0) end, W.resendCop)
+  -- (gta-hud) only while you're wanted: "The cops are searching" waited in the queue and came up after BUSTED
+  M.sayCops = function(text)
+    hudMessage(text, 2.0, "event", M.hudline.when("copsight", function() return W.wanted() > 0 end))
+  end
+  copsight.init(cfg, log, M.sayCops, W.resendCop)
   copsight.reset()
   copblock.init(cfg, log)
   copblock.reset()
@@ -2277,6 +2287,19 @@ local function onStateBegin()
     -- one star less (a respray); the last one calls the cops off as losing them does
     lowerStars = function(message) return W.lowerStars(message) end,
   })
+  -- the standing HUD, the BUSTED / WASTED scene (hudbar.lua, outcome.lua), drawn by screen.lua
+  M.screen.init(cfg, log)
+  M.outcome.init(cfg, log, {
+    wanted = function() return W.wanted() end, respawn = function() return respawn end, crimes = function() return (W.crimeStats()) end,
+    inMission = jobs.missions.active, cash = M.persist.cash, spend = M.persist.spend,
+    onFoot = function() return onFoot end, gunOut = function() return M.gun.state().out end,
+  })
+  M.hudbar.init(cfg, log, {
+    wanted = function() return W.wanted() end, maxStars = W.maxStars, info = W.info, cash = M.persist.cash,
+    health = function() return health end, onFoot = function() return onFoot end, playerPos = playerPosition,
+    forEachCop = forEachCop, scene = M.outcome.scene, bigMap = function() return M.hudline.mapMode() == 2 end,
+  })
+  M.screen.attach()
   -- per-city config values (cfg.cityTuning; no new local here: main.lua was
   -- at Lua's 200-local limit)
   require("scripts/ModtownMadness/citytune").apply(cfg, cityName(), log)
@@ -2286,6 +2309,7 @@ end
 -- so the level doesn't hold instances that Lua owns.
 local function onStateEnd()
   M.entrycam.cancel("level end")
+  M.outcome.stop()  -- (no black left behind)
   jobs.stop()
   M.persist.stop()  -- (saves)
   for _, e in ipairs(parked) do pcall(hideStandIn, e) end
@@ -2478,6 +2502,9 @@ M.api = {
   -- shooting (gun.lua; on foot with footgun.lua): state(); for missions
   -- onHit(name, fn(hit)) and prefer(kind, index): see there
   gun = function() return M.gun end,
+  -- the standing HUD, titles, the BUSTED / WASTED scene (gta-hud)
+  screen = M.screen, hudBar = M.hudbar, outcome = M.outcome,
+  copgunHurt = getShot, carHurt = function() getHit(v(6, 0, 0), "a test") end,  -- (tests)
   quarry = function() return M.quarry end,
   -- jumps and near misses (stunts.lua): state(), trace
   stunts = function() return M.stunts end,

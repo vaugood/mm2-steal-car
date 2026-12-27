@@ -129,7 +129,10 @@ local function showStars(force)
   if not hud then return end
   local text = starsText(wanted)
   if text == "" and starsShown == "" and not force then return end -- (don't keep blanking other mods' lines)
-  pcall(function() hud:SetMessage2(M.hudline.pad(text)) end)  -- (clear of the HUD map)
+  -- (gta-hud) with the stars and your health drawn (hudbar.lua) the line is a job's target's
+  local line = text
+  if M.hudbar.on() then line = text ~= "" and jobs.wantedText() or "" end
+  pcall(function() hud:SetMessage2(M.hudline.pad(line)) end)  -- (clear of the HUD map)
   starsShown = text
 end
 local function updateStarsHud(dt)
@@ -1359,6 +1362,9 @@ local function updateWanted(dt)
     inBust = true
     if not still then bustRate = math.max(bustRate, cfg.footCopBustRate or 0.6) end
   end
+  -- (gta-hud) shooting it out on foot: somebody has to reach you first (outcome.lua)
+  local fair = M.outcome.fairBust(dt, wanted, chasers, here, officerD)
+  if fair ~= nil then inBust, bustRate = fair, still and 1.0 or (cfg.footCopBustRate or 0.6) end
   wantedStats.bustRate = bustRate
   if inBust and stopped then
     bustedFor = bustedFor + dt * bustRate
