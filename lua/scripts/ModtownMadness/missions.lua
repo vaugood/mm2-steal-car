@@ -17,8 +17,8 @@
 --   2 "One careful owner" (kind "car"): a car of missionCars is parked at
 --     a kerb; take it (E) and stop at the lock-up with it. The damage from
 --     then on, as a share of missionCarDamage, is its condition: at 0 % the
---     mission fails, and up to half the pay goes with it. Leaving it is
---     fine: the line leads back to it.
+--     mission fails, and up to half the pay goes with it (your driving: the
+--     cops' shots don't count). Leaving it is fine: the line leads back to it.
 --
 --   3 "Getaway driver" (kind "crew"): someone waits at a kerb; once they're
 --     in, missionGetawayStars stars at once. Lose the cops, then stop at
@@ -33,6 +33,7 @@
 --     shove a stopped car about, so no full stop) and they're called off.
 --   In 3 and 5 they follow you into another car; missionOutTime s on foot
 --   fails it.
+--   6 to 10: missions2.lua.
 --
 -- Busted or wasted fails any of them. The passenger is one of taxi.lua's peds,
 -- the car one of main.lua's parked cars (entry.keep: not cleared away when
@@ -45,6 +46,7 @@ local roads = require("scripts/ModtownMadness/roads")
 local hudline = require("scripts/ModtownMadness/hudline")
 local career = require("scripts/ModtownMadness/persist")
 local taxi = require("scripts/ModtownMadness/taxi")
+local more = require("scripts/ModtownMadness/missions2")
 
 local LIST = {
   { kind = "ride", name = "Running late" },
@@ -53,6 +55,7 @@ local LIST = {
   { kind = "cop", name = "Black and white" },
   { kind = "crew", name = "The big one", bank = true },
 }
+for _, d in ipairs(more.LIST) do LIST[#LIST + 1] = d end
 
 local cfg, log, H, rnd, hud
 local S = nil
@@ -84,6 +87,7 @@ local function finish(why)
     else taxi.peds.hide(m.entry) end
   end
   if m.car then m.car.keep = nil end
+  more.stop(m, why)
 end
 
 local function fail(why, text)
@@ -101,6 +105,7 @@ local function complete(amount, note)
   career.missionDone(m.n, amount)
   log("mission %d done: paid %s%s", m.n, money(amount), note or "")
   S.paid = { n = m.n, pay = amount, condition = m.cond, left = m.left }
+  S.finale = m.n == #LIST and not m.again
   finish("done")
   hud(string.format("Mission %d done! %s", m.n, money(amount)), 4.0)
   S.hintIn, S.hintAgain = cfg.missionNextDelay or 8.0, false
@@ -219,6 +224,7 @@ end
 -- where someone who gets in wants to go
 local function planRide(m, from)
   if m.kind == "ride" then plan(m, from, cfg.missionRideMin or 700, cfg.missionRideMax or 1300)
+  elseif m.kind == "film" then plan(m, from, cfg.missionFilmMin or 500, cfg.missionFilmMax or 1000)
   elseif m.bank and not m.robbed then plan(m, from, cfg.missionBankMin or 350, cfg.missionBankMax or 700, true)
   elseif m.bank then plan(m, from, cfg.missionHideoutMin or 1000, cfg.missionHideoutMax or 1700)
   else plan(m, from, cfg.missionGetawayMin or 800, cfg.missionGetawayMax or 1400) end
@@ -377,6 +383,7 @@ function car.update(m, dt, here)
     if not m.dest then return fail("no lock-up", "Mission: never mind") end
     m.car = nil
     m.dmg0, m.cond, m.warned = K.carDamage(), 1, 1
+    m.dmgWas, m.shot, m.shotSeen = m.dmg0, 0, H.shotDamage()
     m.road = roadTo(here, m.dest)
     career.count("carsStolen")
     setPhase(m, "deliver")
@@ -392,12 +399,16 @@ function car.update(m, dt, here)
       end
       if not m.car then return fail("the car is gone", "Mission failed: the car is gone") end
     end
-    m.still = 0
+    m.still, m.shotSeen = 0, H.shotDamage()
     return
   end
   if m.car then m.car.keep = nil; m.car = nil end
   m.at = v(here.x, here.y, here.z)
-  m.cond = math.max(0, 1 - math.max(0, K.carDamage() - m.dmg0) / (cfg.missionCarDamage or 0.3))
+  -- (less the cops' shots; mended, by a change of cars or a repair, those are gone too)
+  local dmg, shots = K.carDamage(), H.shotDamage()
+  m.shot = dmg < m.dmgWas - 0.001 and 0 or m.shot + shots - m.shotSeen
+  m.dmgWas, m.shotSeen = dmg, shots
+  m.cond = math.max(0, 1 - math.max(0, dmg - m.dmg0 - m.shot) / (cfg.missionCarDamage or 0.3))
   if m.cond <= 0 then return fail("smashed up", "Mission failed: you smashed it up") end
   if m.warned - m.cond >= 0.15 then
     m.warned = m.cond
@@ -601,6 +612,7 @@ end
 function cop.target(m) return m.phase == "find" and m.i and m.at or nil end
 
 local KIND = { ride = ride, car = car, crew = crew, cop = cop }
+for k, kind in pairs(more.KIND) do KIND[k] = kind end
 
 -------------------------------------------------------------------------------
 -- the key
@@ -613,6 +625,7 @@ local function start(n, here)
   if not ok then log("mission %d: start error: %s", n, tostring(made)); S.err = tostring(made) end
   if not (ok and made) then
     if m.entry then taxi.peds.hide(m.entry) end
+    more.stop(m, "no start")
     S.m = nil
     H.hud("No mission here: try another street", 3.0, nil, nil, true)
     return false
@@ -667,10 +680,14 @@ local function keyPressed(here, busy)
       S.giveUpAt = nil
       log("mission %d given up", S.m.n)
       finish("given up")
-      hud("Mission given up", 3.0)
+      -- (nor this one over a mission started at once)
+      hud("Mission given up", 3.0, nil, hudline.when("mission-over", function() return S ~= nil and S.m == nil end))
     else
       S.giveUpAt = S.t
-      hud((cfg.missionKeyName or "M") .. " again: give up the mission", 3.0)
+      -- (given up: it doesn't come back up after "Mission given up")
+      local m = S.m
+      hud((cfg.missionKeyName or "M") .. " again: give up the mission", 3.0, nil,
+          hudline.when("mission-giveup", function() return S ~= nil and S.m == m and S.giveUpAt ~= nil end))
     end
     return
   end
@@ -689,6 +706,12 @@ function Q.init(config, logger, hooks, rndFn, hudFn)
   cfg, log, H, rnd, hud = config, logger, hooks, rndFn, hudFn
   S = { t = 0, m = nil, hintIn = cfg.missionHintDelay or 12.0, lineDirty = false,
         stats = { started = 0, done = 0, failed = 0, refused = 0, mapDraws = 0 } }
+  more.init(cfg, log, H, rnd, hud, {
+    setPhase = setPhase, fail = fail, complete = complete, pay = pay, atKerb = atKerb, stoppedClean = stoppedClean, roadTo = roadTo,
+    plan = plan, planned = planned, clock = clock, now = function() return S.t end,
+    waiting = waiting, pickUp = pickUp, leftThem = leftThem, meetLine = meetLine,
+    current = function() return S and S.m end, running = function(m) return S ~= nil and S.m == m end, dirty = function() S.lineDirty = true end,
+  })
 end
 
 -- busy: another job is running
@@ -709,13 +732,14 @@ function Q.update(dt, here, busy)
     end
   elseif S.hintIn then
     S.hintIn = S.hintIn - dt
-    if S.hintIn <= 0 and not busy and H.wanted() == 0 then
+    if S.hintIn <= 0 and not busy and not Q.quiet and H.wanted() == 0 then  -- (quiet: police work, police.lua)
       S.hintIn = nil
       local n = done() + 1
       local k = cfg.missionKeyName or "M"
       -- (waiting its turn when the stars come: dropped, the pay-off hint is next)
       local key = hudline.when("mission-hint", function() return S ~= nil and not S.m and H.wanted() == 0 end)
       if S.hintAgain then hud(k .. ": try the mission again", 4.0, "hint", key)
+      elseif S.finale then S.finale = nil; hud("The end! " .. k .. ": replay any mission", 6.0)
       elseif LIST[n] then hud(string.format("%s: mission %d, %s", k, n, LIST[n].name), 4.0, "hint", key)
       else hud(k .. ": play a mission again", 4.0, "hint", key) end
     end
@@ -754,6 +778,7 @@ end
 
 function Q.stop()
   if S and S.m and S.m.entry then taxi.peds.hide(S.m.entry) end
+  if S and S.m then more.stop(S.m, "level end") end
   S = nil
 end
 

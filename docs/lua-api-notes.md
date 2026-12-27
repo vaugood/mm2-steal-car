@@ -151,6 +151,13 @@ Limits found in the C++ source:
 - `PlayAnimation` never switches the internal state to "general animation",
   so the code that moves the ped during an animation doesn't run; animations
   play in place. Fine for now, worth knowing.
+- **A pose can be held by leaving `Update()` out** (`footgun_poses`): the
+  ped is still drawn, its animation stands still, and it runs on at the next
+  `Update()`. Held on the ground 34 frames into `WALK_LDIVE` for 2 s, then
+  got up as usual (footcop.lua: an officer who was shot).
+- **No stock sequence suits holding something out in front** (screenshots of
+  STAND, STAND2, ANTIC, ANTIC2, WALK_ANTIC, STAND_ANTIC, BACKUP,
+  BACKUP_WALK): the ANTIC ones spread the arms sideways or raise both.
 - No way to remove it from the level from Lua beyond letting it be garbage
   collected; cleanup on exit/reset needs testing.
 
@@ -659,6 +666,13 @@ Limits found in the C++ source:
   `CancelPursuit()` then `ChaseVehicle()` routes it anew (`ChaseVehicle`
   on a cop already chasing that car returns true and changes nothing).
   `cop.IsDamagedOut` is read-only; a wrecked cop refuses `ChaseVehicle`.
+  The game never repairs a wrecked police car: it stays a wreck for the rest
+  of the level, so shooting them all leaves a city without police. Only
+  `cop:Reset()` brings one back, whole, at `CarSim.ResetPosition` (its post);
+  after that it takes `ChaseVehicle` again (`mission2 to=noisefew`: 7 put
+  back, the one tried took it; 2026-12-26).
+  Ramming one hardly hurts it: 14 rams at 19-43 m/s left it 26 % damaged
+  (`dmg:AddDamage` by speed is what mission 8 adds).
 - Frame counts aren't seconds: test runs often go below 60 fps. Time
   things with `os.clock()` (what the mod's `dt` uses).
 - `AIMAP.PoliceForce` (`aiPoliceForce`): `.NumPerps`,
@@ -901,6 +915,27 @@ C++ source and disassembly (`objdump -d` on `midtown2.exe`; names from
   `rglSetColor(Vector4)`, `vglVertex3f(Vector3)` in world coordinates,
   `vglEnd()`; `rglEnableDisable(RGL_DEPTH_TEST, false)` to draw over
   everything. Shots `gun_*`.
+- **Drawing objects without garbage (pickups, pickups.lua).** In the same
+  node: `rglWorldMatrix(Matrix34)` puts what follows at a place and a turn,
+  and `vglVertex(x, y, z)` takes plain numbers, so a shape's vertices are
+  made once and nothing is allocated per vertex (`vglVertex3f` needs a
+  `Vector3` each). One matrix is enough: set its `m00`..`m32` per object;
+  `rglWorldIdentity()` afterwards. The colours are unlit: as bright at
+  night as by day. `rglEnableDisable(state, on)` returns the old value to
+  put back. With the depth test on, walls hide them (shots `view_wall`).
+  Twelve small objects take ~0.7 ms a frame to draw (`pickups to=cost`;
+  frames are capped at 60 Hz, so the frame time itself hides it).
+- **More of the game's sounds load at the level's start:** by plain name,
+  without a folder: `waypoint`, `lastwaypoint`, `messagenote` (`Load`
+  true; not checked by ear).
+- **A level at night:** `MMSTATE.TimeOfDay = 3` before the level loads. The
+  tests skip the menu, so set it in a scenario's `menuLoaded`; `menuTick`
+  never ran and the level stayed in daylight (`pickups to=view_night`).
+- **Short probes miss some of what stops the ped.** `PHYS:Collide` and the
+  props mask, 0.9 m over the ground, found a way through Buckingham
+  Palace's railings; the ped stood at them. A run-up probe also went
+  through a pillar of Marble Arch and a corner of the Albert Hall. Try a
+  place with the real keys before calling it reachable (`pickups to=way_`).
 - **Smoke anywhere:** an own `asParticles()` (`Init(200, 2, 2)`,
   `SetTexture("fxpt8")`, `Update()` every frame, `Cull()` from the node's
   `Cull`) with an `asBirthRule()`. Needs `RGL_BLEND` on round the `Cull`
@@ -1884,6 +1919,21 @@ needed):
 - **`vehCarSim:OnGround()`** (number, 0 in the air) tells a car in the air
   without a ground probe; `stars_run` uses it for the "rose more than its
   take-off speed explains" launch check.
+  It is also 0 for a car sliding on its roof (London, 4.8 s "in the air"),
+  so a jump needs a second check (stunts branch): **a car in the air falls
+  at 19.2-19.3 m/s2, twice real gravity** (vertical `GetICS().Velocity` at
+  take-off and just before touching down, 30-odd flights in both cities);
+  on its roof the same sum gives 1.2, tipped or hung up in a crash 0-14. (`stars_run`'s RISE check still
+  reckons with 9.81, so it allows too much, not too little.) Air times of
+  the player's car off the steepest streets: 0.5-0.8 s at 20 m/s, 0.8-1.8 s
+  at 35-40 m/s; a kerb or a junction's edge 0.05-0.3 s.
+- **Damage given with `CarDamage:AddDamage` looks like a crash** to anything
+  that watches `DamageAmount` for steps: a cop's shot (copguns.lua) is a step
+  of 2 % of `MaxDamage` with no jolt (0.0-0.4 m/s that frame). stunts.lua
+  takes `copguns.state().car` off its sum. wanted.lua's `checkCrash` does not:
+  a shot that hits while you drive at a cop car within `crashReach` is logged
+  as `crash into cop #0 .. jolt 0.1 m/s, damage +3438` and counts as "Rammed a
+  cop!" (seen at 4 stars in `stunts to=shots`, with the shots made quick).
 - **The game resets a stuck car in the water by itself**: driven into
   sf's bay off the waterfront apron at (-72, -330) (y -1.9), the player's
   car stood still ~4 s and then jumped 278-292 m to a road at (-343, 25,
@@ -2410,6 +2460,38 @@ From the disassembly (`midtown2.map` names) and runs of `player_traffic`:
   cars itself during the busted / wasted beat (`camCarBodies`). The sf
   police car's `CarSim.Size` reads (1.92, 1.20, 4.77), its origin 0.49 m
   over the road.
+
+### Traffic that flees (police-work branch)
+
+- **Lua can't make a traffic car faster.** Its speed is the AI's
+  `SpeedLimit` (0x56D6A0: the road's base limit plus an exceed limit),
+  worked out again every AI update. Bound are only `SetSpeedCap` (a cap),
+  `CurSpeed` / `State` / `Speed` (read-only) and `CityData.SpeedLimit`
+  (read-only); the path's own limit isn't bound. Moving the car by
+  its live matrix is undone at the next AI update. (From the hook's
+  source.) Measured (`police to=speed`): moving traffic 14.5 m/s on average
+  in sf, 14.1 in London (10.3 / 8.9 with the waiting ones), whole-second
+  peaks of 23.4 in sf.
+- **A `vehCar` of our own can be driven from Lua instead** (quarry.lua):
+  `vehCar()` + `Init`, as for the cars left behind, put where the traffic
+  car stood (that one hidden with `Instance.Flags = 0`), then every frame
+  `PHYS:DeclareMover(car.Instance, 2, 0x1B)` and `ICS.Velocity` /
+  `ICS.AngVelocity` written. Unlike a traffic car nothing rewrites it, and
+  collisions with it stay the game's: it's knocked about when rammed. It
+  works hundreds of metres from the player. The same measure: 21.3 m/s on
+  average over 24 s in sf (512 m, corners included), 20.2 in London, 26 at
+  most (the limit set). Notes:
+  - The engine, gears and drag take speed off again between our writes:
+    asking for 6 m/s2 gave about 2. quarry.lua measures the loss and adds
+    it.
+  - The tyres fight a turn asked for by `AngVelocity` alone at low speed;
+    `CarSim.Steering` (+ is right) the same way helps.
+  - The first `Init` of a model took 45-72 ms, a pooled or already loaded one
+    6-20 ms.
+- **Some paths count lanes that have no points**: `GetLaneCount` 1 or more,
+  but every `GetLaneVertex` is 0, 0, 0 (362 such points in sf, in paths from
+  379 on; 439 in London, from 540 on). A car sent along one heads for the
+  world's origin: check a vertex before using the road.
 
 ## Lua's garbage collector and the freezes (hitch branch, 2026-12-23)
 

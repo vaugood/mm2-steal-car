@@ -26,8 +26,8 @@
 --                   (keys) and busts on: how hard it is, no verdict on one run
 --         spots     48 stops picked: a building behind each; shots of 8
 --         banks / vaults   shots to pick missionBanks from / each of them
---         replay    all five done: M picks (1, 2, .. none, 1), waits, 1 starts;
---                   half pay, still five done; refused while wanted
+--         replay    all of them done: M picks (1, 2, .. none, 1), waits, 1 starts;
+--                   half pay, as many done as before; refused while wanted
 --         off       control, cfg missions false: M does nothing
 --       RESULT lines; FAIL on any step that doesn't come.
 
@@ -362,7 +362,8 @@ function MODE.big()
   ok(untilTrue(6, function() return api().getWanted() == 0 end), "the cops are called off")
   wait(4)
   T.log("KEYS tap M"); wait(1.5)
-  ok(st().m == nil and said("1 Running late, $750"), "M now: '%s'", msg())
+  -- (missions2.lua's are next; there was only the picker after 5 once)
+  ok(st().m and st().m.n == 6, "M now: mission %s, '%s'", tostring(st().m and st().m.n), msg())
 end
 function MODE.bigbusted()
   H.modCfg.bustTime = 999
@@ -585,16 +586,17 @@ function MODE.vaults()
   ok(good == #list, "%d of %d banks where they should be", good, #list)
 end
 function MODE.replay()
-  persist().data().missions = 5
+  local all = #Q().LIST
+  persist().data().missions = all
   ok(untilTrue(20, function() return said("play a mission again") end), "the hint to play one again")
   local function M() T.log("KEYS tap M"); wait(0.7) end
   local names = Q().LIST
-  for n = 1, 5 do
+  for n = 1, all do
     M()
     ok(st().m == nil and st().pick and st().pick.n == n and msg():find(names[n].name, 1, true), "M shows %d: '%s'", n, msg())
     if n == 3 then T.log("SHOT ms_pick"); wait(0.3) end
   end
-  M(); ok(st().pick and st().pick.n == 6, "then none: '%s'", msg())
+  M(); ok(st().pick and st().pick.n == all + 1, "then none: '%s'", msg())
   wait(4); ok(st().m == nil and st().pick == nil, "none: nothing starts")
   api().raiseWanted("test"); wait(0.5)
   M(); ok(st().pick == nil and said("Lose the cops first"), "wanted: refused '%s'", msg())
@@ -611,7 +613,7 @@ function MODE.replay()
   local t = untilTrue(4, function() return st().m == nil end)
   wait(0.4); T.log("SHOT ms_done"); wait(0.4)
   local got = persist().cash() - cash
-  ok(t and got == H.modCfg.missionPay[1] * 0.5 and st().done == 5, "again paid $%d, done %d; '%s'", got, st().done, msg())
+  ok(t and got == H.modCfg.missionPay[1] * 0.5 and st().done == all, "again paid $%d, done %d; '%s'", got, st().done, msg())
   -- given up: that one first
   wait(1); M(); M()
   ok(untilTrue(5, function() return st().m ~= nil end) and st().m.n == 2, "M M: 2 starts")

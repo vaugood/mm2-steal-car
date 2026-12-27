@@ -292,6 +292,109 @@ return {
   gunVolume = 0.9,
   gunPitch = 1.0,
   gunAway = 8,            -- s without a shot until the gun goes away
+  -- ===== shooting on foot (footgun.lua, gun.lua; branch foot-gun) =====
+  footGun = true,         -- false: F on foot does nothing (gun = false: neither here nor in the car)
+  footGunRate = 3,        -- shots a second
+  footGunRange = 60,      -- m
+  footGunCone = 25,       -- degrees either side of the way you face the crosshair finds cars and cops in
+  footGunPedRange = 30,   -- m...
+  footGunPedCone = 14,    -- ...and degrees pedestrians are aimed at in
+  footGunOfficerFirst = 0.5, -- how much an officer on foot comes before the rest (police cars: gunCopFirst)
+  footGunOfficerDown = 1.2, -- s he stays down on top of the fall and getting up (2.6 s)
+  footGunOfficerQuit = 3, -- hits after which he goes back to his car
+  footGunHeight = 1.3,    -- m above your feet the shots leave from (the chest)...
+  footGunAhead = 0.55,    -- ...and are seen to: ahead...
+  footGunSide = 0.25,     -- ...and to the right (the hand)
+  footGunEyeAhead = 1.2,  -- the same in first person, so that the shot is in the picture
+  footGunEyeSide = 0.3,
+  footGunEyeHeight = 1.4,
+  footGunShoulder = 0.7,  -- m the third-person camera moves to the right with the gun out (0: not at all)
+  gunMarkFirst = 3,       -- how much a mission's marked target (gun.lua, prefer) comes first; also in the car
+  -- ===== end of shooting on foot =====
+  -- cops shoot back (copguns.lua)
+  copGuns = true,         -- false: they never shoot
+  copGunStars = 4,        -- stars from which they do
+  copGunRange = 45,       -- m
+  copGunFirst = 3,        -- s at those stars before the first shot
+  copGunEvery = 0.9,      -- s between shots, all cops together (about)
+  copGunEach = 2.0,       -- s between one cop's shots (about)
+  copGunCarAim = 0.7,     -- chance a shot hits your car close up and slow; less far off (x 0.4) and fast (x 0.5)
+  copGunFootAim = 0.45,   -- the same on foot (running: x 0.5)
+  copGunCarHit = 0.02,    -- of the car's damage per hit...
+  copGunCarMax = 0.85,    -- ...but never past this: only a crash wrecks it
+  copGunFootHit = 4,      -- health per hit (of maxHealth; 7: 5 stars in the open killed in about 45 s)
+  healthByStars = 1.5,    -- on foot and hurt: your health after the stars on line 2 (this many s after a hit also in place of a job's target; false: line 1 only)
+  -- police work (police.lua) and the car that runs (quarry.lua): begin
+  policeWork = true,       -- false: no calls, nothing of it runs
+  policePay = 250,         -- $ for the first suspect stopped...
+  policePayStep = 75,      -- ...more for each one in a row...
+  policePayMax = 1000,     -- ...but never more than this
+  policeCallDelay = 1.5,   -- s from the siren on to the first call
+  policeNextDelay = 6.0,   -- s from one call's end to the next
+  policeFleeAt = 70,       -- m; the suspect runs once you're this near
+  policeFootNear = 45,     -- m; out of the car this near the suspect...
+  policeFootTime = 20,     -- ...the call goes on this many s: stop it on foot, or back in and the siren on (0: dropped at once)
+  policeLineNear = 120,    -- m; line 2 says "Suspect: 85 m left" from here on, not the way there
+  policeMapIconIndex = 2,  -- its map icon's colour
+  quarryNear = 150,        -- m; a car is picked at least this far off...
+  quarryFar = 400,         -- ...and at most this
+  quarryNot = { va_bus_f = true, va_ddbus_l = true, vpcentury = true },  -- never these
+  quarryNearDist = 80,     -- m; "near"
+  quarrySpeed = 26,        -- m/s it runs at on a straight (traffic does about 10-15)
+  quarryTiresAfter = 30,   -- s into the chase it starts to tire, over the next 30 s to...
+  quarryTired = 6,         -- ...this much slower (m/s; still faster than traffic)
+  quarryEaseFrom = 60,     -- m; with you further off than this it eases off, by 60 m more to...
+  quarryEaseSpeed = 17,    -- ...this
+  quarryCalmSpeed = 11,    -- m/s before it runs, once the game recycled its traffic car
+  quarryPull = 8,          -- m/s2 it speeds up with
+  quarryBrake = 10,        -- m/s2 it brakes with
+  quarryGrip = 11,         -- m/s2 sideways in bends
+  quarryLost = 350,        -- m; it got away once you're this far off for 2 s
+  quarryRamMin = 3,        -- m/s; a hit slower than this doesn't count
+  quarryRamStop = 22,      -- m/s of hits in all that stop it
+  quarryHurtSlow = 0.35,   -- nearly stopped by hits or shots it does this share less
+  quarryHurtLeft = 0.5,    -- damage (share of a wreck) a car shot or rammed to a stop has if you take it (0: none, as any car left behind)
+  quarryStopHits = 10,     -- shots that stop it (gunStopHits, 6, was over in 1.5 s)
+  quarryAimRange = 45,     -- m the gun reaches it from (gunRange, 70, is where it starts to run)
+  quarryShotFree = 120,    -- m; with it this near a shot that hits nothing is no crime, and with it ahead of you nothing else is aimed at
+  quarryShotAfter = 1.5,   -- s that goes on for once it's stopped (F still held)
+  quarryBoxTime = 3,       -- s in all under 3 m/s with your car...
+  quarryBoxNear = 5,       -- ...this near: boxed in, stopped
+  quarryWedged = 7,        -- s stuck in one place with you within 60 m: crashed, stopped
+  quarryClear = 150,       -- m; a stopped one is put away with you this far off
+  quarryAimFirst = 0.8,    -- the gun prefers it to other targets by this
+  quarryMarkRange = 400,   -- m the marker over it is drawn to
+  quarryMarkSize = 0.032,  -- its size, m per m off (at least 0.55 m)
+  -- police work: end
+
+  -- stunts: cash for jumps and near misses (stunts.lua) ----------------------
+  stunts = true,          -- false: none of it runs
+  -- jumps
+  stuntAirMin = 0.9,      -- s with all wheels off the ground (the steepest hills at 20 m/s: 0.5-0.8; at 35-40: 0.8-1.7)
+  stuntJumpSpeed = 12,    -- m/s at take-off
+  stuntJumpDist = 12,     -- m
+  stuntJumpBase = 50,     -- $ for stuntAirMin s...
+  stuntJumpPerSec = 150,  -- ...and for each second more...
+  stuntJumpMax = 300,     -- ...up to this
+  stuntFallMin = 15,      -- m/s2 it fell at in the air (free fall in this game: 19; tipped or hung up in a crash: 0-14)
+  stuntLandTime = 0.7,    -- s after touching down it's checked...
+  stuntLandSpeed = 5,     -- ...still going this fast (m/s), upright...
+  stuntLandDamage = 0.2,  -- ...and with no more than this share of its damage from the landing
+  stuntSpotRange = 40,    -- m: a take-off this near an earlier one is the same spot
+  stuntSpotPay = { 1, 0.5, 0.25 }, -- its pay the 1st, 2nd, 3rd time, then nothing...
+  stuntSpotForget = 600,  -- ...until this many s after the last
+  -- near misses
+  stuntNearGap = 0.8,     -- m between the two car bodies (the next lane: about 1.1 or more)
+  stuntTouchGap = 0.03,   -- m: nearer than this they touched
+  stuntNearSpeed = 15,    -- m/s you drive
+  stuntNearClosing = 8,   -- m/s past the other car
+  stuntNearMoving = 2,    -- m/s the other car drives
+  stuntNearPay = { 10, 25 }, -- $: just near enough .. a hair's breadth
+  stuntComboTime = 4,     -- s for the next one to add to the combo
+  stuntComboPay = { 1, 1.5, 2, 2.5, 3 }, -- x the pay for the 1st, 2nd, .. (the last for the rest)
+  stuntCarAgain = 30,     -- s until the same car pays again
+  stuntBump = 2.0,        -- m/s of sudden change in speed that counts as a bump
+  -- (end of stunts) ----------------------------------------------------------
   sirenOffOnExit = true,  -- getting out switches it off (else the parked car keeps flashing and wailing)
   -- traffic ahead of you pulls over while the siren is on (siren.lua; modtown
   -- hook: aiVehicleSpline SetSpeedCap + SetSideOffset): a car going your way
@@ -1312,7 +1415,7 @@ return {
   missions = true,
   missionKey = DIK_M,       -- (twice: give it up)
   missionKeyName = "M",
-  missionPay = { 1500, 3000, 4000, 5000, 10000 }, -- $ per mission; the car's (2) less up to half for damage
+  missionPay = { 1500, 3000, 4000, 5000, 10000, 5000, 6000, 8000, 7000, 20000 }, -- $ per mission; the car's (2) less up to half for damage
   missionReplayPay = 0.5,   -- all done: one played again pays this share
   missionRoadMax = 1.5,     -- a stop is at most this x its longest straight distance by road (best of 5 tries)
   missionPickTime = 3.0,    -- s without the key until the one shown starts
@@ -1368,6 +1471,61 @@ return {
   missionHideoutMin = 1000.0, -- ...and from it to the hideout
   missionHideoutMax = 1700.0,
   missionHideoutSpeed = 6.0, -- m/s: slower than this there and you're in, cops or not
+  -- ==== missions 6 to 8 (missions2.lua): begin ====
+  -- 6, loose ends (how the car runs: quarry*)
+  missionLooseNear = 130.0,  -- m from you to the thief's car at least...
+  missionLooseFar = 450.0,   -- ...and at most
+  missionLooseFlee = 60.0,   -- m; it runs once you're this near
+  missionLooseLine = 120.0,  -- m; line 2 says "Thief: 85 m left" from here on, not the way there
+  missionBagCar = 9.0,       -- m from the stopped car, stopped too: you have the bag...
+  missionBagFoot = 6.5,      -- ...or this near on foot
+  missionLooseStars = 2,     -- stars then
+  missionLooseDropMin = 700.0, -- m from there to the drop-off
+  missionLooseDropMax = 1300.0,
+  -- 7, dead drops (where: missionspots.lua)
+  missionDropsNear = 80.0,   -- m from you to the first case at least, and from one to the next...
+  missionDropsLeg = 1100.0,  -- ...and at most (straight)...
+  missionDropsAll = 2400.0,  -- ...all three ways together
+  missionDropsRoad = 3000.0, -- m by road: a round longer than this is drawn again...
+  missionDropsTries = 5,     -- ...so many times at most, the shortest taken
+  missionDropsSpeed = 11.0,  -- m/s along the roads the time is worked out with...
+  missionDropsRun = 5.5,     -- ...m/s on foot, there and back...
+  missionDropsStop = 9.0,    -- ...s for each stop, out and in...
+  missionDropsOut = 30.0,    -- m from where the way on foot starts: line 2 says get out
+  missionDropsLevel = 2.5,   -- m higher or lower than you: the line on foot says "above" or "below"
+  missionDropsGrace = 45.0,  -- ...plus this many s
+  missionCaseRange = 150.0,  -- m a case is drawn within
+  missionCaseSound = "waypoint",
+  -- 8, make some noise
+  missionNoiseCars = 3,      -- police cars to wreck
+  missionNoiseNear = 300.0,  -- m; none this near at the start: missionNoiseStars stars, so that they come
+  missionNoiseStars = 3,
+  missionNoiseEnd = 2,       -- stars at least once the last one is wrecked (there's something to lose)
+  missionNoiseKeep = 8,      -- fewer whole ones than this in the city: wrecks are put back on duty...
+  missionNoiseClear = 150.0, -- ...one every 2 s, this far from you and out of your view
+  missionNoiseReach = 7.0,   -- m between the cars' middles: a crash with you...
+  missionNoiseRamMin = 5.0,  -- ...at this many m/s towards it: a ram
+  missionNoiseRam = 60.0,    -- m/s of rams in all that wreck one (the game's own damage: 20 rams)
+  -- ==== missions 6 to 8: end ====
+  -- ==== missions 9 and 10 (missions2.lua): begin ====
+  -- 9, stunt driver (what counts as a near miss or a jump: stunt*)
+  missionFilmGoal = { default = 6, london = 4 }, -- points to get (the autopilot trying: 4-6 in 180 s in sf, 2-5 in London; a goal met ends the count)...
+  missionFilmTime = { default = 180, london = 180 }, -- ...in this many s
+  missionFilmCombo = 2,      -- a near miss is 1 point; from the second in a row (stuntComboTime): this many
+  missionFilmJump = 2,       -- a jump...
+  missionFilmLong = 25,      -- ...and one of this many m or more: one more
+  missionFilmSpot = 40,      -- m; a take-off this near one they have on film counts for nothing
+  missionFilmCrash = 4.0,    -- m/s of a jolt at which they complain...
+  missionFilmGrumble = 6.0,  -- ...at most once in this many s
+  missionFilmMin = 500.0,    -- m from where they get in to the studio
+  missionFilmMax = 1000.0,
+  missionFilmFar = 1200.0,   -- further off than this once it's all on film: another studio, as far from you as the first was
+  -- 10, the last job (the chase as in 6: missionLooseFlee, missionLooseLine; the hideout as in 5)
+  missionVaultNear = 130.0,  -- m from you to the courier's car at least...
+  missionVaultFar = 450.0,   -- ...and at most
+  missionVaultOut = 25.0,    -- m from the case: line 2 says get out
+  missionVaultStars = { 4, 5 }, -- stars as you pick it up, and half way to the hideout
+  -- ==== missions 9 and 10: end ====
 
   -- car-theft orders (jobs.lua, car-jobs branch): a garage posts an order
   -- for a car type that's in the city's traffic; steal one, drive it into
@@ -1696,6 +1854,7 @@ return {
   statsKey = DIK_P,           -- career stats ("progress"), five HUD pages (nil: no key; K and J are the hook's siren keys)
   statsHint = " (P: stats)",  -- after the start line
   statsPageTime = 2.5,        -- s per page
+  statsPageWait = 8,          -- s the pages wait for other messages, then they're dropped
   careerStartLine = true,     -- "Cash $X, N jobs" on the first line at the level start (when there's anything saved)
   careerStartDelay = 0.5,     -- s after the start (the first car order comes at carJobFirstDelay)
   careerStartTime = 2.0,      -- s on screen
@@ -1766,6 +1925,27 @@ return {
   shopResprayHintCheck = true, -- (play-fixes-7, play-test 29) no "N: respray" hint without the cash, nor (yet) with a
                                -- chasing cop within shopCopRange: N would be refused ($0, a cop 8-10 m off; false: always)
   shopResprayUnseen = 6.0,    -- s since a cop last saw you (no chasing cop near, without the cop-sight hook)
+
+  -- ==== pickups (pickups.lua): hidden packages and first-aid kits ====
+  pickups = true,             -- false: none of it
+  packagePay = 200,           -- $ for each hidden package (20 a city; pickupspots.lua)
+  packageAllPay = 10000,      -- $ more for the last one of a city
+  packageHints = 3,           -- how many times ever "A package is hidden near here" shows (0: never)
+  packageHintDist = 60,       -- m from one for that
+  packageHintEvery = 60,      -- s at least between two hints
+  firstAidHeal = 50,          -- health a kit gives (of maxHealth)
+  firstAidBack = 180,         -- s until a used kit is back
+  pickupReach = 1.3,          -- m from you (flat), on foot
+  pickupCarReach = 0.6,       -- m round your car's body
+  pickupRange = 80,           -- m they're drawn within
+  pickupHeight = 0.8,         -- m over the ground...
+  pickupBob = 0.12,           -- ...and this much up and down
+  pickupSpin = 1.8,           -- rad/s
+  packageSound = "waypoint",  -- the game's own sounds (false: silent)
+  packageAllSound = "lastwaypoint",
+  firstAidSound = "messagenote",
+  pickupVolume = 0.6,
+  -- ==== end of pickups ====
 
   -- third-person camera
   camDistance = 4.5,      -- m behind the pedestrian

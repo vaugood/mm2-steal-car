@@ -56,6 +56,9 @@ function C.headStart(why, s)
   log("head start: %s: no bust for %.1f s", why, s)
 end
 
+-- s left without a bust (copguns.lua: no shots then either)
+function C.graceLeft() return grace end
+
 -- Each frame (main.lua's updateWanted). inCar: you drive `pos` (the car's
 -- position); resets: the water reset count (world.carWaterStats().resets).
 function C.update(dt, inCar, pos, resets)

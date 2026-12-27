@@ -72,6 +72,7 @@ local getaway = require("scripts/ModtownMadness/getaway")
 local roads = require("scripts/ModtownMadness/roads")
 local route = require("scripts/ModtownMadness/route")
 local missions = require("scripts/ModtownMadness/missions")
+local police = require("scripts/ModtownMadness/police")
 local kit = require("scripts/ModtownMadness/jobkit")
 local career = require("scripts/ModtownMadness/persist") -- cash kept between sessions (save-progress)
 local payoff = require("scripts/ModtownMadness/payoff")   -- one message with its offer at a refusing garage
@@ -311,6 +312,8 @@ end
 local function lineText(here)
   local t = missions.lineText(here, place)
   if t then return t end
+  t = police.lineText(here, place, direction)
+  if t then return t end
   t = taxi.lineText(here, place)
   if t then return t end
   t = delivery.lineText(here, place)
@@ -366,6 +369,7 @@ local function updateLine(dt, here)
   if delivery.takeLineRefresh() then S.lineIn = 0 end
   if getaway.takeLineRefresh() then S.lineIn = 0 end
   if missions.takeLineRefresh() then S.lineIn = 0 end
+  if police.takeLineRefresh() then S.lineIn = 0 end
   if S.lineIn > 0 then return end
   S.lineIn = cfg.carJobLineRefresh or 0.5
   if H.wanted() > 0 then
@@ -680,8 +684,10 @@ function J.init(config, logger, hooks)
     if H.exitCar then H.exitCar() end
     S.spent = { pos = pos, model = model, switches = H.switches and H.switches() or 0 }
   end
+  H.direction = direction
   missions.init(cfg, log, H, rnd, hud)
-  missions.onStart = function() taxi.withdraw(); delivery.withdraw(); getaway.withdraw() end
+  missions.onStart = function() taxi.withdraw(); delivery.withdraw(); getaway.withdraw(); police.withdraw("mission") end
+  police.init(cfg, log, H, session, hud)
 end
 
 -- a hot order: the cops are tipped off when you drive the ordered model
@@ -713,6 +719,7 @@ function J.update(dt)
       delivery.update(dt, H.playerPos())
       getaway.update(dt, H.playerPos())
       missions.update(dt, H.playerPos())
+      police.withdraw("jobs off")
       if (S.line or "") ~= "" and H.wanted() == 0 then pcall(function() Player.HUD:SetMessage2("") end) end
       S.line = nil
     end
@@ -726,9 +733,12 @@ function J.update(dt)
   updateSpent(here)
   updateSeen(dt, here)
   missions.update(dt, here, taxi.busy() or delivery.busy() or getaway.busy())
-  local mission = missions.active()  -- (the order waits, no offers)
+  missions.quiet = police.active()  -- (no hint line on duty)
+  police.update(dt, missions.active() or taxi.busy() or delivery.busy() or getaway.busy())
+  local mission = missions.active() or police.active()  -- (the order waits, no offers)
   if mission then
     S.zone = { inside = false, still = 0, warned = false, refusedAt = nil }
+    if police.active() then S.nextIn = math.max(S.nextIn, 4.0) end  -- (off duty: its own message first)
   elseif not S.order then
     S.nextIn = S.nextIn - dt
     if S.nextIn <= 0 and not postOrder(nil) then S.nextIn = 2.0 end -- (no traffic yet: again shortly)
@@ -748,11 +758,13 @@ function J.respawning(kind)
   if not S or not on() then return end
   getaway.respawning(kind)
   missions.respawning(kind)
+  police.respawning(kind)
 end
 
 function J.stop()
   route.stop()
   missions.stop()
+  police.stop()
   taxi.stop()
   delivery.stop()
   getaway.stop()
@@ -770,7 +782,7 @@ function J.renderMap()
   if not S or not on() or not cfg.carJobMapIcon then return end
   local ok, err = pcall(function()
     if not mapMtx then mapMtx = Matrix34(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0) end
-    if S.order and not missions.active() then
+    if S.order and not missions.active() and not police.active() then
       local g = S.order.garage.pos
       mapMtx.m30, mapMtx.m31, mapMtx.m32 = g.x, g.y, g.z
       Player.HUD.Map:DrawIcon(cfg.carJobMapIconIndex or 3, mapMtx)
@@ -799,6 +811,12 @@ function J.renderMap()
       mapMtx.m30, mapMtx.m31, mapMtx.m32 = t.x, t.y, t.z
       Player.HUD.Map:DrawIcon(cfg.missionMapIconIndex or 2, mapMtx)
       missions.countDraw()
+    end
+    t = police.mapTarget()
+    if t then
+      mapMtx.m30, mapMtx.m31, mapMtx.m32 = t.x, t.y, t.z
+      Player.HUD.Map:DrawIcon(cfg.policeMapIconIndex or 2, mapMtx)
+      police.countDraw()
     end
     -- the next turn on the way shown on line 2, pointing the way to go
     local tp, td = route.mapTurn()

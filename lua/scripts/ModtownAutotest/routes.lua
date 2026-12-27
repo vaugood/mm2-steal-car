@@ -836,6 +836,8 @@ X.pilot = {
     AP.tick(T, dt, vmax, copPos)
     if R.follow then checkLegs(os.clock()) end
   end,
+  -- (after start) past moving cars on purpose, this many m between the bodies
+  daring = function(gap) AP.daring(gap) end, state = function() return AP.state() end,
   stop = function() if AP then AP.stop(); AP.setChooser(nil); AP.setLookahead(160) end end,
 }
 

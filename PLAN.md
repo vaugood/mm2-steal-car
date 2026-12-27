@@ -6155,5 +6155,75 @@ standing no quicker but cut off a sprint, so speeds would have to come down.
     `ped_shot` (20 heat, only if a cop sees it). `gunPeds = false`: never.
 - F is also the game's "Rotating Map" key: the gun takes that turn back.
 - Known: the sound is a stock crash sound.
-- Then, if fun: cops shoot back at high stars, shooting on foot, missions
-  that use it.
+- **Cops shoot back** (`copguns.lua`, config `copGun*`, no C++): from 4
+  stars chasing police cars within 45 m with a clear line shoot, about one
+  shot a second for all of them together, and many miss (further off,
+  faster: more). In a car a hit is 2 % of its damage, never past 85 %: only
+  a crash wrecks it. On foot 4 health, no knock-down; at 0 WASTED. Not in a
+  mission's head start or a reset's grace, getting in or out, or respawning.
+- Then: shooting on foot, missions that use it.
+
+## Cops shoot back (shooting branch, 2026-12-25)
+
+From 4 stars (`copGunStars`) cops within 45 m who see you shoot, in the car and on foot, after 3 s; in the car at most to 85 % damage, so only a crash wrecks it; on foot 4 health a hit. `copguns.lua`, the `copGun*` block in `config.lua`; `copGuns = false` turns it off. This makes 4 and 5 stars harder. Measured: on foot in the open at 5 stars about 75-80 s to WASTED.
+
+## Shooting on foot (branch foot-gun, 2026-12-25)
+
+F draws the gun and shoots on foot too (`footgun.lua`, handed to `gun.lua` every frame). Targets: an officer on foot, police cars, traffic, pedestrians, within 25 degrees of the way you face and 60 m; same effects and crimes as in the car. You can walk and run while shooting. In the air, diving, knocked down or drowning the gun stays out but doesn't fire; getting in, a carjack, busted or wasted puts it away. Left Ctrl stays the dive (no looking back). The third-person camera moves 0.7 m to the right while the gun is out, so you don't stand in front of the crosshair. An officer who is hit is down for about 4 s and comes on; after 3 hits he goes back to his car. No pose: the stock ones looked at with raised arms are all of fright. For missions: `gun.onHit(name, fn)` and `gun.prefer(kind, index)`. Tunables: the `footGun*` block in `config.lua`; `footGun = false` turns it off. Lua only. The wanted messages (crimes, BUSTED!) share one key on HUD line 1, so BUSTED! shows at once even when you shoot till the bust.
+
+## Police work (police-work branch)
+
+Done. In a police car with no stars, the siren (G) puts you on duty. A suspect is called in: a traffic car 150-400 m off, with an arrow over it, on the HUD map and on the route line. It runs at 70 m. Shoot it, ram it or box it in: $250, then $75 more for each one in a row (at most $1000). It gets away at 350 m: no pay, a new call. Siren off, out of the car, stars, busted, wasted or a mission end the row. Hitting the suspect is no crime; other offers stay quiet on duty. Suspects stopped are counted in the career (`jobs_police`).
+
+- `quarry.lua`: the car that runs, for missions too (API at the top of the file). `police.lua`: the calls and the pay.
+- Traffic can't be sped up from Lua, so the suspect becomes a car of our own, driven along the lanes. Measured: 20-21 m/s on average against 14 for moving traffic, in both cities.
+- `policeWork = false` switches it off. Tunables: the "police work" block in `config.lua`.
+
+With the suspect within 120 m on the side you face, the gun aims at nothing else, and shots that miss are no crime; that lasts 1.5 s after it stops (`quarryShotFree`, `quarryShotAfter`).
+
+Open: no engine sound on the suspect; a driver who gets out and runs; boxing in is only shown with a suspect made to stand; balance: shooting from close behind takes about 3 s, ramming 36-55 s in the review's runs.
+
+## Stunts (stunts branch)
+
+Small cash for good driving, always on in Cruise. `stunts.lua`, config `stunts` (master switch) and `stunt*`, no C++.
+
+- **Jumps:** all wheels off the ground for 0.9 s, taken off at 12 m/s or more, landed upright and still driving: $50 plus $150 per extra second, up to $300. The same take-off spot (40 m) pays full, half, a quarter, then nothing, until 10 minutes after the last go. Nothing when a police car was at your side or a moving car knocked you within 1 s before the take-off, after a teleport or reset, in the water, or when the car wasn't in free fall (on its roof, or hung up in a crash: it must fall at 15 m/s2 or more).
+- **Near misses:** passing a moving traffic or police car with under 0.8 m between the bodies at 15 m/s or more, untouched: $10-25, up to x3 for several within 4 s of each other. A bump ends the combo, a cop's bullet doesn't; the same car pays again after 30 s.
+- **Messages** use line 1 only when it is free (near misses) or as info (jumps). While wanted or on a mission or job only a finished combo of two or more is told, once line 1 is free.
+- **Saved:** `best_jump`, `best_combo`, `stunt_cash`; one more P page once there is a record.
+- Measured: the steepest streets at 20 m/s give 0.5-0.8 s in the air, at 35-42 m/s mostly 0.8-1.8 s in sf. Six 50 s autopilot drives with the final limits: no jumps, 0-2 near misses each.
+- Known: London's hills hardly ever give a paying jump. Not tested: a carjack or car switch in mid-air, stunts during taxi, delivery and getaway jobs. A cop's bullet near a cop car can count as "Rammed a cop!" (wanted.lua).
+
+## Hidden packages and first-aid kits (pickups branch, 2026-12-25): done
+
+`pickups.lua`, spots in `pickupspots.lua`, one block in `config.lua` (`pickups = false` turns it all off).
+
+- 20 hidden packages per city, taken on foot or by car: $200 each, $10000 more for a city's last one. Found ones are kept in the career file (`packages_sf`, `packages_london`, hexadecimal bit masks); older saves load. Counts are on the last P stats page. A hint within 60 m, three times ever, never while wanted.
+- First-aid kits (7 in sf, 6 in London, some near the hospitals): 50 health, on foot only, back after 3 minutes, left alone at full health.
+- Drawn with vgl from a luaNode, one world matrix per object, depth-tested; about 0.7 ms a frame for 12 in view.
+- Every package was reached with the real keys: 39 by the `way_` test, London's 17 (the lake's shore) by hand, because the test's route sticks on the bridge's balustrade. Buckingham Palace's court was dropped: its railings stop you, though the probes found a way through.
+- Never reorder `pickupspots.lua`; add only at a list's end.
+
+Open: the sounds have not been heard by anyone; packages are not on the map; at 50 m the objects are only a few pixels.
+
+## Missions 6 to 10 (next branch, 2026-12-26)
+
+`missions2.lua` (the five kinds, added to `missions.lua`'s LIST and KIND), `missionspots.lua` (17 places per city), tunables in config.lua's blocks for missions 6 to 8 and 9 and 10. With five done, M offers number 6; with all ten done, M picks one to play again for half its pay.
+
+- **6 Loose ends** ($5000): a thief's marked traffic car (`quarry.lua`) 130-450 m off runs within 60 m. Stop it (shots, rams, boxed in), stop beside it or walk up to it: the bag, 2 stars, a drop-off without cops. 350 m behind: failed.
+- **7 Dead drops** ($6000): three orange cases (`pickups.show`), on foot only, before the time runs out: road distance at 11 m/s, the way on foot at 5.5 m/s, 9 s a stop, 45 s spare. The clock starts in a car or with the first case. Not parcels, not counted. A case more than 2.5 m above or below you says so on line 2 (`missionDropsLevel`).
+- **8 Make some noise** ($8000): wreck 3 police cars, shot or rammed, then lose the cops. Each wreck counts once, and only if it's yours. Rams get extra damage (60 m/s in all wrecks one): the game's own is next to nothing. The game never repairs a wrecked police car, so with fewer than 8 whole ones wrecks far off and out of view are put back at their posts. None within 300 m at the start: 3 stars.
+- **9 Stunt driver** ($7000): a film director waits at a kerb. Aboard, 180 s for 6 points (London 4: hardly any jumps there): a near miss 1, from the second in a row 2, a jump 2, from 25 m 3, each take-off once. Crashes only make them complain. Then the studio, no cops after you; another one if you're over 1200 m from it by then. Another car is fine; too long on foot or out of time fails it.
+- **10 The last job** ($20000): a courier's car runs as the thief's in 6 does. Stopped, its case lies on the ground beside it, taken on foot only; moved if a car stands on it; no free ground: the car itself, on foot. 4 stars then, 5 half way; the hideout by mission 5's rule, on foot or in any car. Being shot at is part of it, busted or wasted fails it. Then "The end! M: replay any mission".
+
+6 and 10 share the chase; `stunts.lua` tells listeners of near misses, jumps and bumps. All five also work with `policeWork`, `pickups`, `stunts` or `gun` off (what each one needs was tried).
+
+By hand (turn-based, the autopilot driving between stops): 6 in sf, 7 and 10 in London from M to the pay. 7 took 156 s of its 277, so its clock is fair.
+
+Unstaged autopilot with real cops, all runs so far: 6 paid 5 of 9; 7 paid 1 of 18 (it loses the time on wrong-way detours, not a sign of a tight clock); 8 paid 5 of 6; 9 sf 3 of 5, London 1 of 3 at a goal of 5 and 3 of 3 at 4; 10 sf 7 of 8, London 4 of 7. Every run that had 10's case reached the hideout.
+
+Fixed in the review: "M again: give up" and other old messages came back after the mission was over; a reset in the middle of a jump or dive left E dead in the car; 7's line at the foot of a wall below its case.
+
+Open: a person should play 8 and 9 at full speed; is the last leg of 10 too easy; should the runaway car start ahead of you; one case never reached in sf (045937, cause not found). A police car's route search can fail in the game (0x00446c31, `cityLevel::GetNeighborCount` from the hook's `ModtownFollowPerpetrator`): the game drops that cop and goes on; rare, seen before these missions, needs C++.
+
+**Fixes after the play-test of the four features (same branch)**: on foot with the cops after you, health is shown after the stars once you're hurt (`healthByStars`). The cops' bullets don't count against the car in mission 2. WASTED shows at once. Out of the police car within 45 m of a suspect the call goes on for 20 s (`policeFootNear`, `policeFootTime`). A suspect's car you shot to a stop is damaged when you take it (`quarryHurtLeft`). The P pages fit beside the small map. E together with jump or dive no longer locks you in the car. Open: one freeze in 9 sf runs of `nextfix to=shotup`, cause unknown, not seen again.

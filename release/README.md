@@ -6,6 +6,35 @@ pedestrian, take other cars, and get chased by the police.
 
 Version and build details are in `build-info.txt`.
 
+New in 0.3.20: a big one.
+- **Five more missions, ten in all.** Press M. "Loose ends" (stop the thief's
+  car and take your money back, $5000), "Dead drops" (three cases on foot
+  against the clock, $6000), "Make some noise" (wreck three police cars, then
+  lose the rest, $8000; don't stop next to them, shoot backwards with Left
+  Ctrl), "Stunt driver" (near misses and jumps for a film director, $7000)
+  and "The last job" ($20000). With all ten done, M picks one to play again.
+- **Shooting on foot.** F draws the gun on foot too; press or hold F to
+  shoot. You can walk and run while shooting, but not in the air or diving.
+  An officer you hit goes down for a few seconds; after three hits he goes
+  back to his car.
+- **Cops shoot back** at 4 and 5 stars, in a car and on foot. This makes
+  those chases harder. In a car their shots alone never wreck it. Off with
+  `copGuns = false`.
+- **Police work.** Steal a police car, lose your stars, then switch the siren
+  on (G). A suspect is called in: follow the arrow, get close and they run.
+  Shoot them or ram them to stop them: $250, and more for each one in a row.
+  Switching the siren off or getting stars ends the row. Hitting the suspect
+  is allowed; hitting anyone else still isn't. Off with `policeWork = false`.
+- **Stunts.** Land a big jump clean for $50-300, or shave past a moving car
+  for $10-25, more in a row. San Francisco is the place for jumps; London is
+  mostly too flat. Off with `stunts = false`.
+- **Hidden packages.** Twenty purple parcels in each city, $200 each and
+  $10,000 more for all twenty. P shows how many you have.
+- **First-aid kits.** White boxes with a red cross: touch one on foot for 50
+  health. It comes back after three minutes. Both off with `pickups = false`.
+- On foot with cops after you, your health shows after the stars once you're
+  hurt. E pressed together with jump or dive no longer locks you in the car.
+
 New in 0.3.19: shooting from the car, an early version. F draws the gun, F
 again (or held) shoots at what the crosshair is on. Hold Left Ctrl to look
 back and shoot the police cars behind you. Traffic smokes, then rolls to a
@@ -201,6 +230,8 @@ the car-theft line covers the race's lap timer.)
   tougher cops. Lose them by getting out of sight for long enough, on wheels
   or on foot. If they stop you, you are BUSTED.
 - Traffic gets out of the way of cops chasing you with their sirens on.
+- **Shooting, missions, police work, stunts, hidden packages**: see "New in"
+  at the top.
 - **Every car of the game drives in traffic** (about 2 in 5 cars are ones
   stock Cruise never shows): all the player cars (New Beetle, Dune and
   RSi, both Minis, the Mustangs, Audi TT, Aston DB7, Cadillac, London Cab,
@@ -267,7 +298,7 @@ the car-theft line covers the race's lap timer.)
   is written whenever you're paid or spend, when you're busted, wasted or
   lose the cops, and when you leave a Cruise game for the menu. The cash
   shows on the HUD between orders ("Cash $12400 (14 jobs)") and when a
-  Cruise game starts; P shows your stats, four pages (cash and jobs, jobs
+  Cruise game starts; P shows your stats, page by page (cash and jobs, jobs
   of each kind, cars stolen and best escape, busts, times wasted and
   distance on foot). Delete the file to start over; off with `saveProgress =
   false` (the cash then lasts only until you quit the game).
@@ -289,7 +320,7 @@ game's options.
 | Turn | Steer (Left / Right) | |
 | Run | hold Handbrake (Space) | |
 | Jump | Left Shift | |
-| Shoot (first press draws the gun) | | F |
+| Shoot (first press draws the gun) | F | F |
 | Look back, aim at cops behind | | hold Left Ctrl |
 | Dive (left; steer right for right) | Left Ctrl | |
 | First / third person | Change view (C) | |

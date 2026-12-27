@@ -52,6 +52,11 @@ M.shoveguard = require("scripts/ModtownMadness/shoveguard") -- chasing cops stop
 M.footwall = require("scripts/ModtownMadness/footwall") -- walls on foot: sliding, the camera off walls (play-fixes-5)
 M.footcop = require("scripts/ModtownMadness/footcop") -- an officer gets out and runs after you (foot-cops)
 M.gun = require("scripts/ModtownMadness/gun") -- shooting from the car (shooting)
+M.footgun = require("scripts/ModtownMadness/footgun") -- shooting on foot, with gun.lua (foot-gun)
+M.copguns = require("scripts/ModtownMadness/copguns") -- cops shoot back at high stars (shooting)
+M.quarry = require("scripts/ModtownMadness/quarry") -- a car that runs from you (police-work)
+M.stunts = require("scripts/ModtownMadness/stunts") -- cash for jumps and near misses (stunts)
+M.pickups = require("scripts/ModtownMadness/pickups") -- hidden packages, first-aid kits (pickups)
 M.chasefix = require("scripts/ModtownMadness/chasefix") -- still by displacement, bust grace after a reset (chase-fixes)
 
 -------------------------------------------------------------------------------
@@ -313,6 +318,8 @@ local function updateCamera()
     dist, height, incline = lead, 0.0, 0.0
   else
     target = pedPos + v(0, cfg.camLookHeight, 0)
+    local aside = M.footgun.shoulder(target, M.footDt or 0)  -- (the gun out: you're not in front of the crosshair)
+    if aside then target = target + aside end
     dist, height, incline = cfg.camDistance, cfg.camHeight - cfg.camLookHeight, 0.0
     if M.footwall.camOn() then
       -- (play-fixes-5) three pull-in rays, kept off walls: footwall.lua
@@ -517,6 +524,11 @@ local function forEachCarNear(pos, radius, fn, only)
       local m = car.Instance:GetMatrix()
       if m:GetRow(3):Dist(pos) < radius then fn("police #" .. i, m, carForwardSpeed(car, m), 2.4, 2.4, 1.0) end
     end
+  end
+  local q = M.quarry.car()  -- (the car that runs from you: police-work)
+  if q then
+    local m, s = q.Instance:GetMatrix(), q.CarSim.Size
+    if m:GetRow(3):Dist(pos) < radius then fn("quarry", m, carForwardSpeed(q, m), s.z / 2, s.z / 2, s.x / 2) end
   end
 end
 
@@ -803,6 +815,16 @@ local function updateAir(dt)
   if air.t > 5 then land(ground or pedPos.y) end -- fell out of the world
 end
 
+-- your health on line 1, unless it's after the stars already (wanted.lua)
+function M.sayHealth()
+  M.hurtAt = os.clock()
+  if cfg.healthByStars and W.wanted() > 0 and W.info().hud then return end
+  hudMessage(string.format("Health %d", math.floor(health + 0.5)), 2.0, "info", "health")
+end
+
+-- (at once, over the last crime's message: it's the wanted messages' key, as BUSTED! has)
+function M.sayWasted() hudMessage("WASTED", 3.0, "event", "wanted", true) end
+
 -- Knocked down by a car moving at `vel` (m/s).
 local function getHit(vel, who)
   local speed = math.sqrt(vel.x * vel.x + vel.z * vel.z)
@@ -813,12 +835,25 @@ local function getHit(vel, who)
     wasted = true
     respawn = { kind = "wasted", t = 0 }
     log("WASTED")
-    hudMessage("WASTED", 3.0)
+    M.sayWasted()
   else
-    hudMessage(string.format("Health %d", math.floor(health + 0.5)), 2.0, "info", "health")
+    M.sayHealth()
   end
   log("hit by %s at %.1f m/s; health %d", who, speed, math.floor(health + 0.5))
   startDive(push, math.min(cfg.knockMax, 1.0 + speed * cfg.knockPerMps))
+end
+
+-- Shot by a cop (copguns.lua): health only, no knock-down until it's gone.
+local function getShot(amount, who)
+  if respawn or wasted then return end
+  health = math.max(0, health - amount)
+  log("shot by cop #%s; health %d", tostring(who), math.floor(health + 0.5))
+  if health > 0 then return M.sayHealth() end
+  wasted = true
+  respawn = { kind = "wasted", t = 0 }
+  log("WASTED")
+  M.sayWasted()
+  if not action and not air then startDive(leftOf(heading), cfg.diveDistance) end
 end
 
 -- Checks every nearby car against the ped; a car moving fast enough whose
@@ -868,6 +903,11 @@ W.init(cfg, log, {
   onFoot = function() return onFoot end, moving = function() return moving end,
   copStolen = function() return copStolen end,
   respawn = function() return respawn end, setRespawn = function(r) respawn = r end,
+  -- on foot and hurt: your health, and how long ago the last hit was (s)
+  hurt = function()
+    if not onFoot or health >= cfg.maxHealth then return nil end
+    return math.floor(health + 0.5), os.clock() - (M.hurtAt or -99)
+  end,
 })
 
 -------------------------------------------------------------------------------
@@ -1013,7 +1053,7 @@ local function nearestEnterableCar(jackable)
   for _, e in ipairs(parked) do
     local s = e.car.CarSim.Size
     local m = e.car:GetICS():GetMatrix()
-    consider({ kind = "parked", parked = e }, distanceToCar(pedPos, m, s.z / 2, s.z / 2, s.x / 2), m)
+    if not e.driver then consider({ kind = "parked", parked = e }, distanceToCar(pedPos, m, s.z / 2, s.z / 2, s.x / 2), m) end
   end
   if cfg.copSteal then
     for i = 0, AIMAP.NumPolice - 1 do
@@ -1112,7 +1152,7 @@ local function leaveParkedCar(basename, variant, mtx)
     entry = { car = car, basename = basename }
     table.insert(keepAlive, entry)
   end
-  entry.variant = variant
+  entry.variant, entry.hurt = variant, nil
   pcall(function() entry.car.Instance:SetVariant(variant) end)
   -- Reset puts the model and physics at the reset position (in a room);
   -- then the exact matrix
@@ -1136,7 +1176,7 @@ end
 local function updateParkedCars(here)
   for _, e in ipairs(parked) do
     local car = e.car
-    if car:GetICS():GetPosition():Dist(here) < cfg.parkedSimRange then
+    if not e.driver and car:GetICS():GetPosition():Dist(here) < cfg.parkedSimRange then  -- (driver: quarry.lua drives it)
       car.CarSim.Handbrake = 1
       if cfg.parkHold then car.CarSim.Brake = 1 end
       PHYS:DeclareMover(car.Instance, 2, 0x1B)
@@ -1308,6 +1348,9 @@ local function finishEnter(kind, dist)
   ped:SetPosition(hiddenSpot)
   ped:Update()
   moving = nil
+  -- (a jump or a dive still going would last for good in the car: E was refused, no way out)
+  if air then air = nil; hookSnap(true) end
+  action = nil
 
   onFoot = false
   parkCar(false)
@@ -1367,7 +1410,9 @@ local function takeParkedCar(target)
   local e = target.parked
   local mtx = copyMatrix(e.car:GetICS():GetMatrix())
   removeParked(e)  -- first, so the car we leave behind can reuse it
+  local hurt = e.hurt
   switchPlayerCar(e.basename, e.variant, mtx)
+  if hurt then pcall(function() local d = Player.Car.CarDamage; d:AddDamage(d.MaxDamage * hurt) end) end  -- (quarry.lua's)
   log("back in your '%s'", e.basename)
   return true
 end
@@ -1881,10 +1926,17 @@ local function onUpdate()
   carjack.update(dt, playerPosition())
   M.footcop.update(dt, playerPosition())  -- (a cop out on foot after you)
   updateStolenCops()
+  M.footgun.update(dt, onFoot and not respawn and not wasted and not jack and not M.entrycam.busy(),
+                   action ~= nil or air ~= nil or world.waterStats().inFor > 0)
   M.gun.update(dt, not onFoot and not respawn and not jack and not M.entrycam.busy(), keyPressed("gunKey"),
-               cfg.gunKey ~= nil and keyHeld[cfg.gunKey] == true, cfg.gunBackKey ~= nil and keyHeld[cfg.gunBackKey] == true)
+               cfg.gunKey ~= nil and keyHeld[cfg.gunKey] == true, cfg.gunBackKey ~= nil and keyHeld[cfg.gunBackKey] == true, M.footgun)
+  M.quarry.update(dt)  -- (in every state: it's a car on the road)
+  M.copguns.update(dt, not respawn and not wasted and not jack and not M.entrycam.busy() and M.chasefix.graceLeft() <= 0,
+                   playerPosition(), onFoot, onFoot and (moving == "run" and 6 or moving and 2 or 0) or carSpeed(Player.Car), W.wanted())
+  M.stunts.update(dt, not onFoot and not respawn and not jack and not M.entrycam.busy())
   -- career stats and the stats key; paying the cops off at a garage (persist.lua, payoff.lua)
   M.persist.update(dt)
+  M.pickups.update(dt, not respawn and not wasted and not jack and not M.entrycam.busy(), playerPosition(), onFoot)
   M.payoff.update(dt)
   M.shop.update(dt)
   if respawn then
@@ -1987,6 +2039,9 @@ local function onUpdate()
     elseif air then
       updateAir(dt)
       if air then checkCarHits() end
+    elseif ePressed and (jack or M.entrycam.busy()) then
+      -- getting in or out since this frame's E: no jump, dive or knock-down with it
+      updateWalking(dt)
     elseif keyPressed("jumpKey") and canJump() then
       startJump()
       updateAir(dt)
@@ -2005,7 +2060,7 @@ local function onUpdate()
     if world.updateWater(dt, pedPos, air ~= nil or respawn ~= nil) then
       health, wasted, action = 0, true, nil
       respawn = { kind = "wasted", t = 0 }
-      hudMessage("WASTED", 3.0)
+      M.sayWasted()
     end
     if not cameraOverride then
       updateCamera()
@@ -2069,7 +2124,8 @@ local function onStateBegin()
   })
   M.footcop.reset()
   siren.init(cfg, log, { copOnDuty = function(i) return not copStolen[i] end, playerPos = playerPosition,
-                         parkedCars = function() return parked end, wanted = function() return W.wanted() end })
+                         parkedCars = function() return parked end, wanted = function() return W.wanted() end,
+                         ignore = M.quarry.isTraffic })
   siren.reset()
   jack = nil
   M.entrycam.reset()
@@ -2087,8 +2143,36 @@ local function onStateBegin()
       peddodge.startle(p, 12, 7, 6, 0.5)
       return down
     end,
+    quarry = M.quarry,
+  })
+  M.footgun.init(cfg, log, {
+    pos = playerPosition, fwd = function() return forwardFromHeading(heading) end, firstPerson = function() return firstPerson end,
+    out = function() return M.gun.state().out end, moving = function() return moving end,
+    -- (as turning on the spot does: updateWalking)
+    face = function()
+      ped:SetMatrix(lookAtMatrix(pedPos, pedPos + forwardFromHeading(heading)))
+      setPedPos(pedPos)
+    end,
+    officer = M.footcop.target, shootOfficer = M.footcop.shot,
+  })
+  M.copguns.init(cfg, log, {
+    hud = hudMessage, lineClear = copsight.lineClear, stolen = function() return copStolen end,
+    officerOut = function(i) return M.footcop.isOut(i) end, tracer = M.gun.theirShot, hurt = getShot,
+  })
+  M.stunts.init(cfg, log, {
+    hud = hudMessage, live = reactions.live, nearTraffic = M.nearTraffic, stolen = function() return copStolen end,
+    wanted = function() return W.wanted() end, switches = function() return eStats.switches or 0 end,
+    waterEntries = function() return world.carWaterStats().entered end,
+    line2 = function() local j = jobs.state(); return j and j.line end,
+    shotDamage = function() return M.copguns.state().car end,
   })
   M.gun.attach()
+  M.quarry.init(cfg, log, {
+    live = reactions.live, playerPos = playerPosition, canDrive = hasPlayerTuning, parkCar = leaveParkedCar,
+    parked = function() return parked end, removeParked = removeParked, smoke = M.gun.smoke,
+    label = function(model) return cfg.carJobModels and cfg.carJobModels[model] end,
+  })
+  M.quarry.attach()
   copStolen, lastEnterChoice, copPlaced = {}, nil, nil
   world.init(cfg, log)
   world.reset()
@@ -2123,6 +2207,8 @@ local function onStateBegin()
       return list
     end,
     copsTaken = function() return copStealStats.done end,
+    shotDamage = function() return M.copguns.state().car end,  -- what the cops' shots did to your car so far (missions.lua)
+    stolen = function() return copStolen end,
     callOff = function(message) if W.wanted() > 0 then W.stats().lostBy = "mission"; W.clearWanted(message) end end,
     -- no car standing within 7 m of a kerb spot (missions.lua)
     kerbClear = function(p)
@@ -2131,6 +2217,7 @@ local function onStateBegin()
       for _, e in ipairs(parked) do if e.car:GetICS():GetPosition():Dist(p) < 7 then clear = false end end
       return clear and Player.Car:GetICS():GetPosition():Dist(p) > 7
     end,
+    stunts = M.stunts, carsNear = forEachCarNear,  -- (missions2.lua)
     -- the ped's own heading on foot (route words, foot-polish), flat unit
     footFwd = function() return forwardFromHeading(heading) end,
   })
@@ -2138,8 +2225,15 @@ local function onStateBegin()
   M.persist.init(cfg, log, {
     hud = hudMessage, wanted = function() return W.wanted() end, lostBy = function() return W.stats().lostBy end,
     respawnKind = function() return respawn and respawn.kind or nil end, onFoot = function() return onFoot end,
-    playerPos = playerPosition,
+    playerPos = playerPosition, packages = M.pickups.statsLine,
   })
+  -- hidden packages and first-aid kits (pickups.lua)
+  M.pickups.init(cfg, log, {
+    hud = hudMessage, city = cityName, persist = M.persist, wanted = function() return W.wanted() end,
+    health = function() return health end,
+    heal = function(n) health = math.min(cfg.maxHealth, health + n); return health end,
+  })
+  M.pickups.attach()
   M.payoff.init(cfg, log, {
     hud = hudMessage, wanted = function() return W.wanted() end, respawning = function() return respawn ~= nil end,
     onFoot = function() return onFoot end, playerPos = playerPosition, carSpeed = function() return carSpeed(Player.Car) end,
@@ -2203,6 +2297,10 @@ local function onReset()
   M.footcop.putAway("reset")
   respawn = nil
   jack = nil
+  -- (reset in the middle of a jump, a dive or WASTED: left on, E did
+  -- nothing from then on, "in the air" in the car)
+  action, air = nil, nil
+  if wasted then health, wasted = cfg.maxHealth, false end
   M.entrycam.cancel("reset")
   if onFoot then
     onFoot = false
@@ -2302,6 +2400,7 @@ M.api = {
   getPed = function() return ped end,
   ownGroundSnap = function() return ownSnap() end,
   -- tests: start the busted / wasted respawn now (the real respawn path)
+  copguns = function() return M.copguns end,
   forceRespawn = function(kind) if not respawn then respawn = { kind = kind or "wasted", t = 0 } end end,
   -- tests: stop the mod driving the camera
   setCameraOverride = function(on) cameraOverride = on end,
@@ -2376,8 +2475,15 @@ M.api = {
   shoveGuard = function() return M.shoveguard end,
   -- (hitch) the list of near traffic round the ped, and where that is
   nearTraffic = function() return onFoot and pedPos and M.nearTraffic(pedPos, 12), pedPos end,
-  -- shooting from the car (gun.lua): state()
+  -- shooting (gun.lua; on foot with footgun.lua): state(); for missions
+  -- onHit(name, fn(hit)) and prefer(kind, index): see there
   gun = function() return M.gun end,
+  quarry = function() return M.quarry end,
+  -- jumps and near misses (stunts.lua): state(), trace
+  stunts = function() return M.stunts end,
+  -- hidden packages and first-aid kits (pickups.lua): state(), found(city), spots(city)
+  pickups = function() return M.pickups end,
+  setHealth = function(h) health = tonumber(h) or health end,  -- (tests; play.ps1 passes text)
   -- a cop on foot (footcop.lua): state(), stats()
   footCop = function() return M.footcop end,
   -- (cam-polish) where updateCamera put the on-foot orbit camera last: { target, cam }

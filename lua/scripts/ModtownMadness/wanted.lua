@@ -114,6 +114,11 @@ local function starsText(n)
   if n <= 0 then return "" end
   -- (a running job's target after the stars: a getaway's drop-off, a hot order's garage; jobs.lua)
   local job = jobs.wantedText()
+  -- on foot and hurt: your health, where the crimes' messages on line 1
+  -- can't cover it (in place of the job's target only just after a hit)
+  local health, ago = nil, nil
+  if cfg.healthByStars then health, ago = P.hurt() end
+  if health and (not job or ago < cfg.healthByStars) then job = "Health " .. health end
   -- (the small HUD map on: no room for the word, play-test 22)
   local word = (job and M.hudline.lineMax(40) < 40) and "" or "WANTED "
   return word .. string.rep("*", n) .. string.rep("-", math.max(0, maxStars() - n)) .. (job and ("  " .. job) or "")
@@ -150,9 +155,11 @@ local function setStars(n, reason, label)
   chaseTime, calmFor, recruitIn = 0, 0, 0
   log("wanted %d (%s), heat %.0f", wanted, reason, heat)
   if cfg.starsHud and starsOn() then
-    hudMessage(label or reason, 3.0)  -- (the stars are on the line below)
+    -- (one key for the wanted messages: the newest replaces the rest, or
+    -- "BUSTED!" waited behind the crimes' and never showed; footgun to=bustmsg)
+    hudMessage(label or reason, 3.0, "event", "wanted")  -- (the stars are on the line below)
   else
-    hudMessage(string.format("%s  WANTED %s", label or reason, stars(wanted)), 3.0)
+    hudMessage(string.format("%s  WANTED %s", label or reason, stars(wanted)), 3.0, "event", "wanted")
   end
 end
 
@@ -170,7 +177,7 @@ local function addHeat(amount, label)
     setStars(n, label)
   else
     log("heat %.0f (+%.0f, %s), wanted %d", heat, amount, label, wanted)
-    if wanted > 0 then hudMessage(label, 2.0) end
+    if wanted > 0 then hudMessage(label, 2.0, "event", "wanted") end
   end
 end
 
@@ -299,7 +306,11 @@ local function checkCrash(lastVel, dv, jolt, ddmg)
     -- (foot-chase-4, copRamShare: its velocity the frame before, as ours)
     if p:Dist(me) < 12 then consider("cop", i, p, crimeWatch.copVel and crimeWatch.copVel[i] or cop.Car:GetICS().Velocity) end
   end)
+  -- (the car you're chasing, quarry.lua: hitting it is no crime)
+  local q = M.quarry.car()
+  if q and q.Instance:GetMatrix():GetRow(3):Dist(me) < 12 then consider("quarry", 0, q.Instance:GetMatrix():GetRow(3), q:GetICS().Velocity) end
   if not best then return end
+  if best.kind == "traffic" and M.quarry.isTraffic(best.i) then M.quarry.flee("hit") return end
   crimeWatch.lastCrash = { kind = best.kind, i = best.i, mine = best.mine, closing = best.mine - best.theirs,
                            jolt = jolt, damage = ddmg, push = best.push, at = os.clock() }
   log("crash into %s #%d: %.1f m/s towards it (closing %.1f), jolt %.1f m/s (%s), damage +%.0f",
@@ -876,7 +887,7 @@ local function clearWanted(message)
   copblock.release("wanted cleared")
   copunstick.chaseOver()
   log("wanted cleared: %s", message)
-  hudMessage(message, 3.0)
+  hudMessage(message, 3.0, "event", "wanted")
 end
 
 function copsCoolingEnd()
