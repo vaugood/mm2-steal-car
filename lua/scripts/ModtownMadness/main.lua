@@ -57,6 +57,8 @@ M.copguns = require("scripts/ModtownMadness/copguns") -- cops shoot back at high
 M.quarry = require("scripts/ModtownMadness/quarry") -- a car that runs from you (police-work)
 M.stunts = require("scripts/ModtownMadness/stunts") -- cash for jumps and near misses (stunts)
 M.pickups = require("scripts/ModtownMadness/pickups") -- hidden packages, first-aid kits (pickups)
+M.places = require("scripts/ModtownMadness/places") -- floating markers, map triangles (gta-home)
+M.home = require("scripts/ModtownMadness/home") -- home, the car you keep, who you are (gta-home)
 M.chasefix = require("scripts/ModtownMadness/chasefix") -- still by displacement, bust grace after a reset (chase-fixes)
 
 -------------------------------------------------------------------------------
@@ -408,12 +410,14 @@ local function setPedPos(pos)
   ped:SetPosition(v(pos.x, y, pos.z))
 end
 
--- A random stock pedestrian in a random one of its outfits (variants).
+-- A stock pedestrian: `name` in outfit (variant) `variant`, else who you are
+-- (home.lua; with newPedEachExit nobody in particular), else a random one.
 -- Peds are cached by name: their level instance can't be removed, so
 -- unused ones wait out of sight.
 local pedCache = {}
-local function pickPed()
-  local name = randomPedName()
+local function pickPed(name, variant)
+  if not name and not cfg.newPedEachExit then name, variant = M.home.look() end
+  name = name or randomPedName()
   local p = pedCache[name]
   if p == nil then
     p = pedScriptedPed()
@@ -427,7 +431,8 @@ local function pickPed()
   -- (it only places the body), switching it on probes at once
   if ownSnap() and p.SnapToGround then p.SnapToGround = false end
   local count = pedProp(p, "VariantCount")
-  if count and count > 1 then p.Variant = math.random(0, count - 1) end
+  if count and count > 1 then p.Variant = variant and variant < count and variant or math.random(0, count - 1) end
+  if not cfg.newPedEachExit then M.home.keepLook(name, pedProp(p, "Variant")) end
   log("on-foot player is a '%s' (outfit %s of %s)", name,
       tostring(pedProp(p, "Variant")), tostring(count or "?"))
 end
@@ -1152,7 +1157,7 @@ local function leaveParkedCar(basename, variant, mtx)
     entry = { car = car, basename = basename }
     table.insert(keepAlive, entry)
   end
-  entry.variant, entry.hurt = variant, nil
+  entry.variant, entry.hurt, entry.keep, entry.home = variant, nil, nil, nil
   pcall(function() entry.car.Instance:SetVariant(variant) end)
   -- Reset puts the model and physics at the reset position (in a room);
   -- then the exact matrix
@@ -1161,7 +1166,7 @@ local function leaveParkedCar(basename, variant, mtx)
   entry.car:GetICS():SetMatrix(mtx)
   Level:Reparent(entry.car.Instance)
   table.insert(parked, entry)
-  if #parked > cfg.maxParkedCars then
+  if #parked - (M.home.parkedCar() and 1 or 0) > cfg.maxParkedCars then  -- (the one outside home is extra)
     for _, e in ipairs(parked) do if not e.keep and e ~= entry then removeParked(e) break end end  -- (keep: a mission's car)
   end
   log("left '%s' parked at %.1f, %.1f, %.1f", basename, mtx.m30, mtx.m31, mtx.m32)
@@ -1939,6 +1944,8 @@ local function onUpdate()
   M.pickups.update(dt, not respawn and not wasted and not jack and not M.entrycam.busy(), playerPosition(), onFoot)
   M.payoff.update(dt)
   M.shop.update(dt)
+  M.places.update(dt)
+  M.home.update(dt)
   if respawn then
     jobs.respawning(respawn.kind)  -- (a getaway fails: jobs.update doesn't run until the respawn is done)
     if jack then
@@ -2218,6 +2225,7 @@ local function onStateBegin()
       return clear and Player.Car:GetICS():GetPosition():Dist(p) > 7
     end,
     stunts = M.stunts, carsNear = forEachCarNear,  -- (missions2.lua)
+    home = function() return cfg.home ~= false and M.home.pos() or nil end,  -- (offers keep clear of it)
     -- the ped's own heading on foot (route words, foot-polish), flat unit
     footFwd = function() return forwardFromHeading(heading) end,
   })
@@ -2255,6 +2263,7 @@ local function onStateBegin()
       if cfg.shopKeepBought then
         homeCar, M.homePaint = basename, variant
         log("shop: the %s is your car now (respawns give it back)", basename)
+        M.home.bought(basename, variant)
       end
       local ics = Player.Car:GetICS()
       ics.Velocity, ics.AngVelocity = v(0, 0, 0), v(0, 0, 0)
@@ -2266,6 +2275,7 @@ local function onStateBegin()
     repainted = function(basename, variant)
       if cfg.shopKeepPaint ~= false and homeCar and string.lower(tostring(basename)) == string.lower(tostring(homeCar)) then
         M.homePaint = variant
+        M.home.repainted(basename, variant)
         log("shop: your %s's paint is %d now (respawns keep it)", tostring(homeCar), variant)
       end
     end,
@@ -2276,7 +2286,51 @@ local function onStateBegin()
     end,
     -- one star less (a respray); the last one calls the cops off as losing them does
     lowerStars = function(message) return W.lowerStars(message) end,
+    atHome = M.home.here,  -- (U and N are home's there)
   })
+  -- markers, home, the car you keep, who you are (places.lua, home.lua)
+  M.places.init(cfg, log, { playerPos = playerPosition })
+  -- a garage's marker, hidden while a mission uses that kerb
+  for _, g in ipairs(cfg.carJobs and cfg.places ~= false and jobs.garages() or {}) do
+    M.places.add({ id = "garage:" .. g.name, kind = "garage", pos = g.pos, colour = cfg.garageColour or "yellow",
+                   radius = cfg.shopRadius or 15, map = cfg.garageMapIconIndex or 5, visible = function()
+      local t = jobs.missions.active() and jobs.missions.mapTarget()
+      return not t or flatDist(t, g.pos) > (cfg.placesMissionClear or 40)
+    end })
+  end
+  M.home.init(cfg, log, {
+    hud = hudMessage, city = cityName, wanted = function() return W.wanted() end, kerbSpot = sidewalkSpot,
+    playerPos = playerPosition, onFoot = function() return onFoot end, carSpeed = function() return carSpeed(Player.Car) end,
+    respawning = function() return respawn ~= nil end, driverSide = driverSide,
+    busy = function() return wasted or jack ~= nil or action ~= nil or air ~= nil or M.entrycam.busy() end,
+    working = function() return jobs.missions.active() or require("scripts/ModtownMadness/police").active() end,
+    health = function() return health end, heal = function(n) health = math.min(cfg.maxHealth, health + n) end,
+    ped = function() return pedName, ped and pedProp(ped, "Variant"), ped and pedProp(ped, "VariantCount") end,
+    -- another person or other clothes, where you stand
+    wear = function(name, variant)
+      local mtx = copyMatrix(ped:GetMatrix())
+      pickPed(name, variant)
+      ped:SetMatrix(mtx)
+      placePed(pedPos, heading)
+    end,
+    carModel = currentBasename, canDrive = canDriveModel, changedCar = function() return (eStats.switches or 0) > M.homeSwitches end,
+    carPaint = function() return Player.Car.Instance.Variant end,
+    label = function(model)
+      for _, c in ipairs(cfg.shopCars or {}) do if c[1] == model then return c[2] end end
+      return cfg.carJobModels and cfg.carJobModels[model]
+    end,
+    -- what a bust or a hospital gives back
+    setCar = function(model, paint) homeCar, M.homePaint = model, paint end,
+    parked = function() return parked end, removeParked = removeParked, parkCar = leaveParkedCar,
+    clear = function(p)
+      local clear = world.onTopSurface(p)
+      forEachCarNear(p, 6, function() clear = false end)
+      for _, e in ipairs(parked) do if e.car:GetICS():GetPosition():Dist(p) < 6 then clear = false end end
+      return clear and Player.Car:GetICS():GetPosition():Dist(p) > 6
+    end,
+  })
+  M.homeSwitches = eStats.switches or 0
+  M.places.attach()
   -- per-city config values (cfg.cityTuning; no new local here: main.lua was
   -- at Lua's 200-local limit)
   require("scripts/ModtownMadness/citytune").apply(cfg, cityName(), log)
@@ -2483,6 +2537,9 @@ M.api = {
   stunts = function() return M.stunts end,
   -- hidden packages and first-aid kits (pickups.lua): state(), found(city), spots(city)
   pickups = function() return M.pickups end,
+  -- floating markers (places.lua), home (home.lua)
+  places = function() return M.places end,
+  home = function() return M.home end,
   setHealth = function(h) health = tonumber(h) or health end,  -- (tests; play.ps1 passes text)
   -- a cop on foot (footcop.lua): state(), stats()
   footCop = function() return M.footcop end,
@@ -2499,7 +2556,7 @@ M.onReset = onReset
 -- car-theft orders (jobs.lua): the garage on the HUD map while it draws,
 -- and the session's total across the Lua reload at each level end (the
 -- hook keeps it in memory for the game's lifetime)
-M.onRenderHudmap = function() jobs.renderMap() end
+M.onRenderHudmap = function() M.places.renderMap(); jobs.renderMap() end
 -- (and the career: persist.lua reads its file again, this is the fallback)
 M.serialize = function()
   local d = jobs.saveSession()
