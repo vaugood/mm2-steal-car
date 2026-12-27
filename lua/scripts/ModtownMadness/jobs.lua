@@ -65,6 +65,7 @@
 -- flow), stop (level end), renderMap (hook onRenderHudmap) and
 -- save/loadSession, and hands in what it owns through `H` (onStateBegin).
 
+local street = require("scripts/ModtownMadness/streetlife")
 local J = {}
 local taxi = require("scripts/ModtownMadness/taxi")
 local delivery = require("scripts/ModtownMadness/delivery")
@@ -314,6 +315,8 @@ local function lineText(here)
   if t then return t end
   t = police.lineText(here, place, direction)
   if t then return t end
+  t = street.lineText(here, place)  -- (gta-street: a hot car)
+  if t then return t end
   t = taxi.lineText(here, place)
   if t then return t end
   t = delivery.lineText(here, place)
@@ -348,7 +351,7 @@ function J.wantedText()
   local max = hudline.lineMax(cfg.jobLineMax or 40)
   local room = max - (max < (cfg.jobLineMax or 40) and 7 or 14)
   local ok, t = pcall(function()
-    local g = missions.wantedText(here, place, room) or getaway.wantedText(here, place, room)
+    local g = missions.wantedText(here, place, room) or street.wantedText(here, place, room) or getaway.wantedText(here, place, room)
     if g then return g end
     local o = not missions.active() and S.order
     if o and o.hot and not H.onFoot() and string.lower(tostring(H.carModel())) == o.model then
@@ -686,7 +689,8 @@ function J.init(config, logger, hooks)
   end
   H.direction = direction
   missions.init(cfg, log, H, rnd, hud)
-  missions.onStart = function() taxi.withdraw(); delivery.withdraw(); getaway.withdraw(); police.withdraw("mission") end
+  J.deliverCar, J.kerbClear = H.deliverCar, H.kerbClear
+  missions.onStart = function() street.stop("mission"); taxi.withdraw(); delivery.withdraw(); getaway.withdraw(); police.withdraw("mission") end
   police.init(cfg, log, H, session, hud)
 end
 
@@ -735,7 +739,8 @@ function J.update(dt)
   missions.update(dt, here, taxi.busy() or delivery.busy() or getaway.busy())
   missions.quiet = police.active()  -- (no hint line on duty)
   police.update(dt, missions.active() or taxi.busy() or delivery.busy() or getaway.busy())
-  local mission = missions.active() or police.active()  -- (the order waits, no offers)
+  if police.active() then street.stop("on duty") end
+  local mission = missions.active() or police.active() or street.busy()  -- (the order waits, no offers)
   if mission then
     S.zone = { inside = false, still = 0, warned = false, refusedAt = nil }
     if police.active() then S.nextIn = math.max(S.nextIn, 4.0) end  -- (off duty: its own message first)
@@ -782,7 +787,7 @@ function J.renderMap()
   if not S or not on() or not cfg.carJobMapIcon then return end
   local ok, err = pcall(function()
     if not mapMtx then mapMtx = Matrix34(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0) end
-    if S.order and not missions.active() and not police.active() then
+    if S.order and not missions.active() and not police.active() and not street.busy() then
       local g = S.order.garage.pos
       mapMtx.m30, mapMtx.m31, mapMtx.m32 = g.x, g.y, g.z
       Player.HUD.Map:DrawIcon(cfg.carJobMapIconIndex or 3, mapMtx)
@@ -817,6 +822,11 @@ function J.renderMap()
       mapMtx.m30, mapMtx.m31, mapMtx.m32 = t.x, t.y, t.z
       Player.HUD.Map:DrawIcon(cfg.policeMapIconIndex or 2, mapMtx)
       police.countDraw()
+    end
+    t = street.mapTarget()
+    if t then
+      mapMtx.m30, mapMtx.m31, mapMtx.m32 = t.x, t.y, t.z
+      Player.HUD.Map:DrawIcon(cfg.carJobMapIconIndex or 3, mapMtx)
     end
     -- the next turn on the way shown on line 2, pointing the way to go
     local tp, td = route.mapTurn()

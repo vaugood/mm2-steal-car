@@ -307,8 +307,14 @@ local function checkCrash(lastVel, dv, jolt, ddmg)
     if p:Dist(me) < 12 then consider("cop", i, p, crimeWatch.copVel and crimeWatch.copVel[i] or cop.Car:GetICS().Velocity) end
   end)
   -- (the car you're chasing, quarry.lua: hitting it is no crime)
-  local q = M.quarry.car()
-  if q and q.Instance:GetMatrix():GetRow(3):Dist(me) < 12 then consider("quarry", 0, q.Instance:GetMatrix():GetRow(3), q:GetICS().Velocity) end
+  -- (gta-street) nor hitting a runaway; the police car after it is a police car
+  for n = 0, 2 do
+    local q
+    if n == 0 then q = M.quarry.car() else q = M.streetlife.car(n) end
+    if q and q.Instance:GetMatrix():GetRow(3):Dist(me) < 12 then
+      consider(n == 2 and "cop" or "quarry", -n, q.Instance:GetMatrix():GetRow(3), q:GetICS().Velocity)
+    end
+  end
   if not best then return end
   if best.kind == "traffic" and M.quarry.isTraffic(best.i) then M.quarry.flee("hit") return end
   crimeWatch.lastCrash = { kind = best.kind, i = best.i, mine = best.mine, closing = best.mine - best.theirs,

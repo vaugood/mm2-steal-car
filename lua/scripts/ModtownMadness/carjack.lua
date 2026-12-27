@@ -894,6 +894,32 @@ local function kerbPhase(d, dt)
 end
 
 -- one frame for a driver; false once it's put away
+-- (gta-street) the officer whose car you drive off in runs after it, shouting,
+-- for officerRunTime s, then stands and watches you go. Only for the look: he
+-- can't catch you and nobody is told. True while he runs. C.shout(d): what he shouts
+function C.runAfter(d, dt, playerPos)
+  if not d.officer or not cfg.officerRuns or not playerPos then return false end
+  local off = flat(playerPos, d.pos)
+  if d.phase ~= "chase" then
+    if d.chased or off < cfg.officerRunFrom or off > cfg.officerRunLose then return false end
+    d.phase, d.t, d.chased, d.chaseFrom = "chase", 0, true, d.pos
+    stats.officerRuns = (stats.officerRuns or 0) + 1
+    log("carjack: the officer runs after you (%.0f m)", off)
+  end
+  local given = d.t > cfg.officerRunTime or off > cfg.officerRunLose
+  if not given and off < 2.5 then  -- (he's caught up, you've stalled: he stands by the car)
+    d.entry.p:Stop()
+    d.entry.p:Update()
+  elseif given or stepTo(d, playerPos, true) == nil then
+    d.entry.p:Stop()
+    d.phase, d.t, d.faced = "watch", 0, nil
+    log("carjack: the officer gives up after %.0f m", flat(d.pos, d.chaseFrom))
+    return false
+  end
+  if C.shout and not d.shouted then d.shouted = C.shout(d) end
+  return true
+end
+
 local function updateDriver(d, dt, playerPos)
   local p = d.entry.p
   d.t, d.life = d.t + dt, d.life + dt
@@ -922,6 +948,8 @@ local function updateDriver(d, dt, playerPos)
       p:Stop()
       d.phase, d.t = "watch", 0
       d.faced = nil
+    elseif C.runAfter(d, dt, playerPos) then
+      -- (gta-street: after you)
     else
       d.away = dir
       p:TravelTo(d.pos + dir * 2.0, false)
@@ -930,6 +958,10 @@ local function updateDriver(d, dt, playerPos)
       place(p, m)
       d.walked = d.walked + math.sqrt((m.x - d.pos.x) ^ 2 + (m.z - d.pos.z) ^ 2)
     end
+  elseif d.phase == "chase" then
+    C.runAfter(d, dt, playerPos)
+  elseif d.phase == "watch" and C.runAfter(d, dt, playerPos) then
+    -- (gta-street: after you)
   elseif d.phase == "watch" then
     -- turned to face you (re-turned when you've moved round it)
     if playerPos then
@@ -1065,6 +1097,8 @@ end
 -- kerb (still on the kerb flee), route { pts, len, around, cross }, onKerbAt (s),
 -- crossWait (s), hops, straightWhy, hiddenWhy }
 function C.drivers() return drivers end
+-- (gta-street) the pavements and the walking, for streetlife.lua's people
+C.walks = { near = segsNear, on = nearestOn, next = nextPavement, clear = freeDir, ownSnap = ownSnap, hidden = hiddenSpot, unit = flatUnit }
 -- tests: drivers handed to the city's ped AI, still followed ({ ambient =
 -- { i = ped index, at, err, from, free, gone } } plus the driver fields)
 function C.handed() return handed end
