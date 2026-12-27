@@ -57,6 +57,8 @@ M.copguns = require("scripts/ModtownMadness/copguns") -- cops shoot back at high
 M.quarry = require("scripts/ModtownMadness/quarry") -- a car that runs from you (police-work)
 M.stunts = require("scripts/ModtownMadness/stunts") -- cash for jumps and near misses (stunts)
 M.pickups = require("scripts/ModtownMadness/pickups") -- hidden packages, first-aid kits (pickups)
+M.upgrades = require("scripts/ModtownMadness/upgrades") -- nitro, a tougher body, a vest (gta-money)
+M.perks = require("scripts/ModtownMadness/perks") -- what finished jobs leave you with (gta-money)
 M.chasefix = require("scripts/ModtownMadness/chasefix") -- still by displacement, bust grace after a reset (chase-fixes)
 
 -------------------------------------------------------------------------------
@@ -194,7 +196,7 @@ end
 --   * otherwise make its own edge from GetKey, sampled every frame whatever
 --     state we're in (respawning, in the air, knocked down), so a held key
 --     never repeats and a press isn't lost to a frame the mod skipped.
-local KEYS = { "enterExitKey", "jumpKey", "diveKey", "sirenKey", "gunKey", "gunBackKey" }
+local KEYS = { "enterExitKey", "jumpKey", "diveKey", "sirenKey", "gunKey", "gunBackKey", "nitroKey", "hopKey" }
 local keyHeld, keyCount, keyPress = {}, {}, {}
 local pressCount = nil      -- ioKeyboard.GetKeyPressCount if the hook has it
 local function sampleKeys()
@@ -815,11 +817,17 @@ local function updateAir(dt)
   if air.t > 5 then land(ground or pedPos.y) end -- fell out of the world
 end
 
+-- "82", with an armour vest on "82, vest 38"
+function M.healthText(sep)
+  local n = M.upgrades.armourPoints()
+  return string.format(n > 0 and "%d%s%d" or "%d", math.floor(health + 0.5), sep, math.ceil(n))
+end
+
 -- your health on line 1, unless it's after the stars already (wanted.lua)
 function M.sayHealth()
   M.hurtAt = os.clock()
   if cfg.healthByStars and W.wanted() > 0 and W.info().hud then return end
-  hudMessage(string.format("Health %d", math.floor(health + 0.5)), 2.0, "info", "health")
+  hudMessage("Health " .. M.healthText(", vest "), 2.0, "info", "health")
 end
 
 -- (at once, over the last crime's message: it's the wanted messages' key, as BUSTED! has)
@@ -828,7 +836,7 @@ function M.sayWasted() hudMessage("WASTED", 3.0, "event", "wanted", true) end
 -- Knocked down by a car moving at `vel` (m/s).
 local function getHit(vel, who)
   local speed = math.sqrt(vel.x * vel.x + vel.z * vel.z)
-  health = math.max(0, health - speed * cfg.hitDamagePerMps)
+  health = math.max(0, health - M.upgrades.absorb(speed * cfg.hitDamagePerMps, "car"))
   -- thrown the way the car was going
   local push = normalize(v(vel.x, 0, vel.z))
   if health <= 0 then
@@ -846,7 +854,7 @@ end
 -- Shot by a cop (copguns.lua): health only, no knock-down until it's gone.
 local function getShot(amount, who)
   if respawn or wasted then return end
-  health = math.max(0, health - amount)
+  health = math.max(0, health - M.upgrades.absorb(amount, "shot"))
   log("shot by cop #%s; health %d", tostring(who), math.floor(health + 0.5))
   if health > 0 then return M.sayHealth() end
   wasted = true
@@ -905,8 +913,8 @@ W.init(cfg, log, {
   respawn = function() return respawn end, setRespawn = function(r) respawn = r end,
   -- on foot and hurt: your health, and how long ago the last hit was (s)
   hurt = function()
-    if not onFoot or health >= cfg.maxHealth then return nil end
-    return math.floor(health + 0.5), os.clock() - (M.hurtAt or -99)
+    if not onFoot or health >= cfg.maxHealth and (M.upgrades.armour() or 1) >= 1 then return nil end
+    return M.healthText("+"), os.clock() - (M.hurtAt or -99)
   end,
 })
 
@@ -1864,6 +1872,7 @@ local function doRespawn(kind)
       tostring(homeCar), spot.gap or -1)
   log("%s", lastRespawn)
   hudMessage(msg, 3.0)
+  M.perks.respawned()
 end
 
 -- The beat before the cut: no control, the knock-down keeps playing.
@@ -1930,6 +1939,10 @@ local function onUpdate()
                    action ~= nil or air ~= nil or world.waterStats().inFor > 0)
   M.gun.update(dt, not onFoot and not respawn and not jack and not M.entrycam.busy(), keyPressed("gunKey"),
                cfg.gunKey ~= nil and keyHeld[cfg.gunKey] == true, cfg.gunBackKey ~= nil and keyHeld[cfg.gunBackKey] == true, M.footgun)
+  -- (before anything reads the car's damage: part of it is given back)
+  M.driving = not onFoot and not respawn and not wasted and not jack and not M.entrycam.busy()
+  M.upgrades.update(dt, M.driving, respawn and respawn.kind, keyPressed("nitroKey"), cfg.nitroKey ~= nil and keyHeld[cfg.nitroKey] == true)
+  M.perks.update(dt, M.driving, keyPressed("hopKey"))
   M.quarry.update(dt)  -- (in every state: it's a car on the road)
   M.copguns.update(dt, not respawn and not wasted and not jack and not M.entrycam.busy() and M.chasefix.graceLeft() <= 0,
                    playerPosition(), onFoot, onFoot and (moving == "run" and 6 or moving and 2 or 0) or carSpeed(Player.Car), W.wanted())
@@ -2157,7 +2170,7 @@ local function onStateBegin()
   })
   M.copguns.init(cfg, log, {
     hud = hudMessage, lineClear = copsight.lineClear, stolen = function() return copStolen end,
-    officerOut = function(i) return M.footcop.isOut(i) end, tracer = M.gun.theirShot, hurt = getShot,
+    officerOut = function(i) return M.footcop.isOut(i) end, tracer = M.gun.theirShot, hurt = getShot, carScale = M.upgrades.carDamageScale,
   })
   M.stunts.init(cfg, log, {
     hud = hudMessage, live = reactions.live, nearTraffic = M.nearTraffic, stolen = function() return copStolen end,
@@ -2225,12 +2238,24 @@ local function onStateBegin()
   M.persist.init(cfg, log, {
     hud = hudMessage, wanted = function() return W.wanted() end, lostBy = function() return W.stats().lostBy end,
     respawnKind = function() return respawn and respawn.kind or nil end, onFoot = function() return onFoot end,
-    playerPos = playerPosition, packages = M.pickups.statsLine,
+    playerPos = playerPosition, packages = M.pickups.statsLine, perks = M.perks.pages,
+  })
+  -- upgrades and perks (upgrades.lua, perks.lua; after persist's init: they read the career)
+  M.upgrades.init(cfg, log, {
+    hud = hudMessage, wanted = function() return W.wanted() end, switches = function() return eStats.switches or 0 end,
+    shotDamage = function() return M.copguns.state().car end,
+  })
+  M.upgrades.attach()
+  M.perks.init(cfg, log, {
+    hud = hudMessage, wanted = function() return W.wanted() end, screen = M.upgrades.screen, owned = M.upgrades.owned,
+    giveVest = M.upgrades.giveVest, isTaxi = function() return cfg.taxiModels[string.lower(tostring(currentBasename()))] == true end,
+    -- (as a jump another car shoved you into: stunts.lua)
+    noStunt = function() local s = M.stunts.state(); s.touchAt = s.t end,
   })
   -- hidden packages and first-aid kits (pickups.lua)
   M.pickups.init(cfg, log, {
     hud = hudMessage, city = cityName, persist = M.persist, wanted = function() return W.wanted() end,
-    health = function() return health end,
+    health = function() return health end, present = M.perks.package,
     heal = function(n) health = math.min(cfg.maxHealth, health + n); return health end,
   })
   M.pickups.attach()
@@ -2483,6 +2508,9 @@ M.api = {
   stunts = function() return M.stunts end,
   -- hidden packages and first-aid kits (pickups.lua): state(), found(city), spots(city)
   pickups = function() return M.pickups end,
+  -- upgrades and perks (upgrades.lua, perks.lua): state()
+  upgrades = function() return M.upgrades end,
+  perks = function() return M.perks end,
   setHealth = function(h) health = tonumber(h) or health end,  -- (tests; play.ps1 passes text)
   -- a cop on foot (footcop.lua): state(), stats()
   footCop = function() return M.footcop end,

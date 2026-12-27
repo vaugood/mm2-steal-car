@@ -541,7 +541,7 @@ local function shopFixes()
         local price = shop().repairPrice(pts)
         local t = sfText()
         T.log("RESULT %s repair price $%d for %.2f points: a whole number of $%d points (hint '%s')",
-              okf(price % (H.modCfg.shopRepairPerPoint or 25) == 0 and t == string.format("U: repair $%d", price)), price, pts,
+              okf(price % (H.modCfg.shopRepairPerPoint or 25) == 0 and t:find(string.format("^U: repair %%$%d of %%$%%d+$", price))), price, pts,
               H.modCfg.shopRepairPerPoint or 25, t)
         local bad = {}
         for _, p in ipairs({ 0.6, 1.0, 12.34, 37.3, 50.01, 89.99, 90.0004, 98.9, 100 }) do

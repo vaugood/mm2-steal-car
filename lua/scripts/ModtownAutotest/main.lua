@@ -4025,6 +4025,11 @@ require("scripts/ModtownAutotest/nextfix").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg,
   CJ = require("scripts/ModtownAutotest/carjobs").h, pilot = require("scripts/ModtownAutotest/routes").pilot,
 })
+-- upgrades and perks (gtamoney.lua): gta_money to=<mode>
+require("scripts/ModtownAutotest/gtamoney").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg,
+  CJ = require("scripts/ModtownAutotest/carjobs").h, pilot = require("scripts/ModtownAutotest/routes").pilot,
+})
 -- hitch (hitch.lua): hitch [to=nomod_nogc_foot_...]
 require("scripts/ModtownAutotest/hitch").register(scenarios, T, { onfootApi = onfootApi, modCfg = modCfg, placeOnOpenRoad = placeOnOpenRoad })
 -- all-traffic (alltraffic.lua): all_traffic [to=<model>,...|none]

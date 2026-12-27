@@ -89,6 +89,7 @@ local function steps()
         G.g = g
         placeAtGarage()
         -- what the game calls the cars for sale, and their paints
+        H.modCfg.upgrades = false  -- (they come before the cars: gta_money to=shop)
         for i, c in ipairs(H.modCfg.shopCars or {}) do
           local desc, colors = "?", "?"
           pcall(function()
@@ -108,7 +109,7 @@ local function steps()
       end },
     { at = 150, run = function(T)
         local t = text()
-        T.log("RESULT %s repair hint '%s' (want 'U: repair $%d' for %.1f %%)", ok(t == string.format("U: repair $%d", shop().repairPrice(G.damage))), t,
+        T.log("RESULT %s repair hint '%s' (want 'U: repair $%d of $..' for %.1f %%)", ok(t:find(string.format("^U: repair %%$%d of %%$%%d+$", shop().repairPrice(G.damage)))), t,
               shop().repairPrice(G.damage), G.damage)
         T.log("SHOT gs_repair_hint")
         cash(0)
@@ -118,7 +119,7 @@ local function steps()
     { at = 210, run = function(T)
         local t = text()
         T.log("RESULT %s U with $0: refused %d (was %d) '%s', damage %.1f", ok(st().refusedCash == G.s0.refusedCash + 1
-              and t:find("^Repair %$%d+: you have %$0")), st().refusedCash, G.s0.refusedCash, t, (dmg()))
+              and t:find("^Not enough: %$%d+ short$")), st().refusedCash, G.s0.refusedCash, t, (dmg()))
         T.log("SHOT gs_repair_nocash")
         cash(10000)
         G.price = shop().repairPrice()
@@ -214,7 +215,7 @@ local function steps()
       end },
     { at = 1400, run = function(T)
         local t = text()
-        T.log("RESULT %s offer on arrival '%s' (want 'New Beetle $2000: U buy, N next')", ok(t == "New Beetle $2000: U buy, N next"), t)
+        T.log("RESULT %s offer on arrival '%s' (want 'U: New Beetle $2000 of $..')", ok(t:find("^U: New Beetle %$2000 of %$%d+$")), t)
         T.log("SHOT gs_offer")
       end },
     { at = 1410, run = function(T)
@@ -234,7 +235,7 @@ local function steps()
       end },
     { at = 1580, run = function(T) tap("N") end },
     { at = 1620, run = function(T)
-        T.log("RESULT %s N x3: offer %d '%s'", ok(shop().state().offer == 4 and text() == "Mustang GT $4500: U buy, N next"),
+        T.log("RESULT %s N x3: offer %d '%s'", ok(shop().state().offer == 4 and text():find("^U: Mustang GT %$4500 of %$%d+$")),
               shop().state().offer, text())
         T.log("SHOT gs_offer4")
         cash(1000)
@@ -243,7 +244,7 @@ local function steps()
     { at = 1640, run = function(T) tap("U") end },
     { at = 1680, run = function(T)
         T.log("RESULT %s U with $1000: refused %d '%s', car '%s'", ok(st().refusedCash == G.s0.cash + 1
-              and text() == "Mustang GT $4500: you have $1000" and api().getCarName() ~= "vpmustang99"),
+              and text() == "Not enough: $3500 short" and api().getCarName() ~= "vpmustang99"),
               st().refusedCash, text(), api().getCarName())
         T.log("SHOT gs_buy_nocash")
         cash(10000)

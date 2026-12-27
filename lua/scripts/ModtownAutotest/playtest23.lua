@@ -284,7 +284,7 @@ local function nextOffer()
           text = tostring(text)
           NO.hud[#NO.hud + 1] = { t = os.clock(), text = text }
           T.log("HUD line 1: '%s'", text)
-          if text:find("U buy", 1, true) and not NO.offerUp then NO.offerUp = os.clock() end
+          if text:find("^U: ") and not NO.offerUp then NO.offerUp = os.clock() end
         end)
         smallMap()
         atGarage(g)

@@ -74,7 +74,8 @@ local function copClose(here)
   return near
 end
 
-local function price(stars) return stars * (cfg.payoffPerStar or 500) end
+local perks = require("scripts/ModtownMadness/perks")  -- (getaways done: cheaper)
+local function price(stars) return math.floor(stars * (cfg.payoffPerStar or 500) * perks.scale("payoff") + 0.5) end
 
 -- the combined message, or nil (switched off)
 local function combined(cost)

@@ -86,6 +86,7 @@ local function takePackage(e)
   log("pickups: package #%d, %d of %d", e.i, k, n)
   D.persist.earn("package", cfg.packagePay + (all and cfg.packageAllPay or 0))  -- (saves, the mark too)
   D.hud(string.format("Package %d of %d: $%d", k, n, cfg.packagePay), 3.0, "event", "package")
+  if D.present and not all then D.present(k) end  -- (perks.lua)
   if all then D.hud(string.format("All %d packages! $%d", n, cfg.packageAllPay), 5.0, "event", "packages") end
   play(all and "all" or "package")
 end

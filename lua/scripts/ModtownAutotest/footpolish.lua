@@ -555,7 +555,7 @@ local function refusalDrop()
           local a = api()
           RD.hud[#RD.hud + 1] = { t = os.clock(), text = text, stars = a.getWanted() }
           T.log("HUD line 1: '%s' (%d stars)", text, a.getWanted())
-          if text:find("U buy", 1, true) and not RD.offerUp then RD.offerUp = os.clock() end
+          if text:find("^U: ") and not RD.offerUp then RD.offerUp = os.clock() end
         end)
         atGarage(g)
         T.log("refusal_drop at the %s garage; hudRefuseDrop %s", g.name, tostring(H.modCfg.hudRefuseDrop))

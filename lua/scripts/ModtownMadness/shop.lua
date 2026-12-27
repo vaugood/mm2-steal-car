@@ -28,11 +28,17 @@
 -- within shopCopRange (repair, respray), seen too lately (respray), no
 -- clear kerb spot (buying), nothing to repair.
 --
+-- (gta-money) every offer says what you have for it, "U: Mustang GT $4500 of
+-- $12400", or what's missing, "Mustang GT $4500: $3375 short" (shopShowCash),
+-- and before the cars come the upgrades you don't have yet (upgrades.lua).
+--
 -- main.lua: init (level start, with hooks), update (every frame, after
 -- payoff.update).
 
 local Sh = {}
 local persist = require("scripts/ModtownMadness/persist")
+local upgrades = require("scripts/ModtownMadness/upgrades")  -- (sold here too: gta-money)
+local perks = require("scripts/ModtownMadness/perks")        -- (free repairs)
 local hudline = require("scripts/ModtownMadness/hudline")  -- (drop a queued hint that no longer holds)
 
 local cfg, log, H
@@ -44,6 +50,22 @@ local stats = { hints = 0, repairs = 0, bought = 0, resprays = 0, offers = 0, no
 
 local function v(x, y, z) return Vector3(x, y, z) end
 local function money(n) return string.format("$%d", math.floor((n or 0) + 0.5)) end
+-- (gta-money) your cash as short as it goes: $12400, $123k
+local function cashNow()
+  local n = persist.cash()
+  return n >= 100000 and string.format("$%dk", math.floor(n / 1000)) or money(n)
+end
+local function short(cost) return money(math.ceil(cost - persist.cash())) .. " short" end
+-- "U: Mustang GT $4500 of $12400", or "Mustang GT $4500: $3375 short"
+local function against(key, what, cost)
+  if persist.cash() + 1e-6 < cost then return string.format("%s %s: %s", what:gsub("^%l", string.upper), money(cost), short(cost)) end
+  return string.format("%s: %s %s of %s", key, what, money(cost), cashNow())
+end
+-- U without the cash (not the line that's up already)
+local function tooDear(what, cost)
+  if cfg.shopShowCash == false then return string.format("%s %s: you have %s", what, money(cost), money(persist.cash())) end
+  return "Not enough: " .. short(cost)
+end
 local function flat(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.z - b.z) ^ 2) end
 local function unit(a)
   local l = math.sqrt(a.x * a.x + a.z * a.z)
@@ -130,7 +152,8 @@ end
 -- (play-test 22: whole points, rounded up, as config.lua says; the dollars
 -- used to be rounded instead, 98.9 points $2472; shopRepairWholePoints false)
 local function repairPrice(points)
-  local per = cfg.shopRepairPerPoint or 25
+  local per = (cfg.shopRepairPerPoint or 25) * perks.scale("repair")
+  if per <= 0 then return 0 end
   if cfg.shopRepairWholePoints == false then return math.max(cfg.shopRepairMin or 0, math.ceil(points * per - 1e-6)) end
   return math.max(cfg.shopRepairMin or 0, math.ceil(points - 0.01) * per)  -- (the game's floats: 90.0004 is 90)
 end
@@ -154,7 +177,7 @@ local function repair(g, here)
   end
   local cost = repairPrice(amount)
   if not persist.spend("repair", cost) then
-    return refuse("refusedCash", string.format("Repair %s: you have %s", money(cost), money(persist.cash())), 3.0)
+    return refuse("refusedCash", tooDear("Repair", cost), 3.0)
   end
   local ok, err = pcall(function() Player.Car:ClearDamage() end)
   local after = damage()
@@ -168,15 +191,22 @@ local function repair(g, here)
                        err = not ok and tostring(err) or nil, cash = persist.cash(), t = S.t }
   log("shop: repaired at the %s garage: damage %.1f %% (%.0f of %.0f) -> %.2f %% for %s (ClearDamage %s); cash %s",
       g.name, amount, raw, max, after, money(cost), ok and "ok" or tostring(err), money(persist.cash()))
-  hud(string.format("Repaired: -%s", money(cost)), 3.0)
+  hud(cost > 0 and string.format("Repaired: -%s", money(cost)) or "Repaired, on the house", 3.0)
   S.hintIn = cfg.shopHintEvery or 8.0
 end
 
 -------------------------------------------------------------------------------
 -- buying a car
 -------------------------------------------------------------------------------
+-- (the upgrades first: { up = "nitro" })
 local function carList()
-  return cfg.shopCars or {}
+  if not S or not cfg.upgrades then return cfg.shopCars or {} end
+  if not S.list then
+    S.list = {}
+    for _, id in ipairs(upgrades.list()) do S.list[#S.list + 1] = { up = id } end
+    for _, c in ipairs(cfg.shopCars or {}) do S.list[#S.list + 1] = c end
+  end
+  return S.list
 end
 
 local function offer(i)
@@ -184,6 +214,10 @@ local function offer(i)
   if #list == 0 then return nil end
   i = ((i - 1) % #list) + 1
   local c = list[i]
+  if c.up then
+    local label, price = upgrades.offer(c.up)
+    return { index = i, up = c.up, basename = c.up, label = label or c.up, class = "upgrade", price = price or 0, owned = not label }
+  end
   local basename, label, class = c[1] or c.basename, c[2] or c.label, c[3] or c.class
   local prices = cfg.shopClassPrice or {}
   local price = c.price or prices[class or ""] or prices.default or 3000
@@ -209,12 +243,15 @@ local function firstNotOwned(i)
   for k = 0, n - 1 do
     local j = ((i - 1 + k) % n) + 1
     local c = carList()[j]
-    if not haveIt(c[1] or c.basename) then return j end
+    local have
+    if c.up then have = upgrades.offer(c.up) == nil else have = haveIt(c[1] or c.basename) end
+    if not have then return j end
   end
   return i
 end
 
 local function offerText(o)
+  if cfg.shopShowCash ~= false then return against("U", o.label, o.price) end
   return string.format(cfg.shopOfferText or "%s %s: U buy, N next", o.label, money(o.price))
 end
 
@@ -312,6 +349,7 @@ end
 local function nextCar()
   if not cfg.shopBuy then return end
   if H.wanted() > 0 then return refuse("refusedWanted", cfg.shopWantedText or "Lose the cops first", nil, isWanted) end
+  S.tellNext = false
   S.offer = (S.offer or 0) % math.max(1, #carList()) + 1
   showOffer("next")
   S.hintIn = cfg.shopHintEvery or 8.0
@@ -322,9 +360,19 @@ local function buy(g, here)
   if H.wanted() > 0 then return refuse("refusedWanted", cfg.shopWantedText or "Lose the cops first", nil, isWanted) end
   local o = offer(S.offer or 1)
   if not o then return end
-  if haveIt(o.basename) then return showOffer("next") end  -- (you have that one: the next is shown instead)
+  if o.up and o.owned or not o.up and haveIt(o.basename) then return showOffer("next") end  -- (you have that one: the next is shown instead)
   if persist.cash() + 1e-6 < o.price then
-    return refuse("refusedCash", string.format("%s %s: you have %s", o.label, money(o.price), money(persist.cash())), 3.0)
+    return refuse("refusedCash", tooDear(o.label, o.price), 3.0)
+  end
+  if o.up then
+    -- (marked first: spend saves the file)
+    local text = upgrades.buy(o.up)
+    persist.spend("upgrade", o.price)
+    stats.upgrades = (stats.upgrades or 0) + 1
+    log("shop: '%s' (%s) for %s at the %s garage; cash %s", o.up, o.label, money(o.price), g.name, money(persist.cash()))
+    hud(text, 3.5, "event", "shop")
+    S.offer, S.hintIn = firstNotOwned(S.offer or 1), cfg.shopHintEvery or 8.0
+    return
   end
   if H.canDrive and not H.canDrive(o.basename) then
     return refuse("refusedRoom", string.format("No %s here today", o.label))
@@ -335,7 +383,7 @@ local function buy(g, here)
     return refuse("refusedRoom", cfg.shopNoRoomText or "No room at the kerb: try again")
   end
   if not persist.spend("car", o.price) then
-    return refuse("refusedCash", string.format("%s %s: you have %s", o.label, money(o.price), money(persist.cash())), 3.0)
+    return refuse("refusedCash", tooDear(o.label, o.price), 3.0)
   end
   local n = paints(o.basename)
   local variant = n and (math.random(n) - 1) or 0
@@ -374,7 +422,7 @@ local function respray(g, here)
   end
   local cost = cfg.shopResprayPrice or 750
   if not persist.spend("respray", cost) then
-    return refuse("refusedCash", string.format("Respray %s: you have %s", money(cost), money(persist.cash())), 3.0)
+    return refuse("refusedCash", tooDear("Respray", cost), 3.0)
   end
   local model = H.carModel and H.carModel() or ""
   local n = paints(model)
@@ -405,7 +453,14 @@ local function hint(g)
   local stars = H.wanted()
   if H.onFoot() then
     if cfg.shopBuy and stars <= 0 then
+      -- (no room for "N next" on the offer: said once a visit, after it)
+      if S.tellNext == 2 and cfg.shopShowCash ~= false then
+        S.tellNext = false
+        hud(string.format("N: next offer (%d of %d)", S.offer or 1, #carList()), 3.0, "hint", "shop")
+        return true
+      end
       showOffer("arrived")
+      if S.tellNext then S.tellNext = 2 end
       stats.hints = stats.hints + 1
       return true
     end
@@ -429,7 +484,9 @@ local function hint(g)
         end
       end
       stats.hints = stats.hints + 1
-      hud(string.format(cfg.shopResprayHintText or "N: respray %s, one star less", money(cfg.shopResprayPrice or 750)), 3.0, "hint", "shop")
+      local cost = cfg.shopResprayPrice or 750
+      hud(cfg.shopShowCash ~= false and string.format("N: lose a star, %s of %s", money(cost), cashNow())
+          or string.format(cfg.shopResprayHintText or "N: respray %s, one star less", money(cost)), 3.0, "hint", "shop")
       log("shop: at the %s garage, wanted %d: respray hint (unseen %.1f s)", g.name, stars, unseen())
       return true
     end
@@ -438,7 +495,9 @@ local function hint(g)
   if needsRepair() then
     local amount = damage()
     stats.hints = stats.hints + 1
-    hud(string.format(cfg.shopRepairHintText or "U: repair %s", money(repairPrice(amount))), 3.0, "hint", "shop")
+    local cost = repairPrice(amount)
+    hud(cost <= 0 and "U: repair, on the house" or cfg.shopShowCash ~= false and against("U", "repair", cost)
+        or string.format(cfg.shopRepairHintText or "U: repair %s", money(cost)), 3.0, "hint", "shop")
     log("shop: at the %s garage: damage %.1f %%, repair hint %s", g.name, amount, money(repairPrice(amount)))
     return true
   end
@@ -482,14 +541,14 @@ function Sh.update(dt)
     -- arriving (or getting out / in, or wanted / not): the hint after a
     -- moment; while wanted after the pay-off's own (3 s)
     if S.at then dropHint("now " .. ctx) end
-    S.at, S.ctx = g.name, ctx
+    S.at, S.ctx, S.tellNext = g.name, ctx, foot
     S.hintIn = (cfg.shopHintDelay or 1.0) + (H.wanted() > 0 and 2.5 or 0)
     log("shop: at the %s garage (%.1f m), %s", g.name, d, ctx)
   end
   S.hintIn = S.hintIn - dt
   if S.hintIn <= 0 and not keyPay and not keyNext then
     local shown = hint(g)
-    S.hintIn = (shown == nil) and 0.5 or (cfg.shopHintEvery or 8.0)
+    S.hintIn = (shown == nil) and 0.5 or S.tellNext == 2 and shown and cfg.shopShowCash ~= false and 4.0 or (cfg.shopHintEvery or 8.0)
   end
   if keyNext then
     if foot then nextCar() else respray(g, here) end
