@@ -2005,6 +2005,7 @@ return {
   hudBarEvery = 0.2,      -- s between looks at the stars and the cops
   hudCashTime = 0.6,      -- s the cash takes to count to its new value...
   hudCashFlash = 2.5,     -- ...and what came or went stays beside it
+  hudDashTop = 0.11,      -- the bar this much lower (of the window) in the dashboard view
   hudCopTicks = 4,        -- marks at the picture's edge for the nearest chasing cops, at most (0: none)...
   hudCopRange = 150,      -- m ...this near
   hudLostAfter = 3,       -- s unseen before the stars flash (without heat.lua)
@@ -2018,7 +2019,7 @@ return {
   billMission = 0.5,      -- times either bill when it ends a mission
   bustFair = true,        -- on foot with the gun out at bustFairStars+: only an officer or a car that reached you arrests you
   bustFairStars = 3,
-  bustFairCar = 1.5,      -- m from you to a police car's body: right beside you
+  bustFairCar = 2.2,      -- m from you to a police car's body: right beside you
   bustFairGrace = 4.0,    -- s they are with you before the bust timer starts...
   bustFairForget = 2.0,   -- ...starting over once nobody has been for this long
 }

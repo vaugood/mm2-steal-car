@@ -6227,3 +6227,26 @@ Fixed in the review: "M again: give up" and other old messages came back after t
 Open: a person should play 8 and 9 at full speed; is the last leg of 10 too easy; should the runaway car start ahead of you; one case never reached in sf (045937, cause not found). A police car's route search can fail in the game (0x00446c31, `cityLevel::GetNeighborCount` from the hook's `ModtownFollowPerpetrator`): the game drops that cop and goes on; rare, seen before these missions, needs C++.
 
 **Fixes after the play-test of the four features (same branch)**: on foot with the cops after you, health is shown after the stars once you're hurt (`healthByStars`). The cops' bullets don't count against the car in mission 2. WASTED shows at once. Out of the police car within 45 m of a suspect the call goes on for 20 s (`policeFootNear`, `policeFootTime`). A suspect's car you shot to a stop is damaged when you take it (`quarryHurtLeft`). The P pages fit beside the small map. E together with jump or dive no longer locks you in the car. Open: one freeze in 9 sf runs of `nextfix to=shotup`, cause unknown, not seen again.
+
+## The drawn HUD, BUSTED / WASTED, a fairer arrest (gta-hud branch, 2026-12-27)
+
+Modules `screen.lua` (letters, boxes, titles, the black), `hudbar.lua`, `outcome.lua`; tunables in config.lua's last block; tests `gta_hud`.
+
+- **The bar** (`hudBar`), top right: the cash, counting to its new value with what came or went beside it; the stars; health when hurt; armour if `upgrades.lua` has any. Nobody sees you: the stars flash, a thin bar fills until they give up. Up to 4 marks at the picture's edge for chasing cops out of view. The stars leave line 2, so the job's target stays readable; `W.info().hud` still holds the old text for the tests. It moves down in the dashboard view, whose roof lining covers the top of the window.
+- **BUSTED / WASTED** (`bustScene`): the word, the sum, darkening, black at the cut, then 0.8 s of fading in; 3.4 s and 2.9 s in all. The engine clears the black by itself if the mod stops calling (tried: the update stopped in the black).
+- **The bill**: bail $100 a star + 10% of the cash (that part at most $1000); hospital $100 + 5% (at most $500). Half in a mission, never more than you have, nothing for drowning or without stars. Line 1 says what for.
+- **The stand-off** (`bustFair`): on foot, 3+ stars, the gun out: only the officer at your side or a police car within 2.2 m of you can arrest you, and not in the first 4 s. Without the gun, as before.
+- **Fixed**: "The cops are searching" came up after BUSTED (it had waited for line 1); now it's dropped when the stars go.
+
+Cost: 0.2-0.27 ms a frame drawing, about 0.4 at most with a title, 0.01-0.04 ms for the rest. In a London 5-star chase the frame rate was no lower with the bar on than off.
+
+**Difficulty changes**
+
+| change | easier or harder | switch |
+| --- | --- | --- |
+| bail when busted | harder | `bustFee` |
+| hospital bill when wasted | harder | `wastedFee` |
+| no arrest from across the road in a stand-off, 4 s grace | easier | `bustFair` |
+| marks for the cops, stars that flash unseen | easier | `hudBar` |
+
+Open: not seen in a really wide window (the game ignored `-width`/`-height`; the half-height view with the big map, 8:3, is right); no way to skip the scene; without a job line 2's idle "Cash $..." says the same as the bar.

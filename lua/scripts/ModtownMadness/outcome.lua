@@ -155,7 +155,8 @@ local function atHand(chasers, here, officerD)
       local dx, dy, dz = here.x - m.m30, here.y - m.m31, here.z - m.m32
       local side = math.max(0, math.abs(dx * m.m00 + dy * m.m01 + dz * m.m02) - s.x / 2)
       local along = math.max(0, math.abs(dx * m.m20 + dy * m.m21 + dz * m.m22) - s.z / 2)
-      if side * side + along * along < (cfg.bustFairCar or 1.5) ^ 2 then return "car" end
+      S.gap = math.sqrt(side * side + along * along)  -- (tests)
+      if S.gap < (cfg.bustFairCar or 2.2) then return "car" end
     end
   end
 end

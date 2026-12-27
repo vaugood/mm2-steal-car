@@ -84,6 +84,8 @@ local function lostNow()
 end
 
 local function poll()
+  -- (the dashboard's roof lining is drawn over the top of the window: below it)
+  S.top = Player.HUD.DashView.Active and (cfg.hudDashTop or 0.11) or 0
   S.stars, S.max = D.wanted(), D.maxStars()
   local was = S.lost ~= nil
   S.lost = lostNow()
@@ -193,14 +195,14 @@ end
 
 function B.draw()
   if not S or not B.on() or S.cash == nil then return end
-  local right = 1 - 0.03 / screen.ratio
-  screen.text(S.text, right, 0.035, 0.045, "green", 1, "right")
+  local right, top = 1 - 0.03 / screen.ratio, S.top or 0
+  screen.text(S.text, right, top + 0.035, 0.045, "green", 1, "right")
   if S.deltaT > 0 and S.deltaText then
-    screen.text(S.deltaText, right - screen.width(S.text, 0.045) - 0.03 / screen.ratio, 0.043, 0.032,
+    screen.text(S.deltaText, right - screen.width(S.text, 0.045) - 0.03 / screen.ratio, top + 0.043, 0.032,
                 S.delta >= 0 and "yellow" or "red", math.min(1, S.deltaT / 0.4), "right")
   end
   if D.scene() then return end  -- (BUSTED / WASTED: only the cash)
-  local y = 0.095
+  local y = top + 0.095
   if S.stars > 0 then
     local size = 0.021
     local lit = S.lost == nil or math.floor(S.t * 5) % 2 == 0

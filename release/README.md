@@ -392,8 +392,8 @@ This is an early release, tested by automated runs more than by people.
 
 - There is no jump animation (the jump uses a "brace" pose); you can't
   stand on or climb cars.
-- Getting busted or wasted cuts straight to the respawn; no fade, and no
-  money is lost.
+- Getting busted costs bail and getting wasted a hospital bill, but never
+  more than you have. (Drowning is free.)
 - Cars you leave don't keep their damage.
 - Police on foot: cops search where they last saw you and can still drive
   over grass and kerbs after you; standing still where they lost you never

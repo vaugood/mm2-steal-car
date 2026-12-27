@@ -79,11 +79,11 @@ local function noCops()
 end
 
 -- every black the mod asks for: { t, a }
-local blacks = {}
+local blacks, frame = {}, 0
 local function watchBlack()
   local s = api().screen
   local was = s.black
-  s.black = function(a) blacks[#blacks + 1] = { t = os.clock(), a = a }; return was(a) end
+  s.black = function(a) blacks[#blacks + 1] = { t = os.clock(), a = a, frame = frame }; return was(a) end
 end
 
 local MODE = {}
@@ -171,7 +171,7 @@ local function scene(kind, name, pay, line)
   ok(untilTrue(5, function() return not api().respawnPending() end), "released %.2f s after", os.clock() - t0)
   local cut = os.clock()
   local at = blacks[#blacks]
-  ok(at and at.a >= 1 and cut - at.t < 0.2, "black at the cut (%.2f)", at and at.a or -1)
+  ok(at and at.a >= 1 and frame - at.frame <= 1, "black at the cut (%.2f), %d frame(s) and %.2f s ago", at and at.a or -1, at and frame - at.frame or -1, at and cut - at.t or -1)
   T.log("SHOT gh_%s3_cut", name)
   ok(untilTrue(3, function() return not api().outcome.scene() end), "the scene is over %.2f s after it began", os.clock() - t0)
   ok(os.clock() - t0 < 4, "under 4 s")
@@ -346,6 +346,7 @@ function MODE.standoff()
   heldCop = cop
   T.log("SHOT gh_so2")
   at, most = sample(15)
+  T.log("the nearest car body %.2f m off", api().outcome.state().gap or -1)
   ok(at and at > 4, "beside you (%.1f m): %s after %.1f s", cop.Car.Instance:GetMatrix():GetRow(3):Dist(api().getPosition()), at and "BUSTED" or "not busted", at or 15)
 end
 function MODE.nogun()
@@ -404,12 +405,20 @@ function MODE.cost()
   H.modCfg.bustTime = 1e6
   local function measure(name, secs)
     sum, n, worst, upd, un = 0, 0, 0, 0, 0
-    wait(secs)
+    local t0, frames = os.clock(), 0
+    while os.clock() - t0 < secs do frames = frames + 1; coroutine.yield() end
+    if n == 0 then T.log("RESULT ok cost %s: nothing drawn, %.0f fps", name, frames / secs) return end
     T.log("RESULT ok cost %s: draw %.3f ms (worst %.2f), update %.3f ms a frame, %d vertices, %d marks, %.0f fps", name, sum / n * 1000, worst * 1000,
-          upd / (un / 2) * 1000, s.state().stats.verts, bar().n, n / secs)
+          upd / (un / 2) * 1000, s.state().stats.verts, bar().n, frames / secs)
   end
   measure("quiet", 4)
-  stars(5); wait(12); measure("5 stars", 6); shot("cost")
+  stars(5); wait(12); 
+  -- (on and off by turns in the same chase: what the frame rate owes to it)
+  for i = 1, 3 do
+    H.modCfg.hudBar = true; measure("5 stars, on " .. i, 4)
+    H.modCfg.hudBar = false; measure("5 stars, off " .. i, 4)
+  end
+  H.modCfg.hudBar = true; wait(0.3); shot("cost")
   s.title("Busted", "Bail $1500", 5, "blue", { dark = 0.6 }); measure("5 stars and a title", 4)
 end
 
@@ -427,6 +436,7 @@ function F.register(scenarios, t, h)
         co = coroutine.create(function() wait(1.5); MODE[mode]() end)
       end },
     { from = 31, to = 1e9, each = function()
+        frame = frame + 1
         if heldCop then pcall(function() heldCop:SetSpeedCap(0) end) end
         if not co then return end
         local good, err = coroutine.resume(co)
