@@ -253,9 +253,13 @@ function MODE.swap()
   local other = was == "vpbullet" and "vpford" or "vpbullet"
   for i, name in ipairs({ other, was, other, was }) do
     put(14, along()); wait(0.8)
-    H.onfootApi().jobs.missions.spareCar(name); wait(1.5)
+    H.onfootApi().jobs.missions.spareCar(name)
+    local t0 = os.clock()
+    while tostring(Player.Car.CarDamage.Name) ~= name and os.clock() - t0 < 3 do coroutine.yield() end
+    -- (at once: traffic may run into it where it stands)
     ok(tostring(Player.Car.CarDamage.Name) == name and hits() == 0, "swap %d: in a '%s', %d dents, %d copies", i, tostring(Player.Car.CarDamage.Name), hits(),
       have() and vehCarDents.GetCopies() or 0)
+    wait(1.5)
     if i <= 2 then shots("swap" .. i, { "front" }) end
     crash(20, toWall(), "UP", "swap" .. i); dented("swap" .. i)
     if i <= 2 then shots("swaphit" .. i, { "front" }) end

@@ -3052,7 +3052,7 @@ index a74c937..a1eb693 100644
  #include "vehicle\caraudiocontainer.h"
 diff --git a/src/modules/vehicle/cardents.cpp b/src/modules/vehicle/cardents.cpp
 new file mode 100644
-index 0000000..70ca5ce
+index 0000000..71ebdee
 --- /dev/null
 +++ b/src/modules/vehicle/cardents.cpp
 @@ -0,0 +1,628 @@
@@ -3475,7 +3475,7 @@ index 0000000..70ca5ce
 +        // that takes 5 off yours. At the first contact it still has its own
 +        // speed. (Traffic weighs 500 kg here, so not by weight alone.)
 +        float between = fabsf(Dot(moving - From(other->GetVelocity()), normal));
-+        if (first && otherMass > 300.0f && strength > 0.15f) // (more than a brush)
++        if (first && otherMass > 300.0f)
 +            strength = std::max(strength, between * std::max(0.6f, otherMass / (otherMass + car->GetCarSim()->GetMass())));
 +        closing = std::max(closing, between);
 +        strength = std::min(strength, closing);

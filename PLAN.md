@@ -6606,6 +6606,23 @@ logged the known `cityLevel::GetNeighborCount` exception (a cop's route search
 in the hook, needs C++); the game went on. "parked car moving" comes up with
 0.3.20's Lua too, more often.
 
+## Crash dents (dents branch, 2026-12-28): a prototype
+
+Your car's bodywork gives way where it is hit, builds up over several hits and is
+whole again after a repair or a reset (`dents = false` turns it off; needs the
+hook of this branch). Checked with `dents` on the Mustang, the Ford truck and the
+Beetle.
+
+- Good: three or more hits on the nose look like a crashed car; no cracks between
+  panels, glass and lamps go along, no wheel through the metal.
+- Weak: one hit, even at 30 m/s, is a bent grille or bumper; a hit on the side
+  hardly shows (the doors have almost no points to move). The front corners stay
+  out like wings, because the tyres are behind them.
+- A dent takes 0.05 ms, the scratched paint with it 5 to 25 ms in that one frame
+  (`dentPaint = 0` saves it). No change in the frame rate.
+- Open: bumpers and mirrors that can break off don't move with the body; a car
+  you leave behind stands there undented; cops' and traffic cars have none.
+
 ## Easier or harder: everything on gta-next against 0.3.20
 
 The whole list, with the switch that puts each one back. Where the branches'
