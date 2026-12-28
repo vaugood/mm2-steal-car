@@ -52,6 +52,7 @@ M.shoveguard = require("scripts/ModtownMadness/shoveguard") -- chasing cops stop
 M.footwall = require("scripts/ModtownMadness/footwall") -- walls on foot: sliding, the camera off walls (play-fixes-5)
 M.footcop = require("scripts/ModtownMadness/footcop") -- an officer gets out and runs after you (foot-cops)
 M.gun = require("scripts/ModtownMadness/gun") -- shooting from the car (shooting)
+M.mousecam = require("scripts/ModtownMadness/mousecam") -- the mouse turns the camera in the car; W A S D (feel)
 M.footgun = require("scripts/ModtownMadness/footgun") -- shooting on foot, with gun.lua (foot-gun)
 M.copguns = require("scripts/ModtownMadness/copguns") -- cops shoot back at high stars (shooting)
 M.quarry = require("scripts/ModtownMadness/quarry") -- a car that runs from you (police-work)
@@ -2075,6 +2076,7 @@ local function onUpdate()
                cfg.gunKey ~= nil and keyHeld[cfg.gunKey] == true, cfg.gunBackKey ~= nil and keyHeld[cfg.gunBackKey] == true, M.footgun)
   -- (before anything reads the car's damage: part of it is given back)
   M.driving = not onFoot and not respawn and not wasted and not jack and not M.entrycam.busy()
+  M.mousecam.update(dt, M.driving)
   M.upgrades.update(dt, M.driving, respawn and respawn.kind, keyPressed("nitroKey"), cfg.nitroKey ~= nil and keyHeld[cfg.nitroKey] == true)
   M.perks.update(dt, M.driving, keyPressed("hopKey"))
   M.quarry.update(dt)  -- (in every state: it's a car on the road)
@@ -2653,6 +2655,10 @@ local function onStateBegin()
   -- at Lua's 200-local limit)
   require("scripts/ModtownMadness/citytune").apply(cfg, cityName(), log)
   require("scripts/ModtownMadness/dents").apply(cfg, log)
+  M.mousecam.init(cfg, log, {
+    bigMap = function() return M.hudline.mapMode() == 2 end,
+    gunOut = function() local g = M.gun.state(); return g ~= nil and g.out and not g.foot and not g.looking end,
+  })
 end
 
 -- Take the cars left behind out of the level's rooms before it is torn down,
@@ -2672,6 +2678,7 @@ end
 
 local function onReset()
   if M.gun then M.gun.stopLooking() end
+  M.mousecam.reset()
   M.footcop.putAway("reset")
   M.boom.onReset()
   M.streetlife.stop("reset", true)
@@ -2890,6 +2897,7 @@ M.api = {
   -- (cam-polish) where updateCamera put the on-foot orbit camera last: { target, cam }
   orbit = function() return M.orbitAim end,
   -- (play-fixes-5) the last getting-out spot check: { side, refused, water }
+  mouseCam = function() return M.mousecam end,
   exitInfo = function() return { side = eStats.exitSide, refused = eStats.exitRefused, water = eStats.exitWater } end,
 }
 

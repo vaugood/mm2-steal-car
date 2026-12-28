@@ -2307,4 +2307,24 @@ return {
   dentCrumple = 0.55,        -- 0: smooth dents; 1: very uneven ones
   dentPaint = 0.5,           -- scratched paint round it, a share of its width; 0: none
   dentLog = false,           -- every hit in mm2.log
+
+  -- feel: mousecam.lua and the hook (ioMouse.Hold, camOrbit, ioKeyboard.DriveKeys)
+  mouseCam = true,           -- the mouse turns the outside cameras round the car; false: as in the stock game
+  mouseCamSpeed = 0.12,      -- degrees per mouse step (at 800 dpi: a turn round the car in 10 cm)
+  mouseCamInvertY = false,   -- true: mouse forward looks down
+  mouseCamLow = -3,          -- degrees the camera is over the car's roof at least...
+  mouseCamHigh = 65,         -- ...and at most
+  mouseCamBack = 2.0,        -- s on the move without the mouse until it goes back behind the car...
+  mouseCamBackFast = 1.0,    -- ...at mouseCamFast and over
+  mouseCamFast = 30,         -- m/s
+  mouseCamParked = 1.0,      -- m/s; slower is parked: it stays where it is
+  mouseCamRate = 2.5,        -- how quickly it goes back (at mouseCamFast: twice that)
+  mouseCamReverse = true,    -- driving backwards it looks backwards
+  mouseCamRevSpeed = 1.5,    -- m/s backwards...
+  mouseCamRevAfter = 0.4,    -- ...for this many s
+  mouseCamGunYaw = 25,       -- degrees off straight ahead at most with the gun out (it shoots where the car points)
+  mouseCamWalls = true,      -- in front of walls and hills, not behind them
+  wasd = true,               -- W A S D drive and walk, as the arrow keys (which stay); false: they do what they do in the stock game
+  -- a key that does what W A S D did: wide angle, shift up, next checkpoint, dashboard
+  wasdMoved = { { DIK_6, DIK_W }, { DIK_1, DIK_A }, { DIK_9, DIK_S }, { DIK_7, DIK_D } },
 }

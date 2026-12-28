@@ -4076,6 +4076,8 @@ require("scripts/ModtownAutotest/playtest31").register(require("scripts/ModtownA
 require("scripts/ModtownAutotest/rampage").register(scenarios, T, { onfootApi = onfootApi, modCfg = modCfg, placeOnOpenRoad = placeOnOpenRoad, CJ = require("scripts/ModtownAutotest/carjobs").h })
 -- crash dents (dents.lua): dents to=<mode>+... car=<name> [cfg=dents:false]
 require("scripts/ModtownAutotest/dents").register(scenarios, T, { onfootApi = onfootApi, modCfg = modCfg, placeOnOpenRoad = placeOnOpenRoad, aimFreecam = aimFreecam })
+-- the mouse camera and W A S D (mousecam.lua): mousecam to=<mode>+... car=<name> [cfg=mouseCam:false]
+require("scripts/ModtownAutotest/mousecam").register(scenarios, T, { onfootApi = onfootApi, modCfg = modCfg, placeOnOpenRoad = placeOnOpenRoad })
 -- hitch (hitch.lua): hitch [to=nomod_nogc_foot_...]
 require("scripts/ModtownAutotest/hitch").register(scenarios, T, { onfootApi = onfootApi, modCfg = modCfg, placeOnOpenRoad = placeOnOpenRoad })
 -- gta-hud (gtahud.lua): gta_hud to=<mode>
@@ -6722,6 +6724,8 @@ local function applyGameSettings()
   -- MODTOWN_TEST_SKILL=1: the Professional skill level (play-test 23: Cruise
   -- traffic then comes from race/<city>/roam.aimap_p)
   if tonumber(os.getenv("MODTOWN_TEST_SKILL") or "") then MMSTATE.SkillLevel = tonumber(os.getenv("MODTOWN_TEST_SKILL")) end
+  -- a scenario that needs an empty road: scenarios.<name>.noTraffic
+  if scenarios[scenarioName] and scenarios[scenarioName].noTraffic then MMSTATE.TrafficDensity = 0; log("no traffic") end
   MMSTATE.NextState = STATE_GAME
 end
 

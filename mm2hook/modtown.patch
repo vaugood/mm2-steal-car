@@ -1,5 +1,5 @@
 diff --git a/MM2Hook.vcxproj b/MM2Hook.vcxproj
-index 9ede3a5..86fde92 100644
+index 9ede3a5..7f88be4 100644
 --- a/MM2Hook.vcxproj
 +++ b/MM2Hook.vcxproj
 @@ -158,6 +158,7 @@
@@ -10,15 +10,17 @@ index 9ede3a5..86fde92 100644
      <ClInclude Include="src\handlers\bugfix_handlers\aiVehicleInstanceHandler.h" />
      <ClInclude Include="src\handlers\bugfix_handlers\aiVehiclePhysicsHandler.h" />
      <ClInclude Include="src\handlers\bugfix_handlers\asMeshCardInfoHandler.h" />
-@@ -604,6 +605,7 @@
+@@ -604,6 +605,9 @@
      <ClInclude Include="src\modules\vehicle\caraudio.h" />
      <ClInclude Include="src\modules\vehicle\caraudiocontainer.h" />
      <ClInclude Include="src\modules\vehicle\cardamage.h" />
++    <ClInclude Include="src\modules\input\modtowninput.h" />
++    <ClInclude Include="src\modules\node\camorbit.h" />
 +    <ClInclude Include="src\modules\vehicle\cardents.h" />
      <ClInclude Include="src\modules\vehicle\carmodel.h" />
      <ClInclude Include="src\modules\vehicle\carsim.h" />
      <ClInclude Include="src\modules\vehicle\drivetrain.h" />
-@@ -678,6 +680,7 @@
+@@ -678,6 +682,7 @@
      <ClCompile Include="src\handlers\bugfix_handlers\aiPedestrianHandler.cpp" />
      <ClCompile Include="src\handlers\bugfix_handlers\aiPoliceForceHandler.cpp" />
      <ClCompile Include="src\handlers\bugfix_handlers\aiVehicleAmbientHandler.cpp" />
@@ -26,29 +28,37 @@ index 9ede3a5..86fde92 100644
      <ClCompile Include="src\handlers\bugfix_handlers\aiVehicleInstanceHandler.cpp" />
      <ClCompile Include="src\handlers\bugfix_handlers\aiVehiclePhysicsHandler.cpp" />
      <ClCompile Include="src\handlers\bugfix_handlers\asMeshCardInfoHandler.cpp" />
-@@ -898,6 +901,7 @@
+@@ -898,6 +903,9 @@
      <ClCompile Include="src\modules\vehicle\breakable.cpp" />
      <ClCompile Include="src\modules\vehicle\car.cpp" />
      <ClCompile Include="src\modules\vehicle\cardamage.cpp" />
++    <ClCompile Include="src\modules\input\modtowninput.cpp" />
++    <ClCompile Include="src\modules\node\camorbit.cpp" />
 +    <ClCompile Include="src\modules\vehicle\cardents.cpp" />
      <ClCompile Include="src\modules\vehicle\carmodel.cpp" />
      <ClCompile Include="src\modules\vehicle\carsim.cpp" />
      <ClCompile Include="src\modules\vehicle\trailer.cpp" />
 diff --git a/MM2Hook.vcxproj.filters b/MM2Hook.vcxproj.filters
-index ccd3c75..a2e9612 100644
+index ccd3c75..c73ae1e 100644
 --- a/MM2Hook.vcxproj.filters
 +++ b/MM2Hook.vcxproj.filters
-@@ -830,6 +830,9 @@
+@@ -830,6 +830,15 @@
      <ClInclude Include="src\modules\vehicle\cardamage.h">
        <Filter>Source Files\modules\vehicle</Filter>
      </ClInclude>
++    <ClInclude Include="src\modules\input\modtowninput.h">
++      <Filter>Source Files\modules\input</Filter>
++    </ClInclude>
++    <ClInclude Include="src\modules\node\camorbit.h">
++      <Filter>Source Files\modules\node</Filter>
++    </ClInclude>
 +    <ClInclude Include="src\modules\vehicle\cardents.h">
 +      <Filter>Source Files\modules\vehicle</Filter>
 +    </ClInclude>
      <ClInclude Include="src\modules\vehicle\carmodel.h">
        <Filter>Source Files\modules\vehicle</Filter>
      </ClInclude>
-@@ -1017,6 +1020,9 @@
+@@ -1017,6 +1026,9 @@
      <ClInclude Include="src\handlers\bugfix_handlers\aiVehicleAmbientHandler.h">
        <Filter>Source Files\handlers\bugfix_handlers</Filter>
      </ClInclude>
@@ -58,7 +68,7 @@ index ccd3c75..a2e9612 100644
      <ClInclude Include="src\handlers\bugfix_handlers\mmHudMapHandler.h">
        <Filter>Source Files\handlers\bugfix_handlers</Filter>
      </ClInclude>
-@@ -2215,6 +2221,9 @@
+@@ -2215,6 +2227,9 @@
      <ClCompile Include="src\handlers\bugfix_handlers\aiVehicleAmbientHandler.cpp">
        <Filter>Source Files\handlers\bugfix_handlers</Filter>
      </ClCompile>
@@ -68,10 +78,16 @@ index ccd3c75..a2e9612 100644
      <ClCompile Include="src\handlers\bugfix_handlers\mmHudMapHandler.cpp">
        <Filter>Source Files\handlers\bugfix_handlers</Filter>
      </ClCompile>
-@@ -2707,6 +2716,9 @@
+@@ -2707,6 +2722,15 @@
      <ClCompile Include="src\modules\gfx\pipeline.cpp">
        <Filter>Source Files\modules\gfx</Filter>
      </ClCompile>
++    <ClCompile Include="src\modules\input\modtowninput.cpp">
++      <Filter>Source Files\modules\input</Filter>
++    </ClCompile>
++    <ClCompile Include="src\modules\node\camorbit.cpp">
++      <Filter>Source Files\modules\node</Filter>
++    </ClCompile>
 +    <ClCompile Include="src\modules\vehicle\cardents.cpp">
 +      <Filter>Source Files\modules\vehicle</Filter>
 +    </ClCompile>
@@ -872,19 +888,50 @@ index 0000000..547a2c9
 +
 +// the last Lua probes (PHYS:Collide / CollideMask), kept for the report
 +void ModtownNoteLuaProbe(const char* kind, const MM2::Vector3& start, const MM2::Vector3& end);
+diff --git a/src/handlers/feature_handlers.cpp b/src/handlers/feature_handlers.cpp
+index 60d3b34..9aaf693 100644
+--- a/src/handlers/feature_handlers.cpp
++++ b/src/handlers/feature_handlers.cpp
+@@ -1,5 +1,7 @@
+ #include "feature_handlers.h"
+ #include "lua_drawable.h"
++#include <modules\input\modtowninput.h>
++#include <modules\node\camorbit.h>
+ #include <imgui\impl\imgui_impl_age.h>
+ #include <imgui\impl\imgui_impl_win32.h>
+ 
+@@ -40,6 +42,8 @@ static init_handler g_feature_handlers[] = {
+     CreateHandler<mmExternalViewHandler>("mmExternalView"),
+     CreateHandler<mmDirSndHandler>("mmDirSnd"),
+     CreateHandler<mmPlayerHandler>("mmPlayer"),
++    CreateHandler<ModtownKeys>("modtown drive keys"),
++    CreateHandler<camOrbit>("modtown camera orbit"),
+     CreateHandler<mmRewardListHandler>("mmRewardList"),
+     CreateHandler<mmGameHandler>("mmGame"),
+     CreateHandler<mmGameMusicDataHandler>("mmGameMusicData"),
 diff --git a/src/handlers/feature_handlers/gfxPipelineHandler.cpp b/src/handlers/feature_handlers/gfxPipelineHandler.cpp
-index 56310e3..4c16a06 100644
+index 56310e3..caa08be 100644
 --- a/src/handlers/feature_handlers/gfxPipelineHandler.cpp
 +++ b/src/handlers/feature_handlers/gfxPipelineHandler.cpp
-@@ -4,6 +4,7 @@
+@@ -4,6 +4,8 @@
  #include <imgui\impl\imgui_impl_win32.h>
  
  #include <modules\gfx\stats.h>
 +#include <modules\input\keyboard.h>
++#include <modules\input\modtowninput.h>
  
  using namespace MM2;
  
-@@ -53,6 +54,13 @@ LRESULT APIENTRY gfxPipelineHandler::gfxWindowProc(HWND hWnd, UINT uMsg, WPARAM
+@@ -44,6 +46,8 @@ LRESULT APIENTRY gfxPipelineHandler::gfxWindowProc(HWND hWnd, UINT uMsg, WPARAM
+     extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
+     ImGui_ImplWin32_WndProcHandler(hWnd, uMsg, wParam, lParam);
+ 
++    ModtownMouse::WindowMessage(uMsg, wParam, lParam); // modtown
++
+     //
+     switch (uMsg)
+     {
+@@ -53,6 +57,13 @@ LRESULT APIENTRY gfxPipelineHandler::gfxWindowProc(HWND hWnd, UINT uMsg, WPARAM
              return 0;
      } break;
  
@@ -1029,6 +1076,26 @@ index 15e0671..e211b43 100644
  
      if (datOutput::sm_Stream)
      {
+diff --git a/src/imgui/renderer/imgui_age_rendernode.h b/src/imgui/renderer/imgui_age_rendernode.h
+index 20a20b9..49c5c23 100644
+--- a/src/imgui/renderer/imgui_age_rendernode.h
++++ b/src/imgui/renderer/imgui_age_rendernode.h
+@@ -2,6 +2,7 @@
+ #include <mm2_common.h>
+ #include <modules/node.h>
+ #include <modules/input.h>
++#include <modules/input/modtowninput.h>
+ #include <mm2_gfx.h>
+ #include <mm2_lua.h>
+ 
+@@ -66,6 +67,7 @@ private:
+             ioMouse::Update();
+         else
+             ioMouse::ClearStates();
++        ModtownMouse::Update(!io.WantCaptureMouse && !io.MouseDrawCursor); // modtown
+ 
+         //update keyboard
+         if (!io.WantCaptureKeyboard)
 diff --git a/src/mm2_vehicle.h b/src/mm2_vehicle.h
 index 65743ab..ab10c0f 100644
 --- a/src/mm2_vehicle.h
@@ -2715,6 +2782,18 @@ index 3fa2287..4a5a62c 100644
          //lua
          static void BindLua(LuaState L);
      };
+diff --git a/src/modules/data/stack.cpp b/src/modules/data/stack.cpp
+index c254b50..a670594 100644
+--- a/src/modules/data/stack.cpp
++++ b/src/modules/data/stack.cpp
+@@ -177,6 +177,7 @@ int datStack::ExceptionFilterWithMsgBox(EXCEPTION_POINTERS* eptrs) {
+ 
+     //finally combine everything and show the error
+     sprintf_s(totalBuf, "%s\nException %x at EIP=%s\n%s", stackBuf, eptrs->ExceptionRecord->ExceptionCode, addressBuf, tracebackBuf);
++    ClipCursor(NULL); // modtown: ModtownMouse may hold the pointer
+     MessageBoxA(NULL, totalBuf, "Guru Meditation", MB_OK | MB_ICONSTOP);
+     return 1;
+ }
 diff --git a/src/modules/effects/damage3d.h b/src/modules/effects/damage3d.h
 index f2904b2..8194582 100644
 --- a/src/modules/effects/damage3d.h
@@ -2747,10 +2826,17 @@ index f2904b2..8194582 100644
                      damagePacket = damagePacket->GetNext();
                      deformPacket = deformPacket->GetNext();
 diff --git a/src/modules/input/keyboard.h b/src/modules/input/keyboard.h
-index 634e42e..1037fd7 100644
+index 634e42e..d49f918 100644
 --- a/src/modules/input/keyboard.h
 +++ b/src/modules/input/keyboard.h
-@@ -54,6 +54,33 @@ namespace MM2
+@@ -1,5 +1,6 @@
+ #pragma once
+ #include <modules\input.h>
++#include "modtowninput.h"
+ 
+ namespace MM2
+ {
+@@ -54,6 +55,33 @@ namespace MM2
              return ((getKeyState(false, keycode) ^ getKeyState(true, keycode)) & getKeyState(!getActiveFlag(), keycode)) != 0;
          }
  
@@ -2784,11 +2870,346 @@ index 634e42e..1037fd7 100644
          static int GetBufferedInput(char* outKeyArray, int count)
          {
              return hook::StaticThunk<0x4BAC20>::Call<int>(outKeyArray, count);
-@@ -65,6 +92,7 @@ namespace MM2
+@@ -65,6 +93,12 @@ namespace MM2
                  .addStaticFunction("GetKey", &GetKey)
                  .addStaticFunction("GetKeyDown", &GetKeyDown)
                  .addStaticFunction("GetKeyUp", &GetKeyUp)
 +                .addStaticFunction("GetKeyPressCount", &GetKeyPressCount) // modtown
++                // modtown: W A S D next to the driving keys (modtowninput.h)
++                .addStaticFunction("DriveKeys", &ModtownKeys::Enable)
++                .addStaticFunction("Alias", &ModtownKeys::Alias)
++                .addStaticProperty("Device", &ModtownKeys::GetDevice)
++                .addStaticFunction("GetBoundKey", &ModtownKeys::GetBoundKey)
+                 .endClass();
+         }
+     };
+diff --git a/src/modules/input/modtowninput.cpp b/src/modules/input/modtowninput.cpp
+new file mode 100644
+index 0000000..224ec00
+--- /dev/null
++++ b/src/modules/input/modtowninput.cpp
+@@ -0,0 +1,217 @@
++#include "modtowninput.h"
++#include <modules\input.h>
++#include <modules\gfx\pipeline.h>
++#include <mm2.h>
++
++using namespace MM2;
++
++/*
++    ModtownMouse
++*/
++
++bool ModtownMouse::wanted = false;
++bool ModtownMouse::held = false;
++bool ModtownMouse::clipped = false;
++bool ModtownMouse::registered = false;
++LONG ModtownMouse::lastX = -1;
++LONG ModtownMouse::lastY = -1;
++int ModtownMouse::unasked = 0;
++int ModtownMouse::totalX = 0;
++int ModtownMouse::totalY = 0;
++int ModtownMouse::totalZ = 0;
++unsigned int ModtownMouse::presses[3] = {};
++
++void ModtownMouse::Hold(bool on)
++{
++    wanted = on;
++    unasked = 0;
++    if (!on) Release();
++}
++
++void ModtownMouse::Release()
++{
++    held = false;
++    lastX = -1;
++    if (clipped)
++    {
++        ClipCursor(NULL);
++        clipped = false;
++    }
++}
++
++// a small square in the middle of the window. Every frame: Windows drops the
++// limits by itself when windows change, and the window can be moved
++void ModtownMouse::Clip()
++{
++    HWND wnd = hWndMain.get();
++    RECT r;
++    if (!GetClientRect(wnd, &r) || r.right < 8 || r.bottom < 8) return;
++    POINT c = { r.right / 2, r.bottom / 2 };
++    ClientToScreen(wnd, &c);
++    RECT box = { c.x - 1, c.y - 1, c.x + 1, c.y + 1 }, now;
++    if (clipped && GetClipCursor(&now) && EqualRect(&now, &box)) return;
++    clipped = ClipCursor(&box) != FALSE;
++}
++
++void ModtownMouse::Update(bool usable)
++{
++    if (wanted && ++unasked > kPatience) wanted = false;
++    HWND wnd = hWndMain.get();
++    if (!wanted || !usable || wnd == NULL || GetForegroundWindow() != wnd || IsIconic(wnd))
++    {
++        if (held || clipped) Release();
++        return;
++    }
++    Register();
++    Clip();
++    held = true;
++}
++
++// (once, at the first hold; buttons keep coming as ordinary messages too)
++void ModtownMouse::Register()
++{
++    if (registered) return;
++    RAWINPUTDEVICE mouse = { 1, 2, 0, hWndMain.get() }; // generic desktop, mouse
++    registered = RegisterRawInputDevices(&mouse, 1, sizeof(mouse)) != FALSE;
++    static bool said = false;
++    if (!said) Displayf("[modtown] raw mouse input: %s", registered ? "on" : "not available");
++    said = true;
++}
++
++void ModtownMouse::Movement(HRAWINPUT handle)
++{
++    RAWINPUT in;
++    UINT size = sizeof(in);
++    if (GetRawInputData(handle, RID_INPUT, &in, &size, sizeof(RAWINPUTHEADER)) == (UINT)-1 || in.header.dwType != RIM_TYPEMOUSE) return;
++    const RAWMOUSE& m = in.data.mouse;
++    if (m.usFlags & MOUSE_MOVE_ABSOLUTE) // a tablet, a remote desktop: 0-65535 over the screen
++    {
++        if (lastX >= 0)
++        {
++            totalX += (m.lLastX - lastX) * GetSystemMetrics(SM_CXSCREEN) / 65536;
++            totalY += (m.lLastY - lastY) * GetSystemMetrics(SM_CYSCREEN) / 65536;
++        }
++        lastX = m.lLastX;
++        lastY = m.lLastY;
++    }
++    else
++    {
++        totalX += m.lLastX;
++        totalY += m.lLastY;
++    }
++    if (m.usButtonFlags & RI_MOUSE_WHEEL) totalZ += static_cast<short>(m.usButtonData) / WHEEL_DELTA;
++}
++
++void ModtownMouse::WindowMessage(UINT msg, WPARAM wParam, LPARAM lParam)
++{
++    switch (msg)
++    {
++    case WM_INPUT: if (held) Movement(reinterpret_cast<HRAWINPUT>(lParam)); break;
++    case WM_LBUTTONDOWN: if (held) presses[0]++; break;
++    case WM_RBUTTONDOWN: if (held) presses[1]++; break;
++    case WM_MBUTTONDOWN: if (held) presses[2]++; break;
++    case WM_ACTIVATEAPP: if (!wParam) Release(); break;
++    case WM_KILLFOCUS:
++    case WM_CLOSE:
++    case WM_DESTROY: Release(); break;
++    }
++}
++
++bool ModtownMouse::GetHeldButton(int button)
++{
++    return held && ioMouse::GetButton(button);
++}
++
++int ModtownMouse::GetButtonPressCount(int button)
++{
++    return button >= 0 && button < 3 ? static_cast<int>(presses[button]) : 0;
++}
++
++/*
++    ModtownKeys
++*/
++
++int ModtownKeys::left = 0;
++byte ModtownKeys::alias[256] = {};
++
++namespace
++{
++    const int kDevice = 0x6B1D14;    // which device's settings mmInput uses
++    const int kSettings = 0x6B1CEC;  // -> settings[5 devices][34 controls], 0xA8 bytes each
++    const byte kDrive[4] = { DIK_W, DIK_A, DIK_S, DIK_D };
++    // mmInput's bits for them (GetThrottleVal, GetBrakesVal, GetSteering)
++    const __int64 kFlags[4] = { 0x100, 0x40, 0x200, 0x80 };
++
++    byte* Keys() { return (byte*)0x6A3674 + 256 * *(int*)0x6A387C; } // this frame's
++
++    bool IsDriveKey(byte key)
++    {
++        for (byte k : kDrive) if (k == key) return true;
++        return false;
++    }
++}
++
++int ModtownKeys::GetDevice() { return *(int*)kDevice; }
++
++bool ModtownKeys::IsOn() { return left > 0 && GetDevice() == 1; }
++
++void ModtownKeys::Alias(int from, int to)
++{
++    if (from > 0 && from < 256 && to >= 0 && to < 256) alias[from] = static_cast<byte>(to);
++}
++
++int ModtownKeys::GetBoundKey(int id)
++{
++    byte* settings = *(byte**)kSettings;
++    if (settings == nullptr || id < 0 || id > 33) return -1;
++    byte* s = settings + (34 + id) * 0xA8;
++    return *(int*)(s + 0x98) == 3 ? *(int*)(s + 0x9C) : -1;
++}
++
++__int64 ModtownKeys::ProcessStates()
++{
++    bool on = IsOn();
++    if (left > 0) left--;
++    if (!on) return hook::Thunk<0x52CD50>::Call<__int64>(this);
++
++    byte* keys = Keys();
++    byte down[4];
++    __int64 flags = 0;
++    for (int i = 0; i < 4; i++)
++    {
++        down[i] = keys[kDrive[i]];
++        if (down[i]) flags |= kFlags[i];
++        keys[kDrive[i]] = 0;
++    }
++    flags |= hook::Thunk<0x52CD50>::Call<__int64>(this);
++    for (int i = 0; i < 4; i++) keys[kDrive[i]] = down[i];
++    return flags;
++}
++
++int ModtownKeys::GetBufferedInput(char* keys, int count)
++{
++    int n = ioKeyboard::GetBufferedInput(keys, count);
++    if (!IsOn() || keys == nullptr) return n;
++    int kept = 0;
++    for (int i = 0; i < n; i++)
++    {
++        byte key = static_cast<byte>(keys[i]);
++        if (IsDriveKey(key)) continue;
++        keys[kept++] = static_cast<char>(alias[key] ? alias[key] : key);
++    }
++    return kept;
++}
++
++void ModtownKeys::Install()
++{
++    InstallCallback("mmInput::Update", "modtown: W A S D add to the driving keys",
++        &ProcessStates, {
++            cb::call(0x52CA62),
++        }
++    );
++    InstallCallback("mmInput::GetBufferedKeyboardData", "modtown: what W A S D do otherwise isn't done",
++        &GetBufferedInput, {
++            cb::call(0x52CCCC),
++        }
++    );
++}
+diff --git a/src/modules/input/modtowninput.h b/src/modules/input/modtowninput.h
+new file mode 100644
+index 0000000..e00c375
+--- /dev/null
++++ b/src/modules/input/modtowninput.h
+@@ -0,0 +1,75 @@
++#pragma once
++#include <mm2_common.h>
++
++namespace MM2
++{
++    /*
++        modtown (feel): the mouse as a game wants it. ioMouse's deltas
++        (DirectInput) are no good for it: Windows works them out from where
++        the pointer is, so with the pointer kept in place on a scaled screen
++        every movement came with a constant 96, 60 on top. This is Windows'
++        raw input: the device's own steps, no screen edge, no pointer speed,
++        and only while our window is in front. While a mod holds the mouse:
++
++        - Hold(true) every frame keeps it. Let go for kPatience input updates
++          (the game paused, a mod that broke, a level that ended) and it is
++          free again: nobody has to remember to give it back.
++        - While held and the game's window is in front, the pointer stays in
++          the middle of the window (else a click in a window would land
++          outside it) and movement and presses are counted.
++        - Everything is a running total, like ioKeyboard.GetKeyPressCount: any
++          number of readers can take their own differences.
++    */
++    class ModtownMouse
++    {
++    private:
++        static const int kPatience = 3;
++        static bool wanted, held, clipped, registered;
++        static LONG lastX, lastY; // (devices that report a position)
++        static int unasked;
++        static int totalX, totalY, totalZ;
++        static unsigned int presses[3];
++        static void Clip();
++        static void Register();
++        static void Movement(HRAWINPUT input);
++    public:
++        static void Update(bool usable); // after ioMouse::Update; usable: no overlay wants the mouse
++        static void WindowMessage(UINT msg, WPARAM wParam, LPARAM lParam);
++        static void Release();           // the pointer free, at once
++
++        static void Hold(bool on);
++        static bool IsHeld()            { return held; }
++        static int GetTotalX()          { return totalX; }
++        static int GetTotalY()          { return totalY; }
++        static int GetTotalZ()          { return totalZ; }
++        static bool GetHeldButton(int button);
++        static int GetButtonPressCount(int button);
++    };
++
++    /*
++        modtown (feel): WASD next to the driving keys. Worked in where the game
++        turns keys into controls (mmInput::Update), so the player's own key
++        settings stay what they are: W A S D add to throttle, left, brake,
++        right, and what those four keys do otherwise isn't done. To reach that,
++        another key can stand in for one of them (Alias).
++        Only with the keyboard as control device. Enable(true) every frame, as
++        ModtownMouse::Hold.
++    */
++    class ModtownKeys
++    {
++    private:
++        static const int kPatience = 5;
++        static int left;            // updates it stays on for
++        static byte alias[256];     // key pressed -> key the game is told of
++    public:
++        static void Enable(bool on) { left = on ? kPatience : 0; }
++        static bool IsOn();
++        static void Alias(int from, int to);
++        static int GetDevice();     // 0 mouse, 1 keyboard, 2 joystick, 3 gamepad, 4 wheel
++        static int GetBoundKey(int id); // the key a control (0-33) is on, keyboard; -1: none
++
++        __int64 ProcessStates();                       // mmInput::ProcessStates
++        static int GetBufferedInput(char* keys, int n); // ioKeyboard::GetBufferedInput, for mmInput
++        static void Install();
++    };
++}
+diff --git a/src/modules/input/mouse.h b/src/modules/input/mouse.h
+index 60ef549..591e6b0 100644
+--- a/src/modules/input/mouse.h
++++ b/src/modules/input/mouse.h
+@@ -1,5 +1,6 @@
+ #pragma once
+ #include <modules\input.h>
++#include "modtowninput.h"
+ 
+ namespace MM2
+ {
+@@ -104,6 +105,14 @@ namespace MM2
+                 .addStaticProperty("dX", &GetXDelta)
+                 .addStaticProperty("dY", &GetYDelta)
+                 .addStaticProperty("dZ", &GetScrollDelta)
++                // modtown: the mouse held for the game (modtowninput.h)
++                .addStaticFunction("Hold", &ModtownMouse::Hold)
++                .addStaticProperty("Held", &ModtownMouse::IsHeld)
++                .addStaticProperty("TotalX", &ModtownMouse::GetTotalX)
++                .addStaticProperty("TotalY", &ModtownMouse::GetTotalY)
++                .addStaticProperty("TotalZ", &ModtownMouse::GetTotalZ)
++                .addStaticFunction("GetHeldButton", &ModtownMouse::GetHeldButton)
++                .addStaticFunction("GetButtonPressCount", &ModtownMouse::GetButtonPressCount)
                  .endClass();
          }
      };
@@ -2832,6 +3253,335 @@ index 9fd70ba..e9437f7 100644
          AGE_API float GetHandBrake() const                              { return hook::Thunk<0x52DA70>::Call<float>(this); }
          AGE_API float GetSteering(float(__cdecl* filterFunc)(float) = nullptr) 
                                                                          { return hook::Thunk<0x52DE90>::Call<float>(this, filterFunc); }
+diff --git a/src/modules/node/camera.h b/src/modules/node/camera.h
+index cf7addf..ddebe12 100644
+--- a/src/modules/node/camera.h
++++ b/src/modules/node/camera.h
+@@ -1,5 +1,6 @@
+ #pragma once
+ #include <modules\node.h>
++#include "camorbit.h"
+ //#include <mm2_game.h>
+ //#include <modules\vehicle.h>
+ 
+@@ -779,5 +780,6 @@ namespace MM2
+ 
+         //view
+         luaBind<camViewCS>(L);
++        camOrbit::BindLua(L); // modtown
+     }
+ }
+\ No newline at end of file
+diff --git a/src/modules/node/camorbit.cpp b/src/modules/node/camorbit.cpp
+new file mode 100644
+index 0000000..7d7b457
+--- /dev/null
++++ b/src/modules/node/camorbit.cpp
+@@ -0,0 +1,241 @@
++#include "camorbit.h"
++#include <modules\node.h>
++#include <modules\vehicle.h>
++#include <modules\phys.h>
++#include <modules\gfx\rstate.h>
++#include <mm2.h>
++#include <cmath>
++
++#undef min
++#undef max
++
++using namespace MM2;
++
++camBaseCS* camOrbit::turned = nullptr;
++camViewCS* camOrbit::turnedView = nullptr;
++Matrix34 camOrbit::own;
++Matrix34 camOrbit::ours;
++int camOrbit::left = 0;
++float camOrbit::yaw = 0.0f;
++float camOrbit::pitch = 0.0f;
++float camOrbit::slope = 0.0f;
++float camOrbit::rest = 0.0f;
++float camOrbit::reach = 1.0f;
++float camOrbit::Height = 1.6f;
++float camOrbit::MinElevation = -0.05f;
++float camOrbit::MaxElevation = 1.2f;
++float camOrbit::WallGap = 0.4f;
++float camOrbit::Side = 0.4f;
++bool camOrbit::Walls = true;
++float camOrbit::Elevation = 0.0f;
++float camOrbit::Reach = 1.0f;
++bool camOrbit::Active = false;
++
++namespace
++{
++    bool IsTrack(void* cam)      { return cam != nullptr && *(DWORD*)cam == 0x5B4EC4; } // camTrackCS's vtable
++    bool IsTransition(void* cam) { return cam != nullptr && *(DWORD*)cam == 0x5B50EC; } // camTransitionCS's
++
++    // how much of the way from a to b is clear, 0 to 1
++    float Clear(const Vector3& a, const Vector3& b)
++    {
++        lvlSegment segment;
++        lvlIntersection isect;
++        segment.Set(a, b, 0, nullptr);
++        if (!dgPhysManager::Instance->Collide(segment, &isect, 0, nullptr, 0x20, 0)) return 1.0f;
++        float whole = b.Dist(a);
++        return whole > 0.01f ? std::fmin(1.0f, isect.IntersectionPoint.Point.Dist(a) / whole) : 1.0f;
++    }
++}
++
++float camOrbit::Seconds()
++{
++    static LARGE_INTEGER last = {}, freq = {};
++    LARGE_INTEGER now;
++    if (freq.QuadPart == 0) QueryPerformanceFrequency(&freq);
++    QueryPerformanceCounter(&now);
++    double s = double(now.QuadPart - last.QuadPart) / double(freq.QuadPart);
++    last = now;
++    return s < 0.0 || s > 0.25 ? 0.25f : float(s);
++}
++
++void camOrbit::Set(float newYaw, float newPitch)
++{
++    if (!std::isfinite(newYaw) || !std::isfinite(newPitch)) newYaw = newPitch = 0.0f;
++    yaw = newYaw;
++    pitch = newPitch;
++    left = kPatience;
++}
++
++float camOrbit::Share(camViewCS* view)
++{
++    auto cam = view->getCurrentCamera();
++    if (IsTrack(cam)) return 1.0f;
++    if (!IsTransition(cam)) return 0.0f;
++    float k = *getPtr<float>(cam, 0x11C); // 0 to 1
++    k = k < 0.0f ? 0.0f : k > 1.0f ? 1.0f : k;
++    return (IsTrack(*getPtr<void*>(cam, 0x110)) ? 1.0f - k : 0.0f) + (IsTrack(*getPtr<void*>(cam, 0x114)) ? k : 0.0f);
++}
++
++bool camOrbit::Turn(camViewCS* view, camBaseCS* cam, float share)
++{
++    // (a transition camera has no car of its own: one of its two ends has)
++    auto carCam = static_cast<camCarCS*>(IsTrack(cam) ? cam
++        : *getPtr<camBaseCS*>(cam, IsTrack(*getPtr<void*>(cam, 0x114)) ? 0x114 : 0x110));
++    auto car = carCam->GetCar();
++    if (car == nullptr) return false;
++
++    Matrix34 m = cam->GetMatrix();
++    Matrix34 body = car->GetICS()->GetMatrix();
++    Vector3 centre = body.GetRow(3);
++    centre.Y += Height;
++    Vector3 d = m.GetRow(3) - centre;
++    float flat = std::sqrt(d.X * d.X + d.Z * d.Z);
++    float dist = std::sqrt(flat * flat + d.Y * d.Y);
++    if (!(flat > 0.3f) || !(dist < 100.0f)) return false; // (straight above; nowhere near)
++    float dt = Seconds();
++    // the game's camera looks along the road; so does ours: what is 10
++    // degrees down a hill in front of the car is 10 degrees up behind it
++    float nose = std::asin(std::fmax(-1.0f, std::fmin(1.0f, -body.m21)));
++    if (std::fabs(nose) > 0.6f) nose = 0.0f; // (on its tail, on its roof)
++    slope += (nose - slope) * (1.0f - std::exp(-4.0f * dt));
++    float level = std::atan2(d.Y, flat);
++    Elevation = level + slope;
++    // backing up, the car runs into the game's camera
++    Vector3 vel = car->GetICS()->GetVelocity();
++    bool backwards = -(vel.X * body.m20 + vel.Y * body.m21 + vel.Z * body.m22) < -0.5f;
++    if (rest <= 0.0f) rest = dist;
++    else if (!backwards) rest += (dist - rest) * (1.0f - std::exp(-2.0f * dt));
++
++    float a = -yaw * share;
++    float e = pitch * share;
++    if (std::fabs(a) < 1e-4f && std::fabs(e) < 1e-4f)
++    {
++        reach = 1.0f;
++        return false;
++    }
++    // never past the limits, but no pull if the game's camera is there by itself
++    float lo = std::fmin(MinElevation, Elevation), hi = std::fmax(MaxElevation, Elevation);
++    e = std::fmax(lo, std::fmin(hi, Elevation + e)) - slope * std::cos(a) - level;
++
++    float ca = std::cos(a), sa = std::sin(a), ce = std::cos(e), se = std::sin(e);
++    // away from the car, level, after the turn
++    float ux = (d.X * ca + d.Z * sa) / flat, uz = (-d.X * sa + d.Z * ca) / flat;
++    auto turn = [&](const Vector3& v) {
++        float x = v.X * ca + v.Z * sa, z = -v.X * sa + v.Z * ca, y = v.Y;
++        float out = x * ux + z * uz;
++        float out2 = out * ce - y * se;
++        float y2 = out * se + y * ce;
++        return Vector3(x + ux * (out2 - out), y2, z + uz * (out2 - out));
++    };
++    for (int i = 0; i < 3; i++) m.SetRow(i, turn(m.GetRow(i)));
++    Vector3 to = turn(d);
++    if (dist < rest)
++    {
++        float k = 1.0f + (rest / dist - 1.0f) * (0.5f - 0.5f * std::cos(a));
++        to = to * k;
++        dist *= k;
++    }
++    Vector3 side = m.GetRow(0), up = m.GetRow(1);
++
++    // in front of walls, over hills: five looks out from the car, the middle
++    // one and beside it, and down from where the camera would be
++    float free = 1.0f;
++    if (Walls)
++    {
++        float further = (dist + WallGap) / dist;
++        Vector3 end = centre + to * further;
++        const float off[5][2] = { { 0, 0 }, { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
++        for (auto& o : off)
++        {
++            Vector3 beside = side * (o[0] * Side) + up * (o[1] * Side * 0.7f);
++            float k = Clear(centre, end + beside);
++            if (k < 1.0f) free = std::fmin(free, std::fmax(0.0f, k * further - WallGap / dist));
++        }
++        // eased in over the first few degrees: the game's own camera goes
++        // through things now and then, and turning it a hair mustn't jump
++        float turnedBy = std::fmin(1.0f, (std::fabs(a) + std::fabs(e)) / 0.12f);
++        free = 1.0f - (1.0f - free) * turnedBy;
++    }
++    // in at once, out again slowly
++    reach = free < reach ? free : reach + (free - reach) * (1.0f - std::exp(-5.0f * dt));
++    Reach = reach;
++    m.SetRow(3, centre + to * reach);
++    cam->SetMatrix(m);
++    return true;
++}
++
++void camOrbit::Update(camViewCS* view)
++{
++    // the game's own matrix back, if nobody else wrote one since (another view:
++    // another level, and the camera we knew is gone)
++    if (view != turnedView)
++    {
++        turned = nullptr;
++        slope = rest = 0.0f;
++        reach = 1.0f;
++    }
++    turnedView = view;
++    if (turned != nullptr)
++    {
++        Matrix34 now = turned->GetMatrix();
++        if (memcmp(&now, &ours, sizeof(Matrix34)) == 0) turned->SetMatrix(own);
++        turned = nullptr;
++    }
++
++    // as camViewCS::Update (0x51FFC0): the camera, the view's children...
++    void* cur = view->getCurrentCamera();
++    (*reinterpret_cast<void(__thiscall***)(void*)>(cur))[2](cur);
++    hook::Thunk<0x4A0DB0>::ThisCall<void>(view); // asNode::Update
++
++    camBaseCS* cam = view->getCurrentCamera();
++    float share = Share(view);
++    Active = share > 0.0f;
++    Reach = 1.0f;
++    if (left > 0) left--;
++    else yaw = pitch = 0.0f;
++    if (Active)
++    {
++        Matrix34 before = cam->GetMatrix();
++        if (Turn(view, cam, share))
++        {
++            own = before;
++            ours = cam->GetMatrix();
++            turned = cam;
++        }
++    }
++
++    // ...and the picture
++    gfxRenderState::SetCamera(cam->GetMatrix());
++}
++
++void camOrbit::ViewUpdate()
++{
++    Update(reinterpret_cast<camViewCS*>(this));
++}
++
++void camOrbit::Install()
++{
++    // the vtable's Update (0x5B4F18 + 8; midtown2.map has the camera vtables 0x308 too high)
++    InstallVTableHook("camViewCS::Update",
++        &ViewUpdate, {
++            0x5B4F20,
++        }
++    );
++}
++
++void camOrbit::BindLua(LuaState L)
++{
++    LuaBinding(L).beginClass<camOrbit>("camOrbit")
++        .addStaticFunction("Set", &Set)
++        .addStaticVariable("Height", &Height)
++        .addStaticVariable("MinElevation", &MinElevation)
++        .addStaticVariable("MaxElevation", &MaxElevation)
++        .addStaticVariable("WallGap", &WallGap)
++        .addStaticVariable("Side", &Side)
++        .addStaticVariable("Walls", &Walls)
++        .addStaticVariable("Elevation", &Elevation, false)
++        .addStaticVariable("Reach", &Reach, false)
++        .addStaticVariable("Active", &Active, false)
++        .endClass();
++}
+diff --git a/src/modules/node/camorbit.h b/src/modules/node/camorbit.h
+new file mode 100644
+index 0000000..0d61dc1
+--- /dev/null
++++ b/src/modules/node/camorbit.h
+@@ -0,0 +1,57 @@
++#pragma once
++#include <mm2_common.h>
++#include <modules\vector.h>
++
++namespace MM2
++{
++    class camBaseCS;
++    class camViewCS;
++
++    /*
++        modtown (feel): the mouse camera in cars. The game's outside cameras
++        (camTrackCS: near, far) do what they always do; the picture is then
++        turned round the car by Yaw and Pitch, in the same frame, so nothing
++        lags or shakes, and with both at 0 it is the game's own to the bit.
++
++        The turned matrix is put in the camera itself (so the sound, the HUD
++        icons and Lua see where the view really is) and the game's own one is
++        put back before the camera moves on from it.
++
++        In a change between two cameras each counts for its share, an
++        indoor one with 0.
++    */
++    class camOrbit
++    {
++    private:
++        static const int kPatience = 4;
++        static camBaseCS* turned;       // the camera our matrix is in...
++        static camViewCS* turnedView;   // ...of this view...
++        static Matrix34 own, ours;      // ...its own matrix, and ours
++        static int left;
++        static float Share(camViewCS* view);
++    public:
++        static float Height;            // the point it turns round: m over the car's origin
++        static float MinElevation;      // rad; the camera over that point, from the road's slope...
++        static float MaxElevation;      // ...at least and at most
++        static float WallGap;           // m kept from walls and the ground
++        static float Side;              // m either side that must be clear as well
++        static bool Walls;
++        // what came of it, the last frame
++        static float Elevation;         // the game's camera, before Pitch, from the road's slope
++        static float Reach;             // 1: as far off as the game's; less: something in the way
++        static bool Active;             // an outside camera is up
++
++        // every frame; not asked for kPatience frames: back to 0.
++        // yaw: the view turns right; pitch: the camera goes up
++        static void Set(float yaw, float pitch);
++        static void Update(camViewCS* view);
++        void ViewUpdate(); // camViewCS::Update (`this` is the view)
++        static void Install();
++        static void BindLua(LuaState L);
++    private:
++        static float yaw, pitch;
++        static float slope, rest, reach; // eased: the car's nose up (rad), the usual distance, Reach
++        static float Seconds();          // since the last frame
++        static bool Turn(camViewCS* view, camBaseCS* cam, float share);
++    };
++}
 diff --git a/src/modules/ped/pedanim.h b/src/modules/ped/pedanim.h
 index 63d29e6..579fdbb 100644
 --- a/src/modules/ped/pedanim.h
