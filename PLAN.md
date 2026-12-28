@@ -6540,7 +6540,8 @@ to=<mode>` (docs/testing.md).
   job instead of starting it; M again takes it. So M starts a mission with one
   press or two; `contactAsk = false`: always one, as before.
 - **During**: one to three lines, some seconds into a part of the mission,
-  each once a level. None with stars, so 3, 4, 5, 8 and 10 say little.
+  each once a level. None with stars, so 3, 4, 5, 8 and 10 say little; none
+  during a rampage either (`rampage to=contacts`).
 - **After**: a line when it's done, failed or given up; none after BUSTED /
   WASTED. It comes 7 to 11 s later: the pay, "they've lost you" and the car
   order that comes back hold line 1 until then. The hint for the next mission
