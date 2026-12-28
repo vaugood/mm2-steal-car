@@ -13,6 +13,10 @@
 --              garage: out on the pavement's side
 --   pt_corner  the marks for the cops keep clear of the top right corner:
 --              stars, health, vest, nitro (shot pt_corner)
+--   pt_words   news of the chase before isn't told after a bust; a garage's
+--              offer doesn't cover "Stop! Thief!"
+--   pt_kept    buying a car says which one it replaces; at home U all the way
+--              round gives you yourself back, clothes and all
 --   pt_order   on foot with a car order: line 2 names the car to find, not
 --              the way to the garage, also at the garage; out of the ordered
 --              car: the garage's way
@@ -151,6 +155,58 @@ function P.register(F)
     ok(bad == 0 and s.below > 0.2, "the corner reaches down to %.2f: %d marks over it", s.below, bad)
     cfg().hudBarEvery = 0.2; s.pollIn = 0
     h.key("SPACE", false)
+  end
+
+  function M.pt_words()
+    h.quietCops()
+    cfg().news, cfg().carJobs = true, false
+    local C = api().chatter()
+    local function news() local t = {}; for _, d in ipairs(C.state().deeds) do t[#t + 1] = d.what end return table.concat(t, " ") end
+    C.state().deeds = {}
+    C.did("jump", { n = 30 }); C.did("escape"); C.did("busted")
+    ok(news() == "jump busted", "an escape, then a bust: news about '%s'", news())
+    C.did("escape")
+    ok(news() == "jump escape", "then an escape: '%s'", news())
+    -- "Stop! Thief!" with an offer due
+    h.getOut()
+    local g = garage()
+    api().placePed(g.walk, 0)
+    need(untilTrue(12, function() return said("Nitro") end), "a garage's offers")
+    need(untilTrue(12, function() return C.free() end), "line 1 free")
+    local t0 = os.clock()
+    C.say('"Stop! Thief!"', 3.0, "info")
+    api().shop.state().hintIn = 0.2
+    untilTrue(5, function() return said("Nitro", t0) or said("N: next", t0) end)
+    local e = said("Nitro", t0) or said("N: next", t0)
+    ok(e and e.at - t0 > 2.8, "the next offer %.1f s after it", e and e.at - t0 or -1)
+  end
+
+  function M.pt_kept()
+    h.quietCops()
+    cfg().carJobs = false
+    save().data().cash = 30000
+    save().setExtra("up_nitro", "1"); save().setExtra("up_body", "2"); save().setExtra("up_vest", "50")
+    save().setExtra("car_" .. h.city(), "vpcaddie:0")
+    h.getOut()
+    local g = garage()
+    api().placePed(g.walk, 0)
+    need(untilTrue(12, function() return said("U: ") end), "a car for sale")
+    wait(0.5)
+    local t0 = os.clock()
+    tap("U")
+    need(untilTrue(4, function() return said("Bought the", t0) end), "bought")
+    local e
+    untilTrue(6, function() e = said("It replaces your", t0); return e end)
+    ok(e and #e.text <= 30, "'%s'", tostring(e and e.text))
+    -- you
+    local home = api().home()
+    api().placePed(home.state().spot.walk, 0); wait(3)
+    tap("N"); wait(0.6)
+    local name, look = api().getPedName(), api().getPedVariant()
+    local n = #home.people()
+    for _ = 1, n do tap("U"); wait(0.6) end
+    ok(api().getPedName() == name and api().getPedVariant() == look, "U %d times: '%s' in %s, was '%s' in %s", n, api().getPedName(),
+       tostring(api().getPedVariant()), name, tostring(look))
   end
 
   function M.pt_order()

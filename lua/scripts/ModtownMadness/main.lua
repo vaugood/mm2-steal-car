@@ -2471,6 +2471,10 @@ local function onStateBegin()
     payOff = function(message) if W.wanted() > 0 then W.stats().lostBy = "pay-off"; W.clearWanted(message) end end,
   })
   -- the garage's shop (shop.lua): repairs, cars for sale, resprays
+  M.carLabel = function(model)
+    for _, c in ipairs(cfg.shopCars or {}) do if c[1] == model then return c[2] end end
+    return cfg.carJobModels and cfg.carJobModels[model]
+  end
   M.shop.init(cfg, log, {
     hud = hudMessage, wanted = function() return W.wanted() end, respawning = function() return respawn ~= nil end,
     busy = function() return jack ~= nil or action ~= nil or air ~= nil or M.rampage.busy() end,
@@ -2495,6 +2499,7 @@ local function onStateBegin()
     -- your own car (the respawn car) and a respray of it: respawns keep
     -- the paint (play-test 22: a bust gave the bought car back in its old paint)
     homeCar = function() return homeCar end,
+    keptCar = function() return cfg.shopKeepBought and M.home.kept() or nil end, carLabel = M.carLabel,
     repainted = function(basename, variant)
       if cfg.shopKeepPaint ~= false and homeCar and string.lower(tostring(basename)) == string.lower(tostring(homeCar)) then
         M.homePaint = variant
@@ -2564,10 +2569,7 @@ local function onStateBegin()
     end,
     carModel = currentBasename, canDrive = canDriveModel, changedCar = function() return string.lower(currentBasename()) ~= string.lower(tostring(homeCar)) end,
     carPaint = function() return Player.Car.Instance.Variant end,
-    label = function(model)
-      for _, c in ipairs(cfg.shopCars or {}) do if c[1] == model then return c[2] end end
-      return cfg.carJobModels and cfg.carJobModels[model]
-    end,
+    label = M.carLabel,
     -- what a bust or a hospital gives back
     setCar = function(model, paint) homeCar, M.homePaint = model, paint end,
     parked = function() return parked end, removeParked = removeParked, parkCar = leaveParkedCar,

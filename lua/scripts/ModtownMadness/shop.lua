@@ -395,6 +395,7 @@ local function buy(g, here)
   end
   local n = paints(o.basename)
   local variant = n and (math.random(n) - 1) or 0
+  local old = H.keptCar and H.keptCar()
   local ok, err = pcall(H.buyCar, o.basename, variant, m)
   stats.bought = stats.bought + 1
   stats.lastBuy = { garage = g.name, basename = o.basename, label = o.label, price = o.price, variant = variant,
@@ -405,6 +406,12 @@ local function buy(g, here)
       ok and "" or (", ERROR " .. tostring(err)), money(persist.cash()))
   dropHint("bought")
   hud(string.format("Bought the %s: -%s", o.label, money(o.price)), 3.5)
+  -- (one car a city is kept: say so, play-test 31)
+  if old and lower(old) ~= lower(o.basename) then
+    local label = H.carLabel(old) or "old car"
+    local text = string.format("It replaces your %s", label)
+    hud(#text <= 30 and text or "It replaces your old car", 3.0, "event", "shop-replaced")
+  end
   S.offer = firstNotOwned(S.offer or 1)  -- (not the one you've just bought)
   S.hintIn = cfg.shopHintEvery or 8.0
 end
