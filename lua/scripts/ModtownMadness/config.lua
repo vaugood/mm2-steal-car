@@ -1997,4 +1997,13 @@ return {
   -- first-person camera
   eyeHeight = 1.65,       -- m above the feet
   eyeForward = 0.25,      -- m in front of the body centre
+
+  -- ==== gta-city: the city follows you on foot (citylife.lua) ====
+  footCity = true,        -- traffic and pedestrians are kept up round you on foot; false: round the parked car
+  footCityEvery = 0.25,   -- s between looks at which room you're in
+  footCityRelease = true, -- the parked car's surroundings give theirs up meanwhile (one pool for both);
+                          -- false: both kept (few people round you)
+  footCityAhead = 110,    -- m; people are put on the roads you walk towards from this far off (false: the game's way, about 50)
+  footCityBackFrames = 5, -- frames after getting in before the car takes over again
+  -- ==== end of gta-city ====
 }

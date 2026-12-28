@@ -58,6 +58,7 @@ M.quarry = require("scripts/ModtownMadness/quarry") -- a car that runs from you 
 M.stunts = require("scripts/ModtownMadness/stunts") -- cash for jumps and near misses (stunts)
 M.pickups = require("scripts/ModtownMadness/pickups") -- hidden packages, first-aid kits (pickups)
 M.chasefix = require("scripts/ModtownMadness/chasefix") -- still by displacement, bust grace after a reset (chase-fixes)
+M.citylife = require("scripts/ModtownMadness/citylife") -- traffic and people round you on foot, not round the car (gta-city)
 
 -------------------------------------------------------------------------------
 -- state
@@ -1915,6 +1916,7 @@ local function onUpdate()
 
   if homeCar == nil then homeCar = MMSTATE.VehicleName or Player.Car.CarDamage.Name end
   M.hudline.update(dt)  -- (messages waiting for line 1)
+  M.citylife.update(dt, onFoot, pedPos)  -- (in every state: a respawn or a carjack moves you too)
   sampleKeys()
   local ePressed = keyPressed("enterExitKey")
   if ePressed then eStats.presses = eStats.presses + 1 end
@@ -2133,6 +2135,7 @@ local function onStateBegin()
   M.shoveguard.init(cfg, log, { parked = function() return parked end, stolen = function() return copStolen end })
   M.footwall.parked = function() return parked end  -- (the cars you left: boxes for the bust camera, play-fixes-8)
   M.chasefix.init(cfg, log)
+  M.citylife.init(cfg, log)
   M.gun.init(cfg, log, {
     hud = hudMessage, live = reactions.live, lineClear = copsight.lineClear, playerPos = playerPosition,
     stolen = function() return copStolen end, crime = function(kind, pos) return W.crime(kind, pos) end,
@@ -2286,6 +2289,7 @@ end
 -- so the level doesn't hold instances that Lua owns.
 local function onStateEnd()
   M.entrycam.cancel("level end")
+  M.citylife.stop()
   jobs.stop()
   M.persist.stop()  -- (saves)
   for _, e in ipairs(parked) do pcall(hideStandIn, e) end
@@ -2483,6 +2487,7 @@ M.api = {
   stunts = function() return M.stunts end,
   -- hidden packages and first-aid kits (pickups.lua): state(), found(city), spots(city)
   pickups = function() return M.pickups end,
+  cityLife = function() return M.citylife end,  -- (citylife.lua): state()
   setHealth = function(h) health = tonumber(h) or health end,  -- (tests; play.ps1 passes text)
   -- a cop on foot (footcop.lua): state(), stats()
   footCop = function() return M.footcop end,
