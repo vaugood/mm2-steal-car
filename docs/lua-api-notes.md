@@ -92,6 +92,8 @@ animations, as the plan wants.
 - `local ped = pedScriptedPed(); ped:Init(pedName)`
 - Random stock pedestrian: `AIMAP.CityData.NumPedTypes` and
   `AIMAP.CityData:GetGoodWeatherPedName(i)` / `GetBadWeatherPedName(i)`.
+  Both cities have the same two: `pedmodel_man`, `pedmodel_woman`, 48 outfits
+  each (gta-home). Setting `Variant` on a ped in use changes its clothes at once.
 - Must call `ped:Update()` every frame. It draws itself in the world and moves
   between level rooms automatically.
 - `ped:TravelTo(target, run)` walks or runs toward a point at the speed of the
@@ -2226,7 +2228,7 @@ Tested with `job_probe` (sf) and `car_job`:
   (garage; an earlier note said yellow: the job-types `dj_map` shot shows
   it green beside the orange cargo icon), 4 red, 5 yellow, 6 orange
   (cargo), 7 purple (the hook's opponent default), 8 cyan (getaway),
-  9 pink.
+  9 pink. (gta-home: yellow the garages, purple home.)
 - **Road graph distances** (job-types, `roads.lua`): the chase
   autopilot's graph (paths with two `GetIntersection` ends as edges, their
   `GetCenterVertex` polylines as lengths) with Dijkstra between the points

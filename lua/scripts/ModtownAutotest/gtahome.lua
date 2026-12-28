@@ -6,7 +6,7 @@
 --   car      a stolen car kept with U, a bust gives it back; again: it stands
 --            outside, E, drive
 --   swap     another car kept: the old one outside goes
---   bust, bust_wasted   the kept car is given back and not outside as well
+--   bust, bust_wasted, bust_cop (a police car)   the kept car is given back and not outside as well
 --   bad      a save with a car and a person there aren't
 --   buy      a car bought at a garage; again: outside home
 --   person   four exits, WASTED, again: the same person
@@ -273,12 +273,14 @@ end
 
 -- busted: the kept car is with you, not outside as well; the menu's car gone
 function MODE.bust(again)
-  if not again then save("car_" .. city() .. "=vpbug:2\n"); return restart() end
-  need(home().parkedCar(), "the Beetle outside")
+  local model = to():find("cop") and "vpcop" or "vpbug"
+  local n = model == "vpbug" and 2 or 0
+  if not again then save("car_" .. city() .. "=" .. model .. ":" .. n .. "\n"); return restart() end
+  need(home().parkedCar(), "the '%s' outside", model)
   onFootNow(); walkHome(18); wait(0.5)
   api().forceRespawn(to():find("wasted") and "wasted" or "busted"); wait(0.6); texts = {}
   need(untilTrue(12, function() return not api().respawnPending() end), "over"); wait(1.5)
-  check(api().getCarName() == "vpbug" and paint() == 2 and not home().parkedCar(), "given back %s:%d, outside home: %s", api().getCarName(), paint(), tostring(home().parkedCar()))
+  check(api().getCarName() == model and paint() == n and not home().parkedCar(), "given back %s:%d, outside home: %s", api().getCarName(), paint(), tostring(home().parkedCar()))
   shot("bust")
   walkHome(18); shot("bust_home"); check(api().getHealth() == 100, "home still works")
 end

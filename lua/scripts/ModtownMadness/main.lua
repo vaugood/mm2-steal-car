@@ -2313,7 +2313,7 @@ local function onStateBegin()
       ped:SetMatrix(mtx)
       placePed(pedPos, heading)
     end,
-    carModel = currentBasename, canDrive = canDriveModel, changedCar = function() return (eStats.switches or 0) > M.homeSwitches end,
+    carModel = currentBasename, canDrive = canDriveModel, changedCar = function() return string.lower(currentBasename()) ~= string.lower(tostring(homeCar)) end,
     carPaint = function() return Player.Car.Instance.Variant end,
     label = function(model)
       for _, c in ipairs(cfg.shopCars or {}) do if c[1] == model then return c[2] end end
@@ -2329,7 +2329,6 @@ local function onStateBegin()
       return clear and Player.Car:GetICS():GetPosition():Dist(p) > 6
     end,
   })
-  M.homeSwitches = eStats.switches or 0
   M.places.attach()
   -- per-city config values (cfg.cityTuning; no new local here: main.lua was
   -- at Lua's 200-local limit)
