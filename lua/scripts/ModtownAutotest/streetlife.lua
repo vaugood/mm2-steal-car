@@ -25,6 +25,8 @@
 --         remark    a pedestrian near you about it, once a minute
 --         texts     every line at most 30 characters
 --         cost      ms a frame of each kind
+--         fp        first person and the small map on
+--         restart   the level left in the middle of a chase and begun again
 --         off       control: every switch off: nothing at all
 --   <mode>+<mode>...  one after the other in one run
 --   <mode>_x  the same check deliberately broken: it must say RESULT FAIL
@@ -477,11 +479,10 @@ local function ramCar(n, ev, s, done)
     local p, b = m:GetRow(3), m:GetRow(2)
     local me = Player.Car:GetICS():GetMatrix()
     local mp, mb, mr = me:GetRow(3), me:GetRow(2), me:GetRow(0)
-    if flat(p, mp) > 22 and q.speed() > 6 and os.clock() - placed > 2 then
+    if (flat(p, mp) > 22 and os.clock() - placed > 2 or n == 2 and os.clock() - placed > 4) and q.speed() > 6 then
       placed = os.clock()
-      local side = n == 1 and 0 or 0
-      H.CJ.placeCar(p + b * 9 + m:GetRow(0) * side, v(-b.x, 0, -b.z))
-      Player.Car:GetICS().Velocity = v(-b.x, 0, -b.z) * (q.speed() + 7)
+      H.CJ.placeCar(p + b * 9, v(-b.x, 0, -b.z))
+      Player.Car:GetICS().Velocity = v(-b.x, 0, -b.z) * (q.speed() + (n == 1 and 7 or 15))
       return
     end
     local e = math.atan(mr.x * (p.x - mp.x) + mr.z * (p.z - mp.z), -(mb.x * (p.x - mp.x) + mb.z * (p.z - mp.z)))
@@ -581,7 +582,7 @@ function MODE.districts()
   local city = string.lower(tostring(MMSTATE.CityName))
   local list = require("scripts/ModtownMadness/districts")[city]
   C().free = function() return true end  -- (the order's messages out of the way)
-  cfg().districtAgain = 0
+  cfg().districtAgain, C().state().lookIn = 0, 0
   H.placeOnOpenRoad(T)
   if broken then for _, d in ipairs(list) do d[1] = d[1] + 3000 end end
   for n, d in ipairs(list) do
@@ -638,7 +639,7 @@ end
 function MODE.news()
   cfg().districtNames, cfg().remarks, cfg().newsDelay = false, false, 1
   if broken then cfg().newsGap, cfg().chatterRude = { 0, 0 }, true end
-  C().state().newsAt = 0
+  C().state().newsAt, C().state().deeds = 0, {}
   wait(6)
   local function news() local n = 0; for _, h in ipairs(hud) do if h.text:find("News:", 1, true) then n = n + 1 end end return n end
   ok(news() == 0, "nothing done: no news")
@@ -679,12 +680,14 @@ function MODE.remark()
     end)
   end
   need(toPed(), "a pedestrian")
+  C().state().fresh, C().state().remarkAt = nil, 0
   untilTrue(15, function() return C().free() end)
+  F.n = C().state().stats.remarks
   C().did("jump", { n = 30 })
   local t = remarked(15)
-  F.n = 1
+  F.n = C().state().stats.remarks
+  T.log("SHOT remark")
   ok(t, "a remark %.1f s later: '%s' from %.0f m", t or -1, tostring(C().state().lastText), C().state().lastRemark and C().state().lastRemark.d or -1)
-  shot("remark")
   wait(4)
   C().did("ped_hit")
   ok(not remarked(10), "a second one within the minute: none")
@@ -739,6 +742,31 @@ function MODE.cost()
   L().stop("test", true)
 end
 
+-- first person and the small map, with a snatcher and a chase
+function MODE.fp()
+  local n0 = parkedCount()
+  H.CJ.setMap(1)
+  outOfCar()
+  tap("C")
+  ok(untilTrue(3, function() return api().isFirstPerson() end), "C: first person")
+  local ev = force("snatch")
+  local n = 0
+  untilTrue(30, function()
+    if ev.phase ~= "run" then return true end
+    goTo(ev.thief.pos + ev.thief.dir * 1.5, true)
+    if n < 2 and flat(ev.thief.pos, api().getPosition()) < (n == 0 and 22 or 7) then n = n + 1; T.log("SHOT fp_snatch_%d", n) end
+  end)
+  noKeys(); wait(1)
+  ok(ev.phase ~= "run" and not ev.closing, "caught in first person ('%s')", tostring(ev.why))
+  if ev.bag then local b, me = ev.bag, api().getPosition(); api().placePed(me, math.atan(b.x - me.x, b.z - me.z)) end
+  wait(1.5); shot("fp_bag")
+  for _, h in ipairs(hud) do if #h.text > 30 and not h.text:find("order") then T.log("(long: %s)", h.text) end end
+  L().stop("test", true)
+  tap("C"); wait(0.5)
+  H.CJ.setMap(0)
+  gone("snatch", 2, n0 + 1)
+end
+
 function MODE.off()
   if not broken then ok(cfg().streetLife == false and cfg().chatter == false, "streetLife, chatter off") end
   L().state().nextIn = 0
@@ -749,6 +777,26 @@ function MODE.off()
   wait(15)
   local gun = require("scripts/ModtownMadness/gun")
   ok(not L().state().ev and L().stats().frames == 0 and C().state().stats.said == 0 and not gun.extra and not said(d[4]), "15 s: no event, no words (%d frames, %d said)", L().stats().frames, C().state().stats.said)
+end
+
+-- the level left in the middle of a chase and begun again (a new Lua state)
+function MODE.restart()
+  local mark = "modtown_street_restart.txt"
+  local f = io.open(mark)
+  if f then
+    f:close(); os.remove(mark)
+    ok(not L().state().ev and parkedCount() == 0 and L().stats().chase == nil, "begun again: no event, no cars left over (next in %.0f s)", L().state().nextIn)
+    ok(L().sounds().alarm and L().sounds().siren, "the sounds are there again")
+    force("chase"); wait(3)
+    ok(L().car(1) and L().car(2), "a chase in the new level")
+    L().stop("test", true)
+    return
+  end
+  force("chase"); wait(3)
+  f = io.open(mark, "w"); f:write("x"); f:close()
+  T.log("ending the level (Game:BeDone)")
+  Game:BeDone()
+  wait(60)
 end
 
 function F.register(scenarios, t, h)

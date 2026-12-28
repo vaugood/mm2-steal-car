@@ -415,10 +415,11 @@ function hotcar.marks(ev, _, light)  -- its indicators
   local car = ev.entry and ev.entry.car or Player.Car
   local m, s = car.Instance:GetMatrix(), car.CarSim.Size
   local c, r, u, b = m:GetRow(3), m:GetRow(0), m:GetRow(1), m:GetRow(2)
+  local h = s.y * 0.45
   for _, x in ipairs({ -0.42, 0.42 }) do
     for _, z in ipairs({ -0.51, 0.51 }) do
-      light(c.x + r.x * x * s.x + b.x * z * s.z + u.x * 0.15, c.y + r.y * x * s.x + b.y * z * s.z + u.y * 0.15 + 0.1,
-            c.z + r.z * x * s.x + b.z * z * s.z + u.z * 0.15)
+      light(c.x + r.x * x * s.x + b.x * z * s.z + u.x * h, c.y + r.y * x * s.x + b.y * z * s.z + u.y * h,
+            c.z + r.z * x * s.x + b.z * z * s.z + u.z * h)
     end
   end
 end

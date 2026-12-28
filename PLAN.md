@@ -6227,3 +6227,53 @@ Fixed in the review: "M again: give up" and other old messages came back after t
 Open: a person should play 8 and 9 at full speed; is the last leg of 10 too easy; should the runaway car start ahead of you; one case never reached in sf (045937, cause not found). A police car's route search can fail in the game (0x00446c31, `cityLevel::GetNeighborCount` from the hook's `ModtownFollowPerpetrator`): the game drops that cop and goes on; rare, seen before these missions, needs C++.
 
 **Fixes after the play-test of the four features (same branch)**: on foot with the cops after you, health is shown after the stars once you're hurt (`healthByStars`). The cops' bullets don't count against the car in mission 2. WASTED shows at once. Out of the police car within 45 m of a suspect the call goes on for 20 s (`policeFootNear`, `policeFootTime`). A suspect's car you shot to a stop is damaged when you take it (`quarryHurtLeft`). The P pages fit beside the small map. E together with jump or dive no longer locks you in the car. Open: one freeze in 9 sf runs of `nextfix to=shotup`, cause unknown, not seen again.
+
+## Street life and chatter (gta-street branch, 2026-12-27)
+
+Things that happen without you (`streetlife.lua`), and words on line 1 that
+are only there for fun (`chatter.lua`, `districts.lua`). Config: the last
+block of `config.lua`. Tests: `street to=<mode>` (docs/testing.md).
+
+**Events**: one at a time, the first after 90 s, then 3 to 6 minutes from
+the end of one to the next (quiet time only), never the same kind twice
+running. None with stars, on a mission, on duty or on another job; a
+mission, police work, a bust, WASTED or the level's end stops the one that
+runs. Nothing on the HUD until you're within 40 m. Ignoring one costs nothing.
+
+- *snatch*: somebody runs along the pavement with a handbag, the owner after
+  them. Running into them, your car, or a shot: they fall, get up and run
+  off without it. The bag is picked up on foot: $60-120 if you keep it for a
+  minute, $150-300 if you take it back (arrow over the owner).
+- *hotcar*: an exotic at a kerb, horn going, indicators flashing. Taking it:
+  1 star and 5 minutes to any garage (line 2 has the clock and the way), paid
+  as a car order of that model, less the damage. The car order's own zone
+  waits meanwhile.
+- *chase*: a runaway and a police car with its lights and siren come past
+  you. Stop the runaway (ram, shoot, box in): $400.
+
+**Two cars driven at once** was the open question. It works: `quarry.lua`
+now makes more of itself (`Q.new()`), each instance with its own car, so
+police work and missions 6 to 10 keep theirs. New there: `Q.approach` (a way
+that ends by you), `Q.spawn` (a car at once, without taking a traffic car),
+`lead` (follow another instance's car along the way it took). The police car
+isn't one of the game's: ramming it is reported as `cop_ram` by the mod.
+`leaveParkedCar` has a `guest` flag: these cars don't push out the ones you left.
+
+**The officer** whose car you take runs after it for up to 7 s, then stands
+and looks (`carjack.lua`, `C.runAfter`). He can't catch you and changes no
+star. His one line, "Oi! That's my car!", is the only decorative text shown
+with stars (taking a police car always gives 2), and only if line 1 is free.
+
+**Words** never wait for line 1: free or dropped, and one cut short doesn't
+come back. Ten districts per city, each looked at in the game, not named
+again for 5 minutes; news in the car about something you did (5 to 8 minutes
+apart); a remark from a real pedestrian within 15 m (at most one a minute).
+
+### Difficulty changes
+
+- More ways to earn: bag up to $300, runaway $400, hot car up to $3500 x
+  (1 - damage), at most one of them every 3 minutes. Off: `streetLife = false`,
+  or one kind: `streetKinds`.
+- Taking the hot car gives 1 star at once, seen or not (`hotCarStars`).
+- Shooting the snatcher or near the runaway is a crime as any shot is.
+- Nothing else: ignoring an event, the officer and the words change nothing.
