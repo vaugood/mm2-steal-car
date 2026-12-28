@@ -528,7 +528,7 @@ function Sh.update(dt)
   if not g then
     if S.at then dropHint("left the garage") end
     S.at = nil
-    if keyPay or keyNext then
+    if (keyPay or keyNext) and not (H.atHome and H.atHome()) then  -- (home.lua's keys there)
       stats.notHere = stats.notHere + 1
       hud(cfg.shopNotHereText or "Only at a garage", 2.0, nil,
           hudline.when("shop-notHere", function() return H.playerPos() ~= nil and garageHere(H.playerPos()) == nil end))

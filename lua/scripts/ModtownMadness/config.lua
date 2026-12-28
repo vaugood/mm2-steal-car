@@ -30,7 +30,7 @@ return {
   jumpKey = DIK_LSHIFT,
 
   -- who you are on foot
-  newPedEachExit = true,  -- a different random pedestrian every time you get out
+  newPedEachExit = false, -- true: a different random pedestrian every time you get out (gta-home: one person, home.lua)
 
   -- jumping (needs the modtown mm2hook build: pedScriptedPed.SnapToGround)
   jumpSpeed = 4.2,        -- m/s straight up at take-off (about 0.9 m high)
@@ -2167,4 +2167,34 @@ return {
   bailSafe = true,            -- false: walls, edges, water and cars aren't looked at (tests)
   bailDrag = 4,               -- m/s2 the car slows down at as it rolls on
   -- ===== end of gta-boom =====
+
+  -- ==== gta-home (places.lua, home.lua): markers, home, your car, who you are ====
+  -- (who you are on foot: newPedEachExit, near the top)
+  places = true,            -- false: no floating markers, no triangles for them on the map
+  placesMap = true,         -- the garages and home as triangles on the HUD map
+  placesRange = 120,        -- m a marker is drawn within...
+  placesRingRange = 70,     -- ...and its ring on the ground
+  placesHeight = 3.4,       -- m from the ground to its middle
+  placesGrow = 60,          -- m further off that make it once more its own size bigger
+  placesSpin = 1.0,         -- rad/s
+  placesRing = 3.0,         -- m: the ring's radius...
+  placesRingWidth = 0.35,
+  placesRingLift = 0.07,    -- ...and how far over the ground
+  placesMissionClear = 40,  -- m; a garage's marker is hidden while a mission's stop is this near
+  garageColour = "yellow",
+  garageMapIconIndex = 0,   -- the map's black (yellow, 5, is your own car's arrow); the current order's garage stays green
+  home = true,              -- false: no home (no healing, no kept car outside it, no new clothes)
+  homeSpots = {             -- the kerb nearest to { x, y, z }: over 60 m from the garages
+    sf = { -339.4, 68.9, -400.8, "the arched door below the tower" },
+    london = { -25.9, 0, 516.6, "the brick terrace with the porches" },
+  },
+  homeColour = "purple",
+  homeMapIconIndex = 7,     -- purple
+  homeRadius = 12,          -- m from the pavement spot
+  homeStopSpeed = 1.0,      -- m/s: slower than this in a car
+  homeHintDelay = 25,       -- s into a level: "Home: purple arrow on the map" (once ever)
+  homeKeepCar = true,       -- a car you buy, or keep with homeKey, is saved and stands outside (false: forgotten at the level's end)
+  homeCarAhead = { -9, 9, -15, 15 }, -- m along the kerb from home, tried in turn for a clear place
+  homeKey = DIK_U,          -- in a car: keep it; on foot: be someone else
+  homeLookKey = DIK_N,      -- on foot: other clothes
 }

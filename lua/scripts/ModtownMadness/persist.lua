@@ -252,20 +252,22 @@ end
 -- GetKey's up -> down; sampled once a frame by the module that owns the key)
 -------------------------------------------------------------------------------
 local keyHeld, keyCount = {}, {}
-function P.pressed(k)
+-- (who: another module that reads the same key keeps its own count)
+function P.pressed(k, who)
   if k == nil or not ioKeyboard then return false end
+  local id = who and who .. k or k
   local okd, down = pcall(ioKeyboard.GetKey, k)
   down = okd and down or false
-  local pressed = down and keyHeld[k] == false
+  local pressed = down and keyHeld[id] == false
   local okf, pc = pcall(function() return ioKeyboard.GetKeyPressCount end)
   if okf and type(pc) == "function" then
     local ok, n = pcall(pc, k)
     if ok and type(n) == "number" then
-      pressed = keyCount[k] ~= nil and n ~= keyCount[k]
-      keyCount[k] = n
+      pressed = keyCount[id] ~= nil and n ~= keyCount[id]
+      keyCount[id] = n
     end
   end
-  keyHeld[k] = down
+  keyHeld[id] = down
   return pressed
 end
 

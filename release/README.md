@@ -211,7 +211,13 @@ can turn a race mode on: everything then runs as in Cruise, untested, and
 the car-theft line covers the race's lap timer.)
 
 - **Get out of your car** (E) when it is stopped or rolling slowly. You are
-  a random stock pedestrian, a different one each time.
+  a stock pedestrian, the same one every time (`newPedEachExit = true` in
+  the config: a random one at each exit).
+- **Home**: a purple house over a kerb in each city, a purple triangle on
+  the map. Stop there without stars and your health is back. On foot N
+  changes your clothes, U who you are. In a car U keeps it: it stands
+  outside when you start Cruise, and a bust gives it back. So does a car
+  you buy. One car per city.
 - **Walk, run, jump and dive** with your driving controls. Cars are solid;
   fast traffic and police knock you down and hurt you. At zero health you
   are WASTED and start again on foot nearby.

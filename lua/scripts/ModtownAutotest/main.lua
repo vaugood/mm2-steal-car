@@ -3440,27 +3440,39 @@ scenarios.onfoot_jump = {
 }
 
 -- ped_variety: get out and back in a few times; each time should be a new
--- random pedestrian and outfit.
+-- random pedestrian and outfit (newPedEachExit, the option: set here).
+-- to=off: one person (the default), the control: must FAIL.
+local varietySeen = {}
 local function varietyOut(T, n)
   local api = onfootApi()
   local var, count = api.getPedVariant()
   T.log("RESULT exit %d: ped %s outfit %s of %s", n, tostring(api.getPedName()), tostring(var), tostring(count))
   T.log("SHOT ped_%d", n)
+  varietySeen[tostring(api.getPedName()) .. ":" .. tostring(var)] = true
+  if n == 4 then
+    local k = 0
+    for _ in pairs(varietySeen) do k = k + 1 end
+    T.log("RESULT %s %d different people in 4 exits", k >= 3 and "ok" or "FAIL", k)
+  end
 end
+-- (the camera shot over getting in and out takes a second: E during it only ends it)
 scenarios.ped_variety = {
-  { at = 30, run = placeOnOpenRoad },
+  { at = 30, run = function(T)
+      modCfg.newPedEachExit = os.getenv("MODTOWN_TEST_TO") ~= "off"
+      placeOnOpenRoad(T)
+    end },
   { at = 60, run = function(T) T.log("KEYS tap E") end },
-  { at = 110, run = function(T) varietyOut(T, 1) end },
-  { at = 160, run = function(T) T.log("KEYS tap E") end },
+  { at = 160, run = function(T) varietyOut(T, 1) end },
   { at = 200, run = function(T) T.log("KEYS tap E") end },
-  { at = 250, run = function(T) varietyOut(T, 2) end },
-  { at = 300, run = function(T) T.log("KEYS tap E") end },
-  { at = 340, run = function(T) T.log("KEYS tap E") end },
-  { at = 390, run = function(T) varietyOut(T, 3) end },
-  { at = 440, run = function(T) T.log("KEYS tap E") end },
-  { at = 480, run = function(T) T.log("KEYS tap E") end },
-  { at = 530, run = function(T) varietyOut(T, 4) end },
-  { at = 600, done = true },
+  { at = 320, run = function(T) T.log("KEYS tap E") end },
+  { at = 420, run = function(T) varietyOut(T, 2) end },
+  { at = 460, run = function(T) T.log("KEYS tap E") end },
+  { at = 580, run = function(T) T.log("KEYS tap E") end },
+  { at = 680, run = function(T) varietyOut(T, 3) end },
+  { at = 720, run = function(T) T.log("KEYS tap E") end },
+  { at = 840, run = function(T) T.log("KEYS tap E") end },
+  { at = 940, run = function(T) varietyOut(T, 4) end },
+  { at = 1000, done = true },
 }
 
 -- react_probe: can Lua hold a traffic car still? amb:GetMatrix() returns a
@@ -4017,6 +4029,11 @@ require("scripts/ModtownAutotest/police").register(scenarios, T, {
 })
 -- hidden packages and first-aid kits (pickups.lua): pickups to=<mode>
 require("scripts/ModtownAutotest/pickups").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg,
+  CJ = require("scripts/ModtownAutotest/carjobs").h,
+})
+-- markers, home, the car you keep, who you are (gtahome.lua): gta_home to=<mode>
+require("scripts/ModtownAutotest/gtahome").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg,
   CJ = require("scripts/ModtownAutotest/carjobs").h,
 })

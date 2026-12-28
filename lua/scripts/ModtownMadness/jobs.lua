@@ -673,7 +673,8 @@ function J.init(config, logger, hooks)
     for _, g in ipairs(garagesHere()) do
       if flatDist(p, g.pos) < (cfg.jobGarageClear or 30) then return true end
     end
-    return false
+    local home = H.home and H.home()  -- (home.lua)
+    return home ~= nil and flatDist(p, home) < (cfg.jobGarageClear or 30)
   end)
   taxi.init(cfg, log, H, session, rnd, hud)
   delivery.init(cfg, log, H, session, rnd, hud)

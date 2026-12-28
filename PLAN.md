@@ -6345,3 +6345,18 @@ Open: crashes do little damage in this game (28 m/s into a police car: 1-2 % of 
 **Found on the way:** the fire next to a shot police car was black: the game's engine smoke rule changes its picture once a badly damaged car has smoked (docs/lua-api-notes.md).
 
 **Open:** the honk is judged by the game's own answer that it plays, nobody has listened. Traffic isn't pushed (rails). No parts fly off. With other traffic in front it can take 10 to 17 s of firing before a police car burns: stopped cars come last for the crosshair. Upside down you can't jump out. At 40 m/s the jump is still the stock dive, at walking height. In first person the blast you're thrown by isn't seen. How often the player's own car burns in ordinary play, and whether 6 s is fair, a person should judge. `exit_speed` asserts the old refusal: run it with `cfg=boomBail:false`.
+
+## Markers, home, your car, one person (gta-home branch, 2026-12-27)
+
+`places.lua` (markers, map triangles), `home.lua` (the rest), the `gta-home` block at the end of `config.lua`. Lua only.
+
+- **Markers.** A yellow spanner turns over each of the three garages' kerbs, a purple house over home, each with a ring on the ground that is bright once you're inside; seen from 120 m, the ring from 70. On the map home is a purple triangle, the garages black ones (yellow is your own car's arrow; the garage of the current order stays green on top). A garage's marker goes while a mission's stop is within 40 m of it. `places.add` takes more kinds; one it doesn't know is a diamond. `places` and `placesMap` switch them off.
+- **Home.** One a city, free: an arched door below Coit Tower, a brick terrace by the Thames in London, 281 and 289 m from the nearest garage. On foot, or stopped in a car, without stars: full health. With stars: "Not with cops on your tail". Fares, cargo and getaways keep 30 m away. `home`.
+- **Your car.** A bought or resprayed car, or the one you stop in at home and keep with U, is saved per city (`car_sf=va_eurovan_f:3`) and stands at the kerb outside when Cruise starts. One slot: the old one goes. A bust or a hospital gives it back, and then it isn't outside too. A model without tuning is left out (the save keeps it). Not in a mission or on police duty. It doesn't count against `maxParkedCars`. `homeKeepCar`.
+- **You.** The first pedestrian you are is kept (`you=pedmodel_man:12`), in both cities, over restarts. At home on foot N changes the clothes, U switches between the game's two people (man, woman; 48 outfits each). Free. `newPedEachExit = true` brings the random ones back.
+- The shop's N and U say nothing at home; `persist.pressed(key, who)` lets two modules read one key.
+- Cost: about 0.17 ms a frame next to a marker, 0.02 ms elsewhere.
+
+**Difficulty changes.** Easier: free healing at home (`home`); the car a bust gives back can be a stolen one, and it stays from one session to the next (`homeKeepCar`). Nothing is harder.
+
+Open: damage to the kept car isn't saved; the kept car can be a police car, so police work can start without stealing one; no sound or owner's line on arrival.
