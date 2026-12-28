@@ -576,7 +576,7 @@ local function shopFixes()
         SF.t2 = os.clock()
         T.log("now %d stars: price $%d", api().getWanted(), api().payoff.price(api().getWanted()))
       end },
-    { at = 380, run = function(T) T.log("SHOT sf_payoff_hint") end },
+    { at = 550, run = function(T) T.log("SHOT sf_payoff_hint") end },
     { at = 560, run = function(T)
         local shown, stale = {}, 0
         for _, m in ipairs(SF.hud) do

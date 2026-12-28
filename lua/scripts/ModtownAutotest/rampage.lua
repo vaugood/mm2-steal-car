@@ -262,6 +262,9 @@ local function play(kind)
   need(s, "a %s spot", kind)
   driveUp(s); wait(1)
   local cash, most = money(), 0
+  -- (a near miss on the way pays too)
+  local tricks = require("scripts/ModtownMadness/stunts").state().stats
+  local trick0 = tricks.cash
   -- (the driver is no artist: three runs, with U again between them)
   for try = 1, 3 do
     press()
@@ -279,10 +282,15 @@ local function play(kind)
     Player.Car:GetICS().Velocity = v(0, 0, 0); wait(1)
   end
   need(most >= s.goal, "the goal reached: %d of %d", most, s.goal)
-  ok(money() - cash == s.pay, "paid $%d (expected $%d)", money() - cash, s.pay)
+  local extra = tricks.cash - trick0
+  ok(money() - cash - extra == s.pay, "paid $%d (expected $%d), and $%d for stunts", money() - cash - extra, s.pay, extra)
   local best, paid = RP().record(s.id)
   ok(best == most and paid, "best score kept: %d, paid %s", best, tostring(paid))
-  ok(api().getWanted() == 0, "stars after it: %d", api().getWanted())
+  -- (ramming a cop stays a crime during a run, and the driver doesn't look)
+  local rammed
+  for _, h in ipairs(hud) do if h.text == "Rammed a cop!" then rammed = true end end
+  ok(api().getWanted() == 0 or rammed, "stars after it: %d%s", api().getWanted(), rammed and " (it rammed a cop)" or "")
+  if api().getWanted() > 0 then api().clearWanted() end
   -- once more, from wherever it ended
   Player.Car:GetICS().Velocity = v(0, 0, 0); wait(1)
   local from = flat(T.carPos(), s.at)
@@ -293,11 +301,11 @@ local function play(kind)
   shot(kind .. "_again")
   -- the pay comes once: this run's goal set to 1
   r.spot = setmetatable({ goal = 1 }, { __index = s })
-  local before = money()
+  local before, trick1 = money(), tricks.cash
   B.start(kind == "skittles" and "ped" or "car")
   untilTrue(40, function() B.tick(17); return not st().run or st().run.done end)
   noKeys()
-  ok(st().run and st().run.done and money() == before, "the goal a second time: $%d more", money() - before)
+  ok(st().run and st().run.done and money() - before == tricks.cash - trick1, "the goal a second time: $%d more, $%d of it for stunts", money() - before, tricks.cash - trick1)
   local n = st().run and st().run.n or 0
   press(); wait(0.3)
   ok(st().run and st().run.n == 0 and st().run.left > s.time - 2, "U in the middle of a run: from the top (had %d, now %s)", n, st().run and st().run.n or "none")
