@@ -689,6 +689,14 @@ local function avoid(here, fwd, speed)
       if flat(p, here) < look + 15 then consider("c" .. i, p, dt) end
     end
   end
+  -- a roadblock's cars (heat.lua), each across the road: its middle and ends
+  local heat = api().heat
+  if heat then
+    heat.eachBlockCar(function(k, p)
+      local r = Player.Car.Instance:GetMatrix():GetRow(0)
+      for e = -1, 1 do consider("b" .. k .. e, v(p.x + r.x * 2.2 * e, p.y, p.z + r.z * 2.2 * e), dt) end
+    end)
+  end
   -- fixed objects the car has hit (BUMP): kept, and steered round like a
   -- stopped car next time (rays don't see every post: see probeStatic)
   for i, p in ipairs(ap.objects) do
@@ -705,6 +713,12 @@ local function avoid(here, fwd, speed)
   local base = 0
   local med = medHere()
   if med > 0 and not probeOff then base = laneSide() * math.min(med, hw - 2) end
+  -- (told of a roadblock's gap: on that side till it's past, as a person would)
+  local b = heat and heat.state() and heat.state().block
+  if b and b.warned and b.along and b.along < 4 and b.d < 130 then
+    local _, u = polyAt(ap.s + 5)
+    if fdot(u, b.spot.u) > 0.9 then base = b.spot.gapAt end
+  end
   local room = math.max(0, hw - 1.6)
   local probes = probeStatic(here, speed, room, base)
   if ap.daring then
@@ -1175,6 +1189,13 @@ local function srEnd(T, how)
         ap and math.max(0, ap.replans - 1) or 0, ap and ap.offTime or 0, ap and ap.viaCentre or 0, sr.wallHits, sr.trafficHits,
         ap and ap.staticDodges or 0, ap and ap.rays or 0, ap and ap.rayHits or 0, ap and #ap.objects or 0, sr.noProbe and ", rays off" or "", sr.stars, sr.maxStars or sr.stars,
         lagMs, lagMax * 1000, ap and #ap.lag or 0, ap and ap.lagLost or 0, sr.seed)
+  local hs = api().heat and api().heat.state()
+  if hs then
+    local h, no = hs.stats, {}
+    for w, n in pairs(h.no or {}) do no[#no + 1] = w .. " " .. n end
+    T.log("RESULT stars_run roadblocks: %d put out, %d warned of, %d passed, %d turned off, %d cars hit, %d traffic held; %.3f ms a frame (%.1f worst); none: %s; frames %d in %.1f s",
+          h.blocks, h.warned, h.passed, h.dropped, h.hits, h.held, h.ms / math.max(1, h.frames), h.msMax, table.concat(no, ", "), h.frames, now - (sr.w0 or now))
+  end
   T.log("SHOT run_end")
 end
 
