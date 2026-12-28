@@ -5,6 +5,8 @@
 --   skittles / demolition   U, a driver who goes for people / cars until the
 --               clock is out: goal, pay once, best score, U: again
 --   refuse      no start with stars, on foot, during a job; no mission during a run
+--   contacts    M (a contact's job) and U at the same marker, their lines on line 1:
+--               nothing of a contact's during a run
 --   blast       cars blown up during Demolition
 --   ends        a bust, WASTED, the game's reset, jumping out
 --   keep        best score and pay over the level's end (a file of its own)
@@ -348,6 +350,45 @@ function MODE.refuse()
   need(untilTrue(6, function() return api().isOnFoot() end), "out of the car")
   wait(4); t = press()
   ok(not RP().busy() and said("You need a car", t), "on foot: '%s'", hud[#hud] and hud[#hud].text or "-")
+end
+
+-- M's first press only tells (contacts.lua): the marker's hint, the job and
+-- the contact's lines share line 1
+function MODE.contacts()
+  noCops(); fresh()
+  cfg().contactAsk = true
+  local C, Q = api().contacts(), api().jobs.missions
+  local s = spots("skittles")[1]
+  need(s, "a skittles spot")
+  local t = os.clock()
+  driveUp(s)
+  ok(untilTrue(6, function() return said("U: Skittles", t) end), "the marker's hint")
+  t = os.clock(); tap("M")
+  ok(untilTrue(1, function() return said(C.jobText(1), t) end) and not Q.active(), "M there tells about the mission: '%s'", tostring(hud[#hud].text))
+  shot("contacts_job")
+  t = press()
+  need(RP().busy(), "U takes the rampage, not the mission")
+  wait(1); tap("M"); wait(0.6)
+  ok(not Q.active() and RP().busy(), "M during it starts nothing: '%s'", hud[#hud].text)
+  shot("contacts_run")
+  wait(14)
+  local who = C.voice(1, C.CAST[1].offer)
+  ok(RP().busy() and not said(who, t), "the contact is quiet during the run (%d said, %d dropped)", C.state().stats.said, C.state().stats.dropped)
+  ok(tostring(api().jobs.state().line):find("^0:%d%d"), "line 2 is the run's: '%s'", tostring(api().jobs.state().line))
+  st().run.left, st().run.hold = 0.1, 0
+  t = os.clock(); wait(5)
+  -- told already: this M takes it
+  tap("M")
+  need(untilTrue(2, Q.active), "M after it starts the mission")
+  t = press()
+  ok(not RP().busy() and said("Finish your job", t), "U during the mission: '%s'", hud[#hud].text)
+  wait(2); tap("M"); wait(0.8); if Q.active() then tap("M"); wait(0.8) end
+  need(not Q.active(), "given up")
+  t = press()
+  need(RP().busy(), "U straight after it: a run")
+  wait(10)
+  ok(not said(C.voice(1, C.CAST[1].quit), t), "what the contact says to that isn't said during the run")
+  st().run.left, st().run.hold = 0.1, 0
 end
 
 function MODE.ends()

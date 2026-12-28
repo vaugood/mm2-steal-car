@@ -10,7 +10,7 @@
 --   fares   what the passenger thinks: some seconds in, and after a knock
 --
 -- As chatter.lua: a line has its moment; line 1 is free then, or the line is
--- dropped. 30 characters at most. None with stars. They are hints, the lowest
+-- dropped. 30 characters at most. None with stars or during a rampage. They are hints, the lowest
 -- kind: any message of a mission goes over them at once, and they don't come
 -- back after it. Line 2 (where to, the clock) is put back at once.
 -- The job after the first M is the answer to a key: shown at once.
@@ -26,6 +26,7 @@ local taxi = require("scripts/ModtownMadness/taxi")
 local delivery = require("scripts/ModtownMadness/delivery")
 local getaway = require("scripts/ModtownMadness/getaway")
 local stunts = require("scripts/ModtownMadness/stunts")
+local rampage = require("scripts/ModtownMadness/rampage")
 
 local cfg, log, D = nil, function() end, {}
 local S = nil
@@ -87,7 +88,7 @@ end
 
 local function say(text, secs)
   if #text > C.MAX then log("contacts: too long (%d): %s", #text, text) return false end
-  if (not cfg.contactsRude and not chatter.free()) or D.wanted() > 0 then
+  if (not cfg.contactsRude and not chatter.free()) or D.wanted() > 0 or rampage.busy() then
     S.stats.dropped = S.stats.dropped + 1
     log("contacts: dropped: %s", text)
     return false
@@ -109,7 +110,7 @@ local function pick(kind)
   return list[table.remove(left, math.random(#left))]
 end
 
-local function otherJob() return police.active() or taxi.busy() or delivery.busy() or getaway.busy() or (chatter.streetBusy and chatter.streetBusy()) end
+local function otherJob() return rampage.busy() or police.active() or taxi.busy() or delivery.busy() or getaway.busy() or (chatter.streetBusy and chatter.streetBusy()) end
 
 -------------------------------------------------------------------------------
 -- before: the two ways to hear about a job (missions.lua calls these)
@@ -126,7 +127,7 @@ local function onAsk(n)
   if not S or not cfg.contacts or not cfg.contactAsk or S.told[n] or not C.CAST[n] then return false end
   S.told[n], S.stats.asked, S.asking = true, S.stats.asked + 1, n
   S.offer = { n = n, step = 3, at = S.t + 4.3 }
-  D.hud(jobText(n), 4.0, nil, hudline.when("mission-ask", function() return S ~= nil and S.asking == n end), true)
+  D.hud(jobText(n), 4.0, nil, hudline.when("mission-ask", function() return S ~= nil and S.asking == n and not rampage.busy() end), true)
   line2Back()
   log("contacts: mission %d: %s", n, jobText(n))
   return true
