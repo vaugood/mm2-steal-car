@@ -109,7 +109,7 @@ local function puff(o)
   if not ok and not S.err then S.err = tostring(err); log("boom: particle error %s", S.err) end
 end
 
-local ORANGE, YELLOW, SOOT, WHITE
+local ORANGE, YELLOW, SOOT
 local function flames(p, big, drift)  -- (drift: along with a moving car)
   puff({ n = big and 3 or 1, pos = p, spread = 0.7, vel = 3.4, velVar = 0.8, life = 0.6, r = 0.8, grow = -0.004, fade = -5, drift = drift,
          col = math.random() < 0.35 and YELLOW or ORANGE, clear = cfg.boomFlameClear or 3 })
@@ -133,14 +133,11 @@ end
 local function draw()
   if not ptx or ptx.NumActive <= 0 then return end
   rglWorldIdentity()
-  -- (lit, the fire took the light of whatever was drawn before it: brown)
-  local blend, light = rglEnableDisable(RGL_BLEND, true), nil
-  if not B.testLit then light = rglEnableDisable(RGL_LIGHTING, false); rglSetColor(WHITE) end
-  B.wasLit = light
+  local blend = rglEnableDisable(RGL_BLEND, true)
   ptx:Cull()
   rglEnableDisable(RGL_BLEND, blend)
-  if light ~= nil then rglEnableDisable(RGL_LIGHTING, light) end
 end
+B.draw = draw
 
 -- (a wave loaded in the middle of the game froze it once: docs/lua-api-notes.md)
 local function loadSound()
@@ -155,14 +152,13 @@ end
 
 function B.attach()
   if Game == nil or cfg.boom == false then return end
-  WHITE = Vector4(1, 1, 1, 1)
   ORANGE, YELLOW, SOOT = Vector4(1, 0.45, 0.05, 1), Vector4(1, 0.85, 0.35, 1), Vector4(0.12, 0.12, 0.12, 1)
   if ptx then pcall(function() ptx:Reset() end) end
   if node == nil then
     node = luaNode("modtownBoom")
     node.AutoDeclareCullable = true
     node.Cull = function()
-      local ok, err = pcall(draw)
+      local ok, err = pcall(B.draw)
       if not ok and not B.lastError then B.lastError = tostring(err); log("boom draw error: %s", B.lastError) end
     end
   end
@@ -229,6 +225,15 @@ local function matrixOf(f)
   if f.pos and p:Dist(f.pos) > 25 then return nil end
   f.pos = p
   return m
+end
+
+-- the game's own smoke from a car this damaged is drawn over the fire, thick
+-- and black: none while it burns and for the fireball (soot() smokes then)
+local function clearSmoke(f)
+  if B.testSmoke or f.kind == "traffic" or f.dead and f.smoke < (cfg.boomSmoke or 20) - 1.5 then return end
+  local car = f.kind == "own" and Player.Car or f.kind == "parked" and f.entry.car or AIMAP:Police(f.i).Car
+  local own = car.CarDamage.EngineSmokeParticles
+  if own then own:Reset() end
 end
 
 local function speedOf(kind, i)
@@ -607,6 +612,7 @@ function B.update(dt)
       if not f.dead then log("boom: %s #%s gone, no blast", f.kind, tostring(f.i)) end
       if f.i and S.dead[f.kind .. f.i] == f and not m then S.dead[f.kind .. f.i] = nil end
     else
+      pcall(clearSmoke, f)
       f.wait = f.wait - dt
       if f.wait <= 0 then
         f.wait = 0.06
