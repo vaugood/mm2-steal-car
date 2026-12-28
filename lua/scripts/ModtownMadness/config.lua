@@ -2275,4 +2275,14 @@ return {
   rampageFlingUp = 8,        -- m/s up
   rampageFree = true,        -- during a run hitting people and traffic is no crime; false: it is, if a cop sees it
   rampageFreeAfter = 2,      -- s after the clock ran out it still isn't
+
+  -- gta-contacts: contacts.lua, words only (line 1, as chatter's: free or dropped)
+  contacts = true,           -- false: none of them
+  contactOffers = true,      -- who it is and what the job is, after the hint for the next mission
+  contactAsk = true,         -- M for a mission you haven't been told about yet tells you; M again takes it. false: M starts it
+  contactLines = true,       -- during and after a mission
+  contactFares = true,       -- a taxi's passenger...
+  contactFareAt = { 7, 32, 70 }, -- s into the ride...
+  contactFareBump = 4.0,     -- m/s of a jolt: about that...
+  contactFareBumpGap = 15,   -- ...at most once in this many s
 }

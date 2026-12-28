@@ -693,6 +693,8 @@ local function keyPressed(here, busy)
   end
   local n = done() + 1
   if refused(busy) then S.pick = nil return end
+  -- (contacts.lua: what the job is first, the next M takes it)
+  if LIST[n] and Q.onAsk and Q.onAsk(n) then S.hintIn = nil return end
   if LIST[n] then return begin(n, here) end
   -- (a failed or given up one first)
   if S.pick then pick(LIST[S.pick.n] and S.pick.n + 1 or 1)
@@ -732,7 +734,7 @@ function Q.update(dt, here, busy)
     end
   elseif S.hintIn then
     S.hintIn = S.hintIn - dt
-    if S.hintIn <= 0 and not busy and not Q.quiet and H.wanted() == 0 then  -- (quiet: police work, police.lua)
+    if S.hintIn <= 0 and not busy and not Q.quiet and H.wanted() == 0 and not (Q.onHold and Q.onHold()) then  -- (quiet: police work, police.lua; onHold: contacts.lua)
       S.hintIn = nil
       local n = done() + 1
       local k = cfg.missionKeyName or "M"
@@ -740,7 +742,9 @@ function Q.update(dt, here, busy)
       local key = hudline.when("mission-hint", function() return S ~= nil and not S.m and H.wanted() == 0 end)
       if S.hintAgain then hud(k .. ": try the mission again", 4.0, "hint", key)
       elseif S.finale then S.finale = nil; hud("The end! " .. k .. ": replay any mission", 6.0)
-      elseif LIST[n] then hud(string.format("%s: mission %d, %s", k, n, LIST[n].name), 4.0, "hint", key)
+      elseif LIST[n] then
+        hud(string.format("%s: mission %d, %s", k, n, LIST[n].name), 4.0, "hint", key)
+        if Q.onHint then Q.onHint(n) end
       else hud(k .. ": play a mission again", 4.0, "hint", key) end
     end
   end

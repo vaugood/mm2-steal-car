@@ -65,6 +65,7 @@ M.home = require("scripts/ModtownMadness/home") -- home, the car you keep, who y
 M.streetlife = require("scripts/ModtownMadness/streetlife") -- things that happen without you (gta-street)
 M.rampage = require("scripts/ModtownMadness/rampage") -- skittles and demolition against a clock (gta-rampage)
 M.chatter = require("scripts/ModtownMadness/chatter") -- district names, news, remarks (gta-street)
+M.contacts = require("scripts/ModtownMadness/contacts") -- who the missions come from, passengers' words (gta-contacts)
 M.chasefix = require("scripts/ModtownMadness/chasefix") -- still by displacement, bust grace after a reset (chase-fixes)
 M.citylife = require("scripts/ModtownMadness/citylife") -- traffic and people round you on foot, not round the car (gta-city)
 M.screen = require("scripts/ModtownMadness/screen") -- drawing on the screen: block letters, boxes (gta-hud)
@@ -2025,6 +2026,7 @@ local function onUpdate()
   M.rampage.update(dt, M.driving, respawn and respawn.kind or wasted and "wasted")
   M.streetlife.update(dt, respawn and respawn.kind or wasted and "wasted")
   M.chatter.update(dt, not respawn and not wasted and not jack and not M.entrycam.busy())
+  M.contacts.update(dt, not respawn and not wasted and not jack and not M.entrycam.busy())
   if respawn then
     jobs.respawning(respawn.kind)  -- (a getaway fails: jobs.update doesn't run until the respawn is done)
     if jack then
@@ -2406,6 +2408,9 @@ local function onStateBegin()
     onFoot = function() return onFoot end, carSpeed = function() return carSpeed(Player.Car) end, crimes = W.crimeStats,
     line2 = function() local j = jobs.state(); return j and j.line end, water = function() return world.carWaterStats().entered end,
   })
+  M.contacts.init(cfg, log, {
+    hud = hudMessage, wanted = function() return W.wanted() end, line2 = function() local j = jobs.state(); return j and j.line end,
+  })
   M.streetlife.init(cfg, log, {
     hud = hudMessage, wanted = function() return W.wanted() end, playerPos = playerPosition, city = cityName, onFoot = function() return onFoot end,
     moving = function() return moving or action ~= nil end, carSpeed = function() return carSpeed(Player.Car) end, carModel = currentBasename,
@@ -2785,6 +2790,7 @@ M.api = {
   streetlife = function() return M.streetlife end,
   chatter = function() return M.chatter end,
   rampage = function() return M.rampage end,  -- (gta-rampage): state(), record(id)
+  contacts = function() return M.contacts end,
   setHealth = function(h) health = tonumber(h) or health end,  -- (tests; play.ps1 passes text)
   -- a cop on foot (footcop.lua): state(), stats()
   footCop = function() return M.footcop end,

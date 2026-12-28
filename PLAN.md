@@ -6517,3 +6517,40 @@ ms, so these are averages over some 450 frames.)
 The goals come from a driver with real keys who heads for the nearest one: 7 to
 17 in Skittles and 5 to 11 in Demolition in sf, 11 to 12 and 7 to 9 in London.
 Nobody has played them by hand yet, so goals and times are a first guess.
+
+## Character in the missions (gta-contacts branch, 2026-12-28)
+
+`contacts.lua`: words on line 1, nothing else. Switch: `contacts` in
+`config.lua` (its last block has one for each part). Tests: `contacts
+to=<mode>` (docs/testing.md).
+
+- **Who**: Robin (1), Nigel (2, 6), Mags (3, 5, 10), Keith (4, 8), Vera (7),
+  Milo (9). Someone who gets in is any stock pedestrian, so no line says he
+  or she, or anything about looks.
+- **Before**: the hint "M: mission 1, Running late" is followed by the contact
+  ("Robin: I'm late. Drive me?") and the job ("Lift, on a clock (M: take
+  it)"). M for a mission you haven't been told about on this level shows the
+  job instead of starting it; M again takes it. So M starts a mission with one
+  press or two; `contactAsk = false`: always one, as before.
+- **During**: one to three lines, some seconds into a part of the mission,
+  each once a level. None with stars, so 3, 4, 5, 8 and 10 say little.
+- **After**: a line when it's done, failed or given up; none after BUSTED /
+  WASTED. It comes 7 to 11 s later: the pay, "they've lost you" and the car
+  order that comes back hold line 1 until then. The hint for the next mission
+  waits for it (about 3 s later than before).
+- **Fares**: a passenger's remark 7, 32 and 70 s into the ride and after a
+  knock of 4 m/s (at most every 15 s); none is used twice before all were.
+
+**Line rules**: 30 characters at most; a line whose moment finds line 1 taken
+is dropped, never queued. They are hints, the lowest kind: a mission's message
+goes over one at once and it doesn't come back. Line 2 (the way, the clock) is
+put back at once. The job after the first M answers a key, so it shows at once.
+
+**Difficulty changes**: none. No rule, clock or pay is touched. The first M
+only tells, so a mission's clock can start one key press later.
+
+**Cost**: under 0.01 ms a frame (looked at 4 times a second).
+
+**Known limits**: many lines are dropped in a busy city, on purpose; the
+replay picker (all missions done) gives no job text; the autotest turns
+`contactAsk` off for every scenario but `contacts` and `play`.
