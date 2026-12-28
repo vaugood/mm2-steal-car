@@ -2470,7 +2470,6 @@ local function onStateBegin()
     health = function() return health end, onFoot = function() return onFoot end, playerPos = playerPosition,
     forEachCop = forEachCop, scene = M.outcome.scene, bigMap = function() return M.hudline.mapMode() == 2 end,
   })
-  M.screen.attach()
   -- the escape for the HUD, changing cars, star tiers, roadblocks (heat.lua)
   M.heat.init(cfg, log, {
     hud = hudMessage, when = M.hudline.when, wanted = function() return W.wanted() end, onFoot = function() return onFoot end,
@@ -2527,6 +2526,7 @@ local function onStateBegin()
     end,
   })
   M.places.attach()
+  M.screen.attach()  -- (after everything that draws in the world: over it)
   -- per-city config values (cfg.cityTuning; no new local here: main.lua was
   -- at Lua's 200-local limit)
   require("scripts/ModtownMadness/citytune").apply(cfg, cityName(), log)
