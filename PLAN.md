@@ -6615,8 +6615,9 @@ Beetle.
 
 - Good: three or more hits on the nose look like a crashed car; no cracks between
   panels, glass and lamps go along, no wheel through the metal.
+- After 10 to 25 hits some corners are torn into spikes and the wheel arches gape.
 - Weak: one hit, even at 30 m/s, is a bent grille or bumper; a hit on the side
-  hardly shows (the doors have almost no points to move). The front corners stay
+  or a corner hardly shows (the doors have almost no points to move). The front corners stay
   out like wings, because the tyres are behind them.
 - A dent takes 0.05 ms, the scratched paint with it 5 to 25 ms in that one frame
   (`dentPaint = 0` saves it). No change in the frame rate.
