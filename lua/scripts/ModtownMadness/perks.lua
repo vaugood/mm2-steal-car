@@ -105,8 +105,9 @@ local function unlocked(p)
   local sub = cfg.perkText[p.id]
   log("perks: '%s' unlocked (%s)", p.id, p.name)
   local screen = D.screen()
-  local shown = screen ~= nil and pcall(screen.title, p.name:upper(), sub, 4.0, "yellow")
-  if not shown then
+  local ok, up = false, nil
+  if screen then ok, up = pcall(screen.title, p.name:upper(), sub, 4.0, "yellow") end
+  if not ok or up == false then  -- (false: BUSTED or WASTED is up)
     D.hud("New perk: " .. p.name, 3.0, "event", "perk")
     S.say, S.sayAt = sub, S.t
   end
