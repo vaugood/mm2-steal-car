@@ -1,0 +1,103 @@
+-- Modtown Madness 2 autotest: what the play-test of the seven gta branches
+-- together found (gta-next branch, 2026-12-28), a check for each fix. Modes
+-- of gta_next (gtanext.lua): gta_next to=pt_<mode>[+pt_<mode>...] [city=london]
+--
+--   pt_hints   line 1: a hint doesn't come back once it's no longer so (the
+--              repair paid, the package taken, the garage left, home after a
+--              rampage), one cut short again and again gives up; one that
+--              still holds comes back
+
+local P = {}
+
+function P.register(F)
+  local M, h = F.MODE, F.h
+  local v, flat, api, cfg, save, ok, need, wait, untilTrue = h.v, h.flat, h.api, h.cfg, h.save, h.ok, h.need, h.wait, h.untilTrue
+  local shot, tap, said, ground = h.shot, h.tap, h.said, h.ground
+  local T, H = h.T, h.H
+  local hud = h.hud
+
+  local function damage(k) local d = Player.Car.CarDamage; d:AddDamage(d.MaxDamage * k) end
+  -- how often a text went up since `since`
+  local function times(text, since)
+    local n = 0
+    for _, e in ipairs(hud()) do if e.at >= since and e.text:find(text, 1, true) then n = n + 1 end end
+    return n
+  end
+  local function say(text, secs) api().hudMessage(text, secs or 2.0, "event", "pt31") end
+  local function garage(k) return api().jobs.garages()[k or 1] end
+  local function carTo(g, along)
+    local _, d = H.CJ.approachLine(g)
+    H.CJ.placeCar(g.pos + d * (along or 0), d)
+  end
+
+  function M.pt_hints()
+    h.quietCops()
+    local d = save().data()
+    -- the repair
+    d.cash = 9000
+    cfg().shopHintEvery, cfg().carJobs = 30, false
+    damage(0.2)
+    carTo(garage())
+    need(untilTrue(8, function() return said("U: repair") end), "the repair hint at the garage")
+    wait(0.6); tap("U")
+    need(untilTrue(2, function() return said("Repaired") end), "U: repaired, $%d left", d.cash)
+    local t0 = os.clock()
+    wait(4.2); shot("pt_repaired")
+    ok(times("U: repair", t0) == 0, "after the repair: 'U: repair' came back %d times", times("U: repair", t0))
+    -- a hint that still holds does come back
+    damage(0.2); carTo(garage(), 60); wait(1.5); carTo(garage())
+    t0 = os.clock()
+    need(untilTrue(8, function() return said("U: repair", t0) end), "the repair hint again")
+    wait(0.4); say("Something else", 1.5)
+    t0 = os.clock()
+    ok(untilTrue(3, function() return said("U: repair", t0) end), "one that still holds comes back")
+    Player.Car:ClearDamage()
+    -- the shop's offer, the garage left
+    t0 = os.clock()
+    h.getOut()
+    local g = garage()
+    api().placePed(g.walk, 0)
+    need(untilTrue(12, function() return said("Nitro", t0) end), "an offer on foot")
+    api().placePed(ground(g.walk + g.fwd * 40, 4), 0); wait(0.3)
+    say("Something else", 1.5)
+    t0 = os.clock()
+    wait(3.5)
+    ok(times("Nitro", t0) == 0, "40 m from the garage: its offer came back %d times", times("Nitro", t0))
+    h.getIn(); wait(1)
+    -- the package
+    save().setExtra("package_hints", nil)
+    local pk = api().pickups()
+    local e
+    for _, x in ipairs(pk.state().all) do if x.kind == "package" and not e then e = x end end
+    pk.state().hintIn, pk.state().hinted = 0, {}
+    h.getOut()
+    t0 = os.clock()
+    api().placePed(v(e.x + 5, e.y, e.z), 0)
+    need(untilTrue(6, function() return said("A package is hidden", t0) end), "the package hint")
+    api().placePed(v(e.x, e.y, e.z), 0)
+    need(untilTrue(3, function() return said("Package 1 of", t0) end), "the package taken")
+    t0 = os.clock()
+    wait(4.5)
+    ok(times("A package is hidden", t0) == 0, "after it: the hint came back %d times", times("A package is hidden", t0))
+    -- a rampage over, then home
+    local R = api().rampage()
+    local s = R.state()
+    s.last = { spot = s.spots[1], dmg = 0, till = s.t + 14, sayIn = 0.1 }
+    t0 = os.clock()
+    need(untilTrue(6, function() return said("again", t0) end), "the rampage's 'again'")
+    local home = api().home().state().spot
+    api().setHealth(40)
+    api().placePed(home.walk, 0)
+    need(untilTrue(4, function() return said("Home.", t0) end), "home")
+    t0 = os.clock()
+    wait(4)
+    ok(times("again", t0) == 0, "at home: 'again' came back %d times", times("again", t0))
+    -- cut short every 1.2 s
+    api().hudMessage("A running reading", 2.5, "info", "pt31b")
+    t0 = os.clock() - 0.05
+    for k = 1, 6 do wait(0.5); say("News " .. k, 0.7); wait(0.9) end
+    ok(times("A running reading", t0) <= 3, "one cut short 6 times went up %d times (want 3 at most)", times("A running reading", t0))
+  end
+end
+
+return P

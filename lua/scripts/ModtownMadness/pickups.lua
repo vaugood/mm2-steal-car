@@ -17,6 +17,7 @@
 -- no garbage per frame. The depth test is on: walls hide them.
 
 local P = {}
+local hudline = require("scripts/ModtownMadness/hudline")
 
 local cfg, log, D = nil, function() end, {}
 local spots = require("scripts/ModtownMadness/pickupspots")
@@ -85,6 +86,7 @@ local function takePackage(e)
   S.taken = S.taken + 1
   log("pickups: package #%d, %d of %d", e.i, k, n)
   D.persist.earn("package", cfg.packagePay + (all and cfg.packageAllPay or 0))  -- (saves, the mark too)
+  hudline.drop("packagehint")
   D.hud(string.format("Package %d of %d: $%d", k, n, cfg.packagePay), 3.0, "event", "package")
   if D.present and not all then D.present(k) end  -- (perks.lua)
   if all then D.hud(string.format("All %d packages! $%d", n, cfg.packageAllPay), 5.0, "event", "packages") end

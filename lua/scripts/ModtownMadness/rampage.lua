@@ -216,6 +216,8 @@ end
 local function idle(dt, pressed, driving)
   local l = S.last
   if l and S.t >= l.till then S.last = nil; l = nil end
+  -- ("U: Skittles again" up, and U is something else's by now: home, a garage)
+  if l and l.said and not again() then l.said = nil; hudline.drop("rampage") end
   local spot = spotHere()
   if pressed then
     local s = spot or again()
@@ -230,7 +232,8 @@ local function idle(dt, pressed, driving)
     l.sayIn = l.sayIn - dt
     if l.sayIn <= 0 and D.wanted() == 0 and lineFree() then
       l.sayIn = nil
-      if again() then D.hud(string.format("%s: %s again", key(), KIND[l.spot.kind].name), math.max(2, l.till - S.t - 1), "hint", "rampage") end
+      l.said = again() ~= nil
+      if l.said then D.hud(string.format("%s: %s again", key(), KIND[l.spot.kind].name), math.max(2, l.till - S.t - 1), "hint", "rampage") end
     end
   end
   if spot ~= S.at then

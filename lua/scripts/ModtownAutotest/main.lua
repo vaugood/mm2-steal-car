@@ -4065,6 +4065,8 @@ require("scripts/ModtownAutotest/contacts").register(scenarios, T, {
 })
 -- the seven gta branches together (gtanext.lua): gta_next to=<mode>
 require("scripts/ModtownAutotest/gtanext").register(scenarios, T, { onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg, aimFreecam = aimFreecam, CJ = require("scripts/ModtownAutotest/carjobs").h, pilot = require("scripts/ModtownAutotest/routes").pilot })
+-- what the play-test of the seven branches found (playtest31.lua): gta_next to=pt_<mode>
+require("scripts/ModtownAutotest/playtest31").register(require("scripts/ModtownAutotest/gtanext"))
 -- rampages (rampage.lua): rampage to=<mode>
 require("scripts/ModtownAutotest/rampage").register(scenarios, T, { onfootApi = onfootApi, modCfg = modCfg, placeOnOpenRoad = placeOnOpenRoad, CJ = require("scripts/ModtownAutotest/carjobs").h })
 -- hitch (hitch.lua): hitch [to=nomod_nogc_foot_...]

@@ -699,6 +699,11 @@ end
 -------------------------------------------------------------------------------
 function F.register(scenarios, t, h)
   T, H = t, h
+  -- (more modes: playtest31.lua)
+  F.MODE = MODE
+  F.h = { v = v, flat = flat, api = api, cfg = cfg, save = save, ok = ok, need = need, wait = wait, untilTrue = untilTrue, shot = shot, key = key,
+          tap = tap, said = said, city = city, ground = ground, parkedNear = parkedNear, quietCops = quietCops, stars = stars, getOut = getOut,
+          getIn = getIn, changeTo = changeTo, traffic = traffic, hud = function() return hud end, H = h, T = t }
   scenarios.gta_next = {
     gameBegins = function()
       local p = require("scripts/ModtownMadness/persist")

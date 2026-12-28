@@ -191,6 +191,7 @@ local function repair(g, here)
                        err = not ok and tostring(err) or nil, cash = persist.cash(), t = S.t }
   log("shop: repaired at the %s garage: damage %.1f %% (%.0f of %.0f) -> %.2f %% for %s (ClearDamage %s); cash %s",
       g.name, amount, raw, max, after, money(cost), ok and "ok" or tostring(err), money(persist.cash()))
+  dropHint("repaired")  -- (before the message that would send it back into the queue)
   hud(cost > 0 and string.format("Repaired: -%s", money(cost)) or "Repaired, on the house", 3.0)
   S.hintIn = cfg.shopHintEvery or 8.0
 end
@@ -402,6 +403,7 @@ local function buy(g, here)
   log("shop: bought '%s' (%s) for %s at the %s garage: at the kerb %+.0f m along (%s), paint %d of %s%s; cash %s",
       o.basename, o.label, money(o.price), g.name, along, tried, variant, tostring(n),
       ok and "" or (", ERROR " .. tostring(err)), money(persist.cash()))
+  dropHint("bought")
   hud(string.format("Bought the %s: -%s", o.label, money(o.price)), 3.5)
   S.offer = firstNotOwned(S.offer or 1)  -- (not the one you've just bought)
   S.hintIn = cfg.shopHintEvery or 8.0
@@ -442,6 +444,7 @@ local function respray(g, here)
     -- wasted respawn rebuilds it in this paint, not the one it was bought in
     if after and H.repainted then pcall(H.repainted, model, after) end
   end
+  dropHint("resprayed")  -- (the hint cut short by "Resprayed" would come back)
   local left = H.lowerStars(string.format(stars > 1 and "Resprayed: -%s, one star less" or "Resprayed: -%s, they lost you", money(cost)))
   stats.resprays = stats.resprays + 1
   stats.lastRespray = { garage = g.name, stars = stars, left = left, cost = cost, unseen = have, model = model,
@@ -449,7 +452,6 @@ local function respray(g, here)
   log("shop: respray at the %s garage: %d -> %d star(s) after %.1f s unseen, paint %s -> %s of %s, %s; cash %s",
       g.name, stars, left or -1, have, tostring(before), tostring(after), tostring(n), money(cost), money(persist.cash()))
   if S then S.lastText, S.lastTextAt = "respray", S.t end
-  dropHint("resprayed")  -- (the hint cut short by "Resprayed" would come back)
   S.hintIn = cfg.shopHintEvery or 8.0
 end
 
