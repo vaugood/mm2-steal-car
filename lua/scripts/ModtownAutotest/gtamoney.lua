@@ -817,6 +817,7 @@ function MODE.gauge()
   }
   local real = U().screen()
   T.log("RESULT screen.lua here: %s", tostring(real ~= nil))
+  H.modCfg.hudBar = false  -- (hudbar.lua draws it otherwise: gta_next to=pt_corner)
   U().useScreen(fake)
   own("up_nitro", 1)
   sprint(true)

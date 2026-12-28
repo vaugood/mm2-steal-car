@@ -2093,7 +2093,7 @@ return {
   nitroCopLag = 5.0,          -- s after the last of it that this goes on at least, however slow you get
   nitroSound = "freightairblow", -- one of the game's own (false: silent)
   nitroVolume = 0.8,
-  nitroGauge = { 0.42, 0.93, 0.16, 0.012 }, -- x, y, w, h (0..1 of the window), with a drawn HUD (screen.lua) only
+  nitroGauge = { 0.42, 0.93, 0.16, 0.012 }, -- x, y, w, h (0..1 of the window), only with hudBar false (else it's under your health, top right)
   upgradeBody = true,
   bodyPrice = { 5000, 10000 },
   bodyLabel = { "Tough body", "Tank body" },

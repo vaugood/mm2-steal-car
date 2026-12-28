@@ -280,8 +280,14 @@ local function draw()
   S.drawn = S.drawn + 1
 end
 
+-- how full the nitro is, 0..1, and is it burning; nil: full, or none, or on foot
+function U.nitroLeft()
+  if not S or not S.driving or not hasNitro() or S.charge >= cfg.nitroTime then return nil end
+  return S.charge / cfg.nitroTime, S.burning
+end
+
 local function drawGauge()
-  if not S or not S.driving or not hasNitro() or S.charge >= cfg.nitroTime then return end
+  if not U.nitroLeft() or cfg.hudBar ~= false then return end  -- (hudbar.lua draws it with the rest)
   local g, screen = cfg.nitroGauge, U.screen()
   screen.rect(g[1], g[2], g[3], g[4], "black")
   screen.rect(g[1], g[2], g[3] * S.charge / cfg.nitroTime, g[4], S.burning and "orange" or "blue")

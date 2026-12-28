@@ -560,7 +560,7 @@ function MODE.gear()
   wait(0.4)
   key("UP", true); key("LSHIFT", true); wait(1.0); shot("gear_nitro")
   local ch = U().state().charge
-  ok(U().state().burning and ch < cfg().nitroTime, "nitro burning: %.2f s left", ch)
+  ok(U().state().burning and ch < cfg().nitroTime and U().nitroLeft(), "nitro burning: %.2f s left", ch)
   noKeys(); key("SPACE", true); wait(1.5)
   shot("gear_gauge"); noKeys()
   for _ = 1, 5 do save().earn("fare", 1) end

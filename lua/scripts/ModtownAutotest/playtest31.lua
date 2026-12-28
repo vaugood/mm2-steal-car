@@ -11,6 +11,8 @@
 --              coming up or running out (shots line2_up, line2_out)
 --   pt_exit    a car order delivered: you stand on the pavement; E at a
 --              garage: out on the pavement's side
+--   pt_corner  the marks for the cops keep clear of the top right corner:
+--              stars, health, vest, nitro (shot pt_corner)
 --   pt_order   on foot with a car order: line 2 names the car to find, not
 --              the way to the garage, also at the garage; out of the ordered
 --              car: the garage's way
@@ -117,6 +119,38 @@ function P.register(F)
       api().jobs.state().spent.switches = -1  -- (the same car serves for the next garage)
       wait(1)
     end
+  end
+
+  function M.pt_corner()
+    h.quietCops()
+    save().setExtra("up_nitro", "1"); save().setExtra("up_vest", "50")
+    api().setHealth(60)
+    h.stars(3)
+    h.key("UP", true); h.key("LSHIFT", true); wait(1.2); h.key("LSHIFT", false); h.key("UP", false); h.key("SPACE", true); wait(1.5)
+    local B = api().hudBar
+    local s = B.state()
+    cfg().hudBarEvery = 1e9; s.pollIn = 1e9
+    s.stars, s.max, s.health, s.armour, s.lost = 3, 5, 0.6, 1, 0.4
+    -- four cops ahead right, where p229 had them
+    local m = Player.CamView.CurrentCamera:GetMatrix()
+    local r, f = m:GetRow(0), m:GetRow(2) * -1.0
+    for k, a in ipairs({ 40, 50, 60, 75 }) do
+      local x = r * math.sin(math.rad(a)) + f * math.cos(math.rad(a))
+      s.cops[k].d, s.cops[k].x, s.cops[k].z = 20 + 20 * k, x.x * 40, x.z * 40
+    end
+    s.n = 4
+    wait(0.3); shot("pt_corner")
+    local ratio = api().screen.ratio
+    local bad = 0
+    for a = 37, 180 do
+      for _, size in ipairs({ 0.018, 0.034 }) do
+        local x, y = B.tickAt(math.sin(math.rad(a)), math.cos(math.rad(a)), size)
+        if x + size * 1.35 / ratio > 1 - 0.27 / ratio and y - size * 1.35 < s.below - 1e-6 then bad = bad + 1 end
+      end
+    end
+    ok(bad == 0 and s.below > 0.2, "the corner reaches down to %.2f: %d marks over it", s.below, bad)
+    cfg().hudBarEvery = 0.2; s.pollIn = 0
+    h.key("SPACE", false)
   end
 
   function M.pt_order()

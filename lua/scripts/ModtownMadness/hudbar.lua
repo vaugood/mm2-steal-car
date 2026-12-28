@@ -7,7 +7,7 @@
 --     when that module is there; else copsight's unseenFor and the wanted
 --     level's own rules);
 --   * your health while it's below full, your armour when upgrades.lua
---     sells you some;
+--     sells you some, the nitro while it isn't full;
 --   * up to hudCopTicks blinking marks at the edge of the picture for the
 --     nearest cops chasing you within hudCopRange m, on the side they are:
 --     the bottom edge is behind you. None for one in front of you: look.
@@ -154,6 +154,16 @@ local function bar(y, share, colour)
   if share > 0 then screen.rect(x, y, w * math.min(1, share), h, colour, 1) end
 end
 
+-- where a mark goes: out to the edge of the picture, above the message
+-- lines, below what stands in the corner (it was drawn over your health)
+function B.tickAt(side, ahead, size)
+  local s = math.min(0.47 / math.max(1e-3, math.abs(side)), (ahead > 0 and 0.30 or 0.28) / math.max(1e-3, math.abs(ahead)))
+  local x, y = 0.5 + side * s, 0.48 - ahead * s
+  local out = size * 1.35
+  if x + out / screen.ratio > 1 - 0.27 / screen.ratio then y = math.max(y, (S.below or 0) + out) end
+  return x, y
+end
+
 local function ticks()
   local cam = screen.camera
   if S.n == 0 or not cam or D.bigMap() then return end
@@ -170,11 +180,9 @@ local function ticks()
     if l > 0.5 then
       side, ahead = side / l, ahead / l
       if ahead < 0.8 then  -- (37 degrees either way is in the picture)
-        -- out to the edge of the picture, above the message lines
-        local s = math.min(0.47 / math.max(1e-3, math.abs(side)), (ahead > 0 and 0.30 or 0.28) / math.max(1e-3, math.abs(ahead)))
-        local x, y = 0.5 + side * s, 0.48 - ahead * s
         local near = 1 - math.min(1, c.d / range)
         local size = 0.018 + 0.016 * near
+        local x, y = B.tickAt(side, ahead, size)
         local red = (math.floor(S.t * 5) + k) % 2 == 0
         screen.poly(B.tickShape(side, ahead, 1.35), x, y, size, "black", 0.35 + 0.35 * near)
         screen.poly(B.tickShape(side, ahead, 1), x, y, size, red and "red" or "blue", 0.45 + 0.55 * near)
@@ -221,7 +229,16 @@ function B.draw()
     end
   end
   if S.health and S.health < 0.995 then bar(y + 0.004, S.health, S.health < 0.3 and "red" or "orange"); y = y + 0.03 end
-  if S.armour and S.armour > 0 then bar(y + 0.004, S.armour, "blue") end
+  if S.armour and S.armour > 0 then bar(y + 0.004, S.armour, "blue"); y = y + 0.03 end
+  -- (it was on the back of the car, under line 2: play-test 31)
+  local nitro, burning
+  if upgrades and upgrades.nitroLeft then nitro, burning = upgrades.nitroLeft() end
+  if nitro then
+    screen.text("NITRO", right - 0.25 / screen.ratio, y + 0.002, 0.02, "white", 1, "right")
+    bar(y + 0.004, nitro, burning and "orange" or "white")
+    y = y + 0.03
+  end
+  S.below = y
   ticks()
 end
 
