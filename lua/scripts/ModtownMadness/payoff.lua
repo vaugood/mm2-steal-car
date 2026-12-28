@@ -11,6 +11,7 @@
 -- within payoffCopRange ("Not with the cops this close") or without the
 -- cash ("Pay-off $1000: you have $300").
 --
+-- (Since gta-hud there is a bail as well: outcome.lua, cfg.bustFee.)
 -- Chosen over a bail fee on BUSTED (losing a share of the cash): that is
 -- a penalty, not a use, and it would make every bust scenario's result
 -- depend on the cash. A pay-off is a choice the player makes, reuses the

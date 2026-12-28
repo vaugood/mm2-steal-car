@@ -6243,3 +6243,26 @@ Within 120 m, 12 s averages, moving cars / people: sf 200 m from the car 2.2-2.8
 Also: once, five minutes into a walk on the Golden Gate Bridge, your position became "not a number" and the screen stayed blank. Cause not found (not seen in four more long walks, three of them over the bridge); you're now put back where you last were and the log says `on foot: lost` (`footLostBack`).
 
 Known: the game deals cars and people only on a change of room, so if you stay in one street the traffic thins out (as it does in a parked car): sf after a minute about 2 moving cars. A top-up from side streets was tried and cut, it made no difference. The Golden Gate Bridge has no people: its rooms don't list its own road. A few parks far from any road list no roads at all. After a respawn everything round you is new.
+
+## The drawn HUD, BUSTED / WASTED, a fairer arrest (gta-hud branch, 2026-12-27)
+
+Modules `screen.lua` (letters, boxes, titles, the black), `hudbar.lua`, `outcome.lua`; tunables in config.lua's last block; tests `gta_hud`.
+
+- **The bar** (`hudBar`), top right: the cash, counting to its new value with what came or went beside it; the stars; health when hurt; armour if `upgrades.lua` has any. Nobody sees you: the stars flash, a thin bar fills until they give up. Up to 4 marks at the picture's edge for chasing cops out of view. The stars leave line 2, so the job's target stays readable; `W.info().hud` still holds the old text for the tests. It moves down in the dashboard view, whose roof lining covers the top of the window.
+- **BUSTED / WASTED** (`bustScene`): the word, the sum, darkening, black at the cut, then 0.8 s of fading in; 3.4 s and 2.9 s in all. The engine clears the black by itself if the mod stops calling (tried: the update stopped in the black).
+- **The bill**: bail $100 a star + 10% of the cash (that part at most $1000); hospital $100 + 5% (at most $500). Half in a mission, never more than you have, nothing for drowning or without stars. Line 1 says what for.
+- **The stand-off** (`bustFair`): on foot, 3+ stars, the gun out: only the officer at your side or a police car within 2.2 m of you can arrest you, and not in the first 4 s. Without the gun, as before.
+- **Fixed**: "The cops are searching" came up after BUSTED (it had waited for line 1); now it's dropped when the stars go.
+
+Cost: 0.2-0.27 ms a frame drawing, about 0.4 at most with a title, 0.01-0.04 ms for the rest. In a London 5-star chase the frame rate was no lower with the bar on than off.
+
+**Difficulty changes**
+
+| change | easier or harder | switch |
+| --- | --- | --- |
+| bail when busted | harder | `bustFee` |
+| hospital bill when wasted | harder | `wastedFee` |
+| no arrest from across the road in a stand-off, 4 s grace | easier | `bustFair` |
+| marks for the cops, stars that flash unseen | easier | `hudBar` |
+
+Open: not seen in a really wide window (the game ignored `-width`/`-height`; the half-height view with the big map, 8:3, is right); no way to skip the scene; a cop's mark straight behind you can lie over your legs on foot; without a job line 2's idle "Cash $..." says the same as the bar.

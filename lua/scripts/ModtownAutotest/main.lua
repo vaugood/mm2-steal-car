@@ -4029,6 +4029,8 @@ require("scripts/ModtownAutotest/nextfix").register(scenarios, T, {
 require("scripts/ModtownAutotest/citylife").register(scenarios, T, { onfootApi = onfootApi, modCfg = modCfg, placeOnOpenRoad = placeOnOpenRoad })
 -- hitch (hitch.lua): hitch [to=nomod_nogc_foot_...]
 require("scripts/ModtownAutotest/hitch").register(scenarios, T, { onfootApi = onfootApi, modCfg = modCfg, placeOnOpenRoad = placeOnOpenRoad })
+-- gta-hud (gtahud.lua): gta_hud to=<mode>
+require("scripts/ModtownAutotest/gtahud").register(scenarios, T, { onfootApi = onfootApi, modCfg = modCfg, placeOnOpenRoad = placeOnOpenRoad })
 -- all-traffic (alltraffic.lua): all_traffic [to=<model>,...|none]
 require("scripts/ModtownAutotest/alltraffic").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad,

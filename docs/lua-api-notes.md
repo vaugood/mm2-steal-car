@@ -2602,6 +2602,25 @@ From the disassembly (`midtown2.map` names) and runs of `player_traffic`:
   Crash Course time left; both 0 in Cruise. `Game.State` went 0/1 at the
   start to 5 (finished race) or 6 (Crash Course done).
 
+## Drawing on the screen (gta-hud, 2026-12-27; `screen.lua`)
+
+- **Quads in front of the camera**: `gfxPipeline.CurrentViewport` gives
+  `.CameraMatrix`, `.ProjectionMatrix` and `.WindowRect` in a cullable
+  node's `Cull`. A plane 5 m ahead, sized from the projection matrix, with
+  the depth test off, fits the window exactly: a frame drawn round the edge
+  sat on the edge in every car camera, looking back, on foot, in first
+  person and with both HUD maps (sf and London, 800x600). With the big map
+  the viewport is the upper half only: take the shape from `WindowRect`,
+  not from `gfxPipeline.Width/Height`, or letters come out squashed.
+- **At most 512 vertices between `vglBegin` and `vglEnd`.** The vertex
+  buffer holds more, but `vglEnd` draws with a fixed table of 512 indices
+  and reads past it: "Guru Meditation" in `vglEnd + 0x78`. Split it up.
+- **`gfxPipeline.SetFade(Vector4(0, 0, 0, a))`** covers everything: the
+  world, these quads and the HUD's text. `StartFade(colour, seconds)` runs
+  in the engine. Calling both every frame, the second one towards clear,
+  makes a black that goes away by itself if Lua stops.
+- The node isn't updated while the game is paused, so nothing is drawn then.
+
 ## Open questions to test in game
 
 1. ~~Can `mmPlayer:ReInit` swap cars mid-game?~~ Yes, with the audio fix,

@@ -2007,4 +2007,29 @@ return {
   footCityBackFrames = 5, -- frames after getting in before the car takes over again
   footLostBack = true,    -- on foot and your position isn't a number any more: back where you were (false: a blank screen)
   -- ==== end of gta-city ====
+
+  ---------------------------------------------------------------------------
+  -- gta-hud: the standing HUD, BUSTED / WASTED, a fairer arrest on foot
+  ---------------------------------------------------------------------------
+  hudBar = true,          -- cash, stars, health and cop marks drawn (hudbar.lua); false: the stars on line 2, as before
+  hudBarEvery = 0.2,      -- s between looks at the stars and the cops
+  hudCashTime = 0.6,      -- s the cash takes to count to its new value...
+  hudCashFlash = 2.5,     -- ...and what came or went stays beside it
+  hudDashTop = 0.11,      -- the bar this much lower (of the window) in the dashboard view
+  hudCopTicks = 4,        -- marks at the picture's edge for the nearest chasing cops, at most (0: none)...
+  hudCopRange = 150,      -- m ...this near
+  hudLostAfter = 3,       -- s unseen before the stars flash (without heat.lua)
+  bustScene = true,       -- BUSTED / WASTED: the big word, dark, a black cut, fade in; false: the text line and a hard cut
+  bustDark = 0.6,         -- how dark the picture goes behind the word (0..1)
+  bustFadeIn = 0.8,       -- s
+  bustFee = true,         -- bail: bustFeeStar a star + bustFeeShare of your cash (at most bustFeeShareMax); false: free
+  bustFeeStar = 100, bustFeeShare = 0.10, bustFeeShareMax = 1000,
+  wastedFee = true,       -- hospital: flat + a share, as above; drowning is free; false: free
+  wastedFeeFlat = 100, wastedFeeShare = 0.05, wastedFeeShareMax = 500,
+  billMission = 0.5,      -- times either bill when it ends a mission
+  bustFair = true,        -- on foot with the gun out at bustFairStars+: only an officer or a car that reached you arrests you
+  bustFairStars = 3,
+  bustFairCar = 2.2,      -- m from you to a police car's body: right beside you
+  bustFairGrace = 4.0,    -- s they are with you before the bust timer starts...
+  bustFairForget = 2.0,   -- ...starting over once nobody has been for this long
 }

@@ -338,7 +338,7 @@ local function statsNow()
           return
         end
         local bail = nil
-        for _, m in ipairs(SN.hud) do if m.text == "Released on bail" then bail = m.t end end
+        for _, m in ipairs(SN.hud) do if m.text == "Released on bail" or m.text:find("^Bail %$") then bail = m.t end end
         if bail and os.clock() - bail >= 0.8 then SN.tap1 = os.clock(); tap("P") end
       end },
     { at = 1410, run = function(T)
