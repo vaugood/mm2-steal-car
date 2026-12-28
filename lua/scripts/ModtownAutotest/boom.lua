@@ -27,7 +27,7 @@
 --         ownroof    on its roof, not at full damage: no fire
 --         ownjob     on a delivery: no fire
 --         ownstreet  the same with the hot car (streetlife.lua)
---         ownbody    on fire with a tank body bought: the damage stays up, WASTED,
+--         ownbody    on fire with a tank body bought, mended by the game: burns on,
 --                    the hospital line. ownbody_x: the body doesn't know: must FAIL
 --         ownmoved   put somewhere else while it burns: out
 --         ownbust    busted while it burns: the new car doesn't
@@ -584,16 +584,19 @@ function MODE.ownroof()
   shot("ownroof")
   ok(n > 60 and not BM().burning(), "%d frames on the roof, no fire", n)
 end
--- the body gives back part of what a knock adds, and the fire adds damage too
+-- the body gives back part of what a knock adds, and the fire puts the damage back
+-- after the game's own mending: not a knock
 function MODE.ownbody(broken)
   local P = require("scripts/ModtownMadness/persist")
   P.setExtra("up_body", "2"); P.earn("test", 5000)
   if broken then local hot = BM().hot; BM().hot = function(x) if x == "own" then return false end return hot(x) end end
   local d = dmg()
   onFire(); wait(0.3)
-  local low, given = 1, 0
+  local low, given, t0, mended = 1, 0, os.clock(), nil
   local t = untilTrue(8, function()
     if S().stats.blasts > 0 then return true end
+    if not mended and os.clock() - t0 > 2.5 then mended = os.clock(); Player.Car:ClearDamage() end
+    if mended and os.clock() - mended < 0.3 then return end
     low, given = math.min(low, d.DamageAmount / d.MaxDamage), math.max(given, api().upgrades().spared())
   end)
   ok(low > 0.97 and given < 0.001, "with a tank body: damage %.3f at least, %.3f given back", low, given)
