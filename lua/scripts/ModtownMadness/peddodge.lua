@@ -344,7 +344,9 @@ end
 -- from it (standing ones brace first, then dive), the rest brace and walk
 -- on (STAND_ANTIC / WALK_ANTIC, then ANTIC_WALK). At most `max` of them,
 -- nearest first. Returns how many were queued.
-function P.startle(center, radius, diveRadius, max, delay)
+-- `vary` (boom.lua): fn(d) says what one d m off does: "run" (as those
+-- walking to or from it do anyway), "dive" or "brace", whichever way it walks.
+function P.startle(center, radius, diveRadius, max, delay, vary)
   if not cfg or not center then return 0 end
   if supported == nil then checkSupport() end
   if not supported then return 0 end
@@ -366,8 +368,10 @@ function P.startle(center, radius, diveRadius, max, delay)
     if n >= max then break end
     if not active[c.i] and (cooldown[c.i] or 0) <= now then
       n = n + 1
+      local how = vary and vary(c.d) or nil
       startles[#startles + 1] = { i = c.i, at = now + math.random() * delay, from = c.pos, cx = center.x, cz = center.z,
-                                  mode = c.d < diveRadius and "dive" or "brace", d = c.d }
+                                  mode = how and how ~= "run" and how or c.d < diveRadius and "dive" or "brace", d = c.d,
+                                  stay = how ~= nil and how ~= "run" }
     end
   end
   stats.lastStartle = { queued = n, near = #cands, at = now }
@@ -400,7 +404,7 @@ function P.updateStartles()
           local anim = ped.Instance.AnimationInstance
           local h = ped.Heading
           local away = math.sin(h) * rx + math.cos(h) * rz
-          local walking = anim.State == anim:LookupSequence("WALK")
+          local walking = anim.State == anim:LookupSequence("WALK") and not s.stay
           -- walking towards it: turned round first (modtown hook TurnAround:
           -- reverses its walk; its AI brings it round), then it runs off too
           local turned = false

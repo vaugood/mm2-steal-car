@@ -71,6 +71,10 @@ local function tell(t, p, done, hits)
   end
 end
 
+-- (boom.lua) a car already stopped or wrecked can still be shot at: a few
+-- more hits and it burns
+local function more(kind, i) return D.more ~= nil and D.more(kind, i) end
+
 -- where the shots leave from and the way the car points
 local function muzzle()
   local m = Player.Car.Instance:GetMatrix()
@@ -101,7 +105,7 @@ local function aimAt(t)
     if not m then return nil end
   elseif t.kind == "cop" then
     local cop = AIMAP:Police(t.i)
-    if not (cop and cop.Car) or D.stolen()[t.i] or cop.IsDamagedOut then return nil end
+    if not (cop and cop.Car) or D.stolen()[t.i] or cop.IsDamagedOut and not more("cop", t.i) then return nil end
     m = cop.Car.Instance:GetMatrix()
   else
     local amb = AIMAP:Vehicle(t.i)
@@ -157,15 +161,17 @@ local function scan(from, fwd, back)
   local only, qm = after(from, fwd), D.quarry and D.quarry.matrix()
   each(not only and foot and foot.traffic or nil, (back or only) and 0 or AIMAP.NumAmbientVehicles, function(i)
     local h = S.hurt[i]
-    if not (h and h.stop) and not (D.quarry and D.quarry.isTraffic(i)) then  -- (one you've stopped is done with)
+    local done = h and h.stop  -- (one you've stopped comes last, till it burns: boom.lua)
+    if not (done and not more("traffic", i)) and not (D.quarry and D.quarry.isTraffic(i)) then
       local amb = AIMAP:Vehicle(i)
-      if amb and D.live(amb) then add("traffic", i, amb:GetMatrix():GetRow(3), range, cone) end
+      if amb and D.live(amb) then add("traffic", i, amb:GetMatrix():GetRow(3), range, cone, done and cfg.boomAimLast) end
     end
   end)
   for i = 0, only and -1 or AIMAP.NumPolice - 1 do
     local cop = AIMAP:Police(i)
-    if cop and cop.Car and not cop.IsDamagedOut and not D.stolen()[i] then
-      add("cop", i, cop.Car.Instance:GetMatrix():GetRow(3), range, back and cfg.gunBackCone or cone, -(cfg.gunCopFirst or 0.3))
+    local out = cop and cop.Car and cop.IsDamagedOut
+    if cop and cop.Car and not D.stolen()[i] and (not out or more("cop", i)) then
+      add("cop", i, cop.Car.Instance:GetMatrix():GetRow(3), range, back and cfg.gunBackCone or cone, out and cfg.boomAimLast or -(cfg.gunCopFirst or 0.3))
     end
   end
   if foot and not only then
@@ -198,6 +204,12 @@ local function wreck(i, amb, h)
 end
 
 local function hit(t, p, from)
+  if t.kind == "traffic" and S.hurt[t.i] and S.hurt[t.i].stop or t.kind == "cop" and AIMAP:Police(t.i).IsDamagedOut then
+    pcall(function() Player.Car.CarDamage.Sparks:RadialBlast(cfg.gunSparks or 12, p, v(0, 2, 0)) end)
+    if t.kind == "cop" then D.crime("shooting", p) end
+    D.moreHit(t.kind, t.i)
+    return
+  end
   S.hits = S.hits + 1
   if t.kind == "ped" then
     S.peds, S.target = S.peds + 1, nil
@@ -257,6 +269,7 @@ local function fire(from, fwd)
   -- (nor is a shot after the car you're chasing that found nothing to hit)
   local free = not p and after(from, fwd, 180)
   if not (p and wasCop) and not free then D.crime("shooting", here) end
+  if D.shot then D.shot(from) end  -- (the street clears: boom.lua)
 end
 
 -- the cars you've hit: smoke, and the stopped ones held (a cap lasts only a
