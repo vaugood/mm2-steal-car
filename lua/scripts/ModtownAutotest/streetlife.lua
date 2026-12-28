@@ -513,7 +513,15 @@ function MODE.ram()
   wait(5)
   H.placeOnOpenRoad(T)
   local far = T.carPos()
-  if ev.p and flat(far, ev.p) < 170 then T.log("(only %.0f m away)", flat(far, ev.p)) end
+  if ev.p and flat(far, ev.p) < 250 then  -- (still in sight: the farthest district instead)
+    local best
+    for _, d in ipairs(require("scripts/ModtownMadness/districts")[string.lower(tostring(MMSTATE.CityName))]) do
+      if not best or flat(v(d[1], 0, d[2]), ev.p) > flat(v(best[1], 0, best[2]), ev.p) then best = d end
+    end
+    local s = api().jobs.missions.kerbSpot(v(best[1], 0, best[2]))
+    H.CJ.placeCar(s.kerb, s.fwd)
+    T.log("(only %.0f m away: to %s, %.0f m)", flat(far, ev.p), best[4], flat(s.kerb, ev.p))
+  end
   gone("chase", 60, n0)
 end
 
@@ -612,6 +620,7 @@ function MODE.names()
   local d = require("scripts/ModtownMadness/districts")[city][4]
   local s = api().jobs.missions.kerbSpot(v(d[1], 0, d[2]))
   if broken then cfg().districtAgain = 0; cfg().chatterRude = true end
+  cfg().packageHints = 0  -- (a package near the spot takes line 1)
   untilTrue(20, function() return C().free() end)
   H.CJ.placeCar(s.kerb, s.fwd)
   wait(2)
@@ -752,12 +761,7 @@ function MODE.fp()
   if not broken then tap("C") end
   ok(untilTrue(3, function() return api().isFirstPerson() end), "C: first person")
   local ev = force("snatch")
-  local n = 0
-  untilTrue(30, function()
-    if ev.phase ~= "run" then return true end
-    goTo(ev.thief.pos + ev.thief.dir * 1.5, true)
-    if n < 2 and flat(ev.thief.pos, api().getPosition()) < (n == 0 and 22 or 7) then n = n + 1; T.log("SHOT fp_snatch_%d", n) end
-  end)
+  catch(ev, 30)
   noKeys(); wait(1)
   ok(ev.phase ~= "run" and not ev.closing, "caught in first person ('%s')", tostring(ev.why))
   if ev.bag then local b, me = ev.bag, api().getPosition(); api().placePed(me, math.atan(b.x - me.x, b.z - me.z)) end
