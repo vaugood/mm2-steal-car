@@ -6419,3 +6419,105 @@ judged by ear.
 - Taking the hot car gives 1 star at once, seen or not (`hotCarStars`).
 - Shooting the snatcher or near the runaway is a crime as any shot is.
 - Nothing else: ignoring an event, the officer and the words change nothing.
+## Cops on foot, prototype (foot-cops branch, 2026-12-22)
+
+One officer gets out of a chasing police car and runs after you
+(`footcop.lua`, `footCop*` in `config.lua`; `footCop = false` turns it off).
+
+**What happens.** You're on foot and wanted, a chasing cop has stood within
+35 m for 0.7 s and sees you with a clear line: a man in outfit 10 appears at
+the driver's door and runs at you. His car is held where it is
+(`SetSpeedCap(0)`) and drives on when he's back. He's a second pair of eyes
+for cop sight, and within 2.5 m of you he runs the same bust timer as a car
+(full rate standing, 0.6 moving). He goes back when he loses you, you get
+in a car, the chase ends, he's 60 m from his car or 45 s out; his car
+stolen: he stands by it (no second officer thrown out). Out of your sight
+he's put away at once. He runs straight at you where it's open, else along
+your own trail, round cars over the corners of their bodies, never through
+a wall; a car at 3 m/s+ knocks him down.
+
+**Speed.** Your ped is a man or a woman at random, and the stock runs
+differ: man 7.1 m/s, woman 5.6 m/s (from positions over half a second, real
+UP + SPACE). At a fixed 0.88 of the man's run he always caught the woman, so
+`footCopSpeed` is a part of *your* run: 0.85 / 0.88 / 0.92 / 0.96 / 1.0 per
+star. In every `fcop to=run` (1-5 stars, sf and London) a straight sprint got
+away in 14-19 s, by the 60 m leash; at 5 stars he keeps his distance.
+
+**Looks.** No stock ped is a police officer. Of the man's 48 outfits
+(`fcop_outfits`, -175951) 10 is nearest: blue jacket, white shirt, dark tie,
+navy trousers. No cap, badge or belt, and red hair. Next to his car with the
+lights on he reads as a cop; alone he's a man in a blue blazer. The officer
+thrown out of a police car you steal wears it too.
+
+**Scenario checks** (`fcop`, sf and London, final code): stand: busted 5-6 s
+after he got out 20 m away (-185118, London -181329); your car: he's back in
+his 3 s after getting out and it drives off (-185754, London -185735); his
+car stolen: he stands by (-185701, London -185641); behind a wall: went round
+or gave up, no wall crossed (-185218, London -185442); your car bumper to
+bumper with his: he runs round (-185246). Control `cfg=footCop:false`:
+nobody gets out (-180616). Fixed on the way: he ran through one house corner
+(-181728), through a bonnet (-180959), and stuck for 3 s between his car and
+yours (-182510, -183450).
+
+**Difficulty** (`pt28_foot_dodge`, sf, off = `cfg=footCop:false`):
+
+| | on | off |
+|---|---|---|
+| standing, 3 stars | 8.8 8.9 6.3 8.6 s | 13.2 8.3 6.1 13.3 s |
+| standing, 5 stars | 8.4 8.4 8.7 8.3 s | 12.7 13.6 13.8 13.1 s |
+| sprinting away, 3 stars (8 runs each) | median 41 s, 1 of 8 not busted | median 43 s, 2 of 8 not busted |
+| sprinting away, 5 stars (8 runs each) | median 22 s, 0 of 8 not busted | median 37 s, 2 of 8 not busted |
+
+So it is harder: standing at 5 stars you're busted about 5 s sooner. The
+sprinting runs scatter too widely (13-60 s) to call, but lean the same way.
+(The first four sprinting runs with him were before the way round cars.)
+In several runs nobody got out: at 3-5 stars cars often bust you first.
+On open ground a car that can reach you is on you before he matters; he
+counts where cars stop short.
+
+Hiding (`pt28_hide to=1_pool`, sf, 1 star): with him lost them after 20.2 and
+25.1 s, busted once at 21.0 s (he got out 18 m from the pool, -193126);
+without: lost them 17.5 s, busted once, once still wanted at 50 s. Too mixed
+to call. London `to=1_park`: lost them (10.7 s).
+
+@@FPS@@
+
+**Not done / open.** One officer at a time. He can't climb, swim or use
+stairs higher than 0.8 m, and doesn't call others. He runs in the man's run
+animation at a slower pace, so his feet slide a little behind a woman.
+Whether he's fun needs playing by hand. More officers: the state in
+`footcop.lua` is one table (`o`) and one ped (`entry`); it would need a list
+of both, officers keeping apart from each other and a cap per star
+(2 at 4 stars, 3 at 5, say), at about 0.3 ms of Lua a frame each, and less
+if they share the car list. With the bust timer shared, more of them make
+standing no quicker but cut off a sprint, so speeds would have to come down.
+
+
+## The GTA branches together (gta-next branch, 2026-12-27)
+
+gta-city, gta-hud, gta-heat, gta-money, gta-boom, gta-home and gta-street,
+merged in this order. What only showed once they were in one mod:
+
+- **Roadblock and street cars** in the list of parked cars don't push out the
+  ones you left (`leaveParkedCar`'s 4th argument, `M.leftCars`), nor take a
+  burnt-out wreck's place.
+- **Ramming** the police car of a street chase isn't a hit on a roadblock.
+- **A burning car with a tough body**, mended by the game in the middle: the
+  body gave the fire's damage back. It stays out of it now (`boom
+  to=ownbody`, control `ownbody_x`).
+- **The hot car** is a job for the others too: it doesn't burn, can't be kept
+  at home, and no roadblock stands by its garage.
+- **A blast** has its own hospital line ("mind the bang"), an explosion its
+  bail line ("loud car repairs").
+- **The drawn HUD** lies over the floating markers. A perk earned under
+  BUSTED / WASTED is said on line 1.
+- With the drawn gauge the line "Nitro's full again" isn't shown (as
+  upgrades.lua meant it).
+
+**Difficulty changes** by the merging itself: a hot car wrecked on the way is
+stopped and mended by the game instead of burning (easier than `boomOwn`
+alone); with a tough body a burning car goes off as without one (`boomOwn`).
+The branches' own changes are in their sections above.
+
+Open: nobody has played it all together by hand; London only had a few of the
+scenarios on the merged branch.
