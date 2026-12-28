@@ -6249,4 +6249,4 @@ Cost: 0.2-0.27 ms a frame drawing, about 0.4 at most with a title, 0.01-0.04 ms 
 | no arrest from across the road in a stand-off, 4 s grace | easier | `bustFair` |
 | marks for the cops, stars that flash unseen | easier | `hudBar` |
 
-Open: not seen in a really wide window (the game ignored `-width`/`-height`; the half-height view with the big map, 8:3, is right); no way to skip the scene; without a job line 2's idle "Cash $..." says the same as the bar.
+Open: not seen in a really wide window (the game ignored `-width`/`-height`; the half-height view with the big map, 8:3, is right); no way to skip the scene; a cop's mark straight behind you can lie over your legs on foot; without a job line 2's idle "Cash $..." says the same as the bar.
