@@ -312,13 +312,21 @@ local function scanTraffic(p)
   end
 end
 
+-- the traffic near q: for a car close behind another (gta-street) that one's
+-- list, else its own (which only then needs scanTraffic)
+local function nearOf(q)
+  local l = q.lead
+  if l and q.leadNear and not l.done and l.p and flat(l.p, q.p) < 45 then return q.leadNear end
+  return S.near
+end
+
 -- how far to the side of its line to drive to get round the traffic ahead
 -- (m, + right), and the speed when there's no way round (else nil)
-local function dodge(q, p, u, speed)
+local function dodge(q, p, u, speed, near)
   local reach = 12 + speed * 1.6
   local cars = {}
   local _, _, wx, wz, seg = ahead(q, u, 4)
-  for i in pairs(S.near) do
+  for i in pairs(near) do
     local amb = AIMAP:Vehicle(i)
     if amb and D.live(amb) then
       local m = amb:GetMatrix()
@@ -562,7 +570,7 @@ local function drive(q, dt)
   q.thinkIn = (q.thinkIn or 0) - dt
   if q.thinkIn <= 0 then
     q.thinkIn = 0.1
-    q.want, q.slow = dodge(q, p, u, math.max(5, s))
+    q.want, q.slow = dodge(q, p, u, math.max(5, s), nearOf(q))
     q.bend = bendSpeed(q, u, 60)
   end
   q.off = q.off or lat
@@ -733,7 +741,7 @@ end
 function Q.spawn(o)
   if S.q then Q.release() end
   local q = { model = o.model, label = o.label or o.model, paint = o.paint or 0, i = -1, at = S.t, hits = 0, ram = 0, dist = 0,
-              plan = o.legs, planK = o.k + 1, legs = {}, avoid = o.avoid, gap = o.gap, lead = o.lead and o.lead.debug().q,
+              plan = o.legs, planK = o.k + 1, legs = {}, avoid = o.avoid, gap = o.gap, lead = o.lead and o.lead.debug().q, leadNear = o.lead and o.lead.debug().near,
               trail = {}, k = 1, seen = {} }
   if not addLeg(q, o.legs[o.k], o.at) then return false end
   while #q.trail < 2 do
@@ -865,7 +873,7 @@ function Q.update(dt)
       if not q.car then
         if not q.done then watch(q) end
       else
-        if not q.done then scanTraffic(q.p) end
+        if not q.done and nearOf(q) == S.near then scanTraffic(q.p) end
         drive(q, dt)
       end
       -- (not after you yet: a way off is no reason to lose it)
