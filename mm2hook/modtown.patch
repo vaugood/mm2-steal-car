@@ -898,6 +898,24 @@ index 56310e3..4c16a06 100644
      case WM_KEYUP:
      case WM_SYSKEYUP:
      {
+diff --git a/src/handlers/feature_handlers/vehCarHandler.cpp b/src/handlers/feature_handlers/vehCarHandler.cpp
+index e974f7d..09e789b 100644
+--- a/src/handlers/feature_handlers/vehCarHandler.cpp
++++ b/src/handlers/feature_handlers/vehCarHandler.cpp
+@@ -1,4 +1,5 @@
+ #include "vehCarHandler.h"
++#include <modules\vehicle\cardents.h>
+ 
+ using namespace MM2;
+ 
+@@ -96,6 +97,7 @@ void vehCarHandler::Mm1StyleTransmission() {
+ 
+ void vehCarHandler::Update() {
+     auto car = reinterpret_cast<vehCar*>(this);
++    vehCarDents::Track(car->GetModel()); // modtown (not from Draw: the first-person cameras don't draw the car)
+     auto siren = car->GetSiren();
+     auto audio = car->GetCarAudioContainerPtr();
+     auto model = car->GetModel();
 diff --git a/src/handlers/feature_handlers/vehCarModelFeatureHandler.cpp b/src/handlers/feature_handlers/vehCarModelFeatureHandler.cpp
 index 12ee1e6..2ea560e 100644
 --- a/src/handlers/feature_handlers/vehCarModelFeatureHandler.cpp
@@ -3052,10 +3070,10 @@ index a74c937..a1eb693 100644
  #include "vehicle\caraudiocontainer.h"
 diff --git a/src/modules/vehicle/cardents.cpp b/src/modules/vehicle/cardents.cpp
 new file mode 100644
-index 0000000..71ebdee
+index 0000000..547bddf
 --- /dev/null
 +++ b/src/modules/vehicle/cardents.cpp
-@@ -0,0 +1,628 @@
+@@ -0,0 +1,633 @@
 +#include "cardents.h"
 +#include <modules\vehicle.h>
 +#include <modules\gfx\packet.h>
@@ -3309,7 +3327,9 @@ index 0000000..71ebdee
 +                part->vertices.resize(count * part->stride);
 +                bool locked = from->NeedsLock();
 +                from->DoLock();
-+                const char* data = from->StartVertex >= 0 ? from->Positions + from->StartVertex * part->stride : from->Vertices;
++                // (no Positions: the buffer couldn't be locked, e.g. a lost device)
++                const char* data = from->StartVertex < 0 ? from->Vertices :
++                    from->Positions ? from->Positions + from->StartVertex * part->stride : nullptr;
 +                if (data)
 +                    memcpy(part->vertices.data(), data, part->vertices.size());
 +                if (locked)
@@ -3318,6 +3338,9 @@ index 0000000..71ebdee
 +                    return nullptr;
 +                if (from->Indices)
 +                    part->indices.assign(from->Indices, from->Indices + from->TriCount);
++                for (unsigned short index : part->indices)
++                    if (index >= count)
++                        return nullptr;
 +
 +                part->packet = *from;
 +                part->packet.Next = nullptr;
@@ -3499,7 +3522,7 @@ index 0000000..71ebdee
 +    float depth = std::min(MaxHit, (strength - MinStrength) * DepthPer) - std::max(0.0f, std::min(MaxHit, (before - MinStrength) * DepthPer));
 +    modStatic* body = model->GetGeomIndex() != 0 ? model->GetGeom(3, 0) : nullptr;
 +    // (up or down: a kerb or a landing, on the wheels' side of the car)
-+    if (depth <= 0.005f || body == nullptr || fabsf(dir.y) > 0.7f || g_hits.size() >= kMaxHits)
++    if (!(depth > 0.005f) || !std::isfinite(Dot(dir, From(info->LocalPosition))) || body == nullptr || fabsf(dir.y) > 0.7f || g_hits.size() >= kMaxHits)
 +    {
 +        g_stats.ignored++;
 +        return;
@@ -3742,7 +3765,7 @@ index 0000000..87ffa5f
 +    };
 +}
 diff --git a/src/modules/vehicle/carmodel.cpp b/src/modules/vehicle/carmodel.cpp
-index dc6c0c8..523fbce 100644
+index dc6c0c8..9144d59 100644
 --- a/src/modules/vehicle/carmodel.cpp
 +++ b/src/modules/vehicle/carmodel.cpp
 @@ -1,5 +1,6 @@
@@ -3784,15 +3807,7 @@ index dc6c0c8..523fbce 100644
          this->car = car;
          this->carSim = car->GetCarSim();
          this->variant = (variant > 255) ? 0 : variant;
-@@ -772,6 +777,7 @@ namespace MM2
- 
-     AGE_API void vehCarModel::Draw(int lod)
-     {
-+        vehCarDents::Track(this); // modtown
-         if (lod < 0 || lod > 3)
-             return;
-         if (this->GetGeomIndex() == 0)
-@@ -811,7 +817,7 @@ namespace MM2
+@@ -811,7 +816,7 @@ namespace MM2
          modStatic* bodyGeom = this->GetGeom(lod, 0);
          if (!mm1StyleDamage)
          {
@@ -3801,7 +3816,7 @@ index dc6c0c8..523fbce 100644
              if (bodyGeom != nullptr)
                  bodyGeom->Draw(shaders);
          }
-@@ -834,7 +840,7 @@ namespace MM2
+@@ -834,7 +839,7 @@ namespace MM2
              this->genBreakableMgr->Draw(*this->carSim->GetWorldMatrix(), shaders, lod);
  
          //draw decal
@@ -3810,7 +3825,7 @@ index dc6c0c8..523fbce 100644
          if (decalGeom != nullptr)
          {
              auto oldAlphaRef2 = gfxRenderState::SetAlphaRef(0);
-@@ -1216,12 +1222,12 @@ namespace MM2
+@@ -1216,12 +1221,12 @@ namespace MM2
          gfxRenderState::SetWorldMatrix(*this->carSim->GetWorldMatrix());
  
          //draw signals
@@ -3827,7 +3842,7 @@ index dc6c0c8..523fbce 100644
  
          //check signal clock
          bool drawSignal = fmod(datTimeManager::ElapsedTime, 1.f) > 0.5f;
-@@ -1290,7 +1296,7 @@ namespace MM2
+@@ -1290,7 +1295,7 @@ namespace MM2
          if (enabledElectrics[0] || enabledElectrics[1])
          {   
              //draw tlight
@@ -3836,7 +3851,7 @@ index dc6c0c8..523fbce 100644
              if (tlight != nullptr) {
                  //draw brake copy
                  if (carsim->GetBrake() > 0.1)
-@@ -1301,7 +1307,7 @@ namespace MM2
+@@ -1301,7 +1306,7 @@ namespace MM2
              }
  
              //draw blight
@@ -3845,7 +3860,7 @@ index dc6c0c8..523fbce 100644
              if (blight != nullptr) {
                  //draw brake copy
                  if (carsim->GetBrake() > 0.1)
-@@ -1309,7 +1315,7 @@ namespace MM2
+@@ -1309,7 +1314,7 @@ namespace MM2
              }
  
              //draw rlight
@@ -3854,7 +3869,7 @@ index dc6c0c8..523fbce 100644
              if (mm1StyleTransmission) {
                  auto throttle = carsim->GetEngine()->GetThrottleInput();
                  auto speedMPH = carsim->GetSpeedMPH();
-@@ -1333,7 +1339,7 @@ namespace MM2
+@@ -1333,7 +1338,7 @@ namespace MM2
          }
  
          //Draw siren and headlights
