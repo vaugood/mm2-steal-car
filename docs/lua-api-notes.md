@@ -2129,6 +2129,16 @@ Tested with `job_probe` (sf) and `car_job`:
   1 s turn); since foot-feel the mod sets its matrix to the heading each
   frame it turns standing (`ped:SetMatrix(lookAt)`, 0.0 degrees off), the
   STAND animation plays on.
+- Writing `CarDamage.DamageAmount` sticks and counts for the game: 60 % set
+  to 10 % reads 10 % a second later, and a car taken past `MaxDamage` and
+  back below it in the same frame still drives (12.5 m/s after 2 s of UP; a
+  real wreck 3.5) (`gta_money to=probe`).
+- `Input:PrintIODev()` prints every key the game uses to `mm2.log`, one
+  block per device (`CONFIG: mmiKEYBOARD`). Free in a car: Left Shift, O and
+  others; X is "Prev. Checkpoint" (does nothing in Cruise), Y is chat, V the
+  thrill camera.
+- `Player.Car.Instance:GetMatrix()` has its origin on the ground, not in the
+  car's middle: something drawn at y -0.2 is under the road.
 - Damage: `Player.Car.CarDamage.DamageAmount` / `.MaxDamage`;
   `CarDamage:AddDamage(x)` adds damage the game's way (used by the test).
   **The units are huge**: vpbullet's `MaxDamage` is 343750, `MedDamage`

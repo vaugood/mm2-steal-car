@@ -259,7 +259,7 @@ local function crime(kind, pos)
   k.seen = k.seen + 1
   log("crime %s at %.0f, %.0f: seen (%s%s)", kind, pos.x, pos.z, w.how,
       w.i and string.format(", cop #%d %.0f m off", w.i, w.d) or "")
-  addHeat(c.heat, c.label or kind)
+  addHeat(c.heat * (kind == "cop_car_steal" and M.perks.scale("copcar") or 1), c.label or kind)
   rec.wantedAfter = wanted
   return true
 end
@@ -854,6 +854,8 @@ local function steerCops(chasers, here)
       -- 120 m off for 10 s, even at 1 star) and rammed it at up to 40 m/s
       -- (farther than copChaseFar: copChaseFarOver, no catching up from far off)
       -- (copChaseFarOver per star, negative: far cops drop back slowly)
+      -- (nitro: as fast as you were before it, for a while; upgrades.lua)
+      local speed = M.upgrades.chaseSpeed(speed)
       local over = perStar(cfg.copChaseOver)
       if cfg.copChaseNear and cfg.copChaseNearOver and c.d < cfg.copChaseNear then over = perStar(cfg.copChaseNearOver) end
       local cap = math.max(cfg.copChaseMinCap or 0, speed + over)

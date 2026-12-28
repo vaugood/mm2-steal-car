@@ -2062,4 +2062,67 @@ return {
   roadBlockAngle = 62,    -- degrees the cars stand across the road
   roadBlockCopFar = 120,  -- m; with every cop the city has after you, the farthest two this far off go home for it
   roadBlockLife = 60,     -- s; then it goes as soon as you don't see it
+
+  -- ==== gta-money (upgrades.lua, perks.lua, shop.lua): begin ====
+  -- Prices: a first time through the missions pays $69,500. All of this
+  -- once is $25,400 and the six cars $23,500, so nearly a third of it is
+  -- left for repairs, vests, pay-offs (and a home).
+  shopShowCash = true,        -- the garage's offers show the price against your cash, or what you're short of
+                              -- (false: "Mustang GT $4500: U buy, N next", whatever you have)
+  upgrades = true,            -- false: none of the three below (bought ones do nothing, and stay in the save)
+  upgradeOrder = { "nitro", "body", "vest" }, -- among the garage's offers, before the cars
+  upgradeNitro = true,
+  nitroKey = DIK_LSHIFT,      -- hold it, in a car (on foot it's the jump)
+  nitroPrice = 10000,
+  nitroLabel = "Nitro",
+  nitroBoughtText = "Nitro fitted: hold Left Shift",
+  nitroReadyText = "Nitro's full again",
+  nitroTime = 3.0,            -- s of it in a full bottle...
+  nitroFill = 30.0,           -- ...and s until an empty one is full
+  nitroLeast = 0.5,           -- s left at least to light it
+  nitroPush = 9.0,            -- m/s2, on top of the engine
+  nitroTop = 60.0,            -- m/s; no push past this
+  nitroCopLeast = 10.0,       -- m/s; as you light it the police take you for as fast as you are, at least this...
+  nitroCopGain = 2.5,         -- ...and m/s more each second, until that's your speed again (their cap goes by it: copChaseOver)
+  nitroCopLag = 5.0,          -- s after the last of it that this goes on at least, however slow you get
+  nitroSound = "freightairblow", -- one of the game's own (false: silent)
+  nitroVolume = 0.8,
+  nitroGauge = { 0.42, 0.93, 0.16, 0.012 }, -- x, y, w, h (0..1 of the window), with a drawn HUD (screen.lua) only
+  upgradeBody = true,
+  bodyPrice = { 5000, 10000 },
+  bodyLabel = { "Tough body", "Tank body" },
+  bodyScale = { 0.6, 0.35 },  -- of what a crash or a cop's bullet does to the car (cargo and the missions' cars: all of it)
+  upgradeVest = true,
+  vestPrice = 400,
+  vestLabel = "Vest",
+  vestPoints = 50,            -- health it takes for you, then it's gone
+  vestBoughtText = "Vest on. It hides the gravy",
+  vestGoneText = "The vest has had it",
+  perks = true,               -- false: none of them
+  perkNeed = {                -- jobs until each (nil: no such perk)
+    hop = 5,                  -- fares
+    repair = 5,               -- car orders
+    payoff = 5,               -- getaways
+    vest = 5,                 -- suspects stopped
+    copcar = 10,              -- suspects stopped
+  },
+  perkScale = { repair = 0, payoff = 0.7, copcar = 0.25 }, -- x the price, the price, the crime's heat (40: 2 stars, 10: 1)
+  perkText = {                -- under the title, or the line after it
+    hop = "Press X in a taxi. Boing!",
+    repair = "Repairs are on the house",
+    payoff = "Pay-offs cost 30% less",
+    vest = "A vest each time you're back",
+    copcar = "Police cars: 1 star, not 2",
+  },
+  perkVestText = "Free vest, from your fans",
+  perkSayFor = 15.0,          -- s a "Next: ..." waits for a free line 1
+  perkPages = 2,              -- "Next: ..." pages at P, the nearest ones
+  perkSound = "lastwaypoint",
+  perkVolume = 0.6,
+  perkPackageEvery = 5,       -- hidden packages of a city (nil: no presents)...
+  perkPackagePay = 500,       -- ...$ each time, and a vest
+  hopKey = DIK_X,
+  hopSpeed = 8.5,             -- m/s up (about 1.9 m)
+  hopEvery = 4.0,             -- s
+  -- ==== gta-money: end ====
 }

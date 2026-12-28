@@ -328,6 +328,7 @@ function P.statsPages()
   add(best)
   local packages = H and H.packages and H.packages()  -- (pickups.lua)
   if packages then pages[#pages + 1] = packages end
+  for _, list in ipairs(H and H.perks and H.perks() or {}) do add(list) end  -- (perks.lua)
   return pages
 end
 
