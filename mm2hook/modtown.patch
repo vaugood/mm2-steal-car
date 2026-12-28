@@ -2885,13 +2885,14 @@ index 634e42e..d49f918 100644
      };
 diff --git a/src/modules/input/modtowninput.cpp b/src/modules/input/modtowninput.cpp
 new file mode 100644
-index 0000000..224ec00
+index 0000000..85d8911
 --- /dev/null
 +++ b/src/modules/input/modtowninput.cpp
-@@ -0,0 +1,217 @@
+@@ -0,0 +1,218 @@
 +#include "modtowninput.h"
 +#include <modules\input.h>
 +#include <modules\gfx\pipeline.h>
++#include <modules\node.h>
 +#include <mm2.h>
 +
 +using namespace MM2;
@@ -3062,7 +3063,7 @@ index 0000000..224ec00
 +__int64 ModtownKeys::ProcessStates()
 +{
 +    bool on = IsOn();
-+    if (left > 0) left--;
++    if (left > 0 && !ROOT->IsPaused()) left--; // (paused: no mod runs, and a key right after it counts)
 +    if (!on) return hook::Thunk<0x52CD50>::Call<__int64>(this);
 +
 +    byte* keys = Keys();
@@ -3108,7 +3109,7 @@ index 0000000..224ec00
 +}
 diff --git a/src/modules/input/modtowninput.h b/src/modules/input/modtowninput.h
 new file mode 100644
-index 0000000..e00c375
+index 0000000..a0022f1
 --- /dev/null
 +++ b/src/modules/input/modtowninput.h
 @@ -0,0 +1,75 @@
@@ -3167,7 +3168,7 @@ index 0000000..e00c375
 +        right, and what those four keys do otherwise isn't done. To reach that,
 +        another key can stand in for one of them (Alias).
 +        Only with the keyboard as control device. Enable(true) every frame, as
-+        ModtownMouse::Hold.
++        ModtownMouse::Hold (but it lasts through a pause).
 +    */
 +    class ModtownKeys
 +    {
@@ -3274,10 +3275,10 @@ index cf7addf..ddebe12 100644
 \ No newline at end of file
 diff --git a/src/modules/node/camorbit.cpp b/src/modules/node/camorbit.cpp
 new file mode 100644
-index 0000000..7d7b457
+index 0000000..59b5f2e
 --- /dev/null
 +++ b/src/modules/node/camorbit.cpp
-@@ -0,0 +1,241 @@
+@@ -0,0 +1,242 @@
 +#include "camorbit.h"
 +#include <modules\node.h>
 +#include <modules\vehicle.h>
@@ -3472,7 +3473,8 @@ index 0000000..7d7b457
 +    float share = Share(view);
 +    Active = share > 0.0f;
 +    Reach = 1.0f;
-+    if (left > 0) left--;
++    if (ROOT->IsPaused()) {} // (no mod runs then: it stays as it is)
++    else if (left > 0) left--;
 +    else yaw = pitch = 0.0f;
 +    if (Active)
 +    {
@@ -3521,7 +3523,7 @@ index 0000000..7d7b457
 +}
 diff --git a/src/modules/node/camorbit.h b/src/modules/node/camorbit.h
 new file mode 100644
-index 0000000..0d61dc1
+index 0000000..22da292
 --- /dev/null
 +++ b/src/modules/node/camorbit.h
 @@ -0,0 +1,57 @@
@@ -3568,7 +3570,7 @@ index 0000000..0d61dc1
 +        static float Reach;             // 1: as far off as the game's; less: something in the way
 +        static bool Active;             // an outside camera is up
 +
-+        // every frame; not asked for kPatience frames: back to 0.
++        // every frame; not asked for kPatience frames: back to 0 (a pause doesn't count).
 +        // yaw: the view turns right; pitch: the camera goes up
 +        static void Set(float yaw, float pitch);
 +        static void Update(camViewCS* view);

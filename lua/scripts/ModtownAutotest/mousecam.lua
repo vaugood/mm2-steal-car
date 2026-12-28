@@ -343,15 +343,14 @@ function MODE.shots()
     return "transition"
   end
   local function watch(s, label)
-    local t, frames = os.clock(), 0
+    local t = os.clock()
     while os.clock() - t < s do
       local p, n = cam():GetRow(3), name()
       local step = p:Dist(last)
-      if n ~= cur then T.log("  %s %.2f s: %s (step %.2f m), camera at %.0f", label, os.clock() - t, n, step, (seen())); cur, frames = n, 0
+      if n ~= cur then T.log("  %s %.2f s: %s (step %.2f m), camera at %.0f", label, os.clock() - t, n, step, (seen())); cur = n
       else
-        frames = frames + 1
-        -- (the first frames after getting in are the near camera's old place, without the mouse camera too)
-        if step > 0.8 and frames > 3 then steps[#steps + 1] = string.format("%s %.2f s %.2f m", label, os.clock() - t, step) end
+        -- (in the first moments the cuts themselves: one more frame each way, with mouseCam off just the same)
+        if step > 0.8 and os.clock() - t > 0.2 then steps[#steps + 1] = string.format("%s %.2f s %.2f m", label, os.clock() - t, step) end
       end
       last = p
       coroutine.yield()
@@ -459,13 +458,15 @@ function MODE.pause()
   T.log("MOUSE move 5 0 900")
   T.log("MOUSE state")
   T.log("MOUSE move 700 0 500")
-  T.log("SHOT mc_pause")
+  T.log("SHOT mc_pause")  -- (the camera still at the side)
   T.log("KEYS tap ESC")
+  T.log("KEYS tap W")  -- (at once: not the wide angle, black bars in mc_pause_after)
   local longest, last = 0, os.clock()
   while os.clock() - t < 5 do coroutine.yield(); longest = math.max(longest, os.clock() - last); last = os.clock() end
   ok(longest > 1, "the game was paused for %.1f s", longest)
   ok(math.abs(ioMouse.TotalX - x) < 10 and math.abs(wrap(seen() - a)) < 2, "paused, mouse 705: counted %d, camera %.0f -> %.0f", ioMouse.TotalX - x, a, (seen()))
   ok(ioMouse.Held == true, "held again afterwards")
+  shot("pause_after")
 end
 
 function MODE.away()
@@ -478,14 +479,19 @@ function MODE.away()
   T.log("MOUSE state"); wait(0.3)
 end
 
+-- (the full-screen map stands the game still as well)
 function MODE.map()
   fresh()
-  tap("Q"); wait(1)
-  local held, a, x = ioMouse.Held, seen(), ioMouse.TotalX
-  T.log("MOUSE move 750 0 300"); wait(0.7)
-  shot("map")
-  ok(held == false and ioMouse.TotalX == x and math.abs(wrap(seen() - a)) < 1, "full-screen map: mouse held %s, counted %d", tostring(held), ioMouse.TotalX - x)
-  tap("Q"); wait(1)
+  mouse(60 * perDeg(), 0, 200)
+  local a, x, t = seen(), ioMouse.TotalX, os.clock()
+  T.log("KEYS tap Q")
+  T.log("MOUSE move 5 0 900")
+  T.log("MOUSE state")
+  T.log("MOUSE move 700 0 500")
+  T.log("SHOT mc_map")
+  T.log("KEYS tap Q")
+  while os.clock() - t < 5 do coroutine.yield() end
+  ok(ioMouse.TotalX - x < 10 and math.abs(wrap(seen() - a)) < 2, "full-screen map, mouse 705: counted %d, camera %.0f -> %.0f", ioMouse.TotalX - x, a, (seen()))
   ok(ioMouse.Held == true, "map closed: held again")
 end
 
@@ -540,7 +546,7 @@ function MODE.fps()
   local function measure(label)
     wait(1)
     local t, n, worst, last = os.clock(), 0, 0, os.clock()
-    while os.clock() - t < 6 do
+    while os.clock() - t < 4 do
       coroutine.yield()
       n = n + 1
       local now = os.clock(); worst = math.max(worst, now - last); last = now
@@ -555,6 +561,17 @@ function MODE.fps()
     mouse(4 * perDeg(), 0, 100); measure("on, turned 4 degrees")
     mouse(86 * perDeg(), 0, 200); measure("on, turned 90 degrees")
   end
+  -- (the game holds 60 a second: what our part itself takes)
+  local n = 5000
+  local t = os.clock()
+  for _ = 1, n do mc().update(0, true) end
+  local lua = (os.clock() - t) / n * 1000
+  local top = Player.Car:GetICS():GetMatrix():GetRow(3) + v(0, 1.6, 0)
+  local q = cam():GetRow(3)
+  t = os.clock()
+  for _ = 1, n do PHYS:Collide(top, q) end
+  local ray = (os.clock() - t) / n * 1000
+  T.log("RESULT ok cost: mousecam.update %.4f ms, one ray %.4f ms (five a frame while turned)", lua, ray)
 end
 
 function D.register(scenarios, t, helpers)

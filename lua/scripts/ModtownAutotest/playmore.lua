@@ -13,6 +13,8 @@
 --   behind <m>              the car put m behind the marked car, on its way
 --   carat <x> <z>           the car put there while you're on foot
 --   stars <n>               n stars, 0: called off
+--   mouse <dx> <dy> [ms]    the mouse moved that many steps (real), over 300 ms or so
+--   click <left|right> [s]  a mouse button pressed (held for s)
 -- After each command: the line-1 messages and line-2 texts since the last one.
 
 local F = { said = {}, lines = {} }
@@ -127,6 +129,20 @@ function V.behind(w) chaser().behindIt(tonumber(w[2]) or 60) end
 function V.carat(w)
   local x, z = tonumber(w[2]), tonumber(w[3])
   H.CJ.placeCar(Vector3(x, here().y + 0.5, z), Vector3(0, 0, 1))
+end
+function V.mouse(w)
+  local ms = math.min(3000, tonumber(w[4]) or 300)
+  T.log("MOUSE move %d %d %d", math.floor(tonumber(w[2]) or 0), math.floor(tonumber(w[3]) or 0), math.floor(ms))
+  local t = os.clock()
+  while os.clock() - t < ms / 1000 + 0.3 do coroutine.yield() end
+end
+function V.click(w)
+  local b, s = (w[2] or "left"):upper(), math.min(10, tonumber(w[3]) or 0.1)
+  T.log("MOUSE down %s", b)
+  local t = os.clock()
+  while os.clock() - t < s do coroutine.yield() end
+  T.log("MOUSE up %s", b)
+  while os.clock() - t < s + 0.3 do coroutine.yield() end
 end
 function V.stars(w)
   local n = tonumber(w[2]) or 0
