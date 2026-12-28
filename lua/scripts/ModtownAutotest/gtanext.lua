@@ -16,6 +16,7 @@
 --         copcar     a street chase's crashed police car taken: a crime
 --         bagfall    the bag picked up while the thief still falls: the fall goes on
 --         firstcar   the longest frame when an event's first cars are put out
+--         hotparts   what putting out a hot car spends its time on
 --     only there once the branches are together
 --         flash      a cop sees you, then nobody: hudbar's stars flash and its bar fills by heat.lost()
 --         gear       vest, health, nitro gauge and a perk's title on the real screen.lua
@@ -450,6 +451,52 @@ function MODE.firstcar()
     T.log("RESULT ok first %s (%.1f s of trying): %.0f ms to put out; longest frame %.0f ms, %.0f ms before it", kind, t or -1, own * 1000, most * 1000, before * 1000)
     L().stop("test", true); wait(1)
   end
+end
+
+-- the hot car's parts: the module's own hooks timed (its first car, then others)
+function MODE.hotparts()
+  quietCops()
+  local D
+  for i = 1, 60 do
+    local n, val = debug.getupvalue(L().init, i)
+    if n == "D" then D = val end
+  end
+  need(D and D.kerbSpot, "streetlife's hooks")
+  local spent, calls, real = {}, {}, {}
+  for _, n in ipairs({ "kerbSpot", "kerbClear", "parkCar", "canDrive" }) do
+    real[n] = D[n]
+    D[n] = function(...)
+      local t = os.clock()
+      local r = table.pack(real[n](...))
+      spent[n], calls[n] = (spent[n] or 0) + os.clock() - t, (calls[n] or 0) + 1
+      return table.unpack(r, 1, r.n)
+    end
+  end
+  local worst = 0
+  for k = 1, 8 do
+    local got, own, frame, tries = false, 0, 0, 0
+    untilTrue(20, function()
+      spent, calls, tries = {}, {}, tries + 1
+      local t = os.clock()
+      got = L().force("hotcar"); own = os.clock() - t
+      return got
+    end)
+    local last = os.clock()
+    coroutine.yield(); frame = os.clock() - last
+    worst = math.max(worst, own)
+    local p = {}
+    for n, s in pairs(spent) do p[#p + 1] = string.format("%s %.1f (%d)", n, s * 1000, calls[n]) end
+    table.sort(p)
+    T.log("hot car %d (%s, try %d): %.0f ms in all: %s; the frame %.0f ms", k, got and L().state().ev.model or "none", tries, own * 1000, table.concat(p, ", "), frame * 1000)
+    L().stop("test", true); wait(0.8)
+  end
+  for n, f in pairs(real) do D[n] = f end
+  -- the search by itself, from all over
+  local t, p = os.clock(), T.carPos()
+  for k = 1, 20 do api().home().spotAt(v(p.x + 60 * math.sin(k) * k, p.y, p.z + 60 * math.cos(k) * k)) end
+  local each = (os.clock() - t) / 20
+  ok(each < 0.005, "a kerb found in %.1f ms (20 searches)", each * 1000)
+  ok(worst < 0.03, "a hot car put out in %.0f ms at most", worst * 1000)
 end
 
 -------------------------------------------------------------------------------

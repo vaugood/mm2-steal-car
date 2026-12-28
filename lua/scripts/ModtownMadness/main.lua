@@ -1747,53 +1747,74 @@ end
 
 local function lerp(a, b, k) return a + (b - a) * k end
 
--- The middle of the sidewalk segment nearest `anchor` (and at least `minDist`
--- from `avoid`, if given): { walk, kerb, fwd }. kerb is between the outer
--- traffic lane and the sidewalk line, where a parked car goes. Only spots on
--- the city's top surface (pavement and kerb: onTopSurface): the nearest
--- respawnProbeTries candidates are checked, nearest first.
-local function sidewalkSpot(anchor, avoid, minDist)
-  local cands = {}
+-- Every sidewalk segment of the city a car can be put beside, looked up once
+-- (50 ms in sf; each search did it again, a frame of 60-80 ms). Kept as plain
+-- numbers in one list, KERB of them a segment (walk x y z, kerb x y z, fwd
+-- x z, gap): thousands of vectors would make every garbage clean-up slower.
+local KERB = 9
+function M.kerbList()
+  local key = table.concat({ cfg.respawnMinSegment, cfg.respawnMaxKerbGap, cfg.respawnMaxSlope, cfg.respawnJunctionClear, cfg.respawnCarKerb }, " ")
+  if M.kerbs and M.kerbs.key == key then return M.kerbs end
+  local t0, l, n = os.clock(), { key = key }, 0
   for i = 0, AIMAP.NumPaths - 1 do
     local path = AIMAP:Path(i)
-    local n = path and path.NumVerts or 0
-    if n >= 2 then
-      for side = 0, 1 do
-        local lanes = path:GetLaneCount(side)
-        if lanes > 0 and path:GetSidewalkCount(side) > 0 then
-          for s = 0, n - 2 do
-            local a, b = path:GetSidewalkVertex(s, 0, side), path:GetSidewalkVertex(s + 1, 0, side)
+    local verts = path and path.NumVerts or 0
+    for side = 0, verts >= 2 and 1 or -1 do
+      local lanes = path:GetLaneCount(side)
+      if lanes > 0 and path:GetSidewalkCount(side) > 0 then
+        local first, last = path:GetCenterVertex(0), path:GetCenterVertex(verts - 1)
+        for s = 0, verts - 2 do
+          local a, b = path:GetSidewalkVertex(s, 0, side), path:GetSidewalkVertex(s + 1, 0, side)
+          local long = flatDist(a, b)
+          -- not too steep: the car is placed upright and drops onto the kerb
+          -- (once down, its brakes hold it even on SF's steepest hills)
+          if long > cfg.respawnMinSegment and math.abs(b.y - a.y) / long < cfg.respawnMaxSlope then
             local walk = lerp(a, b, 0.5)
-            local d = flatDist(walk, anchor)
-            if not (avoid and flatDist(walk, avoid) < minDist) then
-              local lane = lerp(path:GetLaneVertex(s, lanes - 1, side), path:GetLaneVertex(s + 1, lanes - 1, side), 0.5)
-              -- not at a junction (they're at the path's ends)
-              -- not too steep: the car is placed upright and drops onto the kerb
-              -- (once down, its brakes hold it even on SF's steepest hills)
-              -- and a sane gap between the lane and the sidewalk line (one AI-map
-              -- segment in sf has 100 m: the car ended up 62 m from you)
-              if flatDist(a, b) > cfg.respawnMinSegment
-                 and flatDist(lane, walk) < cfg.respawnMaxKerbGap
-                 and math.abs(b.y - a.y) / flatDist(a, b) < cfg.respawnMaxSlope
-                 and flatDist(walk, path:GetCenterVertex(0)) > cfg.respawnJunctionClear
-                 and flatDist(walk, path:GetCenterVertex(n - 1)) > cfg.respawnJunctionClear then
-                cands[#cands + 1] = { d = d, walk = walk, kerb = lerp(lane, walk, cfg.respawnCarKerb),
-                                      fwd = normalize(v(b.x - a.x, 0, b.z - a.z)), gap = flatDist(lane, walk) }
-              end
+            local lane = lerp(path:GetLaneVertex(s, lanes - 1, side), path:GetLaneVertex(s + 1, lanes - 1, side), 0.5)
+            local gap = flatDist(lane, walk)
+            -- a sane gap between the lane and the sidewalk line (one AI-map
+            -- segment in sf has 100 m: the car ended up 62 m from you), and
+            -- not at a junction (they're at the path's ends)
+            if gap < cfg.respawnMaxKerbGap and flatDist(walk, first) > cfg.respawnJunctionClear and flatDist(walk, last) > cfg.respawnJunctionClear then
+              local kerb, fwd = lerp(lane, walk, cfg.respawnCarKerb), normalize(v(b.x - a.x, 0, b.z - a.z))
+              l[n + 1], l[n + 2], l[n + 3], l[n + 4], l[n + 5], l[n + 6], l[n + 7], l[n + 8], l[n + 9] =
+                walk.x, walk.y, walk.z, kerb.x, kerb.y, kerb.z, fwd.x, fwd.z, gap
+              n = n + KERB
             end
           end
         end
       end
     end
   end
-  table.sort(cands, function(x, y) return x.d < y.d end)
-  local rejected = 0
-  for k = 1, math.min(#cands, cfg.respawnProbeTries or 60) do
-    local c = cands[k]
-    if world.onTopSurface(c.walk) and world.onTopSurface(c.kerb) then
-      c.rejected = rejected
+  M.kerbs = l
+  log("kerbs: %d places in %.0f ms", n // KERB, (os.clock() - t0) * 1000)
+  return l
+end
+
+-- The middle of the sidewalk segment nearest `anchor` (and at least `minDist`
+-- from `avoid`, if given): { walk, kerb, fwd }. kerb is between the outer
+-- traffic lane and the sidewalk line, where a parked car goes. Only spots on
+-- the city's top surface (pavement and kerb: onTopSurface): the nearest
+-- respawnProbeTries candidates are checked, nearest first.
+local function sidewalkSpot(anchor, avoid, minDist)
+  local l = M.kerbList()
+  local ax, az, bx, bz = anchor.x, anchor.z, avoid and avoid.x, avoid and avoid.z
+  local far = avoid and minDist * minDist
+  local rejected, lastD, lastI = 0, -1, 0
+  for _ = 1, cfg.respawnProbeTries or 60 do
+    -- the next nearest (the first one nearly always does)
+    local best, at = math.huge, nil
+    for i = 1, #l, KERB do
+      local x, z = l[i], l[i + 2]
+      local d = (x - ax) ^ 2 + (z - az) ^ 2
+      if d < best and (d > lastD or d == lastD and i > lastI) and not (far and (x - bx) ^ 2 + (z - bz) ^ 2 < far) then best, at = d, i end
+    end
+    if not at then break end
+    lastD, lastI = best, at
+    local walk, kerb = v(l[at], l[at + 1], l[at + 2]), v(l[at + 3], l[at + 4], l[at + 5])
+    if world.onTopSurface(walk) and world.onTopSurface(kerb) then
       if rejected > 0 then log("respawn spot: skipped %d pavement(s) not on the top surface", rejected) end
-      return c
+      return { d = math.sqrt(best), walk = walk, kerb = kerb, fwd = v(l[at + 6], 0, l[at + 7]), gap = l[at + 8], rejected = rejected }
     end
     rejected = rejected + 1
   end
