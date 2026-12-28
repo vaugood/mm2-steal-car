@@ -364,7 +364,8 @@ function hotcar.update(dt, ev, here)
     ev.garage = nearestGarage(here)
     S.stats.taken = S.stats.taken + 1
     log("street: you have the hot %s: %d s to a garage", ev.model, cfg.hotCarTime)
-    if cfg.hotCarStars > 0 then D.setWanted(cfg.hotCarStars, "hot car", "Hot car! Get it to a garage")
+    -- (as many stars already: setWanted says nothing)
+    if D.wanted() < cfg.hotCarStars then D.setWanted(cfg.hotCarStars, "hot car", "Hot car! Get it to a garage")
     else event("Hot car! Get it to a garage", 4.0) end
   elseif ev.phase == "taken" then
     ev.p = here
