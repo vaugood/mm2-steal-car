@@ -188,7 +188,7 @@ end
 
 local function fall(ev, from, why)
   local t = ev.thief
-  ev.phase, ev.t, ev.why = "down", 0, why
+  ev.phase, ev.t, ev.why, ev.fallT = "down", 0, why, 0
   local away = carjack.walks.unit(t.pos - from)
   away = carjack.walks.clear(t.pos, away, 2.5) or t.dir
   ev.from, ev.away = t.pos, away
@@ -221,14 +221,16 @@ function snatch.update(dt, ev, here)
   local t, o = ev.thief, ev.victim
   if ev.phase == "run" then
     along(t, true, ev.t < cfg.snatchFresh and cfg.snatchSpeed or cfg.snatchTired, here)
-  elseif ev.phase == "down" then
-    if ev.t < FALL_TIME then
-      local k = math.min(1, ev.t / FALL_MOVE)
+  elseif ev.fallT then  -- (to its end, the bag picked up meanwhile or not)
+    ev.fallT = ev.fallT + dt
+    if ev.fallT < FALL_TIME then
+      local k = math.min(1, ev.fallT / FALL_MOVE)
       carjack.place(t.p, ev.from + ev.away * (2.0 * (1 - (1 - k) * (1 - k))))
       t.p:Update()
       t.pos = t.p:GetMatrix():GetRow(3)
     else
-      ev.phase, ev.t = "bag", 0
+      ev.fallT = nil
+      if ev.phase == "down" then ev.phase, ev.t = "bag", 0 end
       t.p:Stop()
     end
   elseif t.out then  -- (off without it, until nobody sees them)
