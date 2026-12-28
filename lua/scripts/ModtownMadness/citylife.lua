@@ -255,7 +255,16 @@ local function handBack()
   if S.released then
     local r = carRoom()
     if not r then return end  -- (off the map: the next frame)
-    for _, room in pairs({ S.was or 0, 0 }) do adjustCars(room, r, 0); adjustPeds(room, r, 0) end
+    for _, room in pairs({ S.was or 0, 0 }) do adjustCars(room, r, 0) end
+    -- People: nobody is free, so roads put in use now would stay empty (a
+    -- stolen car's street had 3 people). The game may have put the car's in
+    -- use already; those go again, then the slots on foot are moved to the
+    -- car's room: roads in both keep their people, the rest move over.
+    adjustPeds(r, 0, 0)
+    if S.was then adjustPeds(S.was, 0, 0) end
+    if S.ahead then adjustPeds(S.ahead, r, 2); S.ahead = r end
+    if S.near then adjustPeds(S.near, r, 1); S.near = r end
+    adjustPeds(0, r, 0)
   end
   for slot = 1, 2 do if S.cars[slot] then adjustCars(S.cars[slot], 0, slot) end end
   if S.near then adjustPeds(S.near, 0, 1) end

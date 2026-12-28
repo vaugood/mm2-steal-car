@@ -22,6 +22,7 @@
 --                 drive off: the traffic must be round the car again
 --         steal   at 400 m a real carjack (E), then drive off: the same
 --         cops<n> n stars all the way (never busted)
+--         bridge  (sf, with long) from the Golden Gate Bridge
 --         stand   at 200 m, 60 s more standing still, then counted
 --   city_inout [to=<n>]
 --       n (default 24) times out and in with real E, walking a few steps
@@ -127,7 +128,9 @@ end
 
 local function watch()
   local pos = here()
-  local jumped = S.lastPos and flat(S.lastPos, pos) > 8  -- (the test put you there)
+  -- (the test put you there: the next look at the city is half a second off)
+  if S.lastPos and flat(S.lastPos, pos) > 8 then S.quiet = os.clock() + 1 end
+  local jumped = S.quiet ~= nil and os.clock() < S.quiet
   S.lastPos = v(pos.x, pos.y, pos.z)
   local W = S.pops
   for i = 0, AIMAP.NumAmbientVehicles - 1 do
@@ -173,6 +176,8 @@ end
 local roads = require("scripts/ModtownMadness/roads")
 
 -- one pavement of road e, from its end nearer `from`: points
+local verdict
+
 local function pavement(e, from, toNode)
   local path = AIMAP:Path(e.id)
   local best
@@ -245,6 +250,15 @@ end
 local function walkTick(w, now)
   local pos = here()
   local q = w.pts[w.k]
+  if pos.x ~= pos.x or q.x ~= q.x then
+    if not w.nan then
+      w.nan = true
+      local l = w.last or {}
+      verdict(false, "not a number: you %.2f %.2f %.2f, the next point %.2f %.2f %.2f (%d of %d); the frame before you %.2f %.2f %.2f, turned to %.3f", pos.x, pos.y, pos.z, q.x, q.y, q.z, w.k, #w.pts, l.x or 0, l.y or 0, l.z or 0, l.h or 0)
+    end
+    w.done = true
+    return
+  end
   if flat(q, pos) < 2.0 then
     w.k = w.k + 1
     if w.k > #w.pts and not walkOn(w) then w.done = true return end
@@ -255,6 +269,8 @@ local function walkTick(w, now)
   local h = math.atan(q.x - pos.x, q.z - pos.z)
   if w.dodge and now < w.dodge then h = h + w.side else w.dodge = nil end
   if not api().isDown() then api().setHeading(h) end
+  w.last = w.last or {}
+  w.last.x, w.last.y, w.last.z, w.last.h = pos.x, pos.y, pos.z, h
   -- stuck: step round it, then hop over it (counted)
   if not w.checkAt then w.checkAt, w.checkPos = now + 1.0, pos end
   if now > w.checkAt then
@@ -281,7 +297,7 @@ local function begin(extra)
   for k, x in pairs(extra or {}) do S[k] = x end
 end
 
-local function verdict(ok, fmt, ...)
+function verdict(ok, fmt, ...)
   if not ok then S.bad = S.bad + 1 end
   T.log("RESULT %s " .. fmt, ok and "ok" or "FAIL", ...)
 end
@@ -350,6 +366,16 @@ local function walkScenarioTick()
       if has("map") then Player.HUD.Map:SetMapMode(1) end
       S.stars = tonumber(S.flags:match("_cops(%d)"))
       if S.stars then H.modCfg.bustTime, H.modCfg.footBustTime = 999, 999 end
+      if has("bridge") then
+        -- (sf: the Golden Gate Bridge's pavement, a kilometre from the car)
+        local path = AIMAP:Path(({ AIMAP:MapComponentType(569) })[2])
+        local n = path.NumVerts
+        local a, b = path:GetSidewalkVertex(0, 0, 0), path:GetSidewalkVertex(n - 1, 0, 0)
+        -- (the end nearer the car: the walk goes over it)
+        if flat(a, carAt()) < flat(b, carAt()) then b = path:GetSidewalkVertex(1, 0, 0)
+        else a = path:GetSidewalkVertex(n - 2, 0, 0) end
+        api().placePed((a + b) * 0.5 + v(0, 0.1, 0), 0)
+      end
       S.walk = walkStart()
       S.pops.on = false
       go(has("long") and "walk" or "count", now)
@@ -379,7 +405,7 @@ local function walkScenarioTick()
     local d = flat(here(), carAt())
     if now - (S.shotAt or 0) > (has("long") and 30 or 12) then S.shotAt = now; S.shots = S.shots + 1; T.log("SHOT cw_walk%d", S.shots) end
     if has("long") then
-      if now - S.t0 > 330 or S.walk.done then
+      if now - S.t0 > (has("bridge") and 120 or 330) or S.walk.done then
         hold(false)
         verdict(not S.walk.done, "walked %.0f m in %.0f s, %.0f m from the car now (stuck %d times, put on %d times)", S.walk.metres, now - S.t0, d, S.walk.stuck, S.walk.hops)
         popResult(); costResult()
@@ -725,7 +751,7 @@ local function pedRoomsTick()
   end
   T.log("RESULT people's roads: %d roads, %.1f rooms each, %.1f roads listed (mean); own road listed %d; adjoining roads listed %d of %d; those straight on %d of %d",
         R.n, R.rooms / R.n, R.size / R.n, R.own, R.adjIn, R.adj, R.straightIn, R.straight)
-  for _, r in ipairs({ 799, 1113, 798, 1112, 778, 1088, 460, 1035, 473, 1034, 754 }) do
+  for _, r in ipairs({ 799, 1113, 798, 1112, 778, 1088, 460, 1035, 473, 1034, 754, 808, 809, 566, 567, 568, 569, 570, 571 }) do
     local kind, id = AIMAP:MapComponentType(r)
     local t = listOf(r)
     local ids = {}
