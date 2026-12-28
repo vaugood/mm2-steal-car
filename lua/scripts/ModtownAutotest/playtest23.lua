@@ -279,6 +279,7 @@ local function nextOffer()
         local g = jobs().garages()[1]
         if not g then T.log("RESULT FAIL no garage"); T.quit(); return end
         NO.g = g
+        H.modCfg.upgrades = false  -- (they come before the cars; this is about the cars)
         persist().data().cash = 20000
         api().watchHud(function(text)
           text = tostring(text)

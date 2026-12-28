@@ -282,7 +282,7 @@ local function respray()
   end
   local function hintSince(t0)
     for _, e in ipairs(R.line1) do
-      if e.t >= t0 and e.text:find("^N: respray") then return e end
+      if e.t >= t0 and e.text:find("^N: lose a star") then return e end
     end
     return nil
   end

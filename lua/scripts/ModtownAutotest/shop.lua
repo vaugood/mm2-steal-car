@@ -6,14 +6,14 @@
 --       docks, London Mall). Memory-only career (no file), job offers off,
 --       no cops sent (alertRange 0), no busts or escapes.
 --       Repair: the car at the garage's kerb with 90 % damage (AddDamage, past MedDamage:
---       the game's own: engine smoke): the hint "U: repair $X" (shot
+--       the game's own: engine smoke): the hint "Repair $X: $Y short" ($0) (shot
 --       gs_repair_hint), U with $0 refused (gs_repair_nocash), U with
 --       $10000: damage 0, the price paid, repairs 1 (gs_repaired), U again
 --       "Nothing to repair", U while driving off at 2+ m/s refused.
 --       Respray: 2 stars at the garage, N at once refused ("They saw you",
 --       gs_respray_seen), N after shopResprayUnseen: 1 star, the next paint
 --       (gs_respray), N again: no stars, lostBy "respray", not an escape.
---       Buying: out with E, the offer "New Beetle $2000: U buy, N next"
+--       Buying: out with E, the offer "U: New Beetle $2000 of $10000"
 --       (gs_offer), U while wanted refused, N x3 -> "Mustang GT $4500"
 --       (gs_offer4), U with $1000 refused (gs_buy_nocash), U with $10000:
 --       the player car is a vpmustang99 at the garage kerb, parked, your
@@ -109,7 +109,7 @@ local function steps()
       end },
     { at = 150, run = function(T)
         local t = text()
-        T.log("RESULT %s repair hint '%s' (want 'U: repair $%d of $..' for %.1f %%)", ok(t:find(string.format("^U: repair %%$%d of %%$%%d+$", shop().repairPrice(G.damage)))), t,
+        T.log("RESULT %s repair hint '%s' (want 'Repair $%d: .. short' for %.1f %%)", ok(t:find(string.format("^Repair %%$%d: %%$%%d+ short$", shop().repairPrice(G.damage)))), t,
               shop().repairPrice(G.damage), G.damage)
         T.log("SHOT gs_repair_hint")
         cash(0)
@@ -230,7 +230,7 @@ local function steps()
       end },
     { at = 1500, run = function(T) tap("N") end },
     { at = 1540, run = function(T)
-        T.log("RESULT %s N: offer %d '%s'", ok(shop().state().offer == 2 and text():find("^Mini Cooper")), shop().state().offer, text())
+        T.log("RESULT %s N: offer %d '%s'", ok(shop().state().offer == 2 and text():find("^U: Mini Cooper")), shop().state().offer, text())
         tap("N")
       end },
     { at = 1580, run = function(T) tap("N") end },

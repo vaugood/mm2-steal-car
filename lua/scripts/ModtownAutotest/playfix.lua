@@ -520,6 +520,7 @@ local function shopFixes()
       quietJobs()
       H.modCfg.carJobFirstDelay = 600
       H.modCfg.payoffCopRange = 0
+      H.modCfg.upgrades = false  -- (they come before the cars: gta_money to=shop)
       return false
     end,
     { at = 30, run = function(T)
