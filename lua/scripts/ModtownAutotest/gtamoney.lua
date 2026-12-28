@@ -23,6 +23,7 @@
 --     gauge    what screen.lua is asked for (a stand-in)
 --     cost     ms a frame
 --     off      all three switches off: as before
+--   delivery_job_tank, mission_tank to=car: those tests with a tank body on
 
 local F = {}
 local T, H, co
@@ -813,6 +814,14 @@ function F.register(scenarios, t, h)
   all.stateEnd = function() T.log("level ended") end
   all.menuTick = function(_, frame) if frame % 30 == 0 then T.log("menu, frame %d", frame) end end
   scenarios.gta_money = all
+  -- the cargo's and the missions' own tests, their knocks and pay, with a tank body on
+  for _, name in ipairs({ "delivery_job", "mission" }) do
+    local copy = {}
+    for key, step in pairs(scenarios[name]) do if type(key) ~= "number" then copy[key] = step end end
+    copy[1] = { at = 29, run = function() own("up_body", 2); T.log("RESULT with a tank body: x %.2f", U().carDamageScale()) end }
+    for _, step in ipairs(scenarios[name]) do copy[#copy + 1] = step end
+    scenarios[name .. "_tank"] = copy
+  end
 end
 
 return F
