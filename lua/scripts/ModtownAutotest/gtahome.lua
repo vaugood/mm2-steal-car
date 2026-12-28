@@ -96,7 +96,7 @@ local function save(text)
   persist.useFile(FILE)
 end
 local function restart()
-  local g = io.open(FLAG, "w"); g:write("ended"); g:close()
+  local g = io.open(FLAG, "w"); g:write(string.format("%d %s %s", os.time(), to(), city())); g:close()
   T.log("ending the level (Game:BeDone)")
   Game:BeDone()
   wait(60)
@@ -139,7 +139,9 @@ local function driveHome()
     local c, sp = T.carPos(), T.carSpeed()
     local left = (p.x - c.x) * dir.x + (p.z - c.z) * dir.z
     if not braking and left < sp * sp / 18 then braking = true; T.log("KEYS up UP"); T.log("KEYS down DOWN") end
-    return braking and sp < 0.8
+    -- (along the road, signed: a hitch at the standstill had it reverse away)
+    local vel = Player.Car:GetICS().Velocity
+    return braking and vel.x * dir.x + vel.z * dir.z < 0.8
   end)
   T.log("KEYS up UP"); T.log("KEYS up DOWN"); T.log("KEYS down SPACE")
   T.log("drove home: %.1f m from it", flat(T.carPos(), p))
@@ -414,9 +416,13 @@ function F.register(scenarios, t, h)
         api().watchHud(function(text) texts[#texts + 1] = text; T.log("LINE '%s'", text) end)
         co = coroutine.create(function() 
           local flag = io.open(FLAG, "r")
-          if flag then flag:close(); os.remove(FLAG) end
+          local when, rest
+          if flag then when, rest = (flag:read("a") or ""):match("^(%d+) (.*)$"); flag:close(); os.remove(FLAG) end
+          -- (one left behind by a run that was killed isn't ours)
+          local again = rest == to() .. " " .. city() and os.time() - tonumber(when) < 45
+          if when and not again then T.log("an old restart flag: ignored") end
           wait(1.5)
-          MODE[to():match("^%a+")](flag ~= nil)
+          MODE[to():match("^%a+")](again)
         end)
       end },
     { from = 31, to = 1e9, each = function()
