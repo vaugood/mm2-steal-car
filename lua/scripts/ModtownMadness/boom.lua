@@ -367,6 +367,9 @@ function B.blast(pos, opts)
   end
 end
 
+-- a stand-in is a new car: it looks like a wreck only with a wreck's damage
+local function ruin(car) car.CarDamage:AddDamage(car.CarDamage.MaxDamage) end
+
 -- up it goes, turning over
 local function throw(ics, m)
   local back, right = m:GetRow(2), m:GetRow(0)
@@ -395,7 +398,7 @@ local function shell(f, m)
   e.burnt = true
   -- (first in the list: the first to go when you leave one more car)
   for k, q in ipairs(list) do if q == e then table.remove(list, k); table.insert(list, 1, e) break end end
-  e.car.CarDamage:AddDamage(e.car.CarDamage.MaxDamage)
+  ruin(e.car)
   throw(e.car:GetICS(), m)
   S.shells[#S.shells + 1] = e
   S.stats.shells = S.stats.shells + 1
@@ -417,6 +420,7 @@ local function explode(f, m)
     S.own, S.ownDead, S.roll = nil, true, nil
     throw(Player.Car:GetICS(), m)
   elseif f.entry then
+    ruin(f.entry.car)
     throw(f.entry.car:GetICS(), m)
     S.shells[#S.shells + 1] = f.entry
   end
@@ -489,6 +493,7 @@ function B.left(entry)
   if f then f.kind, f.entry, entry.burnt, S.own = "parked", entry, true, nil end  -- (it burns on)
   if S.ownDead then
     entry.burnt = true
+    ruin(entry.car)
     S.shells[#S.shells + 1] = entry
     for _, q in ipairs(S.fires) do if q.kind == "own" then q.kind, q.entry = "parked", entry end end
   end
