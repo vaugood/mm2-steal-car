@@ -759,6 +759,28 @@ local function load(what, name)
   if not ok then log("street: sound error %s", tostring(err)) end
 end
 
+-- One stand-in of every model an event may need, built while the level loads:
+-- the first of a model is read from disk, 30-70 ms in the middle of the game
+local function warm()
+  local t0, had, n = os.clock(), {}, 0
+  local list = { (cfg.streetKinds.chase or 0) > 0 and copModel() or nil }
+  if #list > 0 then for _, m in ipairs(cfg.chaseCars) do list[#list + 1] = m end end
+  if (cfg.streetKinds.hotcar or 0) > 0 then for _, m in ipairs(cfg.hotCars) do list[#list + 1] = m end end
+  local p, made = D.playerPos(), {}
+  for _, m in ipairs(list) do
+    if not had[m] and D.canDrive(m) then
+      had[m] = true
+      n = n + 1
+      local t = os.clock()
+      local ok, e = pcall(D.parkCar, m, 0, Matrix34(1, 0, 0, 0, 1, 0, 0, 0, 1, p.x + 6 * n, p.y + 60, p.z))
+      if ok and e then made[#made + 1] = e else log("street: '%s' not built: %s", m, tostring(e)) end
+      log("street: '%s' ready in %.0f ms", m, (os.clock() - t) * 1000)
+    end
+  end
+  for _, e in ipairs(made) do D.removeParked(e) end
+  log("street: %d cars ready in %.0f ms", #made, (os.clock() - t0) * 1000)
+end
+
 -- from the mod's onStateBegin, after init: our node joins this game's, and
 -- the sounds (only now: loading one mid-game froze the game)
 function L.attach()
@@ -775,6 +797,7 @@ function L.attach()
   Game:AddChild(node)
   load("alarm", cfg.hotCarSound)
   load("siren", cfg.chaseSiren and cfg.chaseSiren[D.city()])
+  warm()
 end
 
 function L.state() return S end
