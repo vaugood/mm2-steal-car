@@ -55,8 +55,13 @@ try {
   git cat-file -e "$Commit^{commit}" 2>$null
   if ($LASTEXITCODE) { git fetch origin; if ($LASTEXITCODE) { throw "git fetch failed" } }
   # --ignore-whitespace: a tree with CRLF line endings still counts as patched
+  # (Windows PowerShell turns a redirected stderr line into a stop under
+  # 'Stop': git's "patch failed" is an answer here, not an error)
+  $ErrorActionPreference = 'Continue'
   git apply --check --reverse --ignore-whitespace $patch 2>$null
-  if ($LASTEXITCODE) {
+  $unpatched = $LASTEXITCODE
+  $ErrorActionPreference = 'Stop'
+  if ($unpatched) {
     # not applied yet: start from the pinned commit. Never throw away
     # uncommitted source edits: stash them first (git stash list / pop).
     if (git status --porcelain) {
@@ -65,7 +70,7 @@ try {
       "stashed uncommitted edits in $Src (git stash list)"
     }
     git checkout -q $Commit -- .
-    git apply --whitespace=nowarn $patch
+    git apply --whitespace=nowarn --ignore-whitespace $patch
     if ($LASTEXITCODE) { throw "patch did not apply" }
     "patched $Src"
   } else { "patch already applied" }
