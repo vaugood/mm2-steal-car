@@ -256,7 +256,7 @@ function snatch.update(dt, ev, here)
   end
 
   if ev.phase == "run" then
-    if ev.near and not ev.shout then ev.shout = chatter.say('"Stop! Thief!"', 3.0) end
+    if ev.near and not ev.shout then ev.shout = chatter.say('"Stop! Thief!"', 3.0, "info") end
     if D.onFoot() and D.moving() and flat(t.pos, here) < cfg.snatchReach and math.abs(t.pos.y - here.y) < 1.5 then return fall(ev, here, "you ran into them") end
     if carHit(t.pos) then return fall(ev, here, "your car") end
     if ev.t > cfg.snatchTime or flat(t.pos, here) > 130 then ev.over = "got away" end

@@ -7,7 +7,7 @@
 -- duty, or on any job with a clock.
 --
 -- main.lua calls init (level start) and update (every frame).
---   C.say(text, secs) -> shown?   (streetlife.lua's remarks go through it too)
+--   C.say(text, secs, kind) -> shown?   (streetlife.lua's remarks go through it too)
 --   C.did(what, e)    something you did (streetlife.lua's come in by themselves)
 
 local C = {}
@@ -49,6 +49,7 @@ local LINES = {
   stopped = { news = { "News: passer-by ends chase" }, remark = { '"Better than the telly!"' } },
 }
 C.LINES = LINES
+local ENDS = { escape = true, busted = true, wasted = true }
 
 local function v(x, y, z) return Vector3(x, y, z) end
 local function flat(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.z - b.z) ^ 2) end
@@ -69,14 +70,15 @@ function C.free()
   return (h == nil or (h.cur == nil or not h.cur.up) and #h.queue == 0) and not titled()
 end
 
-function C.say(text, secs)
+-- kind: "hint", or "info" for one a garage's offer mustn't take the line from
+function C.say(text, secs, kind)
   if not S or not cfg.chatter then return false end
   if #text > C.MAX then log("chatter: too long (%d): %s", #text, text) return false end
   if not cfg.chatterRude and not C.free() then
     S.stats.dropped = S.stats.dropped + 1
     return false
   end
-  D.hud(text, secs or 3.0, "hint", "chatter")
+  D.hud(text, secs or 3.0, kind or "hint", "chatter")
   S.stats.said, S.lastText = S.stats.said + 1, text
   return true
 end
@@ -96,6 +98,11 @@ function C.did(what, e)
   if l.min and (n or 0) < l.min then return end
   n = n and math.floor(n + 0.5)
   if l.remark then S.fresh = { what = what, at = S.t } end
+  -- (how a chase ended: only the last one. "Suspect gone, say cops" about the
+  -- one before, seconds after your bust: play-test 31)
+  if ENDS[what] then
+    for k = #S.deeds, 1, -1 do if ENDS[S.deeds[k].what] then table.remove(S.deeds, k) end end
+  end
   if l.news then
     S.deeds[#S.deeds + 1] = { what = what, n = n, at = S.t }
     if #S.deeds > 12 then table.remove(S.deeds, 1) end
