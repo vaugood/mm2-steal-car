@@ -4058,6 +4058,11 @@ require("scripts/ModtownAutotest/gtamoney").register(scenarios, T, {
 require("scripts/ModtownAutotest/boom").register(scenarios, T, { onfootApi = onfootApi, modCfg = modCfg, placeOnOpenRoad = placeOnOpenRoad, CJ = require("scripts/ModtownAutotest/carjobs").h })
 -- things that happen without you, names, news (streetlife.lua): street to=<mode>
 require("scripts/ModtownAutotest/streetlife").register(scenarios, T, { onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg, aimFreecam = aimFreecam, CJ = require("scripts/ModtownAutotest/carjobs").h })
+-- who the missions come from, passengers' words (contacts.lua): contacts to=<mode>
+require("scripts/ModtownAutotest/contacts").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg,
+  CJ = require("scripts/ModtownAutotest/carjobs").h, TJ = require("scripts/ModtownAutotest/taxijobs").h,
+})
 -- the seven gta branches together (gtanext.lua): gta_next to=<mode>
 require("scripts/ModtownAutotest/gtanext").register(scenarios, T, { onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg, aimFreecam = aimFreecam, CJ = require("scripts/ModtownAutotest/carjobs").h, pilot = require("scripts/ModtownAutotest/routes").pilot })
 -- hitch (hitch.lua): hitch [to=nomod_nogc_foot_...]
@@ -6897,6 +6902,9 @@ local function onStateBegin()
                          "foot_route_word" }) do
       if scenarioName == n then modCfg.carJobWrongCarText = false; log("carJobWrongCarText off (a route scenario)") end
     end
+    -- (gta-contacts) M tells you about a mission before it starts one: the
+    -- scenarios from before that press it once (cfg=contactAsk:true: as played)
+    if scenarioName ~= "contacts" and scenarioName ~= "play" then modCfg.contactAsk = false; log("contactAsk off (M starts a mission at once)") end
     -- run-batch cfg=<key>:<value>[,<key>:<value>...]: mod config overrides
     -- for this run (A/B tests of a tunable without a scenario of its own)
     for k, val in string.gmatch(os.getenv("MODTOWN_TEST_CFG") or "", "([%w_]+):([^,]+)") do
