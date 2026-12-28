@@ -312,6 +312,8 @@ local function checkCrash(lastVel, dv, jolt, ddmg)
   -- (the car you're chasing, quarry.lua: hitting it is no crime)
   local q = M.quarry.car()
   if q and q.Instance:GetMatrix():GetRow(3):Dist(me) < 12 then consider("quarry", 0, q.Instance:GetMatrix():GetRow(3), q:GetICS().Velocity) end
+  -- (a roadblock's cars, heat.lua: standing police cars)
+  M.heat.eachBlockCar(function(k, p) if p:Dist(me) < 12 then consider("cop", -k, p, v(0, 0, 0)) end end)
   if not best then return end
   if best.kind == "traffic" and M.quarry.isTraffic(best.i) then M.quarry.flee("hit") return end
   crimeWatch.lastCrash = { kind = best.kind, i = best.i, mine = best.mine, closing = best.mine - best.theirs,
@@ -331,6 +333,7 @@ local function checkCrash(lastVel, dv, jolt, ddmg)
     crimeWatch.ramNotOurs = (crimeWatch.ramNotOurs or 0) + 1
     log("crash into cop #%d: it drove into you (%.1f m/s towards you, yours %.1f): not a ram", best.i, theirs, best.mine)
   elseif best.kind == "cop" and best.mine >= cfg.copRamSpeed then
+    if best.i < 0 then M.heat.blockHit() end
     crime("cop_ram", me)
   elseif best.kind == "traffic" and best.mine >= cfg.trafficHitSpeed then
     crime("traffic_hit", me)
@@ -1183,7 +1186,8 @@ local function updateWanted(dt)
     -- SetChaseTarget, modtown hook)
     local canBackup = false
     if starsOn() then
-      limit = perStar(cfg.starCops)
+      -- (a roadblock's cars count inside the most the city has at once)
+      limit = math.min(perStar(cfg.starCops), perStar(cfg.starCops, 5) - M.heat.blockCars())
       if copHook == nil and AIMAP.NumPolice > 0 then hasCopHook(AIMAP:Police(0)) end
       canBackup = cfg.copBackup and copHook == true
       if not canBackup then limit = math.min(limit, hookLimit) end
@@ -1295,7 +1299,8 @@ local function updateWanted(dt)
     -- in a car: out of sight (carSight) long enough after they searched,
     -- with nobody close...
     -- (only once a cop has had you in sight: never seen, the distance rule)
-    if sight and copsight.everSeen() and copsight.lost(cfg.carSightLoseTime * escape)
+    -- (M.heat.need: less once you've changed cars unseen)
+    if sight and copsight.everSeen() and copsight.lost(M.heat.need(cfg.carSightLoseTime * escape, "sight"))
        and nearest > (cfg.carSightMinDistance or 0) then
       wantedStats.lostBy = "sight (car)"
       clearWanted("You lost the cops")
@@ -1304,7 +1309,7 @@ local function updateWanted(dt)
     -- ...or far from every chasing cop long enough
     if nearest > cfg.escapeDistance * starScale(cfg.escapeDistanceScale or cfg.escapeScale) then
       if not still or noneLeft then calmFor = calmFor + dt end
-      if calmFor >= cfg.escapeTime * escape then wantedStats.lostBy = "distance"; clearWanted("You lost the cops") return end
+      if calmFor >= M.heat.need(cfg.escapeTime * escape, "calm") then wantedStats.lostBy = "distance"; clearWanted("You lost the cops") return end
     elseif cfg.calmDecay and nearest >= (cfg.calmResetDistance or 0) then
       -- a cop back inside the distance: the count runs down, not to 0
       calmFor = math.max(0, calmFor - dt * cfg.calmDecay)
@@ -1476,6 +1481,51 @@ function W.info()
            waterPaused = wantedStats.waterPaused or 0, overWater = world.carOverWater(Player.Car),
            chaseTime = chaseTime, chaseOnYou = wantedStats.chaseOnYou, footSpeed = footVel and math.sqrt(footVel.x ^ 2 + footVel.z ^ 2) or 0,
            sight = copsight.isActive() and copsight.status() or "off" }
+end
+
+-- the escape right now (heat.lua): seen, everSeen, unseenFor, lostFor, calmFor,
+-- progress = 0..1 of the count nearest its end (always the same table)
+local esc = {}
+function W.escape()
+  local escape, on = starScale(cfg.escapeScale), copsight.isActive()
+  esc.calmFor, esc.lostFor, esc.unseenFor = calmFor, 0, calmFor
+  esc.seen, esc.everSeen = calmFor <= 0, true
+  esc.progress = calmFor / math.max(0.1, M.heat.need(cfg.escapeTime * escape, "calm"))
+  if not on then return esc end
+  local st, p = copsight.state(), 0
+  if P.onFoot() then
+    p = st.lostFor / math.max(0.1, cfg.sightLoseTime * escape)
+    local most = (tonumber(cfg.sightLoseMinUnseen) or 0) * escape
+    if most > 0 then p = math.min(p, st.unseenFor / most) end
+  else
+    if copsight.everSeen() then p = st.lostFor / math.max(0.1, M.heat.need(cfg.carSightLoseTime * escape, "sight")) end
+    p = math.max(p, esc.progress)
+  end
+  esc.seen, esc.everSeen, esc.unseenFor, esc.lostFor, esc.progress = st.seen, copsight.everSeen(), st.unseenFor, st.lostFor, p
+  return esc
+end
+
+-- n of the chasing cops farthest from you, minD m or more off, sent home (a
+-- roadblock's cars take their places in the cap: heat.lua). dry: only asks.
+function W.callOffFar(n, minD, dry)
+  local here, far = playerPosition(), {}
+  for i = 0, AIMAP.NumPolice - 1 do
+    local cop = AIMAP:Police(i)
+    if cop and cop.InPursuit then
+      local d = cop.Car:GetICS():GetPosition():Dist(here)
+      if d >= minD then far[#far + 1] = { i = i, cop = cop, d = d } end
+    end
+  end
+  if #far < n then return false end
+  if dry then return true end
+  table.sort(far, function(a, b) return a.d > b.d end)
+  for k = 1, n do
+    if copHook then pcall(function() far[k].cop:ClearChaseTarget(); far[k].cop:ClearSpeedCap() end) end
+    far[k].cop:CancelPursuit()
+    pcall(function() far[k].cop:StopSiren() end)
+    log("cop #%d called off at %.0f m: a roadblock takes its place", far[k].i, far[k].d)
+  end
+  return true
 end
 
 W.wanted = function() return wanted end

@@ -4027,6 +4027,11 @@ require("scripts/ModtownAutotest/nextfix").register(scenarios, T, {
 })
 -- the city round you on foot (citylife.lua, gta-city): city_*
 require("scripts/ModtownAutotest/citylife").register(scenarios, T, { onfootApi = onfootApi, modCfg = modCfg, placeOnOpenRoad = placeOnOpenRoad })
+-- the escape, changing cars, star tiers, roadblocks (heat.lua): heat to=<mode>
+require("scripts/ModtownAutotest/heat").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg, aimFreecam = aimFreecam,
+  CJ = require("scripts/ModtownAutotest/carjobs").h,
+})
 -- hitch (hitch.lua): hitch [to=nomod_nogc_foot_...]
 require("scripts/ModtownAutotest/hitch").register(scenarios, T, { onfootApi = onfootApi, modCfg = modCfg, placeOnOpenRoad = placeOnOpenRoad })
 -- gta-hud (gtahud.lua): gta_hud to=<mode>
