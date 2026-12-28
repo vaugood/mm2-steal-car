@@ -6227,3 +6227,37 @@ Fixed in the review: "M again: give up" and other old messages came back after t
 Open: a person should play 8 and 9 at full speed; is the last leg of 10 too easy; should the runaway car start ahead of you; one case never reached in sf (045937, cause not found). A police car's route search can fail in the game (0x00446c31, `cityLevel::GetNeighborCount` from the hook's `ModtownFollowPerpetrator`): the game drops that cop and goes on; rare, seen before these missions, needs C++.
 
 **Fixes after the play-test of the four features (same branch)**: on foot with the cops after you, health is shown after the stars once you're hurt (`healthByStars`). The cops' bullets don't count against the car in mission 2. WASTED shows at once. Out of the police car within 45 m of a suspect the call goes on for 20 s (`policeFootNear`, `policeFootTime`). A suspect's car you shot to a stop is damaged when you take it (`quarryHurtLeft`). The P pages fit beside the small map. E together with jump or dive no longer locks you in the car. Open: one freeze in 9 sf runs of `nextfix to=shotup`, cause unknown, not seen again.
+
+## The heat (gta-heat branch, 2026-12-27)
+
+`heat.lua`, tunables in config.lua's gta-heat block. Each part has its own switch.
+
+- **How the escape goes**: `heat.lost()` is nil, or 0 to 1 while no cop has seen you for 1.5 s, from the timers the chase already had (`W.escape()`), for the HUD's stars. "They lost you. Keep going!" ("Stay hidden!" on foot) after 3 s unseen, once a search and 15 s apart at least (`heatLostText`). The older "Out of sight" still comes the moment they lose you.
+- **Another car** (`heatSwap`): into a car they don't know (another model or paint, no police car) with no cop having seen you for 3 s: half of the time left goes, once a chase. A cop seeing you in it ends that, and being seen taking it counts as seen.
+- **Star tiers** (`heatTiers`): one line for 2, 3, 4 and 5 stars, once a chase, when the line is free.
+- **Roadblocks** (`roadBlocks`) from 3 stars: two police cars of the mod's own, lights on, angled over the road you're on, 250 to 500 m ahead and out of sight, one outer lane (4.5 m or more) always free. "Roadblock! Gap on the right" at 150 m. At most one a minute, the first after 12 s; none on foot, in a mission's first 20 s or within 150 m of its goal. Gone once you're past it and look away, after a respawn, or after you turn off. Traffic is stopped before it. Its cars are police cars: hitting one is "Rammed a cop!", E steals one.
+  - They fit where a road has three lanes or more, no median, a slope under 8 % and a straight run up to them: about 1 place in 8 in sf, so many chases have none. A turn off the road avoids them.
+  - They count inside the city's cop cap: recruiting stops two short, and at 5 stars the two farthest cops (120 m or more off) are sent home for them.
+  - Traffic too near to stop: no block there yet. The road graph and the two cars are made ready 1 s after the level starts (about 45 ms, once), so putting one out takes 2 to 3 ms.
+  - Off in London (`roadBlockCities`): see the numbers below.
+
+**Difficulty changes**
+
+| Change | Easier or harder | Switch |
+|---|---|---|
+| Into another car unseen: half of the time left till they give up | easier | `heatSwap = false` |
+| Roadblocks at 3 stars and more | harder | `roadBlocks = false` |
+| At 5 stars the two farthest cops go home while a roadblock stands | easier | `roadBlocks = false` |
+
+No timer, sight range or cop count was changed.
+
+**Measured**
+
+- Escapes, `stars_run` in sf, stars held at 3 to 5, two cops on your tail at the start: with roadblocks (12 of the 17 runs with one every 20 s, far more often than in the game) lost them in 10, busted in 4, still wanted after 150 s in 3; without, 13 runs: 6, 3 and 4. No difference to be seen: only 11 blocks came up in those 17 runs, 3 were near enough to be announced and none was driven through, for this autopilot turns off when a cop is close.
+- Avoidable: sent straight at one the mod put out itself (`heat to=plan`), the autopilot got by every time: 13 of 13 in sf, two of them with a scrape, 3 of 3 in London (2 more turned off). A straight drive in sf that ignored the message pushed its cars 3 to 7 m; in London it rammed them.
+- The swap: 5 s into a 45 s escape, the rest took 20 s instead of 40.
+- 2 minutes stopped 60 m before one (sf bridge, sf city, London): traffic queues behind it, up to 9 cars held; the cops come through the gap or round it, none got stuck. In the city the queue grew to 39 cars, behind you and the five cops round you more than behind the block.
+- 5 stars, frames a second with and without: sf 38.6 and 36.9, London 46.7 and 50.3 (an earlier run 47.9 and 50.3). So London stays off.
+- The module takes 0.02 to 0.05 ms a frame in a chase, 0.1 to 0.25 ms while a block stands; 4 to 7 ms in the worst single frame.
+
+Open: a chasing cop that hits one of its cars can shove it a long way (71 m once, in London; 5 to 8 m otherwise); the gap stayed 4.7 m or more wide in every run but those where your own car was driven into it. Nobody has played it by hand yet.
