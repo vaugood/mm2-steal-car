@@ -79,6 +79,12 @@ C.FARE = {
   bump = { '"Was that a kerb?"', '"That\'s coming off the tip."', '"You found a wall. Well done."', '"I felt that in my teeth."', '"Is there a second belt?"' },
 }
 
+-- (a line-1 message blanks line 2 until its next refresh: back at once, as chatter.lua)
+local function line2Back()
+  local line = D.wanted() == 0 and D.line2()
+  if line and line ~= "" then pcall(function() Player.HUD:SetMessage2(hudline.pad(line)) end) end
+end
+
 local function say(text, secs)
   if #text > C.MAX then log("contacts: too long (%d): %s", #text, text) return false end
   if (not cfg.contactsRude and not chatter.free()) or D.wanted() > 0 then
@@ -89,9 +95,7 @@ local function say(text, secs)
   D.hud(text, secs or 3.0, cfg.contactsRude and "event" or "hint", "contacts", cfg.contactsRude)
   S.stats.said, S.lastText = S.stats.said + 1, text
   log("contacts: %s", text)
-  -- (a line-1 message blanks line 2 until its next refresh: back at once, as chatter.lua)
-  local line = not cfg.contactsRude and D.line2()
-  if line and line ~= "" then pcall(function() Player.HUD:SetMessage2(hudline.pad(line)) end) end
+  line2Back()
   return true
 end
 
@@ -118,10 +122,12 @@ end
 
 -- M for mission n: true: told about it, not started
 local function onAsk(n)
+  if S then S.asking = nil end  -- (what the last M said doesn't come back over what this one says)
   if not S or not cfg.contacts or not cfg.contactAsk or S.told[n] or not C.CAST[n] then return false end
-  S.told[n], S.stats.asked = true, S.stats.asked + 1
+  S.told[n], S.stats.asked, S.asking = true, S.stats.asked + 1, n
   S.offer = { n = n, step = 3, at = S.t + 4.3 }
-  D.hud(jobText(n), 4.0, nil, hudline.when("mission-ask", function() return not missions.active() end), true)
+  D.hud(jobText(n), 4.0, nil, hudline.when("mission-ask", function() return S ~= nil and S.asking == n end), true)
+  line2Back()
   log("contacts: mission %d: %s", n, jobText(n))
   return true
 end
