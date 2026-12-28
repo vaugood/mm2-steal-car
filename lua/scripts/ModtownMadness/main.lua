@@ -2652,6 +2652,7 @@ local function onStateBegin()
   -- per-city config values (cfg.cityTuning; no new local here: main.lua was
   -- at Lua's 200-local limit)
   require("scripts/ModtownMadness/citytune").apply(cfg, cityName(), log)
+  require("scripts/ModtownMadness/dents").apply(cfg, log)
 end
 
 -- Take the cars left behind out of the level's rooms before it is torn down,

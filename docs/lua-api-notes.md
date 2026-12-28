@@ -1536,6 +1536,47 @@ see a difference). Checked with `hook_probe` and `traffic_yield`.
     lost-e-key `e_hammer _cam` run) came right after the autotest's
     `aimFreecam`; the cops only mattered because they moved the car
     (and so the shot spots) into the bad area.
+### Crash dents (dents branch, 2026-12-28)
+
+The mod's `dents.lua` hands the `dent*` values of `config.lua` to the hook's
+`vehCarDents`; the hook does the rest (`cardents.cpp`).
+
+- **`vehCarDents`** (statics): `Enabled` (false until the mod sets it),
+  `MinStrength`, `DepthPer`, `MaxHit`, `MaxDepth`, `MaxSide`, `Radius`,
+  `RadiusPer`, `Crumple`, `Paint`, `Debug` (every hit over 1 m/s in mm2.log);
+  `GetHits()` (dents on the car now), `GetTotal()`, `GetStrength()`,
+  `GetDepth()`, `GetHitMs()`, `GetMaxHitMs()`, `GetPaintMs()`, `GetBuildMs()`,
+  `GetVertices()`, `GetCopies()`.
+- The car's speed for it is taken in `vehCar::Update`. (It was taken in
+  `vehCarModel::Draw`: the dashboard and first-person cameras don't draw the
+  car, so no crash seen from there left a dent.)
+- **Many hits on one place** share the cap: a stretch is scaled down as a
+  whole. Capped point by point, the step behind the crushed part got steeper
+  with every hit until panels turned inside out: holes behind the front wheels
+  after about 10 hits. With `Debug` every hit logs how many faces look the
+  other way: after a chain of 25 crashes 28 of 298 before and 17 after on the
+  Mustang.
+- The stock hook's own `fxDamage3D` needs a hand-made damaged body. The stock
+  cars tried (vpbullet, vpford, vpbug) have none, so `3DDamage=1` does
+  nothing for them. Its two bugs (it read the damaged model's packets as the
+  body's, and its vertex counter only moved inside the distance test) are
+  mended in our patch by reading; no car here can show it.
+- The body, decal and light meshes are drawn from copies in plain memory
+  (`gfxPacket` with `StartVertex` -1), made at the car's first dent and thrown
+  away with the car. The game's `Clone` would take room in the shared vertex
+  buffers that only comes back at the end of the level.
+- **`vehCarDamage::ApplyImpact`** (0x4CB140; from 0x4CAFE0 when a contact gets
+  harder, 0x4CB12C for a new one) gets only the first contact point, a corner
+  of the car's box. `Damage` is that contact's impulse, about 0.2 x speed x
+  weight at a wall, but it varies three times over between equal crashes.
+- **Driving into traffic hardly counts for the game**: 20 m/s into a traffic
+  car (about 500 kg) took 5 m/s off and reported an impulse of 437 (a wall:
+  4400), `DamageAmount` +0. The dents go by the two cars' speeds there.
+- `vehCar::ClearDamage` (repair, `Reset`) takes dents off too. A car left
+  behind is another car: it stands there undented.
+- `Player.FreeCam` never comes nearer than about 10 m above the ground; close-ups
+  need `Player.XCam` (`Target`, `Azimuth`, `Incline`, `Distance`).
+
 ### Line of sight and the road network (foot-escape branch)
 
 What `copsight.lua` uses, checked with `sight_probe` and `foot_hide`:

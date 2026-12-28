@@ -26,6 +26,11 @@ M.info = {
 
 local scenarioName = os.getenv("MODTOWN_TEST")
 local CITY = os.getenv("MODTOWN_TEST_CITY") or "sf"
+-- dents to=level (dents.lua): its second level is the other city
+if os.getenv("MODTOWN_TEST") == "dents" then
+  local f = io.open("modtown_dents_level.txt")
+  if f then if f:read("*l") == "1" then CITY = CITY == "sf" and "london" or "sf" end; f:close() end
+end
 local CAR = os.getenv("MODTOWN_TEST_CAR") or "vpbullet"
 -- the game mode to start (one table: this file is near Lua's 200-local limit)
 local GM = {
@@ -4069,6 +4074,8 @@ require("scripts/ModtownAutotest/gtanext").register(scenarios, T, { onfootApi = 
 require("scripts/ModtownAutotest/playtest31").register(require("scripts/ModtownAutotest/gtanext"))
 -- rampages (rampage.lua): rampage to=<mode>
 require("scripts/ModtownAutotest/rampage").register(scenarios, T, { onfootApi = onfootApi, modCfg = modCfg, placeOnOpenRoad = placeOnOpenRoad, CJ = require("scripts/ModtownAutotest/carjobs").h })
+-- crash dents (dents.lua): dents to=<mode>+... car=<name> [cfg=dents:false]
+require("scripts/ModtownAutotest/dents").register(scenarios, T, { onfootApi = onfootApi, modCfg = modCfg, placeOnOpenRoad = placeOnOpenRoad, aimFreecam = aimFreecam })
 -- hitch (hitch.lua): hitch [to=nomod_nogc_foot_...]
 require("scripts/ModtownAutotest/hitch").register(scenarios, T, { onfootApi = onfootApi, modCfg = modCfg, placeOnOpenRoad = placeOnOpenRoad })
 -- gta-hud (gtahud.lua): gta_hud to=<mode>

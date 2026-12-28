@@ -2294,4 +2294,17 @@ return {
   contactFareAt = { 7, 32, 70 }, -- s into the ride...
   contactFareBump = 4.0,     -- m/s of a jolt: about that...
   contactFareBumpGap = 15,   -- ...at most once in this many s
+
+  -- dents: dents.lua and the hook (vehCarDents); your car only
+  dents = true,              -- crashes dent the bodywork; false: as in the stock game
+  dentMinHit = 4.0,          -- m/s; a weaker knock leaves nothing
+  dentPer = 0.022,           -- m deep per m/s above that...
+  dentMaxHit = 0.40,         -- ...one hit's at most
+  dentMaxDepth = 0.50,       -- m; all hits together at most, front and rear...
+  dentMaxSide = 0.22,        -- ...and sideways
+  dentRadius = 0.55,         -- m; how wide a dent is...
+  dentRadiusPer = 0.03,      -- ...and how much wider per m/s
+  dentCrumple = 0.55,        -- 0: smooth dents; 1: very uneven ones
+  dentPaint = 0.5,           -- scratched paint round it, a share of its width; 0: none
+  dentLog = false,           -- every hit in mm2.log
 }

@@ -1,5 +1,5 @@
 diff --git a/MM2Hook.vcxproj b/MM2Hook.vcxproj
-index 9ede3a5..7d46fd2 100644
+index 9ede3a5..86fde92 100644
 --- a/MM2Hook.vcxproj
 +++ b/MM2Hook.vcxproj
 @@ -158,6 +158,7 @@
@@ -10,7 +10,15 @@ index 9ede3a5..7d46fd2 100644
      <ClInclude Include="src\handlers\bugfix_handlers\aiVehicleInstanceHandler.h" />
      <ClInclude Include="src\handlers\bugfix_handlers\aiVehiclePhysicsHandler.h" />
      <ClInclude Include="src\handlers\bugfix_handlers\asMeshCardInfoHandler.h" />
-@@ -678,6 +679,7 @@
+@@ -604,6 +605,7 @@
+     <ClInclude Include="src\modules\vehicle\caraudio.h" />
+     <ClInclude Include="src\modules\vehicle\caraudiocontainer.h" />
+     <ClInclude Include="src\modules\vehicle\cardamage.h" />
++    <ClInclude Include="src\modules\vehicle\cardents.h" />
+     <ClInclude Include="src\modules\vehicle\carmodel.h" />
+     <ClInclude Include="src\modules\vehicle\carsim.h" />
+     <ClInclude Include="src\modules\vehicle\drivetrain.h" />
+@@ -678,6 +680,7 @@
      <ClCompile Include="src\handlers\bugfix_handlers\aiPedestrianHandler.cpp" />
      <ClCompile Include="src\handlers\bugfix_handlers\aiPoliceForceHandler.cpp" />
      <ClCompile Include="src\handlers\bugfix_handlers\aiVehicleAmbientHandler.cpp" />
@@ -18,11 +26,29 @@ index 9ede3a5..7d46fd2 100644
      <ClCompile Include="src\handlers\bugfix_handlers\aiVehicleInstanceHandler.cpp" />
      <ClCompile Include="src\handlers\bugfix_handlers\aiVehiclePhysicsHandler.cpp" />
      <ClCompile Include="src\handlers\bugfix_handlers\asMeshCardInfoHandler.cpp" />
+@@ -898,6 +901,7 @@
+     <ClCompile Include="src\modules\vehicle\breakable.cpp" />
+     <ClCompile Include="src\modules\vehicle\car.cpp" />
+     <ClCompile Include="src\modules\vehicle\cardamage.cpp" />
++    <ClCompile Include="src\modules\vehicle\cardents.cpp" />
+     <ClCompile Include="src\modules\vehicle\carmodel.cpp" />
+     <ClCompile Include="src\modules\vehicle\carsim.cpp" />
+     <ClCompile Include="src\modules\vehicle\trailer.cpp" />
 diff --git a/MM2Hook.vcxproj.filters b/MM2Hook.vcxproj.filters
-index ccd3c75..64691dd 100644
+index ccd3c75..a2e9612 100644
 --- a/MM2Hook.vcxproj.filters
 +++ b/MM2Hook.vcxproj.filters
-@@ -1017,6 +1017,9 @@
+@@ -830,6 +830,9 @@
+     <ClInclude Include="src\modules\vehicle\cardamage.h">
+       <Filter>Source Files\modules\vehicle</Filter>
+     </ClInclude>
++    <ClInclude Include="src\modules\vehicle\cardents.h">
++      <Filter>Source Files\modules\vehicle</Filter>
++    </ClInclude>
+     <ClInclude Include="src\modules\vehicle\carmodel.h">
+       <Filter>Source Files\modules\vehicle</Filter>
+     </ClInclude>
+@@ -1017,6 +1020,9 @@
      <ClInclude Include="src\handlers\bugfix_handlers\aiVehicleAmbientHandler.h">
        <Filter>Source Files\handlers\bugfix_handlers</Filter>
      </ClInclude>
@@ -32,7 +58,7 @@ index ccd3c75..64691dd 100644
      <ClInclude Include="src\handlers\bugfix_handlers\mmHudMapHandler.h">
        <Filter>Source Files\handlers\bugfix_handlers</Filter>
      </ClInclude>
-@@ -2215,6 +2218,9 @@
+@@ -2215,6 +2221,9 @@
      <ClCompile Include="src\handlers\bugfix_handlers\aiVehicleAmbientHandler.cpp">
        <Filter>Source Files\handlers\bugfix_handlers</Filter>
      </ClCompile>
@@ -41,6 +67,16 @@ index ccd3c75..64691dd 100644
 +    </ClCompile>
      <ClCompile Include="src\handlers\bugfix_handlers\mmHudMapHandler.cpp">
        <Filter>Source Files\handlers\bugfix_handlers</Filter>
+     </ClCompile>
+@@ -2707,6 +2716,9 @@
+     <ClCompile Include="src\modules\gfx\pipeline.cpp">
+       <Filter>Source Files\modules\gfx</Filter>
+     </ClCompile>
++    <ClCompile Include="src\modules\vehicle\cardents.cpp">
++      <Filter>Source Files\modules\vehicle</Filter>
++    </ClCompile>
+     <ClCompile Include="src\modules\vehicle\carmodel.cpp">
+       <Filter>Source Files\modules\vehicle</Filter>
      </ClCompile>
 diff --git a/lua/modsystem.lua b/lua/modsystem.lua
 index 23dbb59..1065cff 100644
@@ -862,11 +898,46 @@ index 56310e3..4c16a06 100644
      case WM_KEYUP:
      case WM_SYSKEYUP:
      {
+diff --git a/src/handlers/feature_handlers/vehCarHandler.cpp b/src/handlers/feature_handlers/vehCarHandler.cpp
+index e974f7d..09e789b 100644
+--- a/src/handlers/feature_handlers/vehCarHandler.cpp
++++ b/src/handlers/feature_handlers/vehCarHandler.cpp
+@@ -1,4 +1,5 @@
+ #include "vehCarHandler.h"
++#include <modules\vehicle\cardents.h>
+ 
+ using namespace MM2;
+ 
+@@ -96,6 +97,7 @@ void vehCarHandler::Mm1StyleTransmission() {
+ 
+ void vehCarHandler::Update() {
+     auto car = reinterpret_cast<vehCar*>(this);
++    vehCarDents::Track(car->GetModel()); // modtown (not from Draw: the first-person cameras don't draw the car)
+     auto siren = car->GetSiren();
+     auto audio = car->GetCarAudioContainerPtr();
+     auto model = car->GetModel();
 diff --git a/src/handlers/feature_handlers/vehCarModelFeatureHandler.cpp b/src/handlers/feature_handlers/vehCarModelFeatureHandler.cpp
-index 12ee1e6..d59ac2f 100644
+index 12ee1e6..2ea560e 100644
 --- a/src/handlers/feature_handlers/vehCarModelFeatureHandler.cpp
 +++ b/src/handlers/feature_handlers/vehCarModelFeatureHandler.cpp
-@@ -71,6 +71,20 @@ const Matrix34& vehCarModelFeatureHandler::GetMatrix(Matrix34* a1)
+@@ -1,4 +1,5 @@
+ #include "vehCarModelFeatureHandler.h"
++#include <modules\vehicle\cardents.h>
+ 
+ using namespace MM2;
+ 
+@@ -43,6 +44,10 @@ void vehCarModelFeatureHandler::ApplyImpact(vehDamageImpactInfo* a1)
+     auto damage = reinterpret_cast<vehCarDamage*>(this);
+     hook::Thunk<0x4CB140>::Call<void>(this, a1); // Call original
+ 
++    // modtown: dents on the player's car (never with a hand-made damaged body)
++    if (damage->GetCar()->GetModel()->GetDamage3D() == nullptr)
++        vehCarDents::Impact(damage->GetCar()->GetModel(), a1);
++
+     if (a1->Damage >= damage->GetImpactThreshold() && (damage->GetCar()->GetCarSim()->GetSpeedMPH() >= 10.0f || a1->OtherCollider->GetICS()))
+     {
+         auto damage3d = damage->GetCar()->GetModel()->GetDamage3D();
+@@ -71,6 +76,27 @@ const Matrix34& vehCarModelFeatureHandler::GetMatrix(Matrix34* a1)
      return model->vehCarModel::GetMatrix(a1);
  }
  
@@ -884,10 +955,17 @@ index 12ee1e6..d59ac2f 100644
 +        car->GetCarSim()->SetSize(bound->GetSize());
 +}
 +
++// modtown: vehCar's destructor destroys its model
++void vehCarModelFeatureHandler::Destroy()
++{
++    vehCarDents::Forget(reinterpret_cast<vehCarModel*>(this));
++    hook::Thunk<0x4CCF80>::Call<void>(this); // original
++}
++
  void vehCarModelFeatureHandler::DrawGlow() {
      auto model = reinterpret_cast<vehCarModel*>(this);
      model->vehCarModel::DrawGlow();
-@@ -93,6 +107,12 @@ void vehCarModelFeatureHandler::Install() {
+@@ -93,6 +119,18 @@ void vehCarModelFeatureHandler::Install() {
          }
      );
  
@@ -897,18 +975,25 @@ index 12ee1e6..d59ac2f 100644
 +        }
 +    );
 +
++    InstallCallback("vehCarModel::~vehCarModel", "modtown: drop the car's dents with it.",
++        &Destroy, {
++            cb::call(0x42BD09),
++        }
++    );
++
      InstallCallback("vehCarModel::EjectOneShot", "add more mechanical breakables.",
          &vehCarModel::EjectOneshot, {
              cb::call(0x4CAE16),
 diff --git a/src/handlers/feature_handlers/vehCarModelFeatureHandler.h b/src/handlers/feature_handlers/vehCarModelFeatureHandler.h
-index 43d9abb..2027a6f 100644
+index 43d9abb..5558863 100644
 --- a/src/handlers/feature_handlers/vehCarModelFeatureHandler.h
 +++ b/src/handlers/feature_handlers/vehCarModelFeatureHandler.h
-@@ -12,6 +12,7 @@ public:
+@@ -12,6 +12,8 @@ public:
      void ApplyImpact(MM2::vehDamageImpactInfo* a1);
      void SetVariant(int a1);
      const MM2::Matrix34& GetMatrix(MM2::Matrix34* a1);
 +    void InitBound(const char* basename, bool useFullBound); // modtown
++    void Destroy(); // modtown
      static void Install();
  };
  
@@ -944,6 +1029,18 @@ index 15e0671..e211b43 100644
  
      if (datOutput::sm_Stream)
      {
+diff --git a/src/mm2_vehicle.h b/src/mm2_vehicle.h
+index 65743ab..ab10c0f 100644
+--- a/src/mm2_vehicle.h
++++ b/src/mm2_vehicle.h
+@@ -26,6 +26,7 @@ namespace MM2
+         luaBind<vehDamageImpactInfo>(L);
+         luaBind<vehCarDamage>(L);
+         luaBind<vehCarModel>(L);
++        luaBind<vehCarDents>(L);
+         luaBind<vehEngine>(L);
+         luaBind<vehCarSim>(L);
+         luaBind<vehTransmission>(L);
 diff --git a/src/modules/ai/aiPedestrian.cpp b/src/modules/ai/aiPedestrian.cpp
 index df320ff..646a0c0 100644
 --- a/src/modules/ai/aiPedestrian.cpp
@@ -2618,6 +2715,37 @@ index 3fa2287..4a5a62c 100644
          //lua
          static void BindLua(LuaState L);
      };
+diff --git a/src/modules/effects/damage3d.h b/src/modules/effects/damage3d.h
+index f2904b2..8194582 100644
+--- a/src/modules/effects/damage3d.h
++++ b/src/modules/effects/damage3d.h
+@@ -149,7 +149,7 @@ namespace MM2
+ 
+                 auto deformPacket = m_DeformModel->GetPacket(i);
+                 auto damagePacket = m_DamageModel->GetPacket(i);
+-                auto bodyPacket = m_DamageModel->GetPacket(i);
++                auto bodyPacket = m_BodyModel->GetPacket(i);
+ 
+                 while (damagePacket && deformPacket && bodyPacket)
+                 {
+@@ -180,13 +180,15 @@ namespace MM2
+                                 Vector3 deformedPosition = Vector3::ORIGIN;
+                                 deformedPosition.Lerp(deformAmount, bodyModelPosition, fullDamagePosition);
+                                 deformPacket->SetPosition(deformedPosition, j);
+-
+-                                currentVertex++;
+                             }
++                            currentVertex++; // modtown: every vertex, near the hit or not
+                         }
+ 
+                         damagePacket->DoUnlock(); deformPacket->DoUnlock(); bodyPacket->DoUnlock();
+                     }
++                    else {
++                        currentVertex += bodyPacket->GetAdjunctCount(); // modtown: a skipped packet has its own
++                    }
+ 
+                     damagePacket = damagePacket->GetNext();
+                     deformPacket = deformPacket->GetNext();
 diff --git a/src/modules/input/keyboard.h b/src/modules/input/keyboard.h
 index 634e42e..1037fd7 100644
 --- a/src/modules/input/keyboard.h
@@ -2928,3 +3056,891 @@ index a59eaa5..1bef8f3 100644
          static hook::Type<float> TimeDiscrepancy;
      public:
          static hook::Type<lvlInstance *> PlayerInst;
+diff --git a/src/modules/vehicle.h b/src/modules/vehicle.h
+index a74c937..a1eb693 100644
+--- a/src/modules/vehicle.h
++++ b/src/modules/vehicle.h
+@@ -9,6 +9,7 @@
+ #include "vehicle\wheelptx.h"
+ #include "vehicle\trailer.h"
+ #include "vehicle\carmodel.h"
++#include "vehicle\cardents.h"
+ #include "vehicle\cardamage.h"
+ #include "vehicle\carsim.h"
+ #include "vehicle\caraudiocontainer.h"
+diff --git a/src/modules/vehicle/cardents.cpp b/src/modules/vehicle/cardents.cpp
+new file mode 100644
+index 0000000..bba9dd5
+--- /dev/null
++++ b/src/modules/vehicle/cardents.cpp
+@@ -0,0 +1,699 @@
++#include "cardents.h"
++#include <modules\vehicle.h>
++#include <modules\gfx\packet.h>
++#include <modules\model\static2.h>
++#include <modules\core\output.h>
++#include <algorithm>
++#include <cmath>
++#include <map>
++#include <memory>
++#include <tuple>
++#include <vector>
++
++#undef min
++#undef max
++
++using namespace MM2;
++
++bool vehCarDents::Enabled = false;
++float vehCarDents::MinStrength = 4.0f;
++float vehCarDents::DepthPer = 0.022f;
++float vehCarDents::MaxHit = 0.4f;
++float vehCarDents::MaxDepth = 0.5f;
++float vehCarDents::MaxSide = 0.22f;
++float vehCarDents::Radius = 0.55f;
++float vehCarDents::RadiusPer = 0.03f;
++float vehCarDents::Crumple = 0.55f;
++float vehCarDents::Paint = 0.5f;
++bool vehCarDents::Debug = false;
++
++namespace
++{
++    const unsigned int kFvfNormal = 0x10; // D3DFVF_NORMAL
++    const size_t kMaxHits = 200;
++
++    struct Vec
++    {
++        float x, y, z;
++    };
++    inline Vec operator+(const Vec& a, const Vec& b) { return { a.x + b.x, a.y + b.y, a.z + b.z }; }
++    inline Vec operator-(const Vec& a, const Vec& b) { return { a.x - b.x, a.y - b.y, a.z - b.z }; }
++    inline Vec operator*(const Vec& a, float s) { return { a.x * s, a.y * s, a.z * s }; }
++    inline float Dot(const Vec& a, const Vec& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
++    inline Vec Cross(const Vec& a, const Vec& b) { return { a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x }; }
++    inline float Mag(const Vec& a) { return sqrtf(Dot(a, a)); }
++    inline Vec Unit(const Vec& a) { float m = Mag(a); return m > 1e-8f ? a * (1.0f / m) : Vec{ 0, 0, 0 }; }
++    inline Vec From(const Vector3& v) { return { v.X, v.Y, v.Z }; }
++    inline float Clamp(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
++
++    struct Hit
++    {
++        Vec at, dir;          // on the body, pointing in
++        float depth, radius, length;
++    };
++
++    // What a point has taken from one end or side
++    struct Push
++    {
++        float sum = 0.0f;     // all hits, as deep as they reach here
++        float surface = 0.0f; // the same at the surface in front of it
++        float now = 0.0f;     // how far it is in
++    };
++
++    struct Taken
++    {
++        Push from[4];         // hits towards +x, -x, +z, -z
++        float up = 0.0f;
++    };
++
++    struct Wheel
++    {
++        Vec centre;
++        float radius, halfWidth;
++    };
++
++    // one mesh's copy
++    struct Copy
++    {
++        struct Part
++        {
++            gfxPacket packet;
++            std::vector<char> vertices;
++            std::vector<unsigned short> indices;
++            std::vector<int> point;   // per vertex: into points
++            std::vector<int> normal;  // per vertex: into normals, -1 without
++            unsigned int stride, normalOffset;
++        };
++
++        const modStatic* source;
++        modStatic mesh;
++        std::vector<unsigned char> shaders;
++        std::vector<gfxPacket*> heads;
++        std::vector<std::unique_ptr<Part>> parts;
++
++        std::vector<Vec> points, moved;    // where they were made, how far they are now
++        std::vector<Taken> taken;          // per point
++        std::vector<Vec> normals, facing;  // as made; the faces round them, undented
++        size_t applied = 0;                // hits worked in so far
++    };
++
++    const vehCarModel* g_owner = nullptr;
++    std::vector<Hit> g_hits;
++    std::vector<std::unique_ptr<Copy>> g_copies;
++    std::vector<Wheel> g_wheels;
++    Vec g_min, g_max;
++
++    // the same contact getting harder is one hit, not two
++    const vehDamageImpactInfo* g_lastInfo = nullptr;
++    float g_lastStrength = 0.0f;
++
++    struct
++    {
++        int hits, ignored, vertices, copies;
++        float strength, depth, buildMs, hitMs, maxHitMs, paintMs;
++    } g_stats;
++
++    // the car's speed, m/s: the highest of this stretch of time and the last
++    // (a crash reports some of its contacts when the car has stopped)
++    float g_speed[2];
++    Vec g_velocity[2];
++    DWORD g_lastAt = 0;
++    DWORD g_speedFrom = 0;
++    const vehCarModel* g_speedOf = nullptr;
++
++    float Milliseconds(const LARGE_INTEGER& since)
++    {
++        LARGE_INTEGER now, freq;
++        QueryPerformanceCounter(&now);
++        QueryPerformanceFrequency(&freq);
++        return (float)((now.QuadPart - since.QuadPart) * 1000.0 / freq.QuadPart);
++    }
++
++    // 0..1, the same for the same place
++    float Noise(const Vec& p, unsigned int salt)
++    {
++        unsigned int h = salt;
++        h = h * 31u + (unsigned int)(int)floorf(p.x * 500.0f + 0.5f);
++        h = h * 131u + (unsigned int)(int)floorf(p.y * 500.0f + 0.5f);
++        h = h * 1313u + (unsigned int)(int)floorf(p.z * 500.0f + 0.5f);
++        h ^= h >> 15; h *= 0x2c1b3c6du; h ^= h >> 12; h *= 0x297a2d39u; h ^= h >> 15;
++        return (h & 0xffffu) / 65535.0f;
++    }
++
++    // One more hit on a point made at `p`; false when it is out of its reach.
++    // Past the cap all of a stretch is scaled down together: cut off point by
++    // point, every hit made the step between crushed and whole steeper, until
++    // the panels behind it folded over (inside out: holes).
++    bool Work(const Vec& p, Taken& taken, const Hit& hit)
++    {
++        Vec to = p - hit.at;
++        float in = Dot(to, hit.dir);
++        Vec across = to - hit.dir * in;
++        float side = Dot(across, across) / (hit.radius * hit.radius);
++        if (side >= 1.0f || in >= hit.length + 1.0f)
++            return false;
++
++        float wide = (1.0f - side) * (1.0f - side);
++        float t = 1.0f - Clamp(in / hit.length, 0.0f, 1.0f);
++        float deep = t * t * (3.0f - 2.0f * t);
++        float uneven = 1.0f - vehCarDents::Crumple * Noise(p, 7u);
++        float surface = hit.depth * wide;
++        float amount = surface * deep * uneven;
++
++        for (int i = 0; i < 4; i++)
++        {
++            float share = i < 2 ? hit.dir.x : hit.dir.z;
++            if (i & 1)
++                share = -share;
++            if (share <= 0.0f)
++                continue;
++            Push& push = taken.from[i];
++            push.sum += amount * share;
++            push.surface += surface * share * (1.0f - 0.5f * vehCarDents::Crumple); // (as uneven as most)
++            float most = i < 2 ? vehCarDents::MaxSide : vehCarDents::MaxDepth;
++            push.now = std::max(push.now, push.surface > most ? push.sum * most / push.surface : push.sum);
++        }
++        taken.up += hit.dir.y * amount;
++        // a bonnet or a boot lid folds up
++        if (fabsf(hit.dir.z) > 0.7f && p.y > hit.at.y)
++            taken.up += vehCarDents::Crumple * amount * 0.8f * Noise(p, 17u);
++        return true;
++    }
++
++    Vec Limit(const Vec& p, Vec d);
++
++    // Where that leaves it: how far from where it was made
++    Vec Moved(const Vec& p, const Taken& taken)
++    {
++        const Push* f = taken.from;
++        // a little out of line, so a flat panel buckles
++        float buckle = vehCarDents::Crumple * 0.6f * std::max(std::max(f[0].now, f[1].now), std::max(f[2].now, f[3].now));
++        return Limit(p, { f[0].now - f[1].now + buckle * (Noise(p, 11u) - 0.5f),
++                          taken.up + buckle * (Noise(p, 13u) - 0.5f),
++                          f[2].now - f[3].now });
++    }
++
++    // Total way capped, and nothing pushed into a wheel
++    Vec Limit(const Vec& p, Vec d)
++    {
++        d.x = Clamp(d.x, -vehCarDents::MaxSide, vehCarDents::MaxSide);
++        d.y = Clamp(d.y, -vehCarDents::MaxSide, vehCarDents::MaxSide);
++        d.z = Clamp(d.z, -vehCarDents::MaxDepth, vehCarDents::MaxDepth);
++
++        const float gap = 0.03f;
++        for (const Wheel& w : g_wheels)
++        {
++            if (p.x * w.centre.x < 0.0f)
++                continue;
++            float reach = w.radius + 0.06f;
++            float dy = p.y - w.centre.y, dz = p.z - w.centre.z;
++            float outer = fabsf(w.centre.x) + w.halfWidth + gap;
++            float inner = fabsf(w.centre.x) - w.halfWidth - gap;
++            float side = p.x < 0.0f ? -1.0f : 1.0f;
++
++            // beside the wheel: stay outside it
++            if (dy * dy + dz * dz < reach * reach * 1.5f && fabsf(p.x) > fabsf(w.centre.x))
++            {
++                float least = std::min(fabsf(p.x), outer);
++                if ((p.x + d.x) * side < least)
++                    d.x = least * side - p.x;
++            }
++            // ahead of or behind it: stop short of the tyre
++            if (fabsf(p.x) > inner && fabsf(dy) < reach && fabsf(dz) >= w.radius)
++            {
++                float end = dz < 0.0f ? -1.0f : 1.0f;
++                float least = std::min(fabsf(dz), reach);
++                if ((dz + d.z) * end < least)
++                    d.z = least * end - dz;
++            }
++        }
++        return d;
++    }
++
++    // the faces round every normal, from the points as they stand
++    void Faces(const Copy& copy, std::vector<Vec>& out)
++    {
++        out.assign(copy.normals.size(), Vec{ 0, 0, 0 });
++        for (const auto& part : copy.parts)
++        {
++            if (part->normalOffset == 0)
++                continue;
++            for (size_t i = 0; i + 2 < part->indices.size(); i += 3)
++            {
++                int a = part->indices[i], b = part->indices[i + 1], c = part->indices[i + 2];
++                Vec pa = copy.points[part->point[a]] + copy.moved[part->point[a]];
++                Vec pb = copy.points[part->point[b]] + copy.moved[part->point[b]];
++                Vec pc = copy.points[part->point[c]] + copy.moved[part->point[c]];
++                Vec n = Cross(pb - pa, pc - pa);
++                for (int v : { a, b, c })
++                    out[part->normal[v]] = out[part->normal[v]] + n;
++            }
++        }
++        for (Vec& n : out)
++            n = Unit(n);
++    }
++
++    // Faces that now look the other way (folded over: holes, as only fronts are drawn)
++    int Turned(const Copy& copy, int& faces)
++    {
++        int turned = 0;
++        faces = 0;
++        for (const auto& part : copy.parts)
++            for (size_t i = 0; i + 2 < part->indices.size(); i += 3)
++            {
++                int a = part->point[part->indices[i]], b = part->point[part->indices[i + 1]], c = part->point[part->indices[i + 2]];
++                Vec made = Cross(copy.points[b] - copy.points[a], copy.points[c] - copy.points[a]);
++                Vec now = Cross(copy.points[b] + copy.moved[b] - copy.points[a] - copy.moved[a],
++                    copy.points[c] + copy.moved[c] - copy.points[a] - copy.moved[a]);
++                faces++;
++                if (Dot(made, now) < 0.0f)
++                    turned++;
++            }
++        return turned;
++    }
++
++    void Write(Copy& copy)
++    {
++        std::vector<Vec> faces;
++        Faces(copy, faces);
++        for (auto& part : copy.parts)
++        {
++            for (size_t v = 0; v < part->point.size(); v++)
++            {
++                char* at = part->vertices.data() + v * part->stride;
++                *(Vec*)at = copy.points[part->point[v]] + copy.moved[part->point[v]];
++                int n = part->normal[v];
++                if (n >= 0)
++                    *(Vec*)(at + part->normalOffset) = Unit(copy.normals[n] + faces[n] - copy.facing[n]);
++            }
++        }
++    }
++
++    std::unique_ptr<Copy> Build(modStatic* source)
++    {
++        auto copy = std::make_unique<Copy>();
++        copy->source = source;
++        std::map<std::tuple<float, float, float>, int> pointAt;
++        std::map<std::tuple<int, float, float, float>, int> normalAt;
++
++        for (int i = 0; i < source->GetPacketCount(); i++)
++        {
++            gfxPacket* last = nullptr;
++            copy->heads.push_back(nullptr);
++            for (gfxPacket* from = source->GetPacket(i); from; from = from->GetNext())
++            {
++                auto part = std::make_unique<Copy::Part>();
++                int count = from->GetAdjunctCount();
++                part->stride = gfxFVFSize(from->VertexTypeDesc);
++                part->normalOffset = (from->VertexTypeDesc & kFvfNormal) ? gfxFVFOffset(from->VertexTypeDesc, kFvfNormal) : 0;
++
++                // out of the vertex buffer or plain memory, into plain memory
++                part->vertices.resize(count * part->stride);
++                bool locked = from->NeedsLock();
++                from->DoLock();
++                // (no Positions: the buffer couldn't be locked, e.g. a lost device)
++                const char* data = from->StartVertex < 0 ? from->Vertices :
++                    from->Positions ? from->Positions + from->StartVertex * part->stride : nullptr;
++                if (data)
++                    memcpy(part->vertices.data(), data, part->vertices.size());
++                if (locked)
++                    from->DoUnlock();
++                if (!data)
++                    return nullptr;
++                if (from->Indices)
++                    part->indices.assign(from->Indices, from->Indices + from->TriCount);
++                for (unsigned short index : part->indices)
++                    if (index >= count)
++                        return nullptr;
++
++                part->packet = *from;
++                part->packet.Next = nullptr;
++                part->packet.VertexBuffer = nullptr;
++                part->packet.StartVertex = -1;
++                part->packet.Positions = nullptr;
++                part->packet.Vertices = part->vertices.data();
++                part->packet.Indices = part->indices.empty() ? nullptr : part->indices.data();
++
++                for (int v = 0; v < count; v++)
++                {
++                    const char* at = part->vertices.data() + v * part->stride;
++                    Vec p = *(const Vec*)at;
++                    auto point = pointAt.emplace(std::make_tuple(p.x, p.y, p.z), (int)copy->points.size());
++                    if (point.second)
++                        copy->points.push_back(p);
++                    part->point.push_back(point.first->second);
++
++                    int normal = -1;
++                    if (part->normalOffset)
++                    {
++                        Vec n = *(const Vec*)(at + part->normalOffset);
++                        auto found = normalAt.emplace(std::make_tuple(point.first->second, n.x, n.y, n.z), (int)copy->normals.size());
++                        if (found.second)
++                            copy->normals.push_back(n);
++                        normal = found.first->second;
++                    }
++                    part->normal.push_back(normal);
++                }
++
++                if (last)
++                    last->Next = &part->packet;
++                else
++                    copy->heads.back() = &part->packet;
++                last = &part->packet;
++                copy->parts.push_back(std::move(part));
++            }
++        }
++
++        copy->shaders.assign(source->ShaderIndices, source->ShaderIndices + source->GetPacketCount());
++        copy->mesh = *source;
++        copy->mesh.ShaderIndices = copy->shaders.data();
++        copy->mesh.ppPackets = copy->heads.data();
++        copy->mesh.ppPacketLists = (gfxPacketList**)copy->heads.data(); // (MakeList returns its packet)
++        copy->moved.assign(copy->points.size(), Vec{ 0, 0, 0 });
++        copy->taken.assign(copy->points.size(), Taken());
++        Faces(*copy, copy->facing);
++        return copy;
++    }
++
++    Copy* Find(modStatic* source)
++    {
++        for (auto& copy : g_copies)
++            if (copy->source == source)
++                return copy.get();
++
++        LARGE_INTEGER start;
++        QueryPerformanceCounter(&start);
++        auto copy = Build(source);
++        if (!copy)
++            return nullptr;
++        g_copies.push_back(std::move(copy));
++        g_stats.copies = (int)g_copies.size();
++        g_stats.buildMs += Milliseconds(start);
++        return g_copies.back().get();
++    }
++
++    void WorkIn(Copy& copy)
++    {
++        if (copy.applied == g_hits.size())
++            return;
++        for (size_t p = 0; p < copy.points.size(); p++)
++        {
++            bool reached = false;
++            for (size_t h = copy.applied; h < g_hits.size(); h++)
++                reached |= Work(copy.points[p], copy.taken[p], g_hits[h]);
++            if (reached)
++                copy.moved[p] = Moved(copy.points[p], copy.taken[p]);
++        }
++        copy.applied = g_hits.size();
++        Write(copy);
++    }
++
++    void Drop()
++    {
++        g_copies.clear();
++        g_hits.clear();
++        g_wheels.clear();
++        g_owner = nullptr;
++        g_lastInfo = nullptr;
++        g_stats = {};
++    }
++}
++
++void vehCarDents::Track(vehCarModel* model)
++{
++    vehCar* car = model->GetCar();
++    if (!Enabled || car == nullptr || !car->IsPlayer())
++        return;
++    DWORD now = GetTickCount();
++    if (model != g_speedOf)
++    {
++        // another car: the last one's speed isn't its own
++        g_speedOf = model;
++        g_speed[0] = g_speed[1] = 0.0f;
++        g_velocity[0] = g_velocity[1] = Vec{ 0, 0, 0 };
++        g_speedFrom = now;
++    }
++    if (now - g_speedFrom > 150)
++    {
++        g_speed[1] = now - g_speedFrom > 300 ? 0.0f : g_speed[0];
++        g_velocity[1] = now - g_speedFrom > 300 ? Vec{ 0, 0, 0 } : g_velocity[0];
++        g_speed[0] = 0.0f;
++        g_speedFrom = now;
++    }
++    Vec velocity = From(car->GetCarSim()->GetICS()->GetVelocity());
++    float speed = Mag(velocity);
++    if (speed >= g_speed[0])
++    {
++        g_speed[0] = speed;
++        g_velocity[0] = velocity;
++    }
++}
++
++void vehCarDents::Impact(vehCarModel* model, const vehDamageImpactInfo* info)
++{
++    vehCar* car = model->GetCar();
++    if (!Enabled || car == nullptr || !car->IsPlayer())
++        return;
++
++    // Damage is the first contact's impulse, scaled by what was hit. Over
++    // the mass, times about 5 (measured: 0.2 of the speed for a car stopped
++    // dead by a wall), it is roughly the speed lost in m/s. Single contacts
++    // vary a lot, so it is kept near the speed the two met at.
++    float strength = 5.0f * info->Damage / std::max(1.0f, car->GetCarSim()->GetMass());
++    Vec normal = Unit(From(info->Normal));
++    Vec moving = g_speed[0] > g_speed[1] ? g_velocity[0] : g_velocity[1];
++    float closing = fabsf(Dot(moving, normal));
++    DWORD now = GetTickCount();
++    bool first = now - g_lastAt > 500;
++    phInertialCS* other = info->OtherCollider ? info->OtherCollider->GetICS() : nullptr;
++    float otherMass = other ? other->GetMass() : 0.0f;
++    if (other == nullptr)
++    {
++        // (a wall; a bin gives way)
++        if (first)
++            strength = std::max(strength, std::min(closing * 0.75f, strength * 3.0f));
++        strength = std::min(strength, closing);
++    }
++    else
++    {
++        // Another car: the game reports next to nothing for one hit at 20 m/s
++        // that takes 5 off yours. At the first contact it still has its own
++        // speed. (Traffic weighs 500 kg here, so not by weight alone.)
++        float between = fabsf(Dot(moving - From(other->GetVelocity()), normal));
++        if (first && otherMass > 300.0f)
++            strength = std::max(strength, between * std::max(0.6f, otherMass / (otherMass + car->GetCarSim()->GetMass())));
++        closing = std::max(closing, between);
++        strength = std::min(strength, closing);
++    }
++    if (strength > MinStrength)
++        g_lastAt = now;
++    bool harder = info == g_lastInfo && info->TotalDamage > info->Damage * 1.001f;
++    float before = harder ? g_lastStrength : 0.0f;
++    g_lastInfo = info;
++    g_lastStrength = strength;
++
++    const Matrix34& world = *car->GetCarSim()->GetWorldMatrix();
++    Vec dir = Unit({ normal.x * world.m00 + normal.y * world.m01 + normal.z * world.m02,
++                     normal.x * world.m10 + normal.y * world.m11 + normal.z * world.m12,
++                     normal.x * world.m20 + normal.y * world.m21 + normal.z * world.m22 });
++    if (Debug && strength > 1.0f)
++        Displayf("[dents] impact: local (%.2f %.2f %.2f) dir (%.2f %.2f %.2f) strength %.1f before %.1f closing %.1f, %.0f / %.0f, %.0f mph, other %.0f kg",
++            info->LocalPosition.X, info->LocalPosition.Y, info->LocalPosition.Z, dir.x, dir.y, dir.z,
++            strength, before, closing, info->Damage, info->TotalDamage, car->GetCarSim()->GetSpeedMPH(), otherMass);
++
++    float depth = std::min(MaxHit, (strength - MinStrength) * DepthPer) - std::max(0.0f, std::min(MaxHit, (before - MinStrength) * DepthPer));
++    modStatic* body = model->GetGeomIndex() != 0 ? model->GetGeom(3, 0) : nullptr;
++    // (up or down: a kerb or a landing, on the wheels' side of the car)
++    if (!(depth > 0.005f) || !std::isfinite(Dot(dir, From(info->LocalPosition))) || body == nullptr || fabsf(dir.y) > 0.7f || g_hits.size() >= kMaxHits)
++    {
++        g_stats.ignored++;
++        return;
++    }
++
++    LARGE_INTEGER start;
++    QueryPerformanceCounter(&start);
++    if (g_owner != model)
++    {
++        Drop();
++        g_owner = model;
++        for (int i = 0; i < 4; i++)
++        {
++            vehWheel* wheel = car->GetCarSim()->GetWheel(i);
++            g_wheels.push_back({ From(wheel->GetCenter()), wheel->GetRadius(), wheel->GetWidth() * 0.5f });
++            if (Debug)
++                Displayf("[dents] wheel %d: (%.2f %.2f %.2f) radius %.2f width %.2f", i, g_wheels[i].centre.x, g_wheels[i].centre.y,
++                    g_wheels[i].centre.z, wheel->GetRadius(), wheel->GetWidth());
++        }
++    }
++    float buildBefore = g_stats.buildMs;
++    Copy* copy = Find(body);
++    if (copy == nullptr || copy->points.empty())
++        return;
++    g_stats.vertices = 0;
++    for (const auto& part : copy->parts)
++        g_stats.vertices += (int)part->point.size();
++    g_min = g_max = copy->points[0];
++    for (const Vec& p : copy->points)
++    {
++        g_min = { std::min(g_min.x, p.x), std::min(g_min.y, p.y), std::min(g_min.z, p.z) };
++        g_max = { std::max(g_max.x, p.x), std::max(g_max.y, p.y), std::max(g_max.z, p.z) };
++    }
++
++    Hit hit;
++    hit.depth = depth;
++    hit.radius = Radius + RadiusPer * strength;
++    hit.length = 0.9f + 1.7f * depth; // (short ones on top of each other would fold too)
++    hit.at = From(info->LocalPosition);
++    Vec centre = (g_min + g_max) * 0.5f;
++    hit.dir = Dot(dir, centre - hit.at) < 0.0f ? dir * -1.0f : dir;
++    // The bound is a box: its corners are low and off the body. Up towards
++    // the middle, then onto the body as it is.
++    hit.at.y += (centre.y - hit.at.y) * 0.5f;
++    // The game reports the first contact only. Flat against something wide
++    // that is a corner of the box: the whole end (or side) hit it, so the
++    // dent goes to the middle of what sticks out furthest there.
++    Vector3 size = car->GetCarSim()->GetSize();
++    Vec half = (g_max - g_min) * 0.5f, off = hit.at - centre;
++    bool end = fabsf(hit.dir.z) > 0.96f && fabsf(off.x) > std::min(half.x, size.X * 0.5f) * 0.9f;
++    bool flank = fabsf(hit.dir.x) > 0.96f && fabsf(off.z) > std::min(half.z, size.Z * 0.5f) * 0.8f;
++    if (end || flank)
++    {
++        float furthest = 1e9f, sum = 0.0f, count = 0.0f;
++        for (const Vec& p : copy->points)
++            furthest = std::min(furthest, Dot(p, hit.dir));
++        for (const Vec& p : copy->points)
++            if (Dot(p, hit.dir) < furthest + 0.15f)
++            {
++                sum += p.y;
++                count += 1.0f;
++            }
++        hit.at.y = sum / count;
++        if (end)
++        {
++            hit.at.x = centre.x + off.x * 0.25f;
++            hit.radius = std::max(hit.radius, half.x * 1.6f);
++        }
++        else
++        {
++            hit.at.z = centre.z + off.z * 0.35f;
++            hit.radius = std::max(hit.radius, half.z * 0.8f);
++        }
++    }
++    float outer = 1e9f;
++    for (const Vec& p : copy->points)
++    {
++        Vec to = p - hit.at;
++        float in = Dot(to, hit.dir);
++        Vec across = to - hit.dir * in;
++        if (Dot(across, across) < hit.radius * hit.radius * 0.5f)
++            outer = std::min(outer, in);
++    }
++    if (outer < 1e8f)
++        hit.at = hit.at + hit.dir * outer;
++
++    g_hits.push_back(hit);
++    WorkIn(*copy);
++    float dentMs = Milliseconds(start) - (g_stats.buildMs - buildBefore);
++    // the paint too: the game's own scratches, where the dent is
++    if (Paint > 0.0f && model->GetTexelDamage() != nullptr)
++    {
++        // (it goes by corners of triangles: a long door has none near its middle)
++        float nearest = 1e9f;
++        for (const Vec& p : copy->points)
++            nearest = std::min(nearest, Mag(p - hit.at));
++        model->GetTexelDamage()->ApplyDamage(Vector3(hit.at.x, hit.at.y, hit.at.z), std::max(Paint * hit.radius, nearest + 0.05f));
++    }
++
++    g_stats.hits++;
++    g_stats.strength = strength;
++    g_stats.depth = depth;
++    g_stats.hitMs = dentMs;
++    g_stats.paintMs = Milliseconds(start) - (g_stats.buildMs - buildBefore) - dentMs;
++    g_stats.maxHitMs = std::max(g_stats.maxHitMs, g_stats.hitMs);
++    if (Debug)
++    {
++        Displayf("[dents] hit %d: at (%.2f %.2f %.2f) dir (%.2f %.2f %.2f) depth %.3f radius %.2f", g_stats.hits,
++            hit.at.x, hit.at.y, hit.at.z, hit.dir.x, hit.dir.y, hit.dir.z, depth, hit.radius);
++        Displayf("[dents]   body (%.2f %.2f %.2f) to (%.2f %.2f %.2f), %d points, buffer %d", g_min.x, g_min.y, g_min.z,
++            g_max.x, g_max.y, g_max.z, (int)copy->points.size(), (int)body->GetPacket(0)->GetStartVertex());
++        int faces, turned = Turned(*copy, faces);
++        Displayf("[dents]   %d of %d faces turned over", turned, faces);
++    }
++}
++
++modStatic* vehCarDents::Get(const vehCarModel* model, modStatic* mesh)
++{
++    if (!Enabled || mesh == nullptr || model != g_owner || g_hits.empty())
++        return mesh;
++    Copy* copy = Find(mesh);
++    if (copy == nullptr)
++        return mesh;
++    WorkIn(*copy);
++    return &copy->mesh;
++}
++
++Vector3 vehCarDents::OffsetAt(const vehCarModel* model, const Vector3& position)
++{
++    if (!Enabled || model != g_owner || g_hits.empty())
++        return Vector3(0.0f, 0.0f, 0.0f);
++    Vec p = From(position);
++    Taken taken;
++    bool reached = false;
++    for (const Hit& hit : g_hits)
++        reached |= Work(p, taken, hit);
++    if (!reached)
++        return Vector3(0.0f, 0.0f, 0.0f);
++    Vec d = Moved(p, taken);
++    return Vector3(d.x, d.y, d.z);
++}
++
++void vehCarDents::Clear(const vehCarModel* model)
++{
++    if (model != g_owner)
++        return;
++    g_hits.clear();
++    g_lastInfo = nullptr;
++    for (auto& copy : g_copies)
++    {
++        copy->moved.assign(copy->points.size(), Vec{ 0, 0, 0 });
++        copy->taken.assign(copy->points.size(), Taken());
++        copy->applied = 0;
++    }
++}
++
++void vehCarDents::Forget(const vehCarModel* model)
++{
++    if (model == g_owner)
++        Drop();
++    if (model == g_speedOf)
++        g_speedOf = nullptr;
++}
++
++void vehCarDents::BindLua(LuaState L)
++{
++    LuaBinding(L).beginClass<vehCarDents>("vehCarDents")
++        .addStaticVariable("Enabled", &vehCarDents::Enabled)
++        .addStaticVariable("MinStrength", &vehCarDents::MinStrength)
++        .addStaticVariable("DepthPer", &vehCarDents::DepthPer)
++        .addStaticVariable("MaxHit", &vehCarDents::MaxHit)
++        .addStaticVariable("MaxDepth", &vehCarDents::MaxDepth)
++        .addStaticVariable("MaxSide", &vehCarDents::MaxSide)
++        .addStaticVariable("Radius", &vehCarDents::Radius)
++        .addStaticVariable("RadiusPer", &vehCarDents::RadiusPer)
++        .addStaticVariable("Crumple", &vehCarDents::Crumple)
++        .addStaticVariable("Paint", &vehCarDents::Paint)
++        .addStaticVariable("Debug", &vehCarDents::Debug)
++        // what the present car has taken: hits now on it, hits so far, the
++        // last one's strength (m/s) and depth (m), its cost, the longest, the copies' (ms)
++        .addStaticFunction("GetHits", [] { return (int)g_hits.size(); })
++        .addStaticFunction("GetTotal", [] { return g_stats.hits; })
++        .addStaticFunction("GetStrength", [] { return g_stats.strength; })
++        .addStaticFunction("GetDepth", [] { return g_stats.depth; })
++        .addStaticFunction("GetHitMs", [] { return g_stats.hitMs; })
++        .addStaticFunction("GetMaxHitMs", [] { return g_stats.maxHitMs; })
++        .addStaticFunction("GetBuildMs", [] { return g_stats.buildMs; })
++        .addStaticFunction("GetPaintMs", [] { return g_stats.paintMs; })
++        .addStaticFunction("GetVertices", [] { return g_stats.vertices; })
++        .addStaticFunction("GetCopies", [] { return (int)g_copies.size(); })
++    .endClass();
++}
+diff --git a/src/modules/vehicle/cardents.h b/src/modules/vehicle/cardents.h
+new file mode 100644
+index 0000000..87ffa5f
+--- /dev/null
++++ b/src/modules/vehicle/cardents.h
+@@ -0,0 +1,51 @@
++#pragma once
++#include <mm2_common.h>
++#include <modules\vector.h>
++
++namespace MM2
++{
++    // Forward declarations
++    class modStatic;
++    class vehCarModel;
++    struct vehDamageImpactInfo;
++
++    /*
++        modtown (dents): crash dents for the player's car, worked out from the
++        hit (fxDamage3D needs a hand-made damaged body, which no stock car
++        has). The car remembers its hits; every mesh that follows the body
++        (body, decal, lights) gets its own copy in our own memory, whose
++        vertices are pushed in by those hits. How far a point moves depends on
++        where it is and nothing else, so vertices in the same place stay
++        together, across packets and across meshes.
++
++        One car at a time: the copies belong to `owner` and go when it is
++        rebuilt, destroyed, or another car becomes the player's.
++    */
++    class vehCarDents
++    {
++    public:
++        // Lua sets these (config.lua dent*); all lengths in metres
++        static bool Enabled;
++        static float MinStrength;    // m/s; a weaker hit leaves nothing
++        static float DepthPer;       // depth per m/s above that
++        static float MaxHit;         // one hit's depth at most
++        static float MaxDepth;       // a point's whole way at most, front and rear
++        static float MaxSide;        // the same sideways and up / down
++        static float Radius;         // how wide a dent is...
++        static float RadiusPer;      // ...and how much wider per m/s
++        static float Crumple;        // 0: smooth; 1: uneven
++        static float Paint;          // scratched paint: its radius as a share of the dent's; 0: none
++        static bool Debug;           // print every hit
++    public:
++        static void Track(vehCarModel* model); // every frame: how fast it is going
++        static void Impact(vehCarModel* model, const vehDamageImpactInfo* info);
++        // `mesh` as it should be drawn for `model`: a dented copy, or `mesh` itself
++        static modStatic* Get(const vehCarModel* model, modStatic* mesh);
++        // how far the body has moved at a point of the car
++        static Vector3 OffsetAt(const vehCarModel* model, const Vector3& position);
++        static void Clear(const vehCarModel* model);  // repaired or reset
++        static void Forget(const vehCarModel* model); // rebuilt or destroyed
++
++        static void BindLua(LuaState L);
++    };
++}
+diff --git a/src/modules/vehicle/carmodel.cpp b/src/modules/vehicle/carmodel.cpp
+index dc6c0c8..9144d59 100644
+--- a/src/modules/vehicle/carmodel.cpp
++++ b/src/modules/vehicle/carmodel.cpp
+@@ -1,5 +1,6 @@
+ #pragma once
+ #include "carmodel.h"
++#include "cardents.h"
+ #include <modules\city\citylevel.h>
+ #include <modules\mmcityinfo\state.h>
+ 
+@@ -225,6 +226,7 @@ namespace MM2
+             damage3D->SetNoDamage();
+         if (mm1Damage)
+             mm1Damage->Reset(false);
++        vehCarDents::Clear(this); // modtown
+         
+         this->hasEjectedOneshot = false;
+         this->wheelBrokenStatus = 0xFFFFFFFF;
+@@ -353,6 +355,7 @@ namespace MM2
+ 
+             auto light = &this->headlights[i];
+             auto lightPos = this->headlightPositions[i];
++            lightPos += vehCarDents::OffsetAt(this, lightPos); // modtown
+             auto carMatrix = this->carSim->GetWorldMatrix();
+ 
+             light->Position = carMatrix->Transform(lightPos);
+@@ -387,6 +390,7 @@ namespace MM2
+ 
+             auto light = this->extraHeadlights[i];
+             auto lightPos = this->extraHeadlightPositions[i];
++            lightPos += vehCarDents::OffsetAt(this, lightPos); // modtown
+             auto carMatrix = this->carSim->GetWorldMatrix();
+ 
+             light->Position = carMatrix->Transform(lightPos);
+@@ -433,6 +437,7 @@ namespace MM2
+     //new init
+     void vehCarModel::Init(vehCar* car, const char* basename, int variant)
+     {
++        vehCarDents::Forget(this); // modtown: made from the old body
+         this->car = car;
+         this->carSim = car->GetCarSim();
+         this->variant = (variant > 255) ? 0 : variant;
+@@ -811,7 +816,7 @@ namespace MM2
+         modStatic* bodyGeom = this->GetGeom(lod, 0);
+         if (!mm1StyleDamage)
+         {
+-            bodyGeom = (damage3D != nullptr && lod >= 2) ? damage3D->GetDeformModel() : this->GetGeom(lod, 0);
++            bodyGeom = (damage3D != nullptr && lod >= 2) ? damage3D->GetDeformModel() : vehCarDents::Get(this, this->GetGeom(lod, 0)); // modtown: dents
+             if (bodyGeom != nullptr)
+                 bodyGeom->Draw(shaders);
+         }
+@@ -834,7 +839,7 @@ namespace MM2
+             this->genBreakableMgr->Draw(*this->carSim->GetWorldMatrix(), shaders, lod);
+ 
+         //draw decal
+-        auto decalGeom = this->GetGeom(lod, DECAL_GEOM_ID);
++        auto decalGeom = vehCarDents::Get(this, this->GetGeom(lod, DECAL_GEOM_ID));
+         if (decalGeom != nullptr)
+         {
+             auto oldAlphaRef2 = gfxRenderState::SetAlphaRef(0);
+@@ -1216,12 +1221,12 @@ namespace MM2
+         gfxRenderState::SetWorldMatrix(*this->carSim->GetWorldMatrix());
+ 
+         //draw signals
+-        modStatic* slight0 = this->GetGeomBase(SLIGHT0_GEOM_ID)->GetHighestLOD();
+-        modStatic* slight1 = this->GetGeomBase(SLIGHT1_GEOM_ID)->GetHighestLOD();
++        modStatic* slight0 = vehCarDents::Get(this, this->GetGeomBase(SLIGHT0_GEOM_ID)->GetHighestLOD());
++        modStatic* slight1 = vehCarDents::Get(this, this->GetGeomBase(SLIGHT1_GEOM_ID)->GetHighestLOD());
+ 
+         //draw brake signals
+-        modStatic* tslight0 = this->GetGeomBase(TSLIGHT0_GEOM_ID)->GetHighestLOD();
+-        modStatic* tslight1 = this->GetGeomBase(TSLIGHT1_GEOM_ID)->GetHighestLOD();
++        modStatic* tslight0 = vehCarDents::Get(this, this->GetGeomBase(TSLIGHT0_GEOM_ID)->GetHighestLOD());
++        modStatic* tslight1 = vehCarDents::Get(this, this->GetGeomBase(TSLIGHT1_GEOM_ID)->GetHighestLOD());
+ 
+         //check signal clock
+         bool drawSignal = fmod(datTimeManager::ElapsedTime, 1.f) > 0.5f;
+@@ -1290,7 +1295,7 @@ namespace MM2
+         if (enabledElectrics[0] || enabledElectrics[1])
+         {   
+             //draw tlight
+-            modStatic* tlight = this->GetGeomBase(TLIGHT_GEOM_ID)->GetHighestLOD();
++            modStatic* tlight = vehCarDents::Get(this, this->GetGeomBase(TLIGHT_GEOM_ID)->GetHighestLOD());
+             if (tlight != nullptr) {
+                 //draw brake copy
+                 if (carsim->GetBrake() > 0.1)
+@@ -1301,7 +1306,7 @@ namespace MM2
+             }
+ 
+             //draw blight
+-            modStatic* blight = this->GetGeomBase(BLIGHT_GEOM_ID)->GetHighestLOD();
++            modStatic* blight = vehCarDents::Get(this, this->GetGeomBase(BLIGHT_GEOM_ID)->GetHighestLOD());
+             if (blight != nullptr) {
+                 //draw brake copy
+                 if (carsim->GetBrake() > 0.1)
+@@ -1309,7 +1314,7 @@ namespace MM2
+             }
+ 
+             //draw rlight
+-            modStatic* rlight = this->GetGeomBase(RLIGHT_GEOM_ID)->GetHighestLOD();
++            modStatic* rlight = vehCarDents::Get(this, this->GetGeomBase(RLIGHT_GEOM_ID)->GetHighestLOD());
+             if (mm1StyleTransmission) {
+                 auto throttle = carsim->GetEngine()->GetThrottleInput();
+                 auto speedMPH = carsim->GetSpeedMPH();
+@@ -1333,7 +1338,7 @@ namespace MM2
+         }
+ 
+         //Draw siren and headlights
+-        modStatic* hlight = this->GetGeomBase(HLIGHT_GEOM_ID)->GetHighestLOD();
++        modStatic* hlight = vehCarDents::Get(this, this->GetGeomBase(HLIGHT_GEOM_ID)->GetHighestLOD());
+         modStatic* siren0 = this->GetGeomBase(SIREN0_GEOM_ID)->GetHighestLOD();
+         modStatic* siren1 = this->GetGeomBase(SIREN1_GEOM_ID)->GetHighestLOD();
+ 
