@@ -6227,3 +6227,17 @@ Fixed in the review: "M again: give up" and other old messages came back after t
 Open: a person should play 8 and 9 at full speed; is the last leg of 10 too easy; should the runaway car start ahead of you; one case never reached in sf (045937, cause not found). A police car's route search can fail in the game (0x00446c31, `cityLevel::GetNeighborCount` from the hook's `ModtownFollowPerpetrator`): the game drops that cop and goes on; rare, seen before these missions, needs C++.
 
 **Fixes after the play-test of the four features (same branch)**: on foot with the cops after you, health is shown after the stars once you're hurt (`healthByStars`). The cops' bullets don't count against the car in mission 2. WASTED shows at once. Out of the police car within 45 m of a suspect the call goes on for 20 s (`policeFootNear`, `policeFootTime`). A suspect's car you shot to a stop is damaged when you take it (`quarryHurtLeft`). The P pages fit beside the small map. E together with jump or dive no longer locks you in the car. Open: one freeze in 9 sf runs of `nextfix to=shotup`, cause unknown, not seen again.
+
+## The city follows you on foot (gta-city branch, 2026-12-27)
+
+`citylife.lua`, a block at the end of `config.lua`, no C++. The game keeps traffic and pedestrians round the player's *car*; on foot you walked into an empty city some 200 m from it.
+
+- On foot the module tells the AI map which rooms *you* are in (player slots 1 and 2) and takes the parked car's (slot 0) out of use: there is one pool of 100 people, and the parked car kept them.
+- Traffic: your room and the one before. People: the road you're on and one further along the way you walk, so they are put on the pavement about 110 m off, not on the next block.
+- Back in a car, slot 0 gets the car's room first, then the others go.
+
+Within 120 m, 12 s averages, moving cars / people: sf 200 m from the car 2.2-2.8 / 14-17 (off: 0.2 / 17), 400 m 5.2-7.4 / 41-45 (off: 0.2 / 0); London 200 m 2.0-5.4 / 19-26 (off: 1.4 / 28), 400 m 2.9-6.1 / 64-70 (off: 0 / 0). In clear view within 150 m nothing appeared or vanished on those walks; with `footCityAhead = false` 28-31 people did, the nearest at 46 m. 0.001-0.004 ms a frame; London's road graph (50 to 140 ms) is built in the level's first frame.
+
+**Difficulty changes** (switch: `footCity = false`): there is traffic to carjack wherever you walk, so getting away from the cops on foot is easier; and more people about means more witnesses.
+
+Known: the game deals cars and people only on a change of room, so if you stay in one street the traffic thins out (as it does in a parked car): sf after a minute about 2 moving cars. A top-up from side streets was tried and cut, it made no difference. The Golden Gate Bridge has no people: its rooms don't list its own road. A few parks far from any road list no roads at all. After a respawn everything round you is new.

@@ -2493,6 +2493,30 @@ From the disassembly (`midtown2.map` names) and runs of `player_traffic`:
   379 on; 439 in London, from 540 on). A car sent along one heads for the
   world's origin: check a vertex before using the road.
 
+### Traffic and people round a room (gta-city branch)
+
+- `aiMap::Update` calls `AIMAP:AdjustAmbients(oldRoom, newRoom, slot)` and
+  `AIMAP:AdjustPedestrians(...)` when the player's *car* changes room; both
+  work from Lua, with room 0 for "none" and slots 0-3 (the game uses slot 0
+  only in single player). Each room lists roads; a road is in use while any
+  slot wants it. Roads of the old room only are cleared first (cars and
+  people back to the free lists), then roads that nobody had in use are
+  filled. A road already in use gets nobody, so register a room only when
+  there are free people, or it stays empty. Repeated calls are skipped.
+  Rooms are raw table indexes: pass only what `Level:FindRoomId` gives, > 0.
+- Nothing is filled without a room change: stand still and traffic thins
+  out. Traffic comes from a pool of 300 (never used up), people from 100.
+- A room's traffic list reaches some 300 m, a junction's less. A road
+  room's people list is that road and those that join it, no more. The
+  Golden Gate Bridge's rooms (566 to 571) don't list the bridge itself.
+- Waiting cars have `Instance.CurrentRoom == 0`, people on the map
+  `ListState == 1`. A car just dealt gets its room on its next update.
+- A game reset (`Game:Reset`) empties all slots and registers slot 0 at the
+  car's reset position.
+- `AIMAP:MapComponentType(room)` returns kind, id: 0 none, 1 road (id: the
+  path's), 2 shortcut, 3 junction. `Level:GetNeighbors(room)` starts with
+  zeros (a hook bug): skip them.
+
 ## Lua's garbage collector and the freezes (hitch branch, 2026-12-23)
 
 - **The game froze for 0.1-0.45 s every few seconds because of Lua's garbage
