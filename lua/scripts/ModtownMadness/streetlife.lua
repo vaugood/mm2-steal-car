@@ -384,7 +384,7 @@ function hotcar.update(dt, ev, here)
           if not ev.refused or ev.t - ev.refused > 4 then ev.refused = ev.t; event("Lose the cops first", 3.0) end
           return
         end
-        local n = round10((cfg.carJobPay[ev.model] or cfg.carJobPay.default) * cfg.hotCarPay * (1 - kit.carDamage()))
+        local n = round10((cfg.carJobPay[ev.model] or cfg.carJobPay.default) * cfg.hotCarPay * math.max(0, 1 - kit.carDamage()))
         pay("the hot " .. ev.model .. " sold", n)
         D.deliverCar(ev.model)
         event(string.format("Sold, no questions: +$%d", n), 4.0)
