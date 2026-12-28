@@ -6624,6 +6624,40 @@ Beetle.
 - Open: bumpers and mirrors that can break off don't move with the body; a car
   you leave behind stands there undented; cops' and traffic cars have none.
 
+## Mouse camera in cars, W A S D (feel branch, 2026-12-28)
+
+Needs the hook of this branch (without it both are off). Dents are off here
+(`dents = false`): not decided yet.
+
+- **The mouse turns the camera round the car** (`mousecam.lua`, `mouseCam*` in
+  config.lua): sensitivity, invert Y, elevation -3 to 65 degrees. Without the
+  mouse it goes back behind the car: starts after 1.8 s at 8 m/s, 1.4 s at
+  21 m/s; never while parked. Driving backwards it looks backwards (there after
+  1.6 s; the game's own look-back took 3.3 s and is off meanwhile). It stays in
+  front of walls and the ground.
+- Near, far and wide cameras. The dashboard and first person stay the game's:
+  the mouse does nothing there and isn't held.
+- With the gun out the camera goes 25 degrees to the side at most
+  (`mouseCamGunYaw`): the car still shoots where it points, and the crosshair
+  stays in view. The left button doesn't shoot from the car.
+- On foot, during the shots of getting in and out, busted and wasted, in the
+  pause menu, on the full-screen map and with another window in front the mouse
+  is let go.
+- **W A S D** drive and walk next to the arrow keys (`wasd`). What the game had
+  on them moved (`wasdMoved`): wide angle W to 6, shift up A to 1, next
+  checkpoint S to 9, dashboard D to 7. No key of the mod is on W A S D.
+- Checked with real keys and mouse (`mousecam`), sf, some of it in London in a
+  bus. 60 frames a second with and without (the game's limit); the Lua part
+  takes 0.007 ms a frame, the five rays while turned 0.05 ms.
+- Not tried: full screen, a person's own mouse, races, wheels and joysticks,
+  mouse steering, 9 for the next checkpoint.
+- Next: on foot, the mouse camera and running relative to it, left click shoots.
+
+Easier or harder: how the car drives, aims and shoots is the same. A little
+easier: you can look round for police while driving, and you see behind you
+sooner in reverse. A little harder: with the gun out you can't look behind with
+the mouse (Left Ctrl still does). `mouseCam = false` puts it back.
+
 ## Easier or harder: everything on gta-next against 0.3.20
 
 The whole list, with the switch that puts each one back. Where the branches'

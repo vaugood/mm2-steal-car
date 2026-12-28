@@ -167,6 +167,24 @@ Limits found in the C++ source:
 
 - `Player.CamView` (camViewCS): `:SetCam(cam)`, `:IsCurrentCamera(cam)`,
   `.CurrentCamera`.
+- **Turning the stock outside cameras (modtown hook, `camorbit.cpp`):**
+  `camOrbit.Set(yaw, pitch)` every frame (rad; yaw: the view turns right,
+  pitch: the camera goes up) turns the picture of `NearCam`, `FarCam`,
+  `IndCam` round a point `camOrbit.Height` over the car, after the game's own
+  camera has moved and in the same frame; 0, 0 is the game's to the bit. The
+  elevation is taken from the road's slope, it stays in front of walls and the
+  ground (`WallGap`, `Side`, `Walls`), keeps the usual distance while the car
+  backs into it, and counts by its share in a change of cameras. Readable:
+  `camOrbit.Active` (an outside camera is up), `Elevation`, `Reach` (1: as far
+  off as the game's). `CurrentCamera:GetMatrix()` gives the turned one.
+- `midtown2.map` has the camera classes' vtables 0x308 too high: camViewCS is
+  at 0x5B4F18, camTrackCS 0x5B4EC4, camTransitionCS 0x5B50EC (from the
+  constructors and the functions in them).
+- **The stock outside cameras look backwards by themselves in reverse**:
+  `ReverseMode` 1, about 2 s after it got going, in front of the car after
+  3.3 s, up to 36 degrees in one frame. `ReverseMode = 0` turns it off.
+- **After getting in, `NearCam` shows its old place for a frame or two** (a
+  jump of 8 m and back, with the mouse camera off just the same).
 - Stock player cameras: `NearCam`, `FarCam`, `IndCam` (camTrackCS),
   `DashCam`, `PovCam` (camPovCS), `FreeCam` (camAICS), and others.
 - **`Player.FreeCam` can't be the on-foot camera:** it honours x/z from
@@ -358,6 +376,42 @@ Limits found in the C++ source:
   only 3 of them. The mod logs `key presses: hook press counter` when it
   uses it.
 
+- **`ioMouse.dX` / `dY` are no good for a mouse camera** (`mousecam to=sum`,
+  2026-12-28). The addresses in the hook are right (dX 0x6A38B0, dY 0x6A38F0,
+  dZ 0x6A38E8; `midtown2.map` says 0x6A38CC for dX, which is the button bytes
+  of the DirectInput state at 0x6A38C0). But Windows works the "relative"
+  values out from where the pointer is: with the pointer kept in place on a
+  scaled desktop every movement event came with a constant 96, 60 on top
+  (1000 steps sent, 7244 counted). `ioMouse.x` / `y` come from window messages
+  and stop at the window's edge.
+- **The mouse for a mod** (modtown hook, `modtowninput.cpp`):
+  `ioMouse.Hold(true)` every frame keeps the pointer in the middle of the
+  window and counts Windows' raw input (`WM_INPUT`): `ioMouse.TotalX`,
+  `TotalY`, `TotalZ` (steps since the game started; take the difference
+  yourself, any number of readers), `ioMouse.GetButtonPressCount(0..2)` and
+  `ioMouse.GetHeldButton(0..2)` (left, right, middle), `ioMouse.Held`. Exact:
+  7000 steps in 1.5 s, far past the screen's edge, counted 7000. Nothing is
+  counted and the pointer is free as soon as another window is in front, the
+  F10 overlay wants the mouse, or nobody has called `Hold` for 3 frames (the
+  game paused, the Esc menu, the full-screen map, a script error, the level's
+  end): there is nothing to remember to undo.
+- **`onUpdate` stands still on the full-screen map** (Q), as in the Esc menu:
+  a scenario that waits there is killed as frozen.
+- **What the stock keys are bound to**: `ioKeyboard.GetBoundKey(id)` (modtown
+  hook; keyboard settings only, -1: not a key), `ioKeyboard.Device` (0 mouse,
+  1 keyboard, 2 joystick, 3 gamepad, 4 wheel). Defaults: 0 map toggle Tab, 1
+  full-screen map Q, 2 map zoom E, 3 rotating map F, 4 HUD H, 6 / 7 steer, 8
+  throttle, 9 brakes, 10 handbrake Space, 11 camera C, 12 thrill cam V, 13
+  horn Enter, 14-17 look (numpad 4 6 2 8), **18 wide angle W, 19 dashboard D**,
+  20 transmission T, **21 shift up A**, 22 shift down Z, 23 reverse R, **24
+  next checkpoint S**, 25 previous checkpoint X, 26-29 CD 2 3 4 5, 30 mirror
+  Backspace, 32 opponents I, 33 chat Y.
+- **`ioKeyboard.DriveKeys(true)`** (modtown hook) every frame: W A S D add to
+  throttle, left, brakes, right where `mmInput::Update` turns keys into
+  controls, and their own functions above aren't done; the player's settings
+  aren't changed. `ioKeyboard.Alias(from, to)`: key `from` does what `to` is
+  bound to (0: itself again). Keyboard device only. The state lasts through a
+  pause: let go there, a W right after it set the wide angle.
 - **Keyboard steering is all or nothing, fast** (`stars_run to=4_trace`,
   TRACE lines, 2026-12-08). `Player.Car.CarSim.Steering` (-1..1, + is
   right; RIGHT held gave 0.31 one frame in) goes from 0 to full lock in
