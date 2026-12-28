@@ -131,7 +131,8 @@ local function showStars(force)
   if text == "" and starsShown == "" and not force then return end -- (don't keep blanking other mods' lines)
   -- (gta-hud) with the stars and your health drawn (hudbar.lua) the line is a job's target's
   local line = text
-  if M.hudbar.on() then line = text ~= "" and jobs.wantedText() or "" end
+  if M.hudbar.on() then line = (text ~= "" and jobs.wantedText() or ""):gsub("^%l", string.upper) end  -- (nothing before it)
+  W.line2 = line  -- (tests)
   pcall(function() hud:SetMessage2(M.hudline.pad(line)) end)  -- (clear of the HUD map)
   starsShown = text
 end
