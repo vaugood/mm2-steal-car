@@ -26,6 +26,11 @@ M.info = {
 
 local scenarioName = os.getenv("MODTOWN_TEST")
 local CITY = os.getenv("MODTOWN_TEST_CITY") or "sf"
+-- dents to=level (dents.lua): its second level is the other city
+if os.getenv("MODTOWN_TEST") == "dents" then
+  local f = io.open("modtown_dents_level.txt")
+  if f then if f:read("*l") == "1" then CITY = CITY == "sf" and "london" or "sf" end; f:close() end
+end
 local CAR = os.getenv("MODTOWN_TEST_CAR") or "vpbullet"
 -- the game mode to start (one table: this file is near Lua's 200-local limit)
 local GM = {

@@ -14,6 +14,10 @@
 --       swap       another car (as when you steal one) after a hit, and back
 --       chase      the game's own chase, near and first-person cameras after a hit
 --       traffic    into three moving traffic cars from behind, 20 m/s (no FAIL)
+--       angles     eight headings into the wall, undented each time
+--       chain      25 hits, any heading and speed, pictures after 5, 10 and 25; then steering locks
+--       pov        a crash seen from each of the game's cameras: they must all dent
+--       level      (alone in the list) a crash, the level ended and loaded again, twice (the other city in between)
 --       fps        frame times over 5 s, dented and repaired
 --     Default: front10+front20+front30+side+rear+many+repair+fps.
 --     Every mode starts undented. RESULT FAIL when hits leave no dents (or do
@@ -138,6 +142,7 @@ end
 -- (the free camera wants aiming every frame)
 local function hold(name, s) local t = os.clock(); while os.clock() - t < s do look(name); coroutine.yield() end end
 local function shots(tag, views)
+  tag = tag:gsub("-", "m")  -- (a picture's name takes no minus)
   put(14, along()); wait(1.6)
   for _, n in ipairs(views) do
     hold(n, 0.5)
@@ -174,12 +179,13 @@ local function clear(r)
 end
 
 -- into the wall: nose along `f`, moving at `speed`, `k` held
+local crashCam -- nil: the near one
 local function crash(speed, f, k, tag)
   local size = Player.Car.CarSim.Size
   local half = (math.abs(f.x * W.n.x + f.z * W.n.z) > 0.5 and size.z or size.x) / 2
   put(half + 3 + speed * 0.45, f)
   local fly = tag == "side"  -- (sideways its tyres and the kerb stop it: over them)
-  Player.CamView:SetCam(Player.NearCam)
+  Player.CamView:SetCam(crashCam or Player.NearCam)
   wait(0.7); clear(7)
   if fly then put(half + 3 + speed * 0.45, f, -0.35) end
   if k then key(k, true) end
@@ -277,6 +283,56 @@ function MODE.chase()
   -- the game's own: real C through them
   Player.CamView:SetCam(Player.NearCam); wait(0.5)
   for i = 1, 4 do T.log("KEYS tap C"); wait(1.0); T.log("SHOT dt_key_%d", i); wait(0.45) end
+end
+-- `deg` off straight at the wall
+local function turned(deg)
+  local a, w = math.rad(deg), toWall()
+  return v(w.x * math.cos(a) + w.z * math.sin(a), 0, -w.x * math.sin(a) + w.z * math.cos(a))
+end
+function MODE.angles()
+  for _, a in ipairs({ 20, -20, 45, -45, 70, -110, 135, 160 }) do
+    repair()
+    crash(18, turned(a), math.abs(a) < 90 and "UP" or "DOWN", "angle" .. a); dented("angle" .. a)
+    shots("angle" .. a, { math.abs(a) < 90 and "front" or "tail", a > 0 and "left" or "flank" })
+  end
+end
+function MODE.chain()
+  H.modCfg.boom = false  -- (a wreck burns, blows up and leaves you on foot)
+  local seed = 7
+  local function rnd() seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 end
+  for i = 1, 25 do
+    local a = rnd() < 0.6 and (rnd() - 0.5) * 90 or rnd() * 360
+    if Player.Car.CarDamage.DamageAmount > 0.8 * Player.Car.CarDamage.MaxDamage then Player.Car.CarDamage.DamageAmount = 0 end  -- (dents stay)
+    crash(8 + rnd() * 22, turned(a), math.cos(math.rad(a)) > 0 and "UP" or "DOWN", string.format("chain%d (%.0f deg)", i, a))
+    if i == 5 or i == 10 or i == 25 then shots("chain" .. i, { "front", "nose", "flank", "left", "side", "tail", "top" }) end
+  end
+  dented("chain")
+  for _, k in ipairs({ "LEFT", "RIGHT" }) do
+    put(14, along()); wait(1.0); key(k, true); hold("front", 1.2); T.log("SHOT dt_steer%s_front", k); hold("front", 0.45)
+    hold("flank", 0.4); T.log("SHOT dt_steer%s_flank", k); hold("flank", 0.45); key(k, false)
+  end
+end
+function MODE.pov()
+  for _, c in ipairs({ "NearCam", "FarCam", "DashCam", "PovCam", "HoodCam" }) do
+    local there, cam = pcall(function() return Player[c] end)
+    if there and cam then
+      repair(); crashCam = cam
+      crash(20, toWall(), "UP", "pov " .. c); dented("pov " .. c)
+      T.log("SHOT dt_pov_%s", c); wait(0.45)
+    end
+  end
+  crashCam = nil
+end
+local FLAG = "modtown_dents_level.txt"
+function MODE.level()
+  local f = io.open(FLAG); local n = f and tonumber(f:read("*l")) or 0; if f then f:close() end
+  ok(hits() == 0, "level %d (%s) starts clean: %d dents", n, tostring(MMSTATE.CityName), hits())
+  crash(20, toWall(), "UP", "level" .. n); dented("level" .. n)
+  shots("level" .. n, { "front" })
+  if n >= 2 then os.remove(FLAG); return end
+  f = io.open(FLAG, "w"); f:write(n + 1, "\n"); f:close()
+  T.log("ending level %d", n)
+  Game:BeDone(); wait(120)
 end
 -- three moving traffic cars, driven into from behind at 20 m/s
 function MODE.traffic()
