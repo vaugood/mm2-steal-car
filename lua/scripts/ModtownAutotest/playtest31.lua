@@ -17,6 +17,8 @@
 --              offer doesn't cover "Stop! Thief!"
 --   pt_kept    buying a car says which one it replaces; at home U all the way
 --              round gives you yourself back, clothes and all
+--   pt_onecar  bust in a stolen car: your own car is given back, and gone
+--              from where you left it; the stolen one's kind stays
 --   pt_order   on foot with a car order: line 2 names the car to find, not
 --              the way to the garage, also at the garage; out of the ordered
 --              car: the garage's way
@@ -207,6 +209,37 @@ function P.register(F)
     for _ = 1, n do tap("U"); wait(0.6) end
     ok(api().getPedName() == name and api().getPedVariant() == look, "U %d times: '%s' in %s, was '%s' in %s", n, api().getPedName(),
        tostring(api().getPedVariant()), name, tostring(look))
+  end
+
+  function M.pt_onecar()
+    h.quietCops()
+    local own = string.lower(tostring(api().getCarName()))
+    local function count(model)
+      local n = 0
+      for _, e in ipairs(api().parkedCars()) do if string.lower(e.basename) == model then n = n + 1 end end
+      return n
+    end
+    -- take one off the street
+    h.getOut()
+    local other = own == "vpbug" and "vpcaddie" or "vpbug"
+    local c = T.carPos()
+    local f = Player.Car:GetICS():GetMatrix():GetRow(2) * -1.0
+    local m = (function(o)
+      return Matrix34(o.m00, o.m01, o.m02, o.m10, o.m11, o.m12, o.m20, o.m21, o.m22, o.m30, o.m31, o.m32)
+    end)(Player.Car:GetICS():GetMatrix())
+    local at = c + f * 9
+    m.m30, m.m31, m.m32 = at.x, ground(at).y + 0.4, at.z
+    api().parkCar(other, 0, m); wait(1)
+    local r = Player.Car:GetICS():GetMatrix():GetRow(0)
+    api().placePed(ground(at - r * 1.9), 0); wait(0.4)
+    tap("E")
+    need(untilTrue(8, function() return not api().isOnFoot() and string.lower(tostring(api().getCarName())) == other end), "in the '%s'", other)
+    ok(count(own) == 1, "your '%s' left standing: %d", own, count(own))
+    wait(1)
+    api().forceRespawn("busted")
+    need(untilTrue(15, function() return api().isOnFoot() and string.lower(tostring(api().getCarName())) == own end), "busted: your '%s' given back", own)
+    wait(1); shot("pt_onecar")
+    ok(count(own) == 0, "and standing where you left it: %d", count(own))
   end
 
   function M.pt_order()

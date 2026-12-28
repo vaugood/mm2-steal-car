@@ -1307,6 +1307,8 @@ end
 
 -- Rebuilds the player car as `basename` at `mtx` in paint `variant`, and
 -- leaves the car it was parked where it stood.
+-- (M.ownCar: the car you're in is your own, not a stolen one; the stand-in
+-- it leaves remembers it, for doRespawn.)
 local function switchPlayerCar(basename, variant, mtx)
   local oldName = currentBasename()
   local oldVariant = Player.Car.Instance.Variant
@@ -1318,7 +1320,23 @@ local function switchPlayerCar(basename, variant, mtx)
   pcall(function() Player.Car.Instance:SetVariant(variant) end)  -- keep its paint
   playerBasename = basename
   eStats.switches = (eStats.switches or 0) + 1  -- (jobs.lua: a delivered car is spent until you change cars)
-  M.boom.left(leaveParkedCar(oldName, oldVariant, oldMtx))
+  local left = leaveParkedCar(oldName, oldVariant, oldMtx)
+  left.own, M.ownCar = M.ownCar ~= false, false
+  M.boom.left(left)
+end
+
+-- Your own car is given back at the respawn: the one you left standing goes,
+-- or there'd be two of it (play-test 31).
+function M.takeOwnCarBack()
+  if cfg.respawnOneCar == false then return end
+  for i = #parked, 1, -1 do
+    local e = parked[i]
+    if e and e.own and string.lower(e.basename) == string.lower(tostring(homeCar)) then
+      log("respawn: your '%s' left %.0f m off is the one you get back", e.basename, e.car:GetICS():GetPosition():Dist(playerPosition()))
+      e.keep = nil
+      removeParked(e)
+    end
+  end
 end
 
 -- Rebuild the player car as the traffic car and take its place. The traffic
@@ -1499,8 +1517,9 @@ local function takeParkedCar(target)
   local mtx = copyMatrix(e.car:GetICS():GetMatrix())
   if e.block or e.police then W.crime("cop_car_steal") end  -- (a roadblock's, heat.lua, or a street chase's: not yours)
   removeParked(e)  -- first, so the car we leave behind can reuse it
-  local hurt = e.hurt
+  local hurt, own = e.hurt, e.own or e.home
   switchPlayerCar(e.basename, e.variant, mtx)
+  M.ownCar = own and true or false
   if hurt then pcall(function() local d = Player.Car.CarDamage; d:AddDamage(d.MaxDamage * hurt) end) end  -- (quarry.lua's)
   log("back in your '%s'", e.basename)
   return true
@@ -1949,6 +1968,8 @@ local function doRespawn(kind)
   -- the car you were in is gone; your own car is parked at the kerb
   siren.off("respawn")
   unregisterCarAudio()
+  M.takeOwnCarBack()
+  M.ownCar = true
   Player:ReInit(homeCar)
   if M.homePaint then pcall(function() Player.Car.Instance:SetVariant(M.homePaint) end) end  -- (a bought car's paint)
   playerBasename = homeCar  -- the parked-car code must know the model
@@ -2031,7 +2052,7 @@ local function onUpdate()
   lastClock = now
   M.footDt = dt  -- (the on-foot camera's ease: footwall.lua)
 
-  if homeCar == nil then homeCar = MMSTATE.VehicleName or Player.Car.CarDamage.Name end
+  if homeCar == nil then M.ownCar = true; homeCar = MMSTATE.VehicleName or Player.Car.CarDamage.Name end
   M.hudline.update(dt)  -- (messages waiting for line 1)
   M.citylife.update(dt, onFoot, pedPos)  -- (in every state: a respawn or a carjack moves you too)
   M.outcome.update(dt)
@@ -2488,7 +2509,7 @@ local function onStateBegin()
       -- yours now: a bust or a wasted respawn gives it back at the kerb
       -- (in its paint) instead of the car you started with
       if cfg.shopKeepBought then
-        homeCar, M.homePaint = basename, variant
+        homeCar, M.homePaint, M.ownCar = basename, variant, true
         log("shop: the %s is your car now (respawns give it back)", basename)
         M.home.bought(basename, variant)
       end
@@ -2571,7 +2592,10 @@ local function onStateBegin()
     carPaint = function() return Player.Car.Instance.Variant end,
     label = M.carLabel,
     -- what a bust or a hospital gives back
-    setCar = function(model, paint) homeCar, M.homePaint = model, paint end,
+    setCar = function(model, paint)
+      homeCar, M.homePaint = model, paint
+      if string.lower(currentBasename()) == string.lower(tostring(model)) then M.ownCar = true end
+    end,
     parked = function() return parked end, removeParked = removeParked, parkCar = leaveParkedCar,
     clear = function(p)
       local clear = world.onTopSurface(p)
@@ -2756,6 +2780,7 @@ M.api = {
   isDown = function() return action ~= nil end,
   respawnPending = function() return respawn and respawn.kind or nil end,
   lastRespawn = function() return lastRespawn end,
+  parkCar = leaveParkedCar, parkedCars = function() return parked end,
   getCarName = function() return Player.Car.CarDamage.Name end,
   isInAir = function() return air ~= nil end,
   wantedStats = function() return W.stats() end,

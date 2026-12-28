@@ -55,6 +55,7 @@ return {
   -- else the right side, then (a car on its side, a roof against a wall)
   -- the roof side, the underside, ahead, behind (world.exitSpot)
   exitSafeSpot = true,    -- false: always the car's left, even down through the road (a car on its side)
+  respawnOneCar = true,     -- a bust or the hospital gives your own car back: it goes from where you left it
   exitToPavement = true,    -- at a garage you get out on the pavement's side; a car delivered puts you on it. false: the driver's door
   exitEndOffset = 3.2,    -- m from the car's centre ahead / behind
   exitCheckHeight = 0.8,  -- m above the road for the ray
