@@ -13,6 +13,9 @@
 --                  instruction is up is dropped, the instruction keeps its time
 --                  (control cfg=contactsRude:true: must FAIL)
 --         hot      mission 3 with real keys: nothing with stars; a line once they're lost
+--         big      mission 5 with real keys (busts held off): lines on the way to the bank
+--                  and in it, none with stars, one after "they've lost you", then the next hint
+--         failed   mission 1, the clock cut short: a line after the hint to try again
 --         busted   mission 1 failed by a bust: no line about it
 --         all      each mission started (M, M), its first line, given up (M, M), the line for that
 --         fare     (car=vpcab) a passenger with real keys: lines on the way, one after a jolt
@@ -200,6 +203,39 @@ function MODE.hot()
   expect(C().voice(3, C().CAST[3].say["run clear"][1][2]), 10, "hot_clear", t)
 end
 
+function MODE.big()
+  H.CJ.setMap(1)
+  cfg().bustTime = 1e9
+  local cast = C().CAST[5]
+  local m = begin(5)
+  driveTo(m.spot, "partner")
+  need(untilTrue(12, function() return m.phase == "bank" end), "aboard")
+  expect(C().voice(5, cast.say.bank[1][2]), 13, "big_bank", os.clock())
+  driveTo(m.job, "bank")
+  need(untilTrue(3, function() return m.phase == "inside" end), "they go in")
+  expect(C().voice(5, cast.say.inside[1][2]), 9, "big_inside", os.clock())
+  need(untilTrue(30, function() return m.phase == "run" end), "out again, %d stars", api().getWanted())
+  local t = os.clock()
+  driveTo(m.dest, "hideout")
+  need(untilTrue(4, function() return st().m == nil end) and st().last.why == "done", "done: '%s'", tostring(up()))
+  ok(not spoken(t), "not a word with stars")
+  local t2 = os.clock()
+  expect(C().voice(5, cast.done), 12, "big_done", t2)
+  ok(untilTrue(10, function() return said("mission 6, ", t2) end), "then the hint for mission 6")
+end
+
+function MODE.failed()
+  H.CJ.setMap(1)
+  local m = begin(1)
+  driveTo(m.spot, "passenger")
+  need(untilTrue(12, function() return m.phase == "ride" end), "aboard")
+  m.left = 2
+  need(untilTrue(5, function() return st().m == nil end), "failed: '%s'", tostring(up()))
+  local t = os.clock()
+  expect("try the mission again", 9, "failed_hint", t)
+  expect(C().voice(1, C().CAST[1].failed), 9, "failed_line", t)
+end
+
 function MODE.busted()
   begin(1); wait(1)
   local t = os.clock()
@@ -212,15 +248,27 @@ end
 
 function MODE.all()
   H.CJ.setMap(1)
-  for n = 1, #C().CAST do
+  -- (6 and 10 first: they want a moving car 130-450 m off, and round a car that
+  -- stood in the road for minutes there was none in sf)
+  for _, n in ipairs({ 6, 10, 1, 2, 3, 4, 5, 7, 8, 9 }) do
     H.placeOnOpenRoad(T); wait(1.5)
     local t = os.clock()
     save().data().missions = n - 1
     tapM()
     ok(untilTrue(1.5, function() return said(C().jobText(n), t) end) and not st().m, "%d: '%s'", n, C().jobText(n))
     shot("all_" .. n .. "_job")
-    tapM()
-    if not ok(untilTrue(4, function() return st().m ~= nil end), "%d started (%s)", n, tostring(up())) then goto next end
+    -- (6 and 10 want a moving car near you: "No mission here", then M again)
+    local tries, none = 0, 0
+    repeat
+      tries = tries + 1
+      local t1 = os.clock()
+      tapM()
+      untilTrue(2.5, function() return st().m ~= nil end)
+      if not st().m and said("No mission here", t1) and said(C().jobText(n), t1) then none = none + 1 end
+    until st().m or tries == 8
+    ok(none == 0, "%d: the job didn't come back over 'No mission here' (%d)", n, none)
+    if not ok(st().m, "%d started, try %d (%s)", n, tries, tostring(up())) then goto next end
+    t = os.clock()
     do
       -- the first line of the part it begins with
       local m, part = st().m, nil
