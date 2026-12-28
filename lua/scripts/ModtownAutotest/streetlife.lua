@@ -348,7 +348,10 @@ local function takeHot()
   lookEnd()
   T.log("a %s ('%s') %.0f m off, %d honks", ev.model, ev.label, flat(c, api().getPosition()), L().stats().honks)
   local side = r * 2.2
-  for _, k in ipairs({ -1, 1 }) do
+  -- (the pavement's side first: the city's traffic is round you on foot now, and
+  -- it ran you over on the road's side)
+  local kerb = string.lower(tostring(MMSTATE.CityName)) == "london" and -1 or 1
+  for _, k in ipairs({ kerb, -kerb }) do
     local p = c + side * k
     if not PHYS:Collide(c + v(0, 1.2, 0) + side * k * 0.6, p + v(0, 1.2, 0)) then
       local g = PHYS:Collide(p + v(0, 2, 0), p - v(0, 3, 0))
