@@ -86,7 +86,7 @@ end
 
 local function quiet()
   return D.wanted() == 0 and not missions.active() and not police.active() and not taxi.busy() and not delivery.busy() and not getaway.busy()
-         and not (C.streetBusy and C.streetBusy())
+         and not (C.streetBusy and C.streetBusy()) and not require("scripts/ModtownMadness/rampage").busy()
 end
 
 -------------------------------------------------------------------------------

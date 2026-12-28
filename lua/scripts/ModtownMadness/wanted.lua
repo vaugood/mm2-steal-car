@@ -225,6 +225,7 @@ local function crime(kind, pos)
     if kind == "car_steal" or kind == "carjack" then raiseWanted(c and c.label or "Car stolen!") return true end
     return false
   end
+  if M.rampage.free(kind) then return false end  -- (gta-rampage: what the run asks for)
   c = c or { heat = cfg.crimeDefaultHeat, witness = "cop", label = kind }
   local now = os.clock()
   if crimeLast[kind] and now - crimeLast[kind] < cfg.crimeRepeat then
@@ -331,6 +332,7 @@ local function checkCrash(lastVel, dv, jolt, ddmg)
   -- your speed towards it must be at least that share of the closing speed
   -- (reversing at 8 m/s, a patrol car drove into the cab at 15 m/s: "Rammed
   -- a cop!", 2 stars, busted 3 s later; play-test 30)
+  if best.kind == "traffic" then M.rampage.hit("car", best.i, best.p, best.mine) end
   local share = tonumber(cfg.copRamShare)
   local theirs = math.max(0, -best.theirs)
   local ramShort = share and best.kind == "cop" and best.mine >= cfg.copRamSpeed
@@ -404,6 +406,7 @@ local function pedHitCheck(i, prev, now, speed, driven, final)
   rec.counted = true
   log("ped #%d hit by your car at %.1f m/s (body %.1f m off; nearest other car %s %.1f m)", i, speed, ours,
       tostring(other), math.min(otherD, 99))
+  M.rampage.hit("ped", i, now, speed)
   crime("ped_hit", now)
   return true
 end

@@ -30,6 +30,7 @@ local missions = require("scripts/ModtownMadness/missions")
 local taxi = require("scripts/ModtownMadness/taxi")
 local delivery = require("scripts/ModtownMadness/delivery")
 local getaway = require("scripts/ModtownMadness/getaway")
+local rampage = require("scripts/ModtownMadness/rampage")
 
 local cfg, log, D = nil, function() end, {}
 local S = nil
@@ -69,7 +70,7 @@ local function trace(kind, e) if X.trace then X.trace(kind, e) end end
 
 -- wanted, or a job or mission running: its messages come first
 local function quiet()
-  return D.wanted() > 0 or missions.active() or taxi.busy() or delivery.busy() or getaway.busy()
+  return D.wanted() > 0 or missions.active() or taxi.busy() or delivery.busy() or getaway.busy() or rampage.busy()
 end
 
 -- line 1 free, or ours

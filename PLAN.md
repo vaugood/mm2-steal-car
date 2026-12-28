@@ -6481,3 +6481,39 @@ Open: nobody has played it all together by hand; putting out a hot car takes
 one frame of 60-80 ms (the car itself 5-12 ms of it; the rest is probably the
 search for a kerb through the whole city, `sidewalkSpot`, not measured apart); London only had a few of the
 scenarios on the merged branch.
+
+## Rampages (gta-rampage branch, 2026-12-28)
+
+`rampage.lua`, places in `rampagespots.lua`; switch `rampage`. Four markers a
+city (a skittle, a bomb; orange on the map), U in your car starts one:
+
+- **Skittles**: knock 8 to 12 people over in 45 s. They go flying (their
+  ragdoll is thrown, `rampageFling`), no blood, and get up again.
+- **Demolition**: wreck 5 or 6 cars in 60 s, run into at 8 m/s or blown up;
+  each counts once.
+
+Line 2 has the clock and the score. The clock runs on after the goal, for the
+best score (career file, `ramp_<id>`). U during a run, or up to 15 s after it:
+back at the start, with the damage the car had when you first began. None
+starts with stars, during a mission, police work or a job, and none of those
+starts during one. A bust, WASTED, the reset and the level's end stop it; on
+foot the clock runs on.
+
+Nothing new looks for people or cars: `wanted.lua` tells of each person and car
+yours hits, `boom.listen` of explosions. So with `wantedStars = false` there
+are no rampages.
+
+| Change | Easier or harder | Switch |
+| --- | --- | --- |
+| New cash, once each: $500 Skittles, $750 Demolition; $2500 a city | easier | `rampage`; `pay` in rampagespots.lua |
+| During a run, and 2 s after its clock, hitting people and traffic is no crime, in both kinds. Ramming cops, shots and explosions are | easier | `rampageFree`, `rampageFreeAfter` |
+| Your own car doesn't catch fire during a run (as on other jobs) | easier | none (`rampage`) |
+| U again takes off the damage done since the first start | easier | none (`rampage`) |
+
+Measured: well under 0.1 ms a frame in rampage.lua, all the markers' drawing
+0.1 to 0.16 ms at one, about nothing in a run. (The clock used counts whole
+ms, so these are averages over some 450 frames.)
+
+The goals come from a driver with real keys who heads for the nearest one: 7 to
+17 in Skittles and 5 to 11 in Demolition in sf, 11 to 12 and 7 to 9 in London.
+Nobody has played them by hand yet, so goals and times are a first guess.
