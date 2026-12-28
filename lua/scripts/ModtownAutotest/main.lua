@@ -4058,6 +4058,8 @@ require("scripts/ModtownAutotest/gtamoney").register(scenarios, T, {
 require("scripts/ModtownAutotest/boom").register(scenarios, T, { onfootApi = onfootApi, modCfg = modCfg, placeOnOpenRoad = placeOnOpenRoad, CJ = require("scripts/ModtownAutotest/carjobs").h })
 -- things that happen without you, names, news (streetlife.lua): street to=<mode>
 require("scripts/ModtownAutotest/streetlife").register(scenarios, T, { onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg, aimFreecam = aimFreecam, CJ = require("scripts/ModtownAutotest/carjobs").h })
+-- the seven gta branches together (gtanext.lua): gta_next to=<mode>
+require("scripts/ModtownAutotest/gtanext").register(scenarios, T, { onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg, aimFreecam = aimFreecam, CJ = require("scripts/ModtownAutotest/carjobs").h, pilot = require("scripts/ModtownAutotest/routes").pilot })
 -- hitch (hitch.lua): hitch [to=nomod_nogc_foot_...]
 require("scripts/ModtownAutotest/hitch").register(scenarios, T, { onfootApi = onfootApi, modCfg = modCfg, placeOnOpenRoad = placeOnOpenRoad })
 -- gta-hud (gtahud.lua): gta_hud to=<mode>
