@@ -2516,7 +2516,8 @@ From the disassembly (`midtown2.map` names) and runs of `player_traffic`:
 - This Lua gets "not a number" wrong: `nan < 5` and `nan <= 5` are true (`>`
   and `>=` false). `x ~= x` works as a test. So "nearer than" tests let such
   a position through. A traffic car *given* one freezes the game (tried);
-  none has turned up by itself in 11 minutes of walking.
+  none turned up by itself in 15 minutes of walking. One pedestrian had one
+  once, as its road went out of use (it only vanished).
 - `AIMAP:MapComponentType(room)` returns kind, id: 0 none, 1 road (id: the
   path's), 2 shortcut, 3 junction. `Level:GetNeighbors(room)` starts with
   zeros (a hook bug): skip them.

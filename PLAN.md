@@ -6236,10 +6236,10 @@ Open: a person should play 8 and 9 at full speed; is the last leg of 10 too easy
 - Traffic: your room and the one before. People: the road you're on and one further along the way you walk, so they are put on the pavement about 110 m off, not on the next block.
 - Back in a car, slot 0 gets the car's room first, then the others go.
 
-Within 120 m, 12 s averages, moving cars / people: sf 200 m from the car 2.2-2.8 / 14-17 (off: 0.2 / 17), 400 m 5.2-7.4 / 41-45 (off: 0.2 / 0); London 200 m 2.0-5.4 / 19-26 (off: 1.4 / 28), 400 m 2.9-6.1 / 64-70 (off: 0 / 0). In clear view within 150 m nothing appeared or vanished on those walks; with `footCityAhead = false` 28-31 people did, the nearest at 46 m. 0.001-0.004 ms a frame; London's road graph (50 to 140 ms) is built in the level's first frame.
+Within 120 m, 12 s averages, moving cars / people: sf 200 m from the car 2.2-2.8 / 14-17 (off: 0.2 / 17), 400 m 5.2-7.4 / 41-45 (off: 0.2 / 0); London 200 m 2.0-5.4 / 19-26 (off: 1.4 / 28), 400 m 2.9-6.1 / 64-70 (off: 0 / 0). In clear view within 150 m nothing appeared or vanished on those walks; with `footCityAhead = false` 28-31 people did, the nearest at 46 m. 0.001-0.004 ms a frame, the one frame of getting back in up to 16 ms; London's road graph (50 to 140 ms) is built in the level's first frame.
 
 **Difficulty changes** (switch: `footCity = false`): there is traffic to carjack wherever you walk, so getting away from the cops on foot is easier; and more people about means more witnesses.
 
-Also: once, five minutes into a walk on the Golden Gate Bridge, your position became "not a number" and the screen stayed blank. Cause not found (not seen in the six long walks since); you're now put back where you last were and the log says `on foot: lost` (`footLostBack`).
+Also: once, five minutes into a walk on the Golden Gate Bridge, your position became "not a number" and the screen stayed blank. Cause not found (not seen in four more long walks, three of them over the bridge); you're now put back where you last were and the log says `on foot: lost` (`footLostBack`).
 
 Known: the game deals cars and people only on a change of room, so if you stay in one street the traffic thins out (as it does in a parked car): sf after a minute about 2 moving cars. A top-up from side streets was tried and cut, it made no difference. The Golden Gate Bridge has no people: its rooms don't list its own road. A few parks far from any road list no roads at all. After a respawn everything round you is new.
