@@ -88,11 +88,13 @@ end
 local function change(person)
   local name, outfit, count = D.ped()
   if not name then return end
+  S.worn[lower(name)] = outfit
   if person then
     local list = H.people()
     local i = 1
     for k, n in ipairs(list) do if lower(n) == lower(name) then i = k end end
-    D.wear(list[i % #list + 1], nil)
+    local to = list[i % #list + 1]
+    D.wear(to, S.worn[lower(to)])  -- (as you left them, all the way round: play-test 31)
   else
     count = count or 1
     D.wear(name, count > 1 and ((outfit or 0) + 1) % count or 0)
@@ -239,7 +241,7 @@ end
 
 function H.init(config, logger, deps)
   cfg, log, D = config, logger or log, deps
-  S = { t = 0, visit = nil, heals = 0, changes = 0, keeps = 0, refused = 0, want = false, wantIn = 0.2 }
+  S = { t = 0, visit = nil, heals = 0, changes = 0, worn = {}, keeps = 0, refused = 0, want = false, wantIn = 0.2 }
   local h = cfg.home ~= false and (cfg.homeSpots or {})[D.city()] or nil
   if h then
     local p = v(h[1], h[2], h[3])
