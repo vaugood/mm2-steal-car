@@ -1547,6 +1547,15 @@ The mod's `dents.lua` hands the `dent*` values of `config.lua` to the hook's
   `GetHits()` (dents on the car now), `GetTotal()`, `GetStrength()`,
   `GetDepth()`, `GetHitMs()`, `GetMaxHitMs()`, `GetPaintMs()`, `GetBuildMs()`,
   `GetVertices()`, `GetCopies()`.
+- The car's speed for it is taken in `vehCar::Update`. (It was taken in
+  `vehCarModel::Draw`: the dashboard and first-person cameras don't draw the
+  car, so no crash seen from there left a dent.)
+- **Many hits on one place** share the cap: a stretch is scaled down as a
+  whole. Capped point by point, the step behind the crushed part got steeper
+  with every hit until panels turned inside out: holes behind the front wheels
+  after about 10 hits. With `Debug` every hit logs how many faces look the
+  other way: after a chain of 25 crashes 28 of 298 before and 17 after on the
+  Mustang.
 - The stock hook's own `fxDamage3D` needs a hand-made damaged body. The stock
   cars tried (vpbullet, vpford, vpbug) have none, so `3DDamage=1` does
   nothing for them. Its two bugs (it read the damaged model's packets as the

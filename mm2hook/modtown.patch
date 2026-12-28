@@ -3070,10 +3070,10 @@ index a74c937..a1eb693 100644
  #include "vehicle\caraudiocontainer.h"
 diff --git a/src/modules/vehicle/cardents.cpp b/src/modules/vehicle/cardents.cpp
 new file mode 100644
-index 0000000..547bddf
+index 0000000..bba9dd5
 --- /dev/null
 +++ b/src/modules/vehicle/cardents.cpp
-@@ -0,0 +1,633 @@
+@@ -0,0 +1,699 @@
 +#include "cardents.h"
 +#include <modules\vehicle.h>
 +#include <modules\gfx\packet.h>
@@ -3128,6 +3128,20 @@ index 0000000..547bddf
 +        float depth, radius, length;
 +    };
 +
++    // What a point has taken from one end or side
++    struct Push
++    {
++        float sum = 0.0f;     // all hits, as deep as they reach here
++        float surface = 0.0f; // the same at the surface in front of it
++        float now = 0.0f;     // how far it is in
++    };
++
++    struct Taken
++    {
++        Push from[4];         // hits towards +x, -x, +z, -z
++        float up = 0.0f;
++    };
++
 +    struct Wheel
 +    {
 +        Vec centre;
@@ -3154,6 +3168,7 @@ index 0000000..547bddf
 +        std::vector<std::unique_ptr<Part>> parts;
 +
 +        std::vector<Vec> points, moved;    // where they were made, how far they are now
++        std::vector<Taken> taken;          // per point
 +        std::vector<Vec> normals, facing;  // as made; the faces round them, undented
 +        size_t applied = 0;                // hits worked in so far
 +    };
@@ -3201,31 +3216,57 @@ index 0000000..547bddf
 +        return (h & 0xffffu) / 65535.0f;
 +    }
 +
-+    // Where a point made at `p` goes with one more hit
-+    Vec Push(const Vec& p, const Vec& moved, const Hit& hit)
++    // One more hit on a point made at `p`; false when it is out of its reach.
++    // Past the cap all of a stretch is scaled down together: cut off point by
++    // point, every hit made the step between crushed and whole steeper, until
++    // the panels behind it folded over (inside out: holes).
++    bool Work(const Vec& p, Taken& taken, const Hit& hit)
 +    {
 +        Vec to = p - hit.at;
 +        float in = Dot(to, hit.dir);
 +        Vec across = to - hit.dir * in;
 +        float side = Dot(across, across) / (hit.radius * hit.radius);
-+        if (side >= 1.0f || in >= hit.length)
-+            return moved;
++        if (side >= 1.0f || in >= hit.length + 1.0f)
++            return false;
 +
 +        float wide = (1.0f - side) * (1.0f - side);
 +        float t = 1.0f - Clamp(in / hit.length, 0.0f, 1.0f);
 +        float deep = t * t * (3.0f - 2.0f * t);
 +        float uneven = 1.0f - vehCarDents::Crumple * Noise(p, 7u);
-+        float amount = hit.depth * wide * deep * uneven;
++        float surface = hit.depth * wide;
++        float amount = surface * deep * uneven;
 +
-+        // a little out of line, so a flat panel buckles
-+        float buckle = vehCarDents::Crumple * amount * 0.6f;
-+        Vec out = moved + hit.dir * amount;
-+        out.x += buckle * (Noise(p, 11u) - 0.5f);
-+        out.y += buckle * (Noise(p, 13u) - 0.5f);
++        for (int i = 0; i < 4; i++)
++        {
++            float share = i < 2 ? hit.dir.x : hit.dir.z;
++            if (i & 1)
++                share = -share;
++            if (share <= 0.0f)
++                continue;
++            Push& push = taken.from[i];
++            push.sum += amount * share;
++            push.surface += surface * share * (1.0f - 0.5f * vehCarDents::Crumple); // (as uneven as most)
++            float most = i < 2 ? vehCarDents::MaxSide : vehCarDents::MaxDepth;
++            push.now = std::max(push.now, push.surface > most ? push.sum * most / push.surface : push.sum);
++        }
++        taken.up += hit.dir.y * amount;
 +        // a bonnet or a boot lid folds up
 +        if (fabsf(hit.dir.z) > 0.7f && p.y > hit.at.y)
-+            out.y += vehCarDents::Crumple * amount * 0.8f * Noise(p, 17u);
-+        return out;
++            taken.up += vehCarDents::Crumple * amount * 0.8f * Noise(p, 17u);
++        return true;
++    }
++
++    Vec Limit(const Vec& p, Vec d);
++
++    // Where that leaves it: how far from where it was made
++    Vec Moved(const Vec& p, const Taken& taken)
++    {
++        const Push* f = taken.from;
++        // a little out of line, so a flat panel buckles
++        float buckle = vehCarDents::Crumple * 0.6f * std::max(std::max(f[0].now, f[1].now), std::max(f[2].now, f[3].now));
++        return Limit(p, { f[0].now - f[1].now + buckle * (Noise(p, 11u) - 0.5f),
++                          taken.up + buckle * (Noise(p, 13u) - 0.5f),
++                          f[2].now - f[3].now });
 +    }
 +
 +    // Total way capped, and nothing pushed into a wheel
@@ -3286,6 +3327,25 @@ index 0000000..547bddf
 +        }
 +        for (Vec& n : out)
 +            n = Unit(n);
++    }
++
++    // Faces that now look the other way (folded over: holes, as only fronts are drawn)
++    int Turned(const Copy& copy, int& faces)
++    {
++        int turned = 0;
++        faces = 0;
++        for (const auto& part : copy.parts)
++            for (size_t i = 0; i + 2 < part->indices.size(); i += 3)
++            {
++                int a = part->point[part->indices[i]], b = part->point[part->indices[i + 1]], c = part->point[part->indices[i + 2]];
++                Vec made = Cross(copy.points[b] - copy.points[a], copy.points[c] - copy.points[a]);
++                Vec now = Cross(copy.points[b] + copy.moved[b] - copy.points[a] - copy.moved[a],
++                    copy.points[c] + copy.moved[c] - copy.points[a] - copy.moved[a]);
++                faces++;
++                if (Dot(made, now) < 0.0f)
++                    turned++;
++            }
++        return turned;
 +    }
 +
 +    void Write(Copy& copy)
@@ -3386,6 +3446,7 @@ index 0000000..547bddf
 +        copy->mesh.ppPackets = copy->heads.data();
 +        copy->mesh.ppPacketLists = (gfxPacketList**)copy->heads.data(); // (MakeList returns its packet)
 +        copy->moved.assign(copy->points.size(), Vec{ 0, 0, 0 });
++        copy->taken.assign(copy->points.size(), Taken());
 +        Faces(*copy, copy->facing);
 +        return copy;
 +    }
@@ -3413,14 +3474,11 @@ index 0000000..547bddf
 +            return;
 +        for (size_t p = 0; p < copy.points.size(); p++)
 +        {
-+            Vec d = copy.moved[p];
++            bool reached = false;
 +            for (size_t h = copy.applied; h < g_hits.size(); h++)
-+            {
-+                Vec next = Push(copy.points[p], d, g_hits[h]);
-+                if (next.x != d.x || next.y != d.y || next.z != d.z)
-+                    d = Limit(copy.points[p], next);
-+            }
-+            copy.moved[p] = d;
++                reached |= Work(copy.points[p], copy.taken[p], g_hits[h]);
++            if (reached)
++                copy.moved[p] = Moved(copy.points[p], copy.taken[p]);
 +        }
 +        copy.applied = g_hits.size();
 +        Write(copy);
@@ -3560,7 +3618,7 @@ index 0000000..547bddf
 +    Hit hit;
 +    hit.depth = depth;
 +    hit.radius = Radius + RadiusPer * strength;
-+    hit.length = 0.35f + 3.0f * depth;
++    hit.length = 0.9f + 1.7f * depth; // (short ones on top of each other would fold too)
 +    hit.at = From(info->LocalPosition);
 +    Vec centre = (g_min + g_max) * 0.5f;
 +    hit.dir = Dot(dir, centre - hit.at) < 0.0f ? dir * -1.0f : dir;
@@ -3634,6 +3692,8 @@ index 0000000..547bddf
 +            hit.at.x, hit.at.y, hit.at.z, hit.dir.x, hit.dir.y, hit.dir.z, depth, hit.radius);
 +        Displayf("[dents]   body (%.2f %.2f %.2f) to (%.2f %.2f %.2f), %d points, buffer %d", g_min.x, g_min.y, g_min.z,
 +            g_max.x, g_max.y, g_max.z, (int)copy->points.size(), (int)body->GetPacket(0)->GetStartVertex());
++        int faces, turned = Turned(*copy, faces);
++        Displayf("[dents]   %d of %d faces turned over", turned, faces);
 +    }
 +}
 +
@@ -3652,9 +3712,14 @@ index 0000000..547bddf
 +{
 +    if (!Enabled || model != g_owner || g_hits.empty())
 +        return Vector3(0.0f, 0.0f, 0.0f);
-+    Vec p = From(position), d = { 0, 0, 0 };
++    Vec p = From(position);
++    Taken taken;
++    bool reached = false;
 +    for (const Hit& hit : g_hits)
-+        d = Limit(p, Push(p, d, hit));
++        reached |= Work(p, taken, hit);
++    if (!reached)
++        return Vector3(0.0f, 0.0f, 0.0f);
++    Vec d = Moved(p, taken);
 +    return Vector3(d.x, d.y, d.z);
 +}
 +
@@ -3667,6 +3732,7 @@ index 0000000..547bddf
 +    for (auto& copy : g_copies)
 +    {
 +        copy->moved.assign(copy->points.size(), Vec{ 0, 0, 0 });
++        copy->taken.assign(copy->points.size(), Taken());
 +        copy->applied = 0;
 +    }
 +}
