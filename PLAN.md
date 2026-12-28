@@ -6640,7 +6640,7 @@ Needs the hook of this branch (without it both are off). Dents are off here
 - With the gun out the camera goes 25 degrees to the side at most
   (`mouseCamGunYaw`): the car still shoots where it points, and the crosshair
   stays in view. The left button doesn't shoot from the car.
-- On foot, during the shots of getting in and out, busted and wasted, in the
+- While busted and wasted, in the
   pause menu, on the full-screen map and with another window in front the mouse
   is let go.
 - **W A S D** drive and walk next to the arrow keys (`wasd`). What the game had
@@ -6651,12 +6651,53 @@ Needs the hook of this branch (without it both are off). Dents are off here
   takes 0.007 ms a frame, the five rays while turned 0.05 ms.
 - Not tried: full screen, a person's own mouse, races, wheels and joysticks,
   mouse steering, 9 for the next checkpoint.
-- Next: on foot, the mouse camera and running relative to it, left click shoots.
 
 Easier or harder: how the car drives, aims and shoots is the same. A little
 easier: you can look round for police while driving, and you see behind you
 sooner in reverse. A little harder: with the gun out you can't look behind with
 the mouse (Left Ctrl still does). `mouseCam = false` puts it back.
+
+## Mouse camera, running and aiming on foot (feel branch, 2026-12-28)
+
+`footcam.lua`, `foot*` at the end of config.lua; `footMouse = false` is 0.4.0.
+Needs the hook of this branch, without it it is off.
+
+- **Camera**: the mouse turns it round you, -35 to 65 degrees, and it stays
+  there. It stays in front of walls, the ground, props and cars. With a wall
+  or a car right behind you it is over your head and you don't see yourself.
+- **Running**: W A S D and the arrows are directions in the picture, eight of
+  them. You turn that way (180 degrees in 0.3 s) and go. Jumps go the way you
+  went, dives to the picture's left, or right with a right key held.
+- **Gun out, and in first person**: you face the middle of the picture, step
+  sideways and backwards. The stock people have no sidestep: shown is the walk
+  or run with the hips and legs turned the way you go, played backwards when
+  that is behind you. Standing, the feet follow after 50 degrees. There is
+  still no pistol to see.
+- **Shooting**: left click or F: the first one draws, held it repeats. With the
+  mouse the shots go to the middle of the picture (white cross); a target
+  within 12 degrees of it (people 7) is taken by itself (red cross, a dot stays
+  in the middle). Before, and still without the mouse: 25 and 14 degrees off
+  the way you face, level. Range, rate and damage are the same.
+- **Nobody touches the mouse**: the same directions, but the camera comes round
+  as you run to the side and behind you 0.6 s after you stop. DOWN runs at the
+  camera. LEFT alone runs a circle; before, it turned you on the spot. With the
+  gun out LEFT / RIGHT turn you as before. The first real mouse movement ends
+  this until the level is left (`footMouseUsed = true`: from the start;
+  `footFollow = false`: it never comes round by itself).
+- **In and out**: the shot across the car is as before; without it (stars,
+  jumping out) and getting in, the picture glides over 0.45 s.
+- Cost: the camera 0.55 ms a frame (before: 0.13), a frame 19.6 ms against
+  19.2 walking, 20.0 with the gun out.
+- Not tried: a person's own mouse, full screen, joysticks, buses and lorries
+  behind you, races.
+
+| Change | Easier or harder | Switch |
+| --- | --- | --- |
+| Turning to a target: hit after 0.4 s against 0.8 (a car), 0.6 against 1.7 (a person), by a test that knows where it is; as many hits (10 of 16, 11 of 16) | easier | `footMouse = false` |
+| The narrower cone: you must follow somebody who walks across (aimed once and shot 0.7 s later: 2 of 5 missed, with 14 degrees 0 of 4) | harder | `footMouseCone = 25`, `footMousePedCone = 14` |
+| Shooting while you go sideways, looking round without turning | easier | `footMouse = false` |
+| Gun out, running backwards at 0.55 and sideways at 0.75 of the speed; backwards was full speed, turned round | harder | `footAimBack = 1`, `footAimSide = 1` |
+| Turning round takes 0.3 s; before about 1.2 s going by `footTurnRate`, not measured | easier | `footMouse = false` |
 
 ## Easier or harder: everything on gta-next against 0.3.20
 

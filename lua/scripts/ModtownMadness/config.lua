@@ -2338,6 +2338,7 @@ return {
   footTurnTo = 12,           -- rad/s at most you turn towards the way you push
   footFollow = 2.6,          -- as long as nobody has touched the mouse the camera comes round as you run to the
                              -- side (rad/s at most) and when you stop; false: it stays
+  footMouseUsed = false,     -- true: as if the mouse had been touched already: the camera never comes round by itself
   footFollowWait = 0.6,      -- s standing before it does
   footAimSide = 0.75,        -- running with the gun out or in first person: sideways this share of the speed...
   footAimBack = 0.55,        -- ...and backwards this one

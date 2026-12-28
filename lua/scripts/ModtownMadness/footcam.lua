@@ -42,8 +42,8 @@ function C.available()
 end
 function C.on() return S ~= nil and S.ok and cfg.footMouse == true end
 
-function C.reset(used)
-  S = { ok = C.available(), yaw = 0, pitch = math.rad(cfg.footMouseRest or 8), used = used or false, jitter = 0, still = 0, side = 0,
+function C.reset()
+  S = { ok = C.available(), yaw = 0, pitch = math.rad(cfg.footMouseRest or 8), used = cfg.footMouseUsed == true, jitter = 0, still = 0, side = 0,
         legs = 0, back = false, clicked = false, firing = false, rayIn = 0, ray = 60, lastSide = 0 }
 end
 
@@ -83,7 +83,7 @@ function C.update(dt, active, held)
     S.x, S.n = nil, nil
   end
   -- (a desk that shakes isn't somebody using the mouse)
-  S.jitter = math.max(0, S.jitter - dt * 40) + math.abs(dx) + math.abs(dy)
+  S.jitter = math.min(80, math.max(0, S.jitter - dt * 40) + math.abs(dx) + math.abs(dy))
   if not S.used and S.jitter > 40 then S.used = true; log("footcam: the mouse is used: the camera stays where it is put") end
   if active and (dx ~= 0 or dy ~= 0) then
     local k = math.rad(cfg.mouseCamSpeed or 0.12) * (D.out() and cfg.footMouseAim or 1)

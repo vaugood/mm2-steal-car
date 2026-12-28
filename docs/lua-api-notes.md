@@ -99,6 +99,14 @@ animations, as the plan wants.
 - `ped:TravelTo(target, run)` walks or runs toward a point at the speed of the
   stock WALK/RUN animations. Player control idea: each frame, set the target a
   short way ahead in the input direction.
+- **No sidestep in the stock set** (24 sequences, below), and `TravelTo` faces
+  its target at once. Our hook (feel) adds two things: `ped:Slide(dir, run,
+  back, scale)`, called every frame, moves along flat unit `dir` without
+  turning the body, at `scale` x the stock speed with the WALK / RUN steps in
+  time with it, played backwards with `back`; a zero `dir` steps on the spot;
+  `Stop()` ends it. `ped.Legs` (rad, + left) turns the hips and legs from the
+  body, half at the pelvis and half at the hips, in whatever sequence plays.
+  Up to 90 degrees looks right in pictures (`footmouse to=aim`).
 - `ped:Stop()` returns to the STAND animation.
 - `ped:PlayAnimation(name, loop)`.
 - **Never call `ped:DiveLeft()` / `ped:DiveRight()`.** They request sequences
@@ -177,6 +185,12 @@ Limits found in the C++ source:
   backs into it, and counts by its share in a change of cameras. Readable:
   `camOrbit.Active` (an outside camera is up), `Elevation`, `Reach` (1: as far
   off as the game's). `CurrentCamera:GetMatrix()` gives the turned one.
+- `camOrbit.Ease(seconds)` (feel): call it with a change of cameras and the
+  picture glides from the last one drawn to whatever camera is up, a cut when
+  that is over 25 m or something is between. Works with `XCam` too.
+- **An `XCam` near its target**: a flat distance under about 0.5 m isn't kept.
+  For a camera of your own put `Target` 1.5 m ahead of the place you want,
+  `Distance` 1.5, `Height` 0, `Incline` the pitch (`footcam.lua`).
 - `midtown2.map` has the camera classes' vtables 0x308 too high: camViewCS is
   at 0x5B4F18, camTrackCS 0x5B4EC4, camTransitionCS 0x5B50EC (from the
   constructors and the functions in them).
