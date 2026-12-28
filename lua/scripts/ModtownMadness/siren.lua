@@ -332,6 +332,24 @@ local function pullTarget(amb, am, pullMax)
   return target, k, why, inner
 end
 
+-- The traffic cars shown this frame: { i, amb, am, x, z }, read once a frame
+-- however often they're gone through (at 5 stars laneClear alone went through
+-- all 300 several times a frame, a matrix and a vector each). Only for telling
+-- which are near: a yielding car is moved within the frame.
+local shown = nil
+local function shownCars()
+  if shown then return shown end
+  shown = {}
+  for i = 0, AIMAP.NumAmbientVehicles - 1 do
+    local amb = AIMAP:Vehicle(i)
+    if amb and amb.Instance.Flags ~= 0 then
+      local am = amb:GetMatrix()
+      shown[#shown + 1] = { i = i, amb = amb, am = am, x = am.m30, z = am.m32 }
+    end
+  end
+  return shown
+end
+
 -- Can traffic car i (matrix am, shown where it is now) move `by` m sideways
 -- (along its X row) into the kerb lane? Nothing in the strip it would sweep,
 -- from sirenInnerAhead m in front of it to sirenInnerGap m behind it (other
@@ -353,14 +371,14 @@ local function laneClear(i, amb, am, by)
     if along - qback < front + cfg.sirenInnerAhead and along + qfront > -back - cfg.sirenInnerGap then return true end
     return along < 0 and along > -cfg.sirenInnerBehind and speed > 2 and dot(qfwd, fwd) > 0.7
   end
-  for j = 0, AIMAP.NumAmbientVehicles - 1 do
-    if j ~= i then
-      local o = AIMAP:Vehicle(j)
-      if o and o.Instance.Flags ~= 0 then
-        local om = o:GetMatrix()
-        if blocks(om:GetRow(3), o.FrontBumperDistance, o.BackBumperDistance, o.Speed, om:GetRow(2) * -1.0) then
-          return false, "traffic #" .. j
-        end
+  local px, pz = p.x, p.z
+  for _, c in ipairs(shownCars()) do
+    local dx, dz = c.x - px, c.z - pz
+    if c.i ~= i and dx * dx + dz * dz < 4000 then  -- (`blocks` looks 60 m far)
+      local o = c.amb
+      local om = o:GetMatrix()
+      if blocks(om:GetRow(3), o.FrontBumperDistance, o.BackBumperDistance, o.Speed, om:GetRow(2) * -1.0) then
+        return false, "traffic #" .. c.i
       end
     end
   end
@@ -441,16 +459,12 @@ local function oncomingRange(s, amb)
                   ((s.v or 0) + math.max(0, amb.Speed)) * cfg.sirenOncomingLead))
 end
 
--- the traffic cars shown now (not yielding): { i, amb, am }, read once per
+-- the traffic cars shown now (not yielding), as shownCars, read once per
 -- scan round however many sirens look at them
 local function liveCars()
   local list = {}
-  for i = 0, AIMAP.NumAmbientVehicles - 1 do
-    local amb = AIMAP:Vehicle(i)
-    if amb and yielding[i] == nil and amb.Instance.Flags ~= 0 and not (opts and opts.ignore and opts.ignore(i)) then
-      local am = amb:GetMatrix()
-      list[#list + 1] = { i = i, amb = amb, am = am, p = cfg.sirenScanNear and am:GetRow(3) or nil }
-    end
+  for _, c in ipairs(shownCars()) do
+    if yielding[c.i] == nil and not (opts and opts.ignore and opts.ignore(c.i)) then list[#list + 1] = c end
   end
   return list
 end
@@ -468,11 +482,12 @@ local function scanAhead(s, cars)
             + math.max(cfg.sirenYieldWidth, cfg.sirenOncoming and cfg.sirenOncomingWidth or 0) + 5
     reach = reach * reach
   end
+  local sx, sz = s.pos.x, s.pos.z
   for _, c in ipairs(cars) do
     local i, amb, am = c.i, c.amb, c.am
     local far = false
-    if reach and c.p then
-      local dx, dz = c.p.x - s.pos.x, c.p.z - s.pos.z
+    if reach then
+      local dx, dz = c.x - sx, c.z - sz
       far = dx * dx + dz * dz > reach
     end
     if yielding[i] == nil and not far then
@@ -692,10 +707,12 @@ local function probeSide(s, dir, reach, span, skip, pts)
     local lat = d.x * dir.x + d.z * dir.z
     if lat > 0.5 then limit(lat - halfO, name) end
   end
-  for j = 0, AIMAP.NumAmbientVehicles - 1 do
-    if j ~= skip then
-      local o = AIMAP:Vehicle(j)
-      if o and o.Instance.Flags ~= 0 then
+  -- (a car so far off can't be in the strip: it's `span` m long, `reach` wide)
+  local sx, sz, near = s.pos.x, s.pos.z, (span + reach + 25) ^ 2
+  for _, c in ipairs(shownCars()) do
+    if c.i ~= skip then
+      local j, o = c.i, c.amb
+      if (c.x - sx) ^ 2 + (c.z - sz) ^ 2 < near then
         body(o:GetMatrix():GetRow(3), math.max(o.LSideDistance, o.RSideDistance),
              math.max(o.FrontBumperDistance, o.BackBumperDistance), "traffic #" .. j)
       end
@@ -1336,7 +1353,7 @@ end
 -- every frame (also on foot: chasing cops, and letting go of yielding cars)
 function S.update(onFoot)
   applyLightHold()
-  capped = {}
+  capped, shown = {}, nil
   local now = os.clock()
   local dt = lastClock and math.min(math.max(now - lastClock, 0), 0.1) or (1 / 60)
   lastClock = now
