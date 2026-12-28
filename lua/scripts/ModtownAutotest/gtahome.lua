@@ -352,7 +352,7 @@ function MODE.markers()
     api().placePed(q, heading(q, p)); wait(1.2); shot("home" .. d)
   end
   api().placePed(p, 0); wait(0.8); shot("home_in")
-  for _, mode in ipairs({ 2, 0, 1 }) do
+  for _, mode in ipairs({ 1, 2 }) do
     Player.HUD.Map:SetMapMode(mode); wait(1); shot("map" .. mode)
   end
   check((places().state().mapDrawn or 0) > 0, "on the map: %d", places().state().mapDrawn)

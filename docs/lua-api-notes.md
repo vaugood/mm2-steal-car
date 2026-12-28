@@ -2228,7 +2228,8 @@ Tested with `job_probe` (sf) and `car_job`:
   (garage; an earlier note said yellow: the job-types `dj_map` shot shows
   it green beside the orange cargo icon), 4 red, 5 yellow, 6 orange
   (cargo), 7 purple (the hook's opponent default), 8 cyan (getaway),
-  9 pink. (gta-home: yellow the garages, purple home.)
+  9 pink. (Yellow is also the player's own arrow, which shows
+  the car, not you on foot. gta-home: black the garages, purple home.)
 - **Road graph distances** (job-types, `roads.lua`): the chase
   autopilot's graph (paths with two `GetIntersection` ends as edges, their
   `GetCenterVertex` polylines as lengths) with Dijkstra between the points

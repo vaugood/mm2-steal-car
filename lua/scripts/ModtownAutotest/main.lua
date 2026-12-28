@@ -3455,23 +3455,24 @@ local function varietyOut(T, n)
     T.log("RESULT %s %d different people in 4 exits", k >= 3 and "ok" or "FAIL", k)
   end
 end
+-- (the camera shot over getting in and out takes a second: E during it only ends it)
 scenarios.ped_variety = {
   { at = 30, run = function(T)
       modCfg.newPedEachExit = os.getenv("MODTOWN_TEST_TO") ~= "off"
       placeOnOpenRoad(T)
     end },
   { at = 60, run = function(T) T.log("KEYS tap E") end },
-  { at = 110, run = function(T) varietyOut(T, 1) end },
-  { at = 160, run = function(T) T.log("KEYS tap E") end },
+  { at = 160, run = function(T) varietyOut(T, 1) end },
   { at = 200, run = function(T) T.log("KEYS tap E") end },
-  { at = 250, run = function(T) varietyOut(T, 2) end },
-  { at = 300, run = function(T) T.log("KEYS tap E") end },
-  { at = 340, run = function(T) T.log("KEYS tap E") end },
-  { at = 390, run = function(T) varietyOut(T, 3) end },
-  { at = 440, run = function(T) T.log("KEYS tap E") end },
-  { at = 480, run = function(T) T.log("KEYS tap E") end },
-  { at = 530, run = function(T) varietyOut(T, 4) end },
-  { at = 600, done = true },
+  { at = 320, run = function(T) T.log("KEYS tap E") end },
+  { at = 420, run = function(T) varietyOut(T, 2) end },
+  { at = 460, run = function(T) T.log("KEYS tap E") end },
+  { at = 580, run = function(T) T.log("KEYS tap E") end },
+  { at = 680, run = function(T) varietyOut(T, 3) end },
+  { at = 720, run = function(T) T.log("KEYS tap E") end },
+  { at = 840, run = function(T) T.log("KEYS tap E") end },
+  { at = 940, run = function(T) varietyOut(T, 4) end },
+  { at = 1000, done = true },
 }
 
 -- react_probe: can Lua hold a traffic car still? amb:GetMatrix() returns a

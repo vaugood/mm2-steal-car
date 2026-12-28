@@ -2293,7 +2293,7 @@ local function onStateBegin()
   -- a garage's marker, hidden while a mission uses that kerb
   for _, g in ipairs(cfg.carJobs and cfg.places ~= false and jobs.garages() or {}) do
     M.places.add({ id = "garage:" .. g.name, kind = "garage", pos = g.pos, colour = cfg.garageColour or "yellow",
-                   radius = cfg.shopRadius or 15, map = cfg.garageMapIconIndex or 5, visible = function()
+                   radius = cfg.shopRadius or 15, map = cfg.garageMapIconIndex or 0, visible = function()
       local t = jobs.missions.active() and jobs.missions.mapTarget()
       return not t or flatDist(t, g.pos) > (cfg.placesMissionClear or 40)
     end })

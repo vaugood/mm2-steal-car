@@ -2012,7 +2012,7 @@ return {
   placesRingLift = 0.07,    -- ...and how far over the ground
   placesMissionClear = 40,  -- m; a garage's marker is hidden while a mission's stop is this near
   garageColour = "yellow",
-  garageMapIconIndex = 5,   -- the map's yellow (its own 0-9: docs/lua-api-notes.md); the current order's garage stays green
+  garageMapIconIndex = 0,   -- the map's black (yellow, 5, is your own car's arrow); the current order's garage stays green
   home = true,              -- false: no home (no healing, no kept car outside it, no new clothes)
   homeSpots = {             -- the kerb nearest to { x, y, z }: over 60 m from the garages
     sf = { -339.4, 68.9, -400.8, "the arched door below the tower" },
