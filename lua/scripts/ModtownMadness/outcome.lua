@@ -33,9 +33,10 @@ local BAIL = {
   car_steal = "borrowed a car", carjack = "unscheduled taxi", ped_hit = "failed to yield",
   traffic_hit = "creative parking", cop_ram = "hugged a cop car", cop_car_steal = "kept the siren on",
   shooting = "noise complaint", cop_shot = "annoyed the police", ped_shot = "rude to a stranger",
+  explosion = "loud car repairs",
 }
 local BAIL_ANY = "general mischief"
-local HOSPITAL = { car = "look both ways", shot = "duck next time" }
+local HOSPITAL = { car = "look both ways", shot = "duck next time", blast = "mind the bang" }
 local HOSPITAL_ANY = "nice bandages"
 O.BAIL, O.HOSPITAL = BAIL, HOSPITAL
 
@@ -69,7 +70,7 @@ local function because(kind, by)
   return HOSPITAL[by or ""] or HOSPITAL_ANY
 end
 
--- the respawn starts (its first frame). by: "car", "shot", "water"
+-- the respawn starts (its first frame). by: "car", "shot", "blast", "water"
 function O.begin(kind, by, delay)
   if not S then return end
   local c = { kind = kind, by = by, t = 0, delay = delay, stars = S.stars, mission = S.mission }

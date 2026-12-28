@@ -870,11 +870,12 @@ end
 -- Shot by a cop (copguns.lua): health only, no knock-down until it's gone.
 local function getShot(amount, who)
   if respawn or wasted then return end
-  health = math.max(0, health - M.upgrades.absorb(amount, "shot"))
-  log("shot by cop #%s; health %d", tostring(who), math.floor(health + 0.5))
+  local by = who == "blast" and "blast" or "shot"  -- (boom.lua hurts you through here too)
+  health = math.max(0, health - M.upgrades.absorb(amount, by))
+  log(by == "blast" and "hurt by a %s; health %d" or "shot by cop #%s; health %d", tostring(who), math.floor(health + 0.5))
   if health > 0 then return M.sayHealth() end
   wasted = true
-  respawn = { kind = "wasted", t = 0, by = "shot" }
+  respawn = { kind = "wasted", t = 0, by = by }
   log("WASTED")
   M.sayWasted()
   if not action and not air then startDive(leftOf(heading), cfg.diveDistance) end
@@ -2307,7 +2308,7 @@ local function onStateBegin()
     end,
     waste = function()
       if respawn or wasted then return end
-      health, wasted, respawn = 0, true, { kind = "wasted", t = 0 }
+      health, wasted, respawn = 0, true, { kind = "wasted", t = 0, by = "blast" }
       log("WASTED")
       M.sayWasted()
     end,
