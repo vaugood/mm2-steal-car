@@ -2293,7 +2293,7 @@ local function onStateBegin()
     removeParked = removeParked, parked = function() return parked end,
     chasing = function() local n = 0; forEachCop(function(_, cop) if cop.InPursuit then n = n + 1 end end); return n end,
     policeModel = function() return string.lower(tostring(AIMAP:Police(0).Car.CarDamage.Name)) end,
-    mission = function() return jobs.missions.active() end,
+    callOffFar = W.callOffFar, mission = function() return jobs.missions.active() end,
     goals = function() return { jobs.missions.mapTarget(), jobs.getaway.mapTarget() } end,
   })
   -- per-city config values (cfg.cityTuning; no new local here: main.lua was

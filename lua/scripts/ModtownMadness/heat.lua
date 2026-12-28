@@ -40,7 +40,7 @@ end
 
 -- deps: hud, wanted, onFoot, respawning, playerPos, speed, switches, model, lastCrime, parkCar, removeParked,
 -- parked, carsNear, live, chasing (cops after you now), policeModel, goals (points to keep clear of),
--- mission (one is running), escape (wanted.lua: the escape's counts), when (hudline.lua)
+-- callOffFar (wanted.lua: the farthest cops sent home), mission (one is running), escape (wanted.lua: the escape's counts), when (hudline.lua)
 function H.init(config, logger, deps)
   cfg, log, D = config, logger or log, deps or {}
   H.reset()
@@ -168,7 +168,7 @@ local HALF = 1.9          -- m from a lane's middle to its edge
 local function spotAt(e, towardB, s, pick)
   local along = towardB and s or e.len - s        -- m driven on this road up to it
   if along < (cfg.roadBlockRun or 45) then return nil, "junction before" end
-  if e.len - along < 25 then return nil, "junction behind" end
+  if e.len - along < 15 then return nil, "junction behind" end
   local k = 1
   while k < #e.pts - 1 and e.cum[k + 1] < s do k = k + 1 end
   local a, b = e.pts[k], e.pts[k + 1]
@@ -537,7 +537,24 @@ local function updateBlock(b, here)
   end
 end
 
+-- What takes 30-40 ms the first time, done just after the level starts and not
+-- in a chase: the road graph, two police cars for the pool.
+function H.warm()
+  S.warm = true
+  if not blocksOn() then return end
+  roads.graph()
+  local p, two = D.playerPos(), {}
+  for i = 1, 2 do
+    local ok, e = pcall(D.parkCar, D.policeModel(), 0, Matrix34(1, 0, 0, 0, 1, 0, 0, 0, 1, p.x + 6 * i, p.y + 60, p.z))
+    if ok and e then e.keep = true; two[#two + 1] = e end
+  end
+  for _, e in ipairs(two) do e.block, e.keep = nil, nil; D.removeParked(e) end
+  S.warmed = true
+end
+
 local function why(w) S.stats.no = S.stats.no or {}; S.stats.no[w] = (S.stats.no[w] or 0) + 1; S.stats.lastNo = w end
+
+local function copCap() return type(cfg.starCops) == "table" and cfg.starCops[#cfg.starCops] or cfg.starCops or 5 end
 
 local function planBlock(w, dt)
   if not blocksOn() or w < (cfg.roadBlockFrom or 3) or D.onFoot() or D.respawning() then
@@ -558,14 +575,18 @@ local function planBlock(w, dt)
     local ok, no2 = dynamicOk(spot, here)
     if not ok then why(no2) return end
     S.cands = nil
+    local cap = copCap()
+    local over = D.chasing() + 2 - cap
+    if over > 0 and not D.callOffFar(over, cfg.roadBlockCopFar or 120) then why("cop cap") return end
     if H.place(spot, "chase") then S.nextBlockAt = S.t + (cfg.roadBlockEvery or 60) end
     return
   end
   if S.t < S.planAt then return end
   S.planAt = S.t + 0.7
   if D.speed() < (cfg.roadBlockSpeed or 10) then why("slow") return end
-  local cap = type(cfg.starCops) == "table" and cfg.starCops[#cfg.starCops] or cfg.starCops or 5
-  if D.chasing() + 2 > cap then why("cop cap") return end
+  local cap = copCap()
+  local over = D.chasing() + 2 - cap
+  if over > 0 and not D.callOffFar(over, cfg.roadBlockCopFar or 120, true) then why("cop cap") return end
   local fwd = roads.carHeading()
   if not fwd then return end
   local list, no = ahead(here, fwd, (cfg.roadBlockNear or 250) + 10, cfg.roadBlockFar or 430)
@@ -600,8 +621,7 @@ function H.update(dt)
       updateSwap(e)
     else
       S.switches = D.switches()
-      -- (the road graph takes 35 ms the first time: not in a chase)
-      if not S.warm and S.t > 1 then S.warm = true; if blocksOn() then roads.graph() end end
+      if not S.warm and S.t > 1 then H.warm() end
     end
     if S.block then updateBlock(S.block, D.playerPos()) else planBlock(w, dt) end
   end)
@@ -612,6 +632,7 @@ function H.update(dt)
     S.nextBlockAt = S.t + 60
   end
   local ms = (os.clock() - t0) * 1000
+  if S.warmed then S.warmed = nil; log("heat: got ready in %.0f ms", ms) return end
   local st = S.stats
   st.ms, st.frames, st.msMax = st.ms + ms, st.frames + 1, math.max(st.msMax, ms)
 end

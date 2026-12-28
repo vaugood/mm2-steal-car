@@ -1499,6 +1499,29 @@ function W.escape()
   return esc
 end
 
+-- n of the chasing cops farthest from you, minD m or more off, sent home (a
+-- roadblock's cars take their places in the cap: heat.lua). dry: only asks.
+function W.callOffFar(n, minD, dry)
+  local here, far = playerPosition(), {}
+  for i = 0, AIMAP.NumPolice - 1 do
+    local cop = AIMAP:Police(i)
+    if cop and cop.InPursuit then
+      local d = cop.Car:GetICS():GetPosition():Dist(here)
+      if d >= minD then far[#far + 1] = { i = i, cop = cop, d = d } end
+    end
+  end
+  if #far < n then return false end
+  if dry then return true end
+  table.sort(far, function(a, b) return a.d > b.d end)
+  for k = 1, n do
+    if copHook then pcall(function() far[k].cop:ClearChaseTarget(); far[k].cop:ClearSpeedCap() end) end
+    far[k].cop:CancelPursuit()
+    pcall(function() far[k].cop:StopSiren() end)
+    log("cop #%d called off at %.0f m: a roadblock takes its place", far[k].i, far[k].d)
+  end
+  return true
+end
+
 W.wanted = function() return wanted end
 W.heat = function() return heat end
 W.calmFor = function() return calmFor end

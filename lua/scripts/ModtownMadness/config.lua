@@ -2017,13 +2017,14 @@ return {
   roadBlockEvery = 60,    -- s between them, at least
   roadBlockMission = 20,  -- none this many s into a mission...
   roadBlockGoal = 150,    -- ...nor this near (m) a mission's or getaway's goal
-  roadBlockNear = 250, roadBlockFar = 430,  -- m ahead along the road, out of your sight
+  roadBlockNear = 250, roadBlockFar = 500,  -- m ahead along the road, out of your sight
   roadBlockWarn = 150,    -- m; "Roadblock! Gap on the right"
   roadBlockGap = 4.5,     -- m of road left free at one edge, at least
   roadBlockView = 90,     -- m of plain view of it on the way there
-  roadBlockRun = 45,      -- m of road before it from the last junction, at least
+  roadBlockRun = 35,      -- m of road before it from the last junction, at least
   roadBlockSpeed = 10,    -- m/s; none put out while you're slower
   roadBlockSlope = 0.08,  -- the steepest road for one
   roadBlockAngle = 62,    -- degrees the cars stand across the road
+  roadBlockCopFar = 120,  -- m; with every cop the city has after you, the farthest two this far off go home for it
   roadBlockLife = 60,     -- s; then it goes as soon as you don't see it
 }
