@@ -25,7 +25,10 @@
 -- short before it has had hudEventMin s comes back after hudEventMin s.
 -- A hint or info cut short by a newer message from its own source (the
 -- same key) doesn't come back, and that source's older messages waiting
--- are dropped (play-test 23, hudSameKeyDrop).
+-- are dropped (play-test 23, hudSameKeyDrop). Nor does one whose source has
+-- called L.drop since (what it offers is done, or you've left), nor one that
+-- has come back before and had its hudEventMin s (play-test 31: "U: repair"
+-- after the repair; "Now they're shooting" five times in 6 s).
 --
 -- main.lua's hudMessage is the only way in (no new local there: this is
 -- M.hudline); `show(text, seconds)` is main.lua's: the SetMessage itself,
@@ -36,6 +39,7 @@ local L = {}
 local cfg = nil
 local log = function() end
 local show = function() end
+local back = function() end
 
 local RANK = { hint = 1, info = 2, event = 3 }
 
@@ -44,8 +48,9 @@ local stats = nil
 
 local function rank(kind) return RANK[kind] or 3 end
 
-function L.init(config, logger, showFn)
-  cfg, log, show = config, logger or log, showFn or show
+-- backFn: puts line 2 back (the game blanks both lines when line 1's time is up)
+function L.init(config, logger, showFn, backFn)
+  cfg, log, show, back = config, logger or log, showFn or show, backFn or back
   S = { t = 0, cur = nil, queue = {}, mode = nil, lastMode = nil, pos = 0 }
   stats = { posted = 0, shown = 0, queued = 0, replaced = 0, dropped = 0, kept = 0, cut = 0, waitMax = 0 }
 end
@@ -158,10 +163,12 @@ local function display(m, secs)
     if same then
       stats.superseded = (stats.superseded or 0) + 1
     elseif c.kind ~= "event" and rank(m.kind) > rank(c.kind) and on() then
-      if left > 0.5 then
+      local had = (c.had or 0) + S.t - c.at
+      if left > 0.5 and not c.gone and not (c.back and had >= (cfg and cfg.hudEventMin or 1.5)) then
         stats.n = (stats.n or 0) + 1
         stats.again = (stats.again or 0) + 1
-        enqueue({ text = c.text, secs = math.max(1.5, left), kind = c.kind, key = c.key, posted = S.t, n = stats.n })
+        enqueue({ text = c.text, secs = math.max(1.5, left), kind = c.kind, key = c.key, posted = S.t, n = stats.n,
+                  back = true, had = had })
       end
     elseif m.now and c.kind == "event" and on() and left > 0.5 and S.t - c.at < (cfg and cfg.hudEventMin or 1.5) then
       -- (a key's answer over a fresh event: the event comes back once the
@@ -229,7 +236,8 @@ function L.post(text, seconds, kind, key, now)
 end
 
 -- a queued message that no longer holds (the pay-off hint once the stars
--- are gone or you left the garage): dropped; the one up stays
+-- are gone or you left the garage): dropped; the one up stays, but doesn't
+-- come back once it's cut short
 function L.drop(key)
   if not S or not key then return 0 end
   local q, n = S.queue, 0
@@ -237,6 +245,7 @@ function L.drop(key)
     if q[i].key == key then table.remove(q, i); n = n + 1 end
   end
   stats.dropped = (stats.dropped or 0) + n
+  if S.cur and S.cur.key == key then S.cur.gone = true end
   return n
 end
 
@@ -318,6 +327,9 @@ function L.update(dt)
   S.t = S.t + dt
   if avoid() then mapTick() end
   watchTick()
+  -- (the frame isn't known exactly: the game counts its own time)
+  local over = S.cur and S.t - S.cur.at - S.cur.secs
+  if over and over > -0.1 and over < 0.2 then back() end
   local q = S.queue
   if #q == 0 then return end
   -- too old to be worth showing

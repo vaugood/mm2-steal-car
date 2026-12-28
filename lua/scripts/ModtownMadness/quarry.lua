@@ -32,9 +32,22 @@
 -- and gun.lua: Q.isTraffic(i): traffic car i is it, before it ran.
 --
 -- main.lua calls init / reset / attach (level start) and update (every frame).
+--
+-- (gta-street) Q.new() makes another one with its own car: streetlife.lua's
+-- runaway and the police car after it. police.lua and the missions keep the
+-- one this module is. Only for those:
+--   Q.approach(here, len, gap)  a way len m long that ends by you: { legs, k, at },
+--                  and the place gap m further on along it (k2, at2)
+--   Q.spawn(o)     a car of the mod's own at once, no traffic car taken:
+--                  o.model, o.paint, o.label, o.legs, o.k, o.at (on legs[o.k]),
+--                  o.lead (another Q: follow its car, o.gap m behind),
+--                  o.avoid() (more cars to go round: { pos, vel, half }). -> bool
+-- (without Q.attach: no marker over it.)
 
-local Q = {}
 local roads = require("scripts/ModtownMadness/roads")
+
+local function make()  -- (to the end of the file)
+local Q = {}
 
 local cfg, log, D = nil, function() end, {}
 local S = nil
@@ -137,17 +150,32 @@ end
 
 -- the road to take on from the end of the trail: away from you, no U-turn,
 -- no dead end, no hairpin; some chance
+local function bendOf(last, o)  -- degrees turned from leg `last` into leg o
+  local din = last.fromA and last.e.outB or last.e.outA   -- (both point into their road from its end)
+  local dout = o.fromA and o.e.outA or o.e.outB
+  return math.abs(math.deg(turnOf(-din.x, -din.z, dout.x, dout.z)))
+end
+
+-- (gta-street) the leg set for it: the rest of its way, then the way the car it follows took
+local function setLeg(q)
+  if q.plan and q.plan[q.planK] then q.planK = q.planK + 1; return q.plan[q.planK - 1] end
+  local l = q.lead and q.lead.legs
+  for k = l and #l or 0, 1, -1 do
+    if l[k] == q.leg then return l[k + 1] end
+  end
+end
+
 local function nextLeg(q)
   local last = q.leg
+  local set = setLeg(q)
+  if set then return set end
   local here = D.playerPos()
   local best, bestS
   for _, o in ipairs(last.to.out) do
     if o.e ~= last.e and drivable(o) then
       local ways = 0
       for _, n in ipairs(o.to.out) do if n.e ~= o.e and drivable(n) then ways = ways + 1 end end
-      local din = last.fromA and last.e.outB or last.e.outA   -- (both point into their road from its end)
-      local dout = o.fromA and o.e.outA or o.e.outB
-      local bend = math.abs(math.deg(turnOf(-din.x, -din.z, dout.x, dout.z)))
+      local bend = bendOf(last, o)
       local s = math.min(300, flat(o.to.c, here)) - math.min(300, flat(o.from.c, here)) + math.random() * 120
       if ways == 0 then s = s - 1000 end
       if bend > 110 then s = s - 300 elseif bend > 60 then s = s - 30 end
@@ -181,6 +209,7 @@ local function addLeg(q, o, fromHere)
   end
   for k = first, #pts do addPoint(q, pts[k], hw, flags & 1 ~= 0) end
   q.leg = o
+  if q.legs then q.legs[#q.legs + 1] = o end
   q.seen[o.e.id] = true
   return true
 end
@@ -283,13 +312,21 @@ local function scanTraffic(p)
   end
 end
 
+-- the traffic near q: for a car close behind another (gta-street) that one's
+-- list, else its own (which only then needs scanTraffic)
+local function nearOf(q)
+  local l = q.lead
+  if l and q.leadNear and not l.done and l.p and flat(l.p, q.p) < 45 then return q.leadNear end
+  return S.near
+end
+
 -- how far to the side of its line to drive to get round the traffic ahead
 -- (m, + right), and the speed when there's no way round (else nil)
-local function dodge(q, p, u, speed)
+local function dodge(q, p, u, speed, near)
   local reach = 12 + speed * 1.6
   local cars = {}
   local _, _, wx, wz, seg = ahead(q, u, 4)
-  for i in pairs(S.near) do
+  for i in pairs(near) do
     local amb = AIMAP:Vehicle(i)
     if amb and D.live(amb) then
       local m = amb:GetMatrix()
@@ -305,6 +342,14 @@ local function dodge(q, p, u, speed)
           cars[#cars + 1] = { lat = lat, d = d, v = -toward, half = math.max(amb.LSideDistance, amb.RSideDistance) }
         end
       end
+    end
+  end
+  for _, c in ipairs(q.avoid and q.avoid() or {}) do  -- (your own car: gta-street)
+    local d = flat(c.pos, p)
+    if d < reach + 15 and (c.pos.x - p.x) * wx + (c.pos.z - p.z) * wz > -2 and math.abs(c.pos.y - p.y) < 6 then
+      local x, z, tx, tz = ahead(q, u, math.max(0, d))
+      local lat = (c.pos.x - x) * -tz + (c.pos.z - z) * tx
+      if math.abs(lat) < 7 then cars[#cars + 1] = { lat = lat, d = d, v = c.vel.x * tx + c.vel.z * tz, half = c.half } end
     end
   end
   if #cars == 0 then return 0, nil end
@@ -368,7 +413,7 @@ local function playerNear(q, p)
 end
 
 local function stop(q, why)
-  if q.done then return end
+  if q.done or q.lead and why ~= "crashed" then return end  -- (a police car after somebody isn't stopped by a ram)
   q.done, q.why, q.doneAt, q.fleeing = "stopped", why, S.t, false
   S.stats.stopped = S.stats.stopped + 1
   -- (yours if you take it: with the damage you did to it)
@@ -514,12 +559,18 @@ local function drive(q, dt)
     -- (the further off you are the less it hurries)
     top = top - (top - (cfg.quarryEaseSpeed or 17)) * clamp((dist - (cfg.quarryEaseFrom or 60)) / 60, 0, 1)
   end
+  if q.lead then  -- (gta-street: behind the car it's after, or up to it once that has stopped)
+    local l = q.lead
+    local d = l.p and flat(p, l.p) or 0
+    top = clamp((l.done and 0 or l.s or 10) + (d - (q.gap or 20)) * 0.5, 0, 30)
+    if top < 1.5 then q.stuck, q.back, q.anchorAt = 0, nil, S.t end
+  end
   -- (the worse it's hit the slower it goes)
   top = top * (1 - (cfg.quarryHurtSlow or 0.35) * math.min(1, q.ram / (cfg.quarryRamStop or 22) + q.hits / (cfg.quarryStopHits or 10)))
   q.thinkIn = (q.thinkIn or 0) - dt
   if q.thinkIn <= 0 then
     q.thinkIn = 0.1
-    q.want, q.slow = dodge(q, p, u, math.max(5, s))
+    q.want, q.slow = dodge(q, p, u, math.max(5, s), nearOf(q))
     q.bend = bendSpeed(q, u, 60)
   end
   q.off = q.off or lat
@@ -608,6 +659,111 @@ function Q.pick(o)
   return nil
 end
 
+-- the parked-car builder's car, taken over by this module
+local function take(q, entry)
+  q.entry, q.car = entry, entry.car
+  entry.driver, entry.keep = true, true
+  pcall(function() q.car:ClearDamage() end)
+end
+
+-- (gta-street) a way of `len` m along the lanes that ends beside `here`:
+-- { legs, k = 1, at = its start }, or nil. The way back from you: at each
+-- junction the straightest road in
+function Q.approach(here, len, gap)
+  local g = roads.graph()
+  if not g then return nil end
+  local e, bestD
+  for _, x in ipairs(g.edges) do
+    if flat(x.pts[1], here) < x.len + 40 and (laned(x, 0) or laned(x, 1)) and AIMAP:Path(x.id).Flags & 2 == 0 then
+      for i = 1, #x.pts - 1 do
+        local a, b = x.pts[i], x.pts[i + 1]
+        local dx, dz = b.x - a.x, b.z - a.z
+        local u = clamp(((here.x - a.x) * dx + (here.z - a.z) * dz) / math.max(0.01, dx * dx + dz * dz), 0, 1)
+        local d = flat(v(a.x + dx * u, 0, a.z + dz * u), here) + math.abs(a.y + (b.y - a.y) * u - here.y) * 3
+        if not bestD or d < bestD then e, bestD = x, d end
+      end
+    end
+  end
+  if not e or bestD > 40 then return nil end
+  local ways = {}
+  for _, side in ipairs({ e.a, e.b }) do
+    for _, o in ipairs(side.out) do if o.e == e and drivable(o) then ways[#ways + 1] = o end end
+  end
+  if #ways == 0 then return nil end
+  local legs = { ways[math.random(#ways)] }
+  local function points(o)
+    local p = lanePts(o)
+    local l = 0
+    for k = 2, #p do l = l + flat(p[k - 1], p[k]) end
+    return p, l
+  end
+  -- (from the lane's point nearest you, back)
+  local pts = points(legs[1])
+  local near, nearD, walked = 1, math.huge, 0
+  for k = 1, #pts do local d = flat(pts[k], here); if d < nearD then near, nearD = k, d end end
+  local used, k = { [e.id] = true }, near
+  local at2, leg2
+  local function back(a, b, l, want)  -- `want` m walked, between b and a
+    local u = (want - walked) / math.max(0.01, l)
+    return v(b.x + (a.x - b.x) * u, b.y + (a.y - b.y) * u, b.z + (a.z - b.z) * u)
+  end
+  for _ = 1, 12 do
+    while k > 1 do
+      local a, b = pts[k - 1], pts[k]
+      local l = flat(a, b)
+      if gap and not at2 and walked + l >= len - gap then
+        at2, leg2 = back(a, b, l, math.max(walked, len - gap)), legs[1]
+      end
+      if walked + l >= len then
+        local k2
+        for n, o in ipairs(legs) do if o == leg2 then k2 = n end end
+        return { legs = legs, k = 1, at = back(a, b, l, len), k2 = k2, at2 = at2 }
+      end
+      walked, k = walked + l, k - 1
+    end
+    local best, bestB
+    for _, o in ipairs(legs[1].from.inn) do
+      if not used[o.e.id] and drivable(o) and AIMAP:Path(o.e.id).Flags & 2 == 0 then
+        local b = bendOf(o, legs[1])
+        if b < 100 and (not best or b < bestB) then best, bestB = o, b end
+      end
+    end
+    if not best then return nil end
+    used[best.e.id] = true
+    local first = pts[1]
+    table.insert(legs, 1, best)
+    pts = points(best)
+    k = #pts
+    walked = walked + flat(first, pts[#pts])
+  end
+end
+
+function Q.spawn(o)
+  if S.q then Q.release() end
+  local q = { model = o.model, label = o.label or o.model, paint = o.paint or 0, i = -1, at = S.t, hits = 0, ram = 0, dist = 0,
+              plan = o.legs, planK = o.k + 1, legs = {}, avoid = o.avoid, gap = o.gap, lead = o.lead and o.lead.debug().q, leadNear = o.lead and o.lead.debug().near,
+              trail = {}, k = 1, seen = {} }
+  if not addLeg(q, o.legs[o.k], o.at) then return false end
+  while #q.trail < 2 do
+    local n = nextLeg(q)
+    if not n or not addLeg(q, n) then return false end
+  end
+  local a, b = q.trail[1], q.trail[2]
+  local l = math.max(0.01, flat(a, b))
+  local fx, fz = (b.x - a.x) / l, (b.z - a.z) / l
+  local g = PHYS:Collide(v(a.x, a.y + 3, a.z), v(a.x, a.y - 5, a.z))
+  local entry = D.parkCar(q.model, q.paint, Matrix34(-fz, 0, fx, 0, 1, 0, -fx, 0, -fz, a.x, (g and g.Point.y or a.y) + 0.6, a.z))
+  if not entry then return false end
+  take(q, entry)
+  local sp = o.speed or 12
+  q.car:GetICS().Velocity = v(fx * sp, 0, fz * sp)
+  q.p, q.dist, q.fleeing, q.fledAt = v(a.x, a.y, a.z), flat(a, D.playerPos()), true, S.t
+  S.q = q
+  S.stats.spawned = (S.stats.spawned or 0) + 1
+  log("quarry: '%s' put on the road at %.0f, %.0f, %.0f m off%s", q.model, a.x, a.z, q.dist, q.lead and ", after another" or "")
+  return true
+end
+
 -- the traffic car out, ours in its place
 local function own(q)
   local t0 = os.clock()
@@ -623,9 +779,7 @@ local function own(q)
   local entry = D.parkCar(q.model, q.paint, m)
   if not entry then return false end
   if D.live(q.amb) and not q.recycled then q.amb.Instance.Flags = 0 end
-  q.entry, q.car = entry, entry.car
-  entry.driver, entry.keep = true, true
-  pcall(function() q.car:ClearDamage() end)
+  take(q, entry)
   local sp = q.v or 8
   q.car:GetICS().Velocity = v(f.x * sp, 0, f.z * sp)
   S.stats.swaps = S.stats.swaps + 1
@@ -719,7 +873,7 @@ function Q.update(dt)
       if not q.car then
         if not q.done then watch(q) end
       else
-        if not q.done then scanTraffic(q.p) end
+        if not q.done and nearOf(q) == S.near then scanTraffic(q.p) end
         drive(q, dt)
       end
       -- (not after you yet: a way off is no reason to lose it)
@@ -850,3 +1004,8 @@ end
 function Q.debug() return S end
 
 return Q
+end
+
+local first = make()
+first.new = make
+return first

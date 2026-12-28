@@ -25,7 +25,7 @@
 
 local R = {}
 
-local G = nil       -- { nodes = { [id] = { id, c, out = { o }, inn = { o } } }, edges = { e }, grid = { [key] = { seg } } }
+local G = nil       -- { nodes = { [id] = { id, c, out = { o }, inn = { o } } }, edges = { e }, grid = { [key] = { edge, segment, edge, segment... } } }
 local stats = { builds = 0, routes = 0, fallbacks = 0, ms = 0, trees = 0, treeMs = 0, locates = 0, locateMs = 0 }
 local opts = { oneWay = true }
 
@@ -55,7 +55,10 @@ local function gridAdd(g, e, k)
       local key = cx * 100000 + cz
       local cell = g[key]
       if not cell then cell = {}; g[key] = cell end
-      cell[#cell + 1] = { e = e, k = k }
+      -- (edge, segment, edge, segment...: a table for each pair was a good
+      -- part of what every garbage clean-up has to go through)
+      cell[#cell + 1] = e
+      cell[#cell + 1] = k
     end
   end
 end
@@ -162,10 +165,12 @@ local function locate(p, prefer, keep, near, fwd, tie)
   local cx, cz = math.floor(p.x / CELL), math.floor(p.z / CELL)
   for dx = -1, 1 do
     for dz = -1, 1 do
-      for _, sg in ipairs(g.grid[(cx + dx) * 100000 + cz + dz] or {}) do
-        local r = onSeg(sg.e, sg.k, p)
+      local cell = g.grid[(cx + dx) * 100000 + cz + dz]
+      for i = 1, cell and #cell or 0, 2 do
+        local e = cell[i]
+        local r = onSeg(e, cell[i + 1], p)
         if not best or r.score < best.score then best = r end
-        if prefer and sg.e == prefer and (not pref or r.score < pref.score) then pref = r end
+        if prefer and e == prefer and (not pref or r.score < pref.score) then pref = r end
         if all then all[#all + 1] = r end
       end
     end

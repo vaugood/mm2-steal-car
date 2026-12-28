@@ -115,12 +115,23 @@ local function atKerb(here, spot, r)
   return flat(here, spot.kerb) < r and math.abs(here.y - spot.kerb.y) < 4
 end
 
+-- at a stop: within missionStopRadius of its kerb, and from then on up to
+-- missionStopSlack further ("stop here" at 18 m, stopped at 20.4: "20 m
+-- ahead" and nothing happened, play-test 31)
+local function atStop(here, spot)
+  spot.near = atKerb(here, spot, (cfg.missionStopRadius or 20) + (spot.near and cfg.missionStopSlack or 0))
+  return spot.near
+end
+
 -- stopped there; with the cops after you: "Lose the cops first", false
+-- (said once a stop; line 2 says it as long as you're there: Q.wantedText)
 local function stoppedClean(m, dt)
+  if not m.cleanAt or S.t - m.cleanAt > 1 then m.refused = nil end
+  m.cleanAt = S.t
   if not K.stoppedFor(m, dt, H.carSpeed(), cfg.missionStopSpeed or 0.8, cfg.missionStopTime or 0.6) then return false end
   if H.wanted() == 0 then return true end
-  if not m.refusedAt or S.t - m.refusedAt > (cfg.carJobRefuseRepeat or 4.0) then
-    m.refusedAt = S.t
+  if not m.refused then
+    m.refused = true
     S.stats.refused = S.stats.refused + 1
     hud(cfg.carJobRefuseText or "Lose the cops first", 3.0, nil, hudline.when("job-wanted", function() return H.wanted() > 0 end))
   end
@@ -304,7 +315,7 @@ function ride.update(m, dt, here)
     if m.left <= 0 then return fail("too slow", "Mission failed: too late") end
     if H.switches() ~= m.switch then return fail("changed cars", "Mission failed: you left them behind") end
     if leftThem(m, dt) or H.onFoot() then return end
-    if not atKerb(here, m.dest, cfg.missionStopRadius or 20) then m.still = 0 return end
+    if not atStop(here, m.dest) then m.still = 0 return end
     if stoppedClean(m, dt) then
       complete(pay(m), string.format(", %.0f s left of %.0f", m.left, m.time))
     end
@@ -326,7 +337,7 @@ function ride.line(m, here, place)
   if m.phase ~= "ride" then return meetLine(m, here, place, "passenger") end
   local t = clock(m.left) .. ": "
   if H.onFoot() then return t .. "Get back in the car!" end
-  if atKerb(here, m.dest, cfg.missionStopRadius or 20) then return t .. "Drop-off: stop here" end
+  if atStop(here, m.dest) then return t .. "Drop-off: stop here" end
   return place(m.dest.kerb, "Time " .. t, "drop-off", nil, t)
 end
 
@@ -415,11 +426,11 @@ function car.update(m, dt, here)
     S.lineDirty = true
     hud(string.format("Careful! Car %d%%", math.floor(m.cond * 100 + 0.5)), 2.0, "info", "mission-car")
   end
-  if not atKerb(here, m.dest, cfg.missionStopRadius or 20) then m.still = 0 return end
+  if not atStop(here, m.dest) then m.still = 0 return end
   if stoppedClean(m, dt) then
-    local name = m.model
+    local name, walk = m.model, m.dest.walk
     complete(math.floor(pay(m) * (0.5 + 0.5 * m.cond) + 0.5), string.format(", car %.0f %%", m.cond * 100))
-    H.deliverCar(name)
+    H.deliverCar(name, walk)
   end
 end
 
@@ -429,7 +440,7 @@ function car.line(m, here, place)
     return place(m.at, "", "the " .. m.label)
   end
   local c = string.format("%d%%: ", math.floor(m.cond * 100 + 0.5))
-  if atKerb(here, m.dest, cfg.missionStopRadius or 20) then return c .. "Lock-up: stop here" end
+  if atStop(here, m.dest) then return c .. "Lock-up: stop here" end
   return place(m.dest.kerb, "Car " .. c, "lock-up", nil, c)
 end
 
@@ -470,7 +481,7 @@ function crew.update(m, dt, here)
     hud("To the bank. Nice and easy", 4.0)
   elseif m.phase == "bank" then
     if leftThem(m, dt) or H.onFoot() then return end
-    if not atKerb(here, m.job, cfg.missionStopRadius or 20) then m.still = 0 return end
+    if not atStop(here, m.job) then m.still = 0 return end
     if not stoppedClean(m, dt) then return end
     -- out, over the pavement, and in at the door
     m.aboard = false
@@ -498,7 +509,7 @@ function crew.update(m, dt, here)
         m.raised = true
         H.setWanted(up, "mission", "Every cop in town!")
       end
-      if atKerb(here, m.dest, cfg.missionStopRadius or 20) and H.carSpeed() < (cfg.missionHideoutSpeed or 6) then
+      if atStop(here, m.dest) and H.carSpeed() < (cfg.missionHideoutSpeed or 6) then
         m.starsAtEnd = H.wanted()
         complete(pay(m), string.format(", %d stars at the hideout", m.starsAtEnd))
         if m.starsAtEnd > 0 then H.callOff("The hideout: they've lost you") end
@@ -510,7 +521,7 @@ function crew.update(m, dt, here)
       S.lineDirty = true
       log("mission %d: the cops are lost after %.0f s", m.n, S.t - m.phaseAt)
     end
-    if not atKerb(here, m.dest, cfg.missionStopRadius or 20) then m.still = 0 return end
+    if not atStop(here, m.dest) then m.still = 0 return end
     if stoppedClean(m, dt) then complete(pay(m), string.format(", %.0f s", S.t - m.phaseAt)) end
   end
 end
@@ -521,13 +532,14 @@ function crew.line(m, here, place)
   if H.onFoot() then return "Get back in a car!" end
   local spot, name = m.dest, m.bank and "hideout" or "drop-off"
   if m.phase == "bank" then spot, name = m.job, "bank" end
-  if atKerb(here, spot, cfg.missionStopRadius or 20) then return name:sub(1, 1):upper() .. name:sub(2) .. ": stop here" end
+  if atStop(here, spot) then return name:sub(1, 1):upper() .. name:sub(2) .. ": stop here" end
   return place(spot.kerb, "", name)
 end
 
 function crew.hot(m, here, place, room)
   if m.phase == "inside" then return "wait here" end
   if m.phase == "run" and H.onFoot() then return "get a car!" end
+  if m.phase == "run" and m.bank and atStop(here, m.dest) then return "hideout: slow down" end
   if m.phase == "run" then return place(m.dest.kerb, "", m.bank and "hideout" or "drop-off", room) end
   return place(crew.target(m), "", m.phase == "bank" and "bank" or m.who, room)
 end
@@ -693,6 +705,8 @@ local function keyPressed(here, busy)
   end
   local n = done() + 1
   if refused(busy) then S.pick = nil return end
+  -- (contacts.lua: what the job is first, the next M takes it)
+  if LIST[n] and Q.onAsk and Q.onAsk(n) then S.hintIn = nil return end
   if LIST[n] then return begin(n, here) end
   -- (a failed or given up one first)
   if S.pick then pick(LIST[S.pick.n] and S.pick.n + 1 or 1)
@@ -707,7 +721,7 @@ function Q.init(config, logger, hooks, rndFn, hudFn)
   S = { t = 0, m = nil, hintIn = cfg.missionHintDelay or 12.0, lineDirty = false,
         stats = { started = 0, done = 0, failed = 0, refused = 0, mapDraws = 0 } }
   more.init(cfg, log, H, rnd, hud, {
-    setPhase = setPhase, fail = fail, complete = complete, pay = pay, atKerb = atKerb, stoppedClean = stoppedClean, roadTo = roadTo,
+    setPhase = setPhase, fail = fail, complete = complete, pay = pay, atStop = atStop, stoppedClean = stoppedClean, roadTo = roadTo,
     plan = plan, planned = planned, clock = clock, now = function() return S.t end,
     waiting = waiting, pickUp = pickUp, leftThem = leftThem, meetLine = meetLine,
     current = function() return S and S.m end, running = function(m) return S ~= nil and S.m == m end, dirty = function() S.lineDirty = true end,
@@ -732,7 +746,7 @@ function Q.update(dt, here, busy)
     end
   elseif S.hintIn then
     S.hintIn = S.hintIn - dt
-    if S.hintIn <= 0 and not busy and not Q.quiet and H.wanted() == 0 then  -- (quiet: police work, police.lua)
+    if S.hintIn <= 0 and not busy and not Q.quiet and H.wanted() == 0 and not (Q.onHold and Q.onHold()) then  -- (quiet: police work, police.lua; onHold: contacts.lua)
       S.hintIn = nil
       local n = done() + 1
       local k = cfg.missionKeyName or "M"
@@ -740,7 +754,9 @@ function Q.update(dt, here, busy)
       local key = hudline.when("mission-hint", function() return S ~= nil and not S.m and H.wanted() == 0 end)
       if S.hintAgain then hud(k .. ": try the mission again", 4.0, "hint", key)
       elseif S.finale then S.finale = nil; hud("The end! " .. k .. ": replay any mission", 6.0)
-      elseif LIST[n] then hud(string.format("%s: mission %d, %s", k, n, LIST[n].name), 4.0, "hint", key)
+      elseif LIST[n] then
+        hud(string.format("%s: mission %d, %s", k, n, LIST[n].name), 4.0, "hint", key)
+        if Q.onHint then Q.onHint(n) end
       else hud(k .. ": play a mission again", 4.0, "hint", key) end
     end
   end
@@ -758,6 +774,9 @@ end
 function Q.wantedText(here, place, room)
   local m = S and S.m
   if not m then return nil end
+  if m.cleanAt and S.t - m.cleanAt < 0.3 and not H.onFoot() then
+    return room < 25 and (cfg.carJobRefuseText or "Lose the cops first") or "Here: lose the cops first"
+  end
   if KIND[m.kind].hot then return KIND[m.kind].hot(m, here, place, room) end
   if m.phase == "ride" then return place(m.dest.kerb, clock(m.left) .. ": ", "drop-off", room, clock(m.left) .. ": ") end
   return place(KIND[m.kind].target(m), "", m.phase == "deliver" and m.inIt and "lock-up" or (m.label or "passenger"), room)

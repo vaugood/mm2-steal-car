@@ -30,6 +30,7 @@ local missions = require("scripts/ModtownMadness/missions")
 local taxi = require("scripts/ModtownMadness/taxi")
 local delivery = require("scripts/ModtownMadness/delivery")
 local getaway = require("scripts/ModtownMadness/getaway")
+local rampage = require("scripts/ModtownMadness/rampage")
 
 local cfg, log, D = nil, function() end, {}
 local S = nil
@@ -69,7 +70,7 @@ local function trace(kind, e) if X.trace then X.trace(kind, e) end end
 
 -- wanted, or a job or mission running: its messages come first
 local function quiet()
-  return D.wanted() > 0 or missions.active() or taxi.busy() or delivery.busy() or getaway.busy()
+  return D.wanted() > 0 or missions.active() or taxi.busy() or delivery.busy() or getaway.busy() or rampage.busy()
 end
 
 -- line 1 free, or ours
@@ -84,9 +85,6 @@ local function say(text, secs, kind, wait)
   if not free and not wait then return false end
   D.hud(text, secs, kind, KEY)
   S.lastText = text
-  -- (a line-1 message blanks line 2 until the next refresh: the jobs' text back at once)
-  local line = free and D.wanted() == 0 and D.line2 and D.line2()
-  if line and line ~= "" then pcall(function() Player.HUD:SetMessage2(hudline.pad(line)) end) end
   return true
 end
 

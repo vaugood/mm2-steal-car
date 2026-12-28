@@ -67,7 +67,8 @@ end
 -- that is dry; else the sides are tried from the car's own height. No dry
 -- spot at all: nil (main.lua's exitCar refuses to get out).
 -- Returns the spot (or nil), which side, and the sides refused (text).
-function W.exitSpot(m)
+-- toward: a point (a garage's pavement): the door on that side is tried first
+function W.exitSpot(m, toward)
   local c = m:GetRow(3)
   local x, up, z = m:GetRow(0), m:GetRow(1), m:GetRow(2)
   local side = cfg.exitSideOffset or 2.2
@@ -103,6 +104,7 @@ function W.exitSpot(m)
     { "roof side", level(up, 1), side }, { "underside", level(up, -1), side },
     { "ahead", level(z, -1), ends }, { "behind", level(z, 1), ends },
   }
+  if toward and (toward.x - c.x) * x.x + (toward.z - c.z) * x.z > 0 then cands[1], cands[2] = cands[2], cands[1] end
   local h = cfg.exitCheckHeight or 0.8
   for _, k in ipairs(cands) do
     local name, d, dist = k[1], k[2], k[3]

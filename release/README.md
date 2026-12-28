@@ -6,6 +6,42 @@ pedestrian, take other cars, and get chased by the police.
 
 Version and build details are in `build-info.txt`.
 
+New in 0.4.0: more city, more to do, more to spend.
+- **The HUD** has your cash, stars and health at the top right. The stars
+  flash when no cop sees you, and small marks at the picture's edge show
+  where the cops are. Off with `hudBar = false`.
+- **BUSTED and WASTED** are proper scenes now, and they cost money: bail and a
+  hospital bill, half of it in a mission, never more than you have. Off with
+  `bustFee = false` and `wastedFee = false`.
+- **Lose the cops** quicker by changing cars where nobody sees you. From 3
+  stars San Francisco's police put up roadblocks, always with a gap. They
+  make long chases harder: off with `roadBlocks = false`.
+- **Home**: a purple house in each city, where you heal, change clothes and
+  keep one car between games. You are now the same person every time you get
+  out.
+- **Things to buy** at a garage, on foot: nitro (hold Left Shift in a car), a
+  tougher car body and a vest. Do enough jobs of one kind and you get a perk,
+  such as free repairs. P shows the next ones.
+- **Cars burn and explode.** Keep shooting a stopped car and it goes up. Wreck
+  your own outside a job and you have 6 seconds to get out. E in a moving car
+  jumps out, for some health. People run when you shoot. Off with
+  `boom = false`.
+- **Street life**: a thief with somebody's bag, a hot car with its alarm going,
+  a police chase that isn't about you. Help, cash in or drive on. Off with
+  `streetLife = false`.
+- **Rampages**: two Skittles and two Demolition places in each city, orange on
+  the map. Stop in the ring and press U. Once each they pay $500 or $750. Off
+  with `rampage = false`.
+- **The missions have people in them.** M first tells you who it is and what
+  they want; M again takes the job. `contactAsk = false`: M starts it at once.
+- **The city stays busy on foot**, however far you walk from your car.
+- Fixes from two play-tests: old hints no longer come back when they don't
+  apply; the second line stays up under every message; at a garage you get out
+  on the pavement, not into the traffic; a car you leave in the road is moved
+  onto the pavement once you're away, so the traffic behind it no longer jams;
+  your own car isn't there twice after a bust; a mission's stop counts even if
+  you roll back a little.
+
 New in 0.3.20: a big one.
 - **Five more missions, ten in all.** Press M. "Loose ends" (stop the thief's
   car and take your money back, $5000), "Dead drops" (three cases on foot
@@ -211,20 +247,27 @@ can turn a race mode on: everything then runs as in Cruise, untested, and
 the car-theft line covers the race's lap timer.)
 
 - **Get out of your car** (E) when it is stopped or rolling slowly. You are
-  a random stock pedestrian, a different one each time.
+  a stock pedestrian, the same one every time (`newPedEachExit = true` in
+  the config: a random one at each exit).
+- **Home**: a purple house over a kerb in each city, a purple triangle on
+  the map. Stop there without stars and your health is back. On foot N
+  changes your clothes, U who you are. In a car U keeps it: it stands
+  outside when you start Cruise, and a bust gives it back. So does a car
+  you buy. One car per city.
 - **Walk, run, jump and dive** with your driving controls. Cars are solid;
   fast traffic and police knock you down and hurt you. At zero health you
   are WASTED and start again on foot nearby.
 - **Third and first person** on foot, with the game's change-view key.
 - **Get back into your car**, or into the car you left before (up to 3 stay
-  parked where you left them).
+  parked where you left them; one left in a lane goes onto the pavement once
+  you're 60 m off).
 - **Carjack traffic cars**: E next to a stopped or crawling traffic car. The
   driver gets out, stumbles and runs off to the pavement; nearby pedestrians
   dive away.
 - **Steal police cars** the same way. The officer steps out. In a police car,
   G switches the light bar and siren on and off, and traffic ahead pulls
   over for you.
-- **Wanted stars** (1 to 5, shown as "WANTED" on the HUD): crimes a cop sees
+- **Wanted stars** (1 to 5, at the top right): crimes a cop sees
   (stealing or jacking a car, hitting pedestrians, crashing into traffic,
   ramming cops; stealing a police car counts even unseen) bring more and
   tougher cops. Lose them by getting out of sight for long enough, on wheels
@@ -322,11 +365,15 @@ game's options.
 | Jump | Left Shift | |
 | Shoot (first press draws the gun) | F | F |
 | Look back, aim at cops behind | | hold Left Ctrl |
+| Nitro (once you've bought it) | | hold Left Shift |
+| Taxi hop (a perk, in a taxi) | | X |
+| Start a rampage, or start it again | | U (stopped in its ring) |
+| At home: other clothes / be someone else, or keep the car | N / U | U (keep it) |
 | Dive (left; steer right for right) | Left Ctrl | |
 | First / third person | Change view (C) | |
 | Siren and lights (police car) | | G (the game's horn key does it too) |
 | Your stats (saved progress) | P | P |
-| Start the next mission (twice: give it up); all done: pick one to play again | M | M |
+| The next mission: who wants what, again: start it; during one, twice: give it up; all done: pick one to play again | M | M |
 | Pay the cops off (at a garage, wanted) | B | B (stopped) |
 | Garage shop: pay (repair / buy the car shown) | U (buy) | U (repair, stopped) |
 | Garage shop: next car / respray (wanted) | N (next car) | N (respray, stopped) |
@@ -392,8 +439,8 @@ This is an early release, tested by automated runs more than by people.
 
 - There is no jump animation (the jump uses a "brace" pose); you can't
   stand on or climb cars.
-- Getting busted or wasted cuts straight to the respawn; no fade, and no
-  money is lost.
+- Getting busted costs bail and getting wasted a hospital bill, but never
+  more than you have. (Drowning is free.)
 - Cars you leave don't keep their damage.
 - Police on foot: cops search where they last saw you and can still drive
   over grass and kerbs after you; standing still where they lost you never

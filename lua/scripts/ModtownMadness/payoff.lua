@@ -11,6 +11,7 @@
 -- within payoffCopRange ("Not with the cops this close") or without the
 -- cash ("Pay-off $1000: you have $300").
 --
+-- (Since gta-hud there is a bail as well: outcome.lua, cfg.bustFee.)
 -- Chosen over a bail fee on BUSTED (losing a share of the cash): that is
 -- a penalty, not a use, and it would make every bust scenario's result
 -- depend on the cash. A pay-off is a choice the player makes, reuses the
@@ -74,7 +75,8 @@ local function copClose(here)
   return near
 end
 
-local function price(stars) return stars * (cfg.payoffPerStar or 500) end
+local perks = require("scripts/ModtownMadness/perks")  -- (getaways done: cheaper)
+local function price(stars) return math.floor(stars * (cfg.payoffPerStar or 500) * perks.scale("payoff") + 0.5) end
 
 -- the combined message, or nil (switched off)
 local function combined(cost)
@@ -192,6 +194,9 @@ function Y.update(dt)
   S.at = nil
   if S then S.lastText = string.format("Paid off the cops: -%s", money(cost)) end
 end
+
+-- you're at a garage whose price you can pay (heat.lua leaves line 1 to it)
+function Y.offering() return S ~= nil and S.at ~= nil and S.hintCost ~= nil end
 
 -- tests and other mods
 function Y.stats() return stats end

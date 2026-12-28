@@ -57,7 +57,22 @@ M.copguns = require("scripts/ModtownMadness/copguns") -- cops shoot back at high
 M.quarry = require("scripts/ModtownMadness/quarry") -- a car that runs from you (police-work)
 M.stunts = require("scripts/ModtownMadness/stunts") -- cash for jumps and near misses (stunts)
 M.pickups = require("scripts/ModtownMadness/pickups") -- hidden packages, first-aid kits (pickups)
+M.upgrades = require("scripts/ModtownMadness/upgrades") -- nitro, a tougher body, a vest (gta-money)
+M.perks = require("scripts/ModtownMadness/perks") -- what finished jobs leave you with (gta-money)
+M.boom = require("scripts/ModtownMadness/boom") -- burning cars, shot panic, bailing out (gta-boom)
+M.places = require("scripts/ModtownMadness/places") -- floating markers, map triangles (gta-home)
+M.home = require("scripts/ModtownMadness/home") -- home, the car you keep, who you are (gta-home)
+M.streetlife = require("scripts/ModtownMadness/streetlife") -- things that happen without you (gta-street)
+M.rampage = require("scripts/ModtownMadness/rampage") -- skittles and demolition against a clock (gta-rampage)
+M.chatter = require("scripts/ModtownMadness/chatter") -- district names, news, remarks (gta-street)
+M.contacts = require("scripts/ModtownMadness/contacts") -- who the missions come from, passengers' words (gta-contacts)
+M.leftcars = require("scripts/ModtownMadness/leftcars")  -- cars you left go off the lane (play-test 31)
 M.chasefix = require("scripts/ModtownMadness/chasefix") -- still by displacement, bust grace after a reset (chase-fixes)
+M.citylife = require("scripts/ModtownMadness/citylife") -- traffic and people round you on foot, not round the car (gta-city)
+M.screen = require("scripts/ModtownMadness/screen") -- drawing on the screen: block letters, boxes (gta-hud)
+M.hudbar = require("scripts/ModtownMadness/hudbar") -- cash, stars, health, where the cops are (gta-hud)
+M.outcome = require("scripts/ModtownMadness/outcome") -- BUSTED / WASTED: the scene, the bill, a fairer arrest (gta-hud)
+M.heat = require("scripts/ModtownMadness/heat") -- how the escape goes, changing cars, star tiers, roadblocks (gta-heat)
 
 -------------------------------------------------------------------------------
 -- state
@@ -109,10 +124,16 @@ local function hudMessage(text, seconds, kind, key, now)
   if M.hudline.post(text, seconds, kind, key, now) then return end
   M.showLine1(text, seconds)
 end
+-- line 2 put back at once: the stars, or without them the jobs' line (it
+-- waited up to carJobLineRefresh s: play-test 31)
+M.line2Back = function()
+  W.refreshStarsHud()
+  if W.wanted() == 0 and not M.outcome.scene() then jobs.putLine() end
+end
 M.showLine1 = function(text, seconds, pos)
   local hud = Player and Player.HUD
-  if hud then hud:SetMessage(text, seconds or 2.0, pos or 0) end
-  W.refreshStarsHud()
+  if hud then hud:SetMessage(M.outcome.covers(text) and "" or text, seconds or 2.0, pos or 0) end
+  M.line2Back()
   -- (tests: api.watchHud; without hudline's padding for the HUD map)
   if M.hudWatch and text ~= "" then pcall(M.hudWatch, (text:gsub("%s+$", "")), seconds) end
 end
@@ -194,7 +215,7 @@ end
 --   * otherwise make its own edge from GetKey, sampled every frame whatever
 --     state we're in (respawning, in the air, knocked down), so a held key
 --     never repeats and a press isn't lost to a frame the mod skipped.
-local KEYS = { "enterExitKey", "jumpKey", "diveKey", "sirenKey", "gunKey", "gunBackKey" }
+local KEYS = { "enterExitKey", "jumpKey", "diveKey", "sirenKey", "gunKey", "gunBackKey", "nitroKey", "hopKey" }
 local keyHeld, keyCount, keyPress = {}, {}, {}
 local pressCount = nil      -- ioKeyboard.GetKeyPressCount if the hook has it
 local function sampleKeys()
@@ -408,12 +429,14 @@ local function setPedPos(pos)
   ped:SetPosition(v(pos.x, y, pos.z))
 end
 
--- A random stock pedestrian in a random one of its outfits (variants).
+-- A stock pedestrian: `name` in outfit (variant) `variant`, else who you are
+-- (home.lua; with newPedEachExit nobody in particular), else a random one.
 -- Peds are cached by name: their level instance can't be removed, so
 -- unused ones wait out of sight.
 local pedCache = {}
-local function pickPed()
-  local name = randomPedName()
+local function pickPed(name, variant)
+  if not name and not cfg.newPedEachExit then name, variant = M.home.look() end
+  name = name or randomPedName()
   local p = pedCache[name]
   if p == nil then
     p = pedScriptedPed()
@@ -427,7 +450,8 @@ local function pickPed()
   -- (it only places the body), switching it on probes at once
   if ownSnap() and p.SnapToGround then p.SnapToGround = false end
   local count = pedProp(p, "VariantCount")
-  if count and count > 1 then p.Variant = math.random(0, count - 1) end
+  if count and count > 1 then p.Variant = variant and variant < count and variant or math.random(0, count - 1) end
+  if not cfg.newPedEachExit then M.home.keepLook(name, pedProp(p, "Variant")) end
   log("on-foot player is a '%s' (outfit %s of %s)", name,
       tostring(pedProp(p, "Variant")), tostring(count or "?"))
 end
@@ -525,10 +549,13 @@ local function forEachCarNear(pos, radius, fn, only)
       if m:GetRow(3):Dist(pos) < radius then fn("police #" .. i, m, carForwardSpeed(car, m), 2.4, 2.4, 1.0) end
     end
   end
-  local q = M.quarry.car()  -- (the car that runs from you: police-work)
-  if q then
-    local m, s = q.Instance:GetMatrix(), q.CarSim.Size
-    if m:GetRow(3):Dist(pos) < radius then fn("quarry", m, carForwardSpeed(q, m), s.z / 2, s.z / 2, s.x / 2) end
+  for n = 0, 2 do
+    local q  -- (the car that runs from you: police-work; a runaway and the police car after it: gta-street)
+    if n == 0 then q = M.quarry.car() else q = M.streetlife.car(n) end
+    if q then
+      local m, s = q.Instance:GetMatrix(), q.CarSim.Size
+      if m:GetRow(3):Dist(pos) < radius then fn(n == 0 and "quarry" or "street #" .. n, m, carForwardSpeed(q, m), s.z / 2, s.z / 2, s.x / 2) end
+    end
   end
 end
 
@@ -815,11 +842,17 @@ local function updateAir(dt)
   if air.t > 5 then land(ground or pedPos.y) end -- fell out of the world
 end
 
+-- "82", with an armour vest on "82, vest 38"
+function M.healthText(sep)
+  local n = M.upgrades.armourPoints()
+  return string.format(n > 0 and "%d%s%d" or "%d", math.floor(health + 0.5), sep, math.ceil(n))
+end
+
 -- your health on line 1, unless it's after the stars already (wanted.lua)
 function M.sayHealth()
   M.hurtAt = os.clock()
   if cfg.healthByStars and W.wanted() > 0 and W.info().hud then return end
-  hudMessage(string.format("Health %d", math.floor(health + 0.5)), 2.0, "info", "health")
+  hudMessage("Health " .. M.healthText(", vest "), 2.0, "info", "health")
 end
 
 -- (at once, over the last crime's message: it's the wanted messages' key, as BUSTED! has)
@@ -828,12 +861,12 @@ function M.sayWasted() hudMessage("WASTED", 3.0, "event", "wanted", true) end
 -- Knocked down by a car moving at `vel` (m/s).
 local function getHit(vel, who)
   local speed = math.sqrt(vel.x * vel.x + vel.z * vel.z)
-  health = math.max(0, health - speed * cfg.hitDamagePerMps)
+  health = math.max(0, health - M.upgrades.absorb(speed * cfg.hitDamagePerMps, "car"))
   -- thrown the way the car was going
   local push = normalize(v(vel.x, 0, vel.z))
   if health <= 0 then
     wasted = true
-    respawn = { kind = "wasted", t = 0 }
+    respawn = { kind = "wasted", t = 0, by = "car" }
     log("WASTED")
     M.sayWasted()
   else
@@ -846,11 +879,12 @@ end
 -- Shot by a cop (copguns.lua): health only, no knock-down until it's gone.
 local function getShot(amount, who)
   if respawn or wasted then return end
-  health = math.max(0, health - amount)
-  log("shot by cop #%s; health %d", tostring(who), math.floor(health + 0.5))
+  local by = who == "blast" and "blast" or "shot"  -- (boom.lua hurts you through here too)
+  health = math.max(0, health - M.upgrades.absorb(amount, by))
+  log(by == "blast" and "hurt by a %s; health %d" or "shot by cop #%s; health %d", tostring(who), math.floor(health + 0.5))
   if health > 0 then return M.sayHealth() end
   wasted = true
-  respawn = { kind = "wasted", t = 0 }
+  respawn = { kind = "wasted", t = 0, by = by }
   log("WASTED")
   M.sayWasted()
   if not action and not air then startDive(leftOf(heading), cfg.diveDistance) end
@@ -905,18 +939,33 @@ W.init(cfg, log, {
   respawn = function() return respawn end, setRespawn = function(r) respawn = r end,
   -- on foot and hurt: your health, and how long ago the last hit was (s)
   hurt = function()
-    if not onFoot or health >= cfg.maxHealth then return nil end
-    return math.floor(health + 0.5), os.clock() - (M.hurtAt or -99)
+    if not onFoot or health >= cfg.maxHealth and (M.upgrades.armour() or 1) >= 1 then return nil end
+    return M.healthText("+"), os.clock() - (M.hurtAt or -99)
   end,
 })
 
 -------------------------------------------------------------------------------
 -- getting out and in
 -------------------------------------------------------------------------------
-local function exitCar(shot)
+-- at a garage: its pavement (its ring lies on the kerb lane, and the
+-- driver's door is on the traffic's side, play-test 31)
+function M.garagePavement(p)
+  if cfg.exitToPavement == false or not cfg.carJobs then return nil end
+  for _, g in ipairs(jobs.garages()) do
+    if g.walk and math.sqrt((p.x - g.pos.x) ^ 2 + (p.z - g.pos.z) ^ 2) < (cfg.shopRadius or 15) then return g.walk end
+  end
+end
+
+-- at: a pavement spot to be put on (a car delivered), not beside the car
+local function exitCar(shot, at)
   if onFoot then return false end
   local speed = carSpeed(Player.Car)
   if speed > cfg.maxExitSpeed then
+    if shot then  -- (gta-boom: E in a moving car: jump out)
+      local plan, say = M.boom.bailPlan(speed)
+      if plan then return M.bailOut(plan) end
+      if say then hudMessage(say, 1.5, "event", "exit") end
+    end
     log("car moving too fast to get out (%.1f m/s)", speed)
     eStats.tooFast = speed  -- tests: the last refusal's speed
     return false
@@ -924,7 +973,11 @@ local function exitCar(shot)
   local mtx = Player.Car.Instance:GetMatrix()
   local carFwd = mtx:GetRow(2) * -1.0 -- cars face -Z
   -- (play-test 23: a spot on the open side, at road height, not inside a wall)
-  local spot, side, refused = world.exitSpot(mtx)
+  local spot, side, refused = world.exitSpot(mtx, M.garagePavement(mtx:GetRow(3)))
+  if at and cfg.exitToPavement ~= false and spot then
+    local y = world.groundAt(at)
+    if y and math.abs(y - spot.y) < 2 then spot, side = v(at.x, y + 0.05, at.z), "on the pavement" end
+  end
   eStats.exitSide, eStats.exitRefused = side, refused  -- (tests)
   if spot == nil then
     -- (play-fixes-5) water all round (the end of sf's pier): stay in
@@ -938,7 +991,7 @@ local function exitCar(shot)
   if cfg.sirenOffOnExit then siren.off("got out", "offOnExit") end
   if ped == nil or cfg.newPedEachExit then pickPed() end
   ped:SetMatrix(mtx)
-  placePed(spot, headingFromVector(carFwd))
+  placePed(spot, headingFromVector(side == "on the pavement" and mtx:GetRow(3) - spot or carFwd))
 
   onFoot = true
   eStats.exits = (eStats.exits or 0) + 1  -- (jobs.lua: a car got into again is "entered" again, carJobCarNote)
@@ -948,6 +1001,26 @@ local function exitCar(shot)
   -- (the real E: the camera shot from the far side, the ped steps out from the door: entrycam.lua)
   if shot then M.entrycam.startExit(mtx, Player.Car.CarSim.Size, spot, side) end
   log("got out at %.1f, %.1f, %.1f (%s%s)", spot.x, spot.y, spot.z, side, (refused ~= "" and ("; refused " .. refused)) or "")
+  return true
+end
+
+-- (gta-boom) jumping out of a moving car: `plan` is boom.lua's bailPlan
+function M.bailOut(plan)
+  if cfg.sirenOffOnExit then siren.off("got out", "offOnExit") end
+  if ped == nil or cfg.newPedEachExit then pickPed() end
+  ped:SetMatrix(Player.Car.Instance:GetMatrix())
+  placePed(plan.spot, plan.heading)
+  onFoot, firstPerson = true, false
+  eStats.exits = (eStats.exits or 0) + 1
+  parkCar(true)
+  useOnFootCamera()
+  startDive(plan.dir, plan.dist)
+  action.dist = plan.dist  -- (checked along the ground: startDive's level ray stops at a hill)
+  M.boom.bailed(plan)
+  if plan.hurt > 0 then
+    health = math.min(health, math.max(5, health - plan.hurt))
+    M.sayHealth()
+  end
   return true
 end
 
@@ -1030,11 +1103,11 @@ local function nearestEnterableCar(jackable)
   local size = Player.Car.CarSim.Size  -- full width, height, length
   local ownM = Player.Car.Instance:GetMatrix()
   local own = distanceToCar(pedPos, ownM, size.z / 2, size.z / 2, size.x / 2)
-  consider({ kind = "own" }, own, ownM)
+  if not M.boom.hot("own") then consider({ kind = "own" }, own, ownM) end
   for i = 0, AIMAP.NumAmbientVehicles - 1 do
     local amb = AIMAP:Vehicle(i)
     -- skip ones we've already hidden (Flags cleared), and the game's pool (room 0)
-    if amb ~= nil and reactions.live(amb) then
+    if amb ~= nil and reactions.live(amb) and not M.boom.hot("traffic", i) then
       local m = amb:GetMatrix()
       local d = m:GetRow(3):Dist(pedPos) < 15 and distanceToCar(pedPos, m, amb.FrontBumperDistance,
                   amb.BackBumperDistance, math.max(amb.LSideDistance, amb.RSideDistance)) or math.huge
@@ -1053,7 +1126,7 @@ local function nearestEnterableCar(jackable)
   for _, e in ipairs(parked) do
     local s = e.car.CarSim.Size
     local m = e.car:GetICS():GetMatrix()
-    if not e.driver then consider({ kind = "parked", parked = e }, distanceToCar(pedPos, m, s.z / 2, s.z / 2, s.x / 2), m) end
+    if not e.driver and not e.burnt then consider({ kind = "parked", parked = e }, distanceToCar(pedPos, m, s.z / 2, s.z / 2, s.x / 2), m) end
   end
   if cfg.copSteal then
     for i = 0, AIMAP.NumPolice - 1 do
@@ -1135,16 +1208,28 @@ end
 
 local function removeParked(entry)
   for i, e in ipairs(parked) do
-    if e == entry then table.remove(parked, i) break end
+    if e == entry then table.remove(parked, i); hideStandIn(entry) return end
   end
-  hideStandIn(entry)
+  -- (not one of them any more: its car may stand for another by now)
+end
+
+-- how many of the parked cars are ones you left: not a roadblock's, not
+-- streetlife.lua's, not the one outside home
+function M.leftCars()
+  local n = 0
+  for _, e in ipairs(parked) do if not e.block and not e.guest and not e.home then n = n + 1 end end
+  return n
 end
 
 -- Leaves a stand-in of `basename` in paint `variant` at matrix `mtx`.
-local function leaveParkedCar(basename, variant, mtx)
+-- extra: a car not counted among those you left: "block", one of a roadblock's
+-- (heat.lua), or "guest", one of streetlife.lua's.
+local function leaveParkedCar(basename, variant, mtx, extra)
   local entry = nil
   for i, e in ipairs(parkedPool) do
-    if e.basename == basename then entry = table.remove(parkedPool, i) break end
+    -- (a new entry each time: whoever still holds the old one, a roadblock,
+    -- a wreck's list, a runaway, would take this car for theirs)
+    if e.basename == basename then table.remove(parkedPool, i); entry = { car = e.car, basename = basename, burnt = e.burnt } break end
   end
   if entry == nil then
     local car = vehCar()
@@ -1152,7 +1237,9 @@ local function leaveParkedCar(basename, variant, mtx)
     entry = { car = car, basename = basename }
     table.insert(keepAlive, entry)
   end
-  entry.variant, entry.hurt = variant, nil
+  if entry.burnt then entry.burnt = nil; entry.car:ClearDamage() end  -- (gta-boom: it was a wreck)
+  entry.variant = variant
+  entry.block, entry.guest = extra == "block" or nil, extra == "guest" or nil
   pcall(function() entry.car.Instance:SetVariant(variant) end)
   -- Reset puts the model and physics at the reset position (in a room);
   -- then the exact matrix
@@ -1161,8 +1248,10 @@ local function leaveParkedCar(basename, variant, mtx)
   entry.car:GetICS():SetMatrix(mtx)
   Level:Reparent(entry.car.Instance)
   table.insert(parked, entry)
-  if #parked > cfg.maxParkedCars then
-    for _, e in ipairs(parked) do if not e.keep and e ~= entry then removeParked(e) break end end  -- (keep: a mission's car)
+  if not extra and M.leftCars() > cfg.maxParkedCars then
+    for _, e in ipairs(parked) do
+      if not e.keep and not e.block and not e.guest and e ~= entry then removeParked(e) break end  -- (keep: a mission's car)
+    end
   end
   log("left '%s' parked at %.1f, %.1f, %.1f", basename, mtx.m30, mtx.m31, mtx.m32)
   return entry
@@ -1219,6 +1308,8 @@ end
 
 -- Rebuilds the player car as `basename` at `mtx` in paint `variant`, and
 -- leaves the car it was parked where it stood.
+-- (M.ownCar: the car you're in is your own, not a stolen one; the stand-in
+-- it leaves remembers it, for doRespawn.)
 local function switchPlayerCar(basename, variant, mtx)
   local oldName = currentBasename()
   local oldVariant = Player.Car.Instance.Variant
@@ -1230,7 +1321,23 @@ local function switchPlayerCar(basename, variant, mtx)
   pcall(function() Player.Car.Instance:SetVariant(variant) end)  -- keep its paint
   playerBasename = basename
   eStats.switches = (eStats.switches or 0) + 1  -- (jobs.lua: a delivered car is spent until you change cars)
-  leaveParkedCar(oldName, oldVariant, oldMtx)
+  local left = leaveParkedCar(oldName, oldVariant, oldMtx)
+  left.own, M.ownCar = M.ownCar ~= false, false
+  M.boom.left(left)
+end
+
+-- Your own car is given back at the respawn: the one you left standing goes,
+-- or there'd be two of it (play-test 31).
+function M.takeOwnCarBack()
+  if cfg.respawnOneCar == false then return end
+  for i = #parked, 1, -1 do
+    local e = parked[i]
+    if e and e.own and string.lower(e.basename) == string.lower(tostring(homeCar)) then
+      log("respawn: your '%s' left %.0f m off is the one you get back", e.basename, e.car:GetICS():GetPosition():Dist(playerPosition()))
+      e.keep = nil
+      removeParked(e)
+    end
+  end
 end
 
 -- Rebuild the player car as the traffic car and take its place. The traffic
@@ -1409,9 +1516,11 @@ end
 local function takeParkedCar(target)
   local e = target.parked
   local mtx = copyMatrix(e.car:GetICS():GetMatrix())
+  if e.block or e.police then W.crime("cop_car_steal") end  -- (a roadblock's, heat.lua, or a street chase's: not yours)
   removeParked(e)  -- first, so the car we leave behind can reuse it
-  local hurt = e.hurt
+  local hurt, own = e.hurt, e.own or e.home
   switchPlayerCar(e.basename, e.variant, mtx)
+  M.ownCar = own and true or false
   if hurt then pcall(function() local d = Player.Car.CarDamage; d:AddDamage(d.MaxDamage * hurt) end) end  -- (quarry.lua's)
   log("back in your '%s'", e.basename)
   return true
@@ -1604,7 +1713,9 @@ local function enterCar(instant)
       -- (play-fixes-6, play-test 27) a car a little too far: say so (E
       -- 2.1-2.6 m from the body did nothing, with no hint)
       local hint = tonumber(cfg.enterHint)
-      if hint and miss and miss <= cfg.enterReach + hint then
+      local toast = M.boom.toast(pedPos)
+      if toast then hudMessage(toast, 1.5, "event", "enter")
+      elseif hint and miss and miss <= cfg.enterReach + hint then
         eStats.hinted = (eStats.hinted or 0) + 1
         hudMessage(cfg.enterHintText or "Get closer to the car", 1.5, "event", "enter")
       end
@@ -1676,53 +1787,74 @@ end
 
 local function lerp(a, b, k) return a + (b - a) * k end
 
--- The middle of the sidewalk segment nearest `anchor` (and at least `minDist`
--- from `avoid`, if given): { walk, kerb, fwd }. kerb is between the outer
--- traffic lane and the sidewalk line, where a parked car goes. Only spots on
--- the city's top surface (pavement and kerb: onTopSurface): the nearest
--- respawnProbeTries candidates are checked, nearest first.
-local function sidewalkSpot(anchor, avoid, minDist)
-  local cands = {}
+-- Every sidewalk segment of the city a car can be put beside, looked up once
+-- (50 ms in sf; each search did it again, a frame of 60-80 ms). Kept as plain
+-- numbers in one list, KERB of them a segment (walk x y z, kerb x y z, fwd
+-- x z, gap): thousands of vectors would make every garbage clean-up slower.
+local KERB = 9
+function M.kerbList()
+  local key = table.concat({ cfg.respawnMinSegment, cfg.respawnMaxKerbGap, cfg.respawnMaxSlope, cfg.respawnJunctionClear, cfg.respawnCarKerb }, " ")
+  if M.kerbs and M.kerbs.key == key then return M.kerbs end
+  local t0, l, n = os.clock(), { key = key }, 0
   for i = 0, AIMAP.NumPaths - 1 do
     local path = AIMAP:Path(i)
-    local n = path and path.NumVerts or 0
-    if n >= 2 then
-      for side = 0, 1 do
-        local lanes = path:GetLaneCount(side)
-        if lanes > 0 and path:GetSidewalkCount(side) > 0 then
-          for s = 0, n - 2 do
-            local a, b = path:GetSidewalkVertex(s, 0, side), path:GetSidewalkVertex(s + 1, 0, side)
+    local verts = path and path.NumVerts or 0
+    for side = 0, verts >= 2 and 1 or -1 do
+      local lanes = path:GetLaneCount(side)
+      if lanes > 0 and path:GetSidewalkCount(side) > 0 then
+        local first, last = path:GetCenterVertex(0), path:GetCenterVertex(verts - 1)
+        for s = 0, verts - 2 do
+          local a, b = path:GetSidewalkVertex(s, 0, side), path:GetSidewalkVertex(s + 1, 0, side)
+          local long = flatDist(a, b)
+          -- not too steep: the car is placed upright and drops onto the kerb
+          -- (once down, its brakes hold it even on SF's steepest hills)
+          if long > cfg.respawnMinSegment and math.abs(b.y - a.y) / long < cfg.respawnMaxSlope then
             local walk = lerp(a, b, 0.5)
-            local d = flatDist(walk, anchor)
-            if not (avoid and flatDist(walk, avoid) < minDist) then
-              local lane = lerp(path:GetLaneVertex(s, lanes - 1, side), path:GetLaneVertex(s + 1, lanes - 1, side), 0.5)
-              -- not at a junction (they're at the path's ends)
-              -- not too steep: the car is placed upright and drops onto the kerb
-              -- (once down, its brakes hold it even on SF's steepest hills)
-              -- and a sane gap between the lane and the sidewalk line (one AI-map
-              -- segment in sf has 100 m: the car ended up 62 m from you)
-              if flatDist(a, b) > cfg.respawnMinSegment
-                 and flatDist(lane, walk) < cfg.respawnMaxKerbGap
-                 and math.abs(b.y - a.y) / flatDist(a, b) < cfg.respawnMaxSlope
-                 and flatDist(walk, path:GetCenterVertex(0)) > cfg.respawnJunctionClear
-                 and flatDist(walk, path:GetCenterVertex(n - 1)) > cfg.respawnJunctionClear then
-                cands[#cands + 1] = { d = d, walk = walk, kerb = lerp(lane, walk, cfg.respawnCarKerb),
-                                      fwd = normalize(v(b.x - a.x, 0, b.z - a.z)), gap = flatDist(lane, walk) }
-              end
+            local lane = lerp(path:GetLaneVertex(s, lanes - 1, side), path:GetLaneVertex(s + 1, lanes - 1, side), 0.5)
+            local gap = flatDist(lane, walk)
+            -- a sane gap between the lane and the sidewalk line (one AI-map
+            -- segment in sf has 100 m: the car ended up 62 m from you), and
+            -- not at a junction (they're at the path's ends)
+            if gap < cfg.respawnMaxKerbGap and flatDist(walk, first) > cfg.respawnJunctionClear and flatDist(walk, last) > cfg.respawnJunctionClear then
+              local kerb, fwd = lerp(lane, walk, cfg.respawnCarKerb), normalize(v(b.x - a.x, 0, b.z - a.z))
+              l[n + 1], l[n + 2], l[n + 3], l[n + 4], l[n + 5], l[n + 6], l[n + 7], l[n + 8], l[n + 9] =
+                walk.x, walk.y, walk.z, kerb.x, kerb.y, kerb.z, fwd.x, fwd.z, gap
+              n = n + KERB
             end
           end
         end
       end
     end
   end
-  table.sort(cands, function(x, y) return x.d < y.d end)
-  local rejected = 0
-  for k = 1, math.min(#cands, cfg.respawnProbeTries or 60) do
-    local c = cands[k]
-    if world.onTopSurface(c.walk) and world.onTopSurface(c.kerb) then
-      c.rejected = rejected
+  M.kerbs = l
+  log("kerbs: %d places in %.0f ms", n // KERB, (os.clock() - t0) * 1000)
+  return l
+end
+
+-- The middle of the sidewalk segment nearest `anchor` (and at least `minDist`
+-- from `avoid`, if given): { walk, kerb, fwd }. kerb is between the outer
+-- traffic lane and the sidewalk line, where a parked car goes. Only spots on
+-- the city's top surface (pavement and kerb: onTopSurface): the nearest
+-- respawnProbeTries candidates are checked, nearest first.
+local function sidewalkSpot(anchor, avoid, minDist)
+  local l = M.kerbList()
+  local ax, az, bx, bz = anchor.x, anchor.z, avoid and avoid.x, avoid and avoid.z
+  local far = avoid and minDist * minDist
+  local rejected, lastD, lastI = 0, -1, 0
+  for _ = 1, cfg.respawnProbeTries or 60 do
+    -- the next nearest (the first one nearly always does)
+    local best, at = math.huge, nil
+    for i = 1, #l, KERB do
+      local x, z = l[i], l[i + 2]
+      local d = (x - ax) ^ 2 + (z - az) ^ 2
+      if d < best and (d > lastD or d == lastD and i > lastI) and not (far and (x - bx) ^ 2 + (z - bz) ^ 2 < far) then best, at = d, i end
+    end
+    if not at then break end
+    lastD, lastI = best, at
+    local walk, kerb = v(l[at], l[at + 1], l[at + 2]), v(l[at + 3], l[at + 4], l[at + 5])
+    if world.onTopSurface(walk) and world.onTopSurface(kerb) then
       if rejected > 0 then log("respawn spot: skipped %d pavement(s) not on the top surface", rejected) end
-      return c
+      return { d = math.sqrt(best), walk = walk, kerb = kerb, fwd = v(l[at + 6], 0, l[at + 7]), gap = l[at + 8], rejected = rejected }
     end
     rejected = rejected + 1
   end
@@ -1837,6 +1969,8 @@ local function doRespawn(kind)
   -- the car you were in is gone; your own car is parked at the kerb
   siren.off("respawn")
   unregisterCarAudio()
+  M.takeOwnCarBack()
+  M.ownCar = true
   Player:ReInit(homeCar)
   if M.homePaint then pcall(function() Player.Car.Instance:SetVariant(M.homePaint) end) end  -- (a bought car's paint)
   playerBasename = homeCar  -- the parked-car code must know the model
@@ -1858,18 +1992,20 @@ local function doRespawn(kind)
     useOnFootCamera()
   end
   health, wasted = cfg.maxHealth, false
-  local msg = kind == "busted" and "Released on bail" or "Discharged from hospital"
+  local msg = M.outcome.released(kind) or (kind == "busted" and "Released on bail" or "Discharged from hospital")
   lastRespawn = string.format("respawn (%s, city '%s'): from %.0f, %.0f to %.1f, %.1f, %.1f (%s); car '%s' at kerb (lane-sidewalk %.1f m)",
       kind, cityName(), here.x, here.z, walk.x, walk.y, walk.z, tostring(spot.name or "nearest pavement"),
       tostring(homeCar), spot.gap or -1)
   log("%s", lastRespawn)
   hudMessage(msg, 3.0)
+  M.perks.respawned()
 end
 
 -- The beat before the cut: no control, the knock-down keeps playing.
 local function updateRespawn(dt)
   if respawn.t == 0 then
     log("%s: respawning in %.1f s", respawn.kind, cfg.respawnDelay[respawn.kind])
+    M.outcome.begin(respawn.kind, respawn.by, cfg.respawnDelay[respawn.kind])
     if onFoot then
       if not action and not air then ped:Stop(); moving = nil end
     else
@@ -1896,8 +2032,12 @@ end
 -- (3-4 ms). Left alone, Lua frees 100 MB of old vectors and matrices in a few
 -- huge batches: 0.1-0.45 s freezes (docs/lua-api-notes.md, `hitch`).
 function M.collectGarbage()
-  if not cfg.gcEvery then return end
-  if not M.gcBase or collectgarbage("count") > M.gcBase + cfg.gcEvery then
+  local every = cfg.gcEvery
+  if not every then return end
+  -- in a chase frames are near 16.7 ms: any with a clean-up in it is late,
+  -- so half as many. Not always: on foot without stars only the longer ones are
+  if cfg.gcEveryChase and W.wanted() >= cfg.gcChaseStars then every = cfg.gcEveryChase end
+  if not M.gcBase or collectgarbage("count") > M.gcBase + every then
     collectgarbage("collect")
     M.gcBase = collectgarbage("count")
   end
@@ -1913,8 +2053,11 @@ local function onUpdate()
   lastClock = now
   M.footDt = dt  -- (the on-foot camera's ease: footwall.lua)
 
-  if homeCar == nil then homeCar = MMSTATE.VehicleName or Player.Car.CarDamage.Name end
+  if homeCar == nil then M.ownCar = true; homeCar = MMSTATE.VehicleName or Player.Car.CarDamage.Name end
   M.hudline.update(dt)  -- (messages waiting for line 1)
+  M.citylife.update(dt, onFoot, pedPos)  -- (in every state: a respawn or a carjack moves you too)
+  M.outcome.update(dt)
+  M.hudbar.update(dt)
   sampleKeys()
   local ePressed = keyPressed("enterExitKey")
   if ePressed then eStats.presses = eStats.presses + 1 end
@@ -1930,15 +2073,27 @@ local function onUpdate()
                    action ~= nil or air ~= nil or world.waterStats().inFor > 0)
   M.gun.update(dt, not onFoot and not respawn and not jack and not M.entrycam.busy(), keyPressed("gunKey"),
                cfg.gunKey ~= nil and keyHeld[cfg.gunKey] == true, cfg.gunBackKey ~= nil and keyHeld[cfg.gunBackKey] == true, M.footgun)
+  -- (before anything reads the car's damage: part of it is given back)
+  M.driving = not onFoot and not respawn and not wasted and not jack and not M.entrycam.busy()
+  M.upgrades.update(dt, M.driving, respawn and respawn.kind, keyPressed("nitroKey"), cfg.nitroKey ~= nil and keyHeld[cfg.nitroKey] == true)
+  M.perks.update(dt, M.driving, keyPressed("hopKey"))
   M.quarry.update(dt)  -- (in every state: it's a car on the road)
   M.copguns.update(dt, not respawn and not wasted and not jack and not M.entrycam.busy() and M.chasefix.graceLeft() <= 0,
                    playerPosition(), onFoot, onFoot and (moving == "run" and 6 or moving and 2 or 0) or carSpeed(Player.Car), W.wanted())
+  M.heat.update(dt)  -- (in every state, a respawn too: a roadblock goes away)
+  M.boom.update(dt)
   M.stunts.update(dt, not onFoot and not respawn and not jack and not M.entrycam.busy())
   -- career stats and the stats key; paying the cops off at a garage (persist.lua, payoff.lua)
   M.persist.update(dt)
   M.pickups.update(dt, not respawn and not wasted and not jack and not M.entrycam.busy(), playerPosition(), onFoot)
   M.payoff.update(dt)
   M.shop.update(dt)
+  M.places.update(dt)
+  M.home.update(dt)
+  M.rampage.update(dt, M.driving, respawn and respawn.kind or wasted and "wasted")
+  M.streetlife.update(dt, respawn and respawn.kind or wasted and "wasted")
+  M.chatter.update(dt, not respawn and not wasted and not jack and not M.entrycam.busy())
+  M.contacts.update(dt, not respawn and not wasted and not jack and not M.entrycam.busy())
   if respawn then
     jobs.respawning(respawn.kind)  -- (a getaway fails: jobs.update doesn't run until the respawn is done)
     if jack then
@@ -2008,6 +2163,7 @@ local function onUpdate()
   -- the siren of a police car you drive (siren.lua)
   if not onFoot and keyPressed("sirenKey") then siren.toggle("siren key") end
   siren.update(onFoot)
+  M.heat.traffic()  -- (traffic stops before a roadblock, whatever the sirens want of it)
 
   updateStolenPlacement(dt)
   -- a car in deep water: its reset spot on the nearest road, the HUD after the reset (world.lua)
@@ -2027,6 +2183,7 @@ local function onUpdate()
   end
   W.updateCrimeWatch(dt)
   W.update(dt)
+  M.leftcars.update(dt, playerPosition())
   M.shoveguard.update(dt, onFoot)  -- (after the chase's caps: cops don't shove the car you left, play-fixes-8)
   W.updateStarsHud(dt)
   if #parked > 0 then updateParkedCars(playerPosition()) end
@@ -2056,10 +2213,24 @@ local function onUpdate()
         checkCarHits()
       end
     end
+    -- (gta-city) A place that isn't a number: seen once, on the Golden Gate
+    -- Bridge, cause not found; a blank screen for good. Back where you were.
+    local at = pedPos
+    if at.x == at.x and at.y == at.y and at.z == at.z and heading == heading then
+      M.lastFoot, M.lastHeading = at, heading
+    elseif M.lastFoot and cfg.footLostBack ~= false then
+      log("on foot: lost (%s, %s, %s; heading %s; %s%s%s, dt %.4f): back to %.1f, %.1f, %.1f", tostring(at.x), tostring(at.y), tostring(at.z), tostring(heading),
+          action and "down " or "", air and "in the air " or "", tostring(moving), dt, M.lastFoot.x, M.lastFoot.y, M.lastFoot.z)
+      M.footLost = (M.footLost or 0) + 1
+      if air then air = nil; hookSnap(true) end
+      action = nil
+      ped:SetMatrix(lookAtMatrix(M.lastFoot, M.lastFoot + forwardFromHeading(M.lastHeading)))
+      placePed(M.lastFoot, M.lastHeading)
+    end
     -- deep water: drowned (world.lua)
     if world.updateWater(dt, pedPos, air ~= nil or respawn ~= nil) then
       health, wasted, action = 0, true, nil
-      respawn = { kind = "wasted", t = 0 }
+      respawn = { kind = "wasted", t = 0, by = "water" }
       M.sayWasted()
     end
     if not cameraOverride then
@@ -2091,7 +2262,7 @@ local function onUpdate()
 end
 
 local function onStateBegin()
-  M.gcBase, M.nearList = nil, nil
+  M.gcBase, M.nearList, M.lastFoot = nil, nil, nil
   onFoot, ped, pedName, moving, savedCamera, savedTarget, lastClock = false, nil, nil, nil, nil, nil, nil
   pedCache, air = {}, nil
   virtualInput = nil
@@ -2111,7 +2282,11 @@ local function onStateBegin()
   reactions.ignore = function(i) return jack ~= nil and jack.target.kind == "traffic" and jack.target.index == i end
   peddodge.init(cfg, log)
   peddodge.reset()
-  copsight.init(cfg, log, function(text) hudMessage(text, 2.0) end, W.resendCop)
+  -- (gta-hud) only while you're wanted: "The cops are searching" waited in the queue and came up after BUSTED
+  M.sayCops = function(text)
+    hudMessage(text, 2.0, "event", M.hudline.when("copsight", function() return W.wanted() > 0 end))
+  end
+  copsight.init(cfg, log, M.sayCops, W.resendCop)
   copsight.reset()
   copblock.init(cfg, log)
   copblock.reset()
@@ -2131,8 +2306,27 @@ local function onStateBegin()
   M.entrycam.reset()
   M.footwall.init(cfg, log)
   M.shoveguard.init(cfg, log, { parked = function() return parked end, stolen = function() return copStolen end })
+  M.leftcars.init(cfg, log, {
+    pavement = carjack.pavementNear, groundAt = world.groundAt, topSurface = world.onTopSurface,
+    -- every car of yours that stands somewhere: ref, p, m, name; mine: it may be moved
+    cars = function()
+      local l = {}
+      for _, e in ipairs(parked) do
+        local m = e.car:GetICS():GetMatrix()
+        l[#l + 1] = { ref = e, p = m:GetRow(3), m = m, name = e.basename,
+          mine = not (e.keep or e.home or e.block or e.guest or e.police or e.driver),
+          move = function(to) e.car:GetICS():SetMatrix(to); Level:Reparent(e.car.Instance) end }
+      end
+      local m = Player.Car:GetICS():GetMatrix()
+      l[#l + 1] = { ref = "player", p = m:GetRow(3), m = m, name = currentBasename(), mine = onFoot and not respawn,
+        -- (no vehCar:Reset, which mends it)
+        move = function(to) Player.Car:GetICS():SetMatrix(to); Level:Reparent(Player.Car.Instance); parkCar(true) end }
+      return l
+    end,
+  })
   M.footwall.parked = function() return parked end  -- (the cars you left: boxes for the bust camera, play-fixes-8)
   M.chasefix.init(cfg, log)
+  M.citylife.init(cfg, log)
   M.gun.init(cfg, log, {
     hud = hudMessage, live = reactions.live, lineClear = copsight.lineClear, playerPos = playerPosition,
     stolen = function() return copStolen end, crime = function(kind, pos) return W.crime(kind, pos) end,
@@ -2143,7 +2337,7 @@ local function onStateBegin()
       peddodge.startle(p, 12, 7, 6, 0.5)
       return down
     end,
-    quarry = M.quarry,
+    quarry = M.streetlife.target(M.quarry), shot = M.boom.shot, more = M.boom.more, moreHit = M.boom.moreHit,
   })
   M.footgun.init(cfg, log, {
     pos = playerPosition, fwd = function() return forwardFromHeading(heading) end, firstPerson = function() return firstPerson end,
@@ -2157,16 +2351,62 @@ local function onStateBegin()
   })
   M.copguns.init(cfg, log, {
     hud = hudMessage, lineClear = copsight.lineClear, stolen = function() return copStolen end,
-    officerOut = function(i) return M.footcop.isOut(i) end, tracer = M.gun.theirShot, hurt = getShot,
+    officerOut = function(i) return M.footcop.isOut(i) end, tracer = M.gun.theirShot, hurt = getShot, carScale = M.upgrades.carDamageScale,
   })
   M.stunts.init(cfg, log, {
     hud = hudMessage, live = reactions.live, nearTraffic = M.nearTraffic, stolen = function() return copStolen end,
     wanted = function() return W.wanted() end, switches = function() return eStats.switches or 0 end,
     waterEntries = function() return world.carWaterStats().entered end,
-    line2 = function() local j = jobs.state(); return j and j.line end,
     shotDamage = function() return M.copguns.state().car end,
   })
   M.gun.attach()
+  -- burning cars, shot panic, jumping out (boom.lua, gta-boom)
+  M.boom.init(cfg, log, {
+    hud = hudMessage, wanted = function() return W.wanted() end, live = reactions.live, playerPos = playerPosition, nearTraffic = M.nearTraffic, startle = peddodge.startle,
+    lineBusy = function() local s = M.hudline.state(); return s and s.cur and s.cur.up end,
+    onFoot = function() return onFoot end, busted = function() return respawn ~= nil end, health = function() return health end,
+    switches = function() return eStats.switches or 0 end, stolen = function() return copStolen end, eachCop = forEachCop,
+    crime = function(kind, pos) return W.crime(kind, pos) end,
+    parked = function() return parked end, parkCar = leaveParkedCar, removeParked = removeParked, copyMatrix = copyMatrix,
+    leftCars = M.leftCars,  -- (a roadblock's cars and the one outside home take no wreck's place)
+    isParked = function(e) for _, q in ipairs(parked) do if q == e then return true end end return false end,
+    modelOf = trafficBasename, canDrive = hasPlayerTuning, driverSide = driverSide, clearOfCars = clearOfCars,
+    wet = function(p) return world.wetSpot(p) ~= nil end,
+    -- a car (not yours) within `gap` m of p
+    carAt = function(p, gap)
+      local found = false
+      local function test(m, front, back, side) local d = carContact(p, m, front, back, side); if d and d < gap then found = true end end
+      forEachCarNear(p, 12, function(_, m, _, front, back, side) test(m, front, back, side) end)
+      for _, e in ipairs(parked) do local z = e.car.CarSim.Size; test(e.car:GetICS():GetMatrix(), z.z / 2, z.z / 2, z.x / 2) end
+      return found
+    end,
+    repairs = function() return M.shop.stats().repairs end,  -- (paid for at a garage: the fire is out)
+    -- your own car doesn't burn on a mission, a job or a chase
+    exempt = function()
+      return jobs.missions.active() or jobs.delivery.busy() or jobs.taxi.busy() or jobs.getaway.busy()
+             or M.streetlife.busy() or M.quarry.state() ~= "none" or M.rampage.busy()
+    end,
+    -- the driver (officer) of a car on fire gets out and runs
+    driverOut = function(kind, i, m)
+      local police = kind == "cop"
+      if police and M.footcop.isOut(i) then return end
+      local _, half, front, back = jackCarBox(police and { kind = "police", cop = AIMAP:Police(i) } or { amb = AIMAP:Vehicle(i) })
+      carjack.eject(m, half, driverSide(), playerPosition(), false, { officer = police, front = front, back = back })
+    end,
+    -- a blast near you on foot, and one in your own car with you in it
+    blastFoot = function(hurt, dir, dist)
+      if respawn or wasted or action or jack or M.entrycam.busy() then return end
+      getShot(hurt, "blast")
+      if not action then startDive(dir, dist) end
+    end,
+    waste = function()
+      if respawn or wasted then return end
+      health, wasted, respawn = 0, true, { kind = "wasted", t = 0, by = "blast" }
+      log("WASTED")
+      M.sayWasted()
+    end,
+  })
+  M.boom.attach()
   M.quarry.init(cfg, log, {
     live = reactions.live, playerPos = playerPosition, canDrive = hasPlayerTuning, parkCar = leaveParkedCar,
     parked = function() return parked end, removeParked = removeParked, smoke = M.gun.smoke,
@@ -2177,7 +2417,7 @@ local function onStateBegin()
   world.init(cfg, log)
   world.reset()
   world.resetCar()
-  M.hudline.init(cfg, log, M.showLine1)
+  M.hudline.init(cfg, log, M.showLine1, M.line2Back)
   M.carWaterHooks = {
     findSpot = function(p) return sidewalkSpot(p) end,
     -- the game's water message left the HUD's lines mid-screen: line 1
@@ -2218,6 +2458,7 @@ local function onStateBegin()
       return clear and Player.Car:GetICS():GetPosition():Dist(p) > 7
     end,
     stunts = M.stunts, carsNear = forEachCarNear,  -- (missions2.lua)
+    home = function() return cfg.home ~= false and M.home.pos() or nil end,  -- (offers keep clear of it)
     -- the ped's own heading on foot (route words, foot-polish), flat unit
     footFwd = function() return forwardFromHeading(heading) end,
   })
@@ -2225,24 +2466,59 @@ local function onStateBegin()
   M.persist.init(cfg, log, {
     hud = hudMessage, wanted = function() return W.wanted() end, lostBy = function() return W.stats().lostBy end,
     respawnKind = function() return respawn and respawn.kind or nil end, onFoot = function() return onFoot end,
-    playerPos = playerPosition, packages = M.pickups.statsLine,
+    playerPos = playerPosition, packages = M.pickups.statsLine, perks = M.perks.pages,
+  })
+  -- upgrades and perks (upgrades.lua, perks.lua; after persist's init: they read the career)
+  M.upgrades.init(cfg, log, {
+    hud = hudMessage, wanted = function() return W.wanted() end, switches = function() return eStats.switches or 0 end,
+    shotDamage = function() return M.copguns.state().car end, burning = function() return M.boom.hot("own") end,
+  })
+  M.upgrades.attach()
+  M.perks.init(cfg, log, {
+    hud = hudMessage, wanted = function() return W.wanted() end, screen = M.upgrades.screen, owned = M.upgrades.owned,
+    giveVest = M.upgrades.giveVest, isTaxi = function() return cfg.taxiModels[string.lower(tostring(currentBasename()))] == true end,
+    -- (as a jump another car shoved you into: stunts.lua)
+    noStunt = function() local s = M.stunts.state(); s.touchAt = s.t end,
   })
   -- hidden packages and first-aid kits (pickups.lua)
   M.pickups.init(cfg, log, {
     hud = hudMessage, city = cityName, persist = M.persist, wanted = function() return W.wanted() end,
-    health = function() return health end,
+    health = function() return health end, present = M.perks.package,
     heal = function(n) health = math.min(cfg.maxHealth, health + n); return health end,
   })
   M.pickups.attach()
+  -- things that happen without you; district names, news, remarks (gta-street)
+  M.chatter.init(cfg, log, {
+    hud = hudMessage, wanted = function() return W.wanted() end, playerPos = playerPosition, city = cityName,
+    onFoot = function() return onFoot end, carSpeed = function() return carSpeed(Player.Car) end, crimes = W.crimeStats,
+    water = function() return world.carWaterStats().entered end,
+  })
+  M.contacts.init(cfg, log, {
+    hud = hudMessage, wanted = function() return W.wanted() end,
+  })
+  M.streetlife.init(cfg, log, {
+    hud = hudMessage, wanted = function() return W.wanted() end, playerPos = playerPosition, city = cityName, onFoot = function() return onFoot end,
+    moving = function() return moving or action ~= nil end, carSpeed = function() return carSpeed(Player.Car) end, carModel = currentBasename,
+    parkCar = function(b, n, m) return leaveParkedCar(b, n, m, "guest") end, parked = function() return parked end, removeParked = removeParked,
+    live = reactions.live, canDrive = hasPlayerTuning, smoke = M.gun.smoke, kerbSpot = sidewalkSpot, carContact = carContact,
+    kerbClear = jobs.kerbClear, deliverCar = jobs.deliverCar, garages = jobs.garages, direction = jobs.direction,
+    crime = function(kind, pos) return W.crime(kind, pos) end,
+    setWanted = function(n, why, label) W.setStars(math.min(n, W.maxStars()), why, label) end,
+  })
+  M.streetlife.attach()
   M.payoff.init(cfg, log, {
     hud = hudMessage, wanted = function() return W.wanted() end, respawning = function() return respawn ~= nil end,
     onFoot = function() return onFoot end, playerPos = playerPosition, carSpeed = function() return carSpeed(Player.Car) end,
     payOff = function(message) if W.wanted() > 0 then W.stats().lostBy = "pay-off"; W.clearWanted(message) end end,
   })
   -- the garage's shop (shop.lua): repairs, cars for sale, resprays
+  M.carLabel = function(model)
+    for _, c in ipairs(cfg.shopCars or {}) do if c[1] == model then return c[2] end end
+    return cfg.carJobModels and cfg.carJobModels[model]
+  end
   M.shop.init(cfg, log, {
     hud = hudMessage, wanted = function() return W.wanted() end, respawning = function() return respawn ~= nil end,
-    busy = function() return jack ~= nil or action ~= nil or air ~= nil end,
+    busy = function() return jack ~= nil or action ~= nil or air ~= nil or M.rampage.busy() end,
     onFoot = function() return onFoot end, playerPos = playerPosition, carSpeed = function() return carSpeed(Player.Car) end,
     carModel = currentBasename, canDrive = canDriveModel, parked = function() return parked end, city = cityName,
     -- a bought car: the player car rebuilt as it at the kerb (the takeover
@@ -2253,8 +2529,9 @@ local function onStateBegin()
       -- yours now: a bust or a wasted respawn gives it back at the kerb
       -- (in its paint) instead of the car you started with
       if cfg.shopKeepBought then
-        homeCar, M.homePaint = basename, variant
+        homeCar, M.homePaint, M.ownCar = basename, variant, true
         log("shop: the %s is your car now (respawns give it back)", basename)
+        M.home.bought(basename, variant)
       end
       local ics = Player.Car:GetICS()
       ics.Velocity, ics.AngVelocity = v(0, 0, 0), v(0, 0, 0)
@@ -2263,9 +2540,11 @@ local function onStateBegin()
     -- your own car (the respawn car) and a respray of it: respawns keep
     -- the paint (play-test 22: a bust gave the bought car back in its old paint)
     homeCar = function() return homeCar end,
+    keptCar = function() return cfg.shopKeepBought and M.home.kept() or nil end, carLabel = M.carLabel,
     repainted = function(basename, variant)
       if cfg.shopKeepPaint ~= false and homeCar and string.lower(tostring(basename)) == string.lower(tostring(homeCar)) then
         M.homePaint = variant
+        M.home.repainted(basename, variant)
         log("shop: your %s's paint is %d now (respawns keep it)", tostring(homeCar), variant)
       end
     end,
@@ -2276,7 +2555,100 @@ local function onStateBegin()
     end,
     -- one star less (a respray); the last one calls the cops off as losing them does
     lowerStars = function(message) return W.lowerStars(message) end,
+    atHome = function() return M.home.here() or M.rampage.here() end,  -- (U and N are theirs there)
   })
+  -- the standing HUD, the BUSTED / WASTED scene (hudbar.lua, outcome.lua), drawn by screen.lua
+  M.screen.init(cfg, log)
+  M.outcome.init(cfg, log, {
+    wanted = function() return W.wanted() end, respawn = function() return respawn end, crimes = function() return (W.crimeStats()) end,
+    inMission = jobs.missions.active, cash = M.persist.cash, spend = M.persist.spend,
+    onFoot = function() return onFoot end, gunOut = function() return M.gun.state().out end,
+  })
+  M.hudbar.init(cfg, log, {
+    wanted = function() return W.wanted() end, maxStars = W.maxStars, info = W.info, cash = M.persist.cash,
+    health = function() return health end, onFoot = function() return onFoot end, playerPos = playerPosition,
+    forEachCop = forEachCop, scene = M.outcome.scene, bigMap = function() return M.hudline.mapMode() == 2 end,
+  })
+  -- the escape for the HUD, changing cars, star tiers, roadblocks (heat.lua)
+  M.heat.init(cfg, log, {
+    hud = hudMessage, when = M.hudline.when, wanted = function() return W.wanted() end, onFoot = function() return onFoot end,
+    respawning = function() return respawn ~= nil end, playerPos = playerPosition, speed = function() return carSpeed(Player.Car) end,
+    switches = function() return eStats.switches or 0 end, city = cityName, escape = W.escape,
+    model = function() return string.format("%s:%s", string.lower(currentBasename()), tostring(Player.Car.Instance.Variant)) end,
+    lastCrime = function() return W.crimeStats().last end, live = reactions.live, carsNear = forEachCarNear,
+    parkCar = function(name, variant, mtx) return leaveParkedCar(name, variant, mtx, "block") end,
+    removeParked = removeParked, parked = function() return parked end,
+    chasing = function() local n = 0; forEachCop(function(_, cop) if cop.InPursuit then n = n + 1 end end); return n end,
+    policeModel = function() return string.lower(tostring(AIMAP:Police(0).Car.CarDamage.Name)) end,
+    callOffFar = W.callOffFar, offer = M.payoff.offering, mission = function() return jobs.missions.active() end,
+    goals = function() return { jobs.missions.mapTarget(), jobs.getaway.mapTarget(), M.streetlife.mapTarget() } end,
+  })
+  -- markers, home, the car you keep, who you are (places.lua, home.lua)
+  M.places.init(cfg, log, { playerPos = playerPosition })
+  -- a garage's marker, hidden while a mission uses that kerb
+  for _, g in ipairs(cfg.carJobs and cfg.places ~= false and jobs.garages() or {}) do
+    M.places.add({ id = "garage:" .. g.name, kind = "garage", pos = g.pos, colour = cfg.garageColour or "yellow",
+                   radius = cfg.shopRadius or 15, map = cfg.garageMapIconIndex or 0, visible = function()
+      local t = jobs.missions.active() and jobs.missions.mapTarget()
+      return not t or flatDist(t, g.pos) > (cfg.placesMissionClear or 40)
+    end })
+  end
+  M.home.init(cfg, log, {
+    hud = hudMessage, city = cityName, wanted = function() return W.wanted() end, kerbSpot = sidewalkSpot,
+    playerPos = playerPosition, onFoot = function() return onFoot end, carSpeed = function() return carSpeed(Player.Car) end,
+    respawning = function() return respawn ~= nil end, driverSide = driverSide,
+    busy = function() return wasted or jack ~= nil or action ~= nil or air ~= nil or M.entrycam.busy() end,
+    working = function() return jobs.missions.active() or require("scripts/ModtownMadness/police").active() or M.streetlife.busy() end,
+    health = function() return health end, heal = function(n) health = math.min(cfg.maxHealth, health + n) end,
+    ped = function() return pedName, ped and pedProp(ped, "Variant"), ped and pedProp(ped, "VariantCount") end,
+    -- another person or other clothes, where you stand
+    wear = function(name, variant)
+      local mtx = copyMatrix(ped:GetMatrix())
+      pickPed(name, variant)
+      ped:SetMatrix(mtx)
+      placePed(pedPos, heading)
+    end,
+    carModel = currentBasename, canDrive = canDriveModel, changedCar = function() return string.lower(currentBasename()) ~= string.lower(tostring(homeCar)) end,
+    carPaint = function() return Player.Car.Instance.Variant end,
+    label = M.carLabel,
+    -- what a bust or a hospital gives back
+    setCar = function(model, paint)
+      homeCar, M.homePaint = model, paint
+      if string.lower(currentBasename()) == string.lower(tostring(model)) then M.ownCar = true end
+    end,
+    parked = function() return parked end, removeParked = removeParked, parkCar = leaveParkedCar,
+    clear = function(p)
+      local clear = world.onTopSurface(p)
+      forEachCarNear(p, 6, function() clear = false end)
+      for _, e in ipairs(parked) do if e.car:GetICS():GetPosition():Dist(p) < 6 then clear = false end end
+      return clear and Player.Car:GetICS():GetPosition():Dist(p) > 6
+    end,
+  })
+  -- skittles and demolition (rampage.lua): after boom's and places' init
+  M.rampage.init(cfg, log, {
+    hud = hudMessage, city = cityName, wanted = function() return W.wanted() end, playerPos = playerPosition,
+    onFoot = function() return onFoot end, carSpeed = function() return carSpeed(Player.Car) end,
+    working = function() return M.streetlife.busy() end, makeRoom = jobs.makeRoom,
+    -- U belongs to a garage or home here
+    taken = function(p)
+      for _, g in ipairs(jobs.garages()) do if flatDist(g.pos, p) < 30 then return true end end
+      return M.home.here()
+    end,
+    -- no other car within `gap` m
+    clear = function(p, gap)
+      local clear = true
+      forEachCarNear(p, gap, function() clear = false end)
+      for _, e in ipairs(parked) do if e.car:GetICS():GetPosition():Dist(p) < gap then clear = false end end
+      return clear
+    end,
+    placeCar = function(p, fwd)
+      placeCar(p, fwd)
+      local ics = Player.Car:GetICS()
+      ics.Velocity, ics.AngVelocity = v(0, 0, 0), v(0, 0, 0)
+    end,
+  })
+  M.places.attach()
+  M.screen.attach()  -- (after everything that draws in the world: over it)
   -- per-city config values (cfg.cityTuning; no new local here: main.lua was
   -- at Lua's 200-local limit)
   require("scripts/ModtownMadness/citytune").apply(cfg, cityName(), log)
@@ -2286,7 +2658,12 @@ end
 -- so the level doesn't hold instances that Lua owns.
 local function onStateEnd()
   M.entrycam.cancel("level end")
+  M.citylife.stop()
+  M.outcome.stop()  -- (no black left behind)
   jobs.stop()
+  M.heat.stop()
+  M.streetlife.stop("level end", true)
+  M.rampage.stop("level end")  -- (before the career is saved)
   M.persist.stop()  -- (saves)
   for _, e in ipairs(parked) do pcall(hideStandIn, e) end
   parked = {}
@@ -2295,6 +2672,9 @@ end
 local function onReset()
   if M.gun then M.gun.stopLooking() end
   M.footcop.putAway("reset")
+  M.boom.onReset()
+  M.streetlife.stop("reset", true)
+  M.rampage.stop("reset")
   respawn = nil
   jack = nil
   -- (reset in the middle of a jump, a dive or WASTED: left on, E did
@@ -2401,6 +2781,7 @@ M.api = {
   ownGroundSnap = function() return ownSnap() end,
   -- tests: start the busted / wasted respawn now (the real respawn path)
   copguns = function() return M.copguns end,
+  heat = M.heat,  -- (heat.lua: state(), lost(), place(), clearBlock(), spotAt(), ahead())
   forceRespawn = function(kind) if not respawn then respawn = { kind = kind or "wasted", t = 0 } end end,
   -- tests: stop the mod driving the camera
   setCameraOverride = function(on) cameraOverride = on end,
@@ -2419,6 +2800,8 @@ M.api = {
   isDown = function() return action ~= nil end,
   respawnPending = function() return respawn and respawn.kind or nil end,
   lastRespawn = function() return lastRespawn end,
+  leftCars = function() return M.leftcars end,
+  parkCar = leaveParkedCar, parkedCars = function() return parked end,
   getCarName = function() return Player.Car.CarDamage.Name end,
   isInAir = function() return air ~= nil end,
   wantedStats = function() return W.stats() end,
@@ -2478,11 +2861,28 @@ M.api = {
   -- shooting (gun.lua; on foot with footgun.lua): state(); for missions
   -- onHit(name, fn(hit)) and prefer(kind, index): see there
   gun = function() return M.gun end,
+  -- the standing HUD, titles, the BUSTED / WASTED scene (gta-hud)
+  screen = M.screen, hudBar = M.hudbar, outcome = M.outcome,
+  copgunHurt = getShot, carHurt = function() getHit(v(6, 0, 0), "a test") end,  -- (tests)
   quarry = function() return M.quarry end,
+  boom = function() return M.boom end,  -- burning cars, shot panic, jumping out (boom.lua): state()
   -- jumps and near misses (stunts.lua): state(), trace
   stunts = function() return M.stunts end,
   -- hidden packages and first-aid kits (pickups.lua): state(), found(city), spots(city)
   pickups = function() return M.pickups end,
+  cityLife = function() return M.citylife end,  -- (citylife.lua): state()
+  footLost = function() return M.footLost or 0 end,  -- (tests: times put back from nowhere)
+  -- upgrades and perks (upgrades.lua, perks.lua): state()
+  upgrades = function() return M.upgrades end,
+  perks = function() return M.perks end,
+  -- floating markers (places.lua), home (home.lua)
+  places = function() return M.places end,
+  home = function() return M.home end,
+  -- (gta-street) things that happen without you: state(), force(kind); names, news and remarks: state()
+  streetlife = function() return M.streetlife end,
+  chatter = function() return M.chatter end,
+  rampage = function() return M.rampage end,  -- (gta-rampage): state(), record(id)
+  contacts = function() return M.contacts end,
   setHealth = function(h) health = tonumber(h) or health end,  -- (tests; play.ps1 passes text)
   -- a cop on foot (footcop.lua): state(), stats()
   footCop = function() return M.footcop end,
@@ -2499,7 +2899,7 @@ M.onReset = onReset
 -- car-theft orders (jobs.lua): the garage on the HUD map while it draws,
 -- and the session's total across the Lua reload at each level end (the
 -- hook keeps it in memory for the game's lifetime)
-M.onRenderHudmap = function() jobs.renderMap() end
+M.onRenderHudmap = function() M.places.renderMap(); jobs.renderMap() end
 -- (and the career: persist.lua reads its file again, this is the fallback)
 M.serialize = function()
   local d = jobs.saveSession()

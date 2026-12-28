@@ -10,8 +10,11 @@
 --         nogc     Lua's garbage collector stopped
 --         foot     on foot (real E)
 --         wanted   3 stars, never busted
+--         five     5 stars, never busted, never hurt
 --         drive    real UP held
 --         prof     PROF lines: our mod's time and garbage by function (slows it)
+--         parts    PARTS line: ms a frame of each module's update, of the garbage
+--                  clean-up and of what draws (hardly slows it)
 --         run      real UP + SPACE held (with foot)
 --         check    is every car near you in the mod's near-traffic list?
 --       No flag: sitting in the car on an open road.
@@ -99,6 +102,42 @@ local function profiler()
   end
 end
 
+-- `parts`: every module's update, the clean-up and the drawing nodes that
+-- can be timed. (os.clock counts whole ms: right on average only)
+local function parts()
+  local M, sum = modsystem.getMod("modtownmadness"), {}
+  local function wrap(t, k, name)
+    local f = t[k]
+    t[k] = function(...)
+      local t0 = os.clock()
+      local r = table.pack(f(...))
+      sum[name] = (sum[name] or 0) + os.clock() - t0
+      return table.unpack(r, 1, r.n)
+    end
+  end
+  for name, m in pairs(M) do
+    if type(m) == "table" and name ~= "api" and type(rawget(m, "update")) == "function" then wrap(m, "update", name) end
+  end
+  for _, name in ipairs({ "wanted", "siren", "reactions", "copsight", "peddodge", "jobs", "world", "carjack" }) do
+    local m = package.loaded["scripts/ModtownMadness/" .. name]
+    if type(m) == "table" and type(m.update) == "function" and M[name] ~= m then wrap(m, "update", name) end
+  end
+  if M.collectGarbage then wrap(M, "collectGarbage", "GARBAGE") end
+  for _, name in ipairs({ "screen", "places", "pickups", "upgrades" }) do
+    if type(M[name]) == "table" then M[name].timing = function(x) sum["draw " .. name] = (sum["draw " .. name] or 0) + x end end
+  end
+  S.partsStart = function() for k in pairs(sum) do sum[k] = nil end end
+  S.partsEnd = function()
+    local l, out = {}, {}
+    for k, t in pairs(sum) do l[#l + 1] = { k, t / S.n * 1000 } end
+    table.sort(l, function(a, b) return a[2] > b[2] end)
+    for i, e in ipairs(l) do if e[2] >= 0.01 then out[i] = string.format("%s %.2f", e[1], e[2]) end end
+    T.log("PARTS ms a frame: %s", table.concat(out, ", "))
+    local sc = type(M.screen) == "table" and M.screen.state and M.screen.state().stats
+    if sc then T.log("PARTS screen.lua's last frame: %d vertices", sc.verts) end
+  end
+end
+
 local function tick(now)
   local mem = collectgarbage("count")
   if S.last and S.t0 then
@@ -149,16 +188,18 @@ function F.register(scenarios, t, h)
         if S.flags.long then S.secs = 60 end
         H.placeOnOpenRoad(T)
         if S.flags.prof then profiler() end
+        if S.flags.parts then parts() end
         install(S.flags)
         if S.flags.nogc then collectgarbage("stop") end
         S.start = os.clock()
       end },
     { at = 90, run = function() if S.flags.foot then T.log("KEYS tap E") end end },
     { at = 150, run = function()
-        if S.flags.wanted then 
+        if S.flags.wanted or S.flags.five then
           local c, a = H.modCfg, H.onfootApi()
           c.bustTime, c.starEvery = 999, 1e9
-          for _ = 1, 8 do if a.getWanted() < 3 then a.raiseWanted("test") end end
+          if S.flags.five then c.maxWanted = 5 end
+          for _ = 1, 8 do if a.getWanted() < (S.flags.five and 5 or 3) then a.raiseWanted("test") end end
           T.log("hitch: %d stars", a.getWanted())
         end
         if S.flags.drive or S.flags.run then T.log("KEYS down UP") end
@@ -167,7 +208,12 @@ function F.register(scenarios, t, h)
     { from = 31, to = 1e9, each = function()
         if not S or S.done then return end
         local now = os.clock()
-        if not S.t0 and now - S.start > 5 then S.t0 = now; S.last = nil; S.sum = {} end
+        if S.flags.five then
+          H.onfootApi().setHealth(100)
+          local d = Player.Car.CarDamage
+          if d.DamageAmount > 0.5 * d.MaxDamage then Player.Car:ClearDamage() end
+        end
+        if not S.t0 and now - S.start > (S.flags.five and 12 or 5) then S.t0 = now; S.last = nil; S.sum = {}; if S.partsStart then S.partsStart() end end
         tick(now)
         if S.t0 and now - S.t0 >= S.secs then
           S.done = true
@@ -178,6 +224,7 @@ function F.register(scenarios, t, h)
           T.log("RESULT hitch %s '%s': %d frames over 60 ms in %d s, worst %.0f ms, %.0f ms in all of which Lua %.0f ms; %.1f fps; %d memory drops; ms a frame: %s",
                 tostring(MMSTATE.CityName), S.to, #S.hits, S.secs, worst * 1000, tot * 1000, S.luaHit * 1000, S.n / S.secs, S.drops, table.concat(p, ", "))
           if S.profileEnd then S.profileEnd() end
+          if S.partsEnd then S.partsEnd() end
           if S.flags.check then
             T.log("RESULT %shitch check: %d frames, %.1f cars listed, %d times a car within 15 m, %d missed", (S.missed or 0) == 0 and (S.near or 0) > 0 and "ok " or "FAIL ",
                   S.checked or 0, (S.listed or 0) / math.max(1, S.checked or 0), S.near or 0, S.missed or 0)

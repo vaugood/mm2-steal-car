@@ -338,7 +338,7 @@ local function statsNow()
           return
         end
         local bail = nil
-        for _, m in ipairs(SN.hud) do if m.text == "Released on bail" then bail = m.t end end
+        for _, m in ipairs(SN.hud) do if m.text == "Released on bail" or m.text:find("^Bail %$") then bail = m.t end end
         if bail and os.clock() - bail >= 0.8 then SN.tap1 = os.clock(); tap("P") end
       end },
     { at = 1410, run = function(T)
@@ -504,6 +504,11 @@ end
 local function sfWatch(T, f)
   if not SF.placedAt or api().isOnFoot() then return end
   if not SF.hb then SF.hb = true; T.log("KEYS down SPACE") end
+  if SF.track then
+    local d, w = flat(T.carPos(), SF.placedAt), T.carSpeed()
+    SF.track.off, SF.track.fast = math.max(SF.track.off, d), math.max(SF.track.fast, w)
+    if w > 2 then SF.track.n = SF.track.n + 1 end
+  end
   if flat(T.carPos(), SF.placedAt) > 4 then
     T.log("the car was pushed %.1f m off: put back", flat(T.carPos(), SF.placedAt))
     sfPlace(true)
@@ -520,6 +525,7 @@ local function shopFixes()
       quietJobs()
       H.modCfg.carJobFirstDelay = 600
       H.modCfg.payoffCopRange = 0
+      H.modCfg.upgrades = false  -- (they come before the cars: gta_money to=shop)
       return false
     end,
     { at = 30, run = function(T)
@@ -541,7 +547,7 @@ local function shopFixes()
         local price = shop().repairPrice(pts)
         local t = sfText()
         T.log("RESULT %s repair price $%d for %.2f points: a whole number of $%d points (hint '%s')",
-              okf(price % (H.modCfg.shopRepairPerPoint or 25) == 0 and t == string.format("U: repair $%d", price)), price, pts,
+              okf(price % (H.modCfg.shopRepairPerPoint or 25) == 0 and t:find(string.format("^U: repair %%$%d of %%$%%d+$", price))), price, pts,
               H.modCfg.shopRepairPerPoint or 25, t)
         local bad = {}
         for _, p in ipairs({ 0.6, 1.0, 12.34, 37.3, 50.01, 89.99, 90.0004, 98.9, 100 }) do
@@ -570,7 +576,7 @@ local function shopFixes()
         SF.t2 = os.clock()
         T.log("now %d stars: price $%d", api().getWanted(), api().payoff.price(api().getWanted()))
       end },
-    { at = 380, run = function(T) T.log("SHOT sf_payoff_hint") end },
+    { at = 550, run = function(T) T.log("SHOT sf_payoff_hint") end },
     { at = 560, run = function(T)
         local shown, stale = {}, 0
         for _, m in ipairs(SF.hud) do
@@ -626,12 +632,33 @@ local function shopFixes()
     { at = 1140, run = function(T)
         T.log("in the car %s ('%s')", tostring(not api().isOnFoot()), api().getCarName())
         SF.out = false
+        -- (the car left behind stands in the same place: the two pushed each
+        -- other about at up to 6 m/s, and N with the car over 2 m/s was
+        -- refused, "Stop at the garage first": 1 run in 17)
+        local _, d = H.CJ.approachLine(SF.g)
+        for _, e in ipairs(api().getParkedCars()) do
+          local ics = e.car:GetICS()
+          local p = ics:GetPosition()
+          if flat(p, SF.g.pos) < 12 then
+            local m = ics:GetMatrix()
+            m.m30, m.m32 = p.x - d.x * 25, p.z - d.z * 25
+            ics:SetMatrix(m)
+          end
+        end
         sfPlace(true)
         api().raiseWanted("test"); api().raiseWanted("test")
         SF.paint1 = variant()
         T.log("2 stars in the bought car at the garage, paint %s", tostring(SF.paint1))
+        SF.track = { off = 0, fast = 0, n = 0 }
       end },
-    { at = 1640, run = function(T) tap("N") end },
+    { at = 1640, run = function(T)
+        local near = 1e9
+        for _, e in ipairs(api().getParkedCars()) do near = math.min(near, flat(e.car:GetICS():GetPosition(), T.carPos())) end
+        T.log("at N: %.1f m/s, %.1f m from where it was put; since then at most %.1f m/s, %.1f m, %d frames over 2 m/s; the car left behind %.1f m off",
+              T.carSpeed(), flat(T.carPos(), SF.placedAt), SF.track.fast, SF.track.off, SF.track.n, near)
+        SF.track = nil
+        tap("N")
+      end },
     { at = 1700, run = function(T)
         local r = shop().stats().lastRespray or {}
         SF.paint2 = variant()

@@ -65,6 +65,7 @@
 -- flow), stop (level end), renderMap (hook onRenderHudmap) and
 -- save/loadSession, and hands in what it owns through `H` (onStateBegin).
 
+local street = require("scripts/ModtownMadness/streetlife")
 local J = {}
 local taxi = require("scripts/ModtownMadness/taxi")
 local delivery = require("scripts/ModtownMadness/delivery")
@@ -73,6 +74,7 @@ local roads = require("scripts/ModtownMadness/roads")
 local route = require("scripts/ModtownMadness/route")
 local missions = require("scripts/ModtownMadness/missions")
 local police = require("scripts/ModtownMadness/police")
+local rampage = require("scripts/ModtownMadness/rampage") -- (gta-rampage)
 local kit = require("scripts/ModtownMadness/jobkit")
 local career = require("scripts/ModtownMadness/persist") -- cash kept between sessions (save-progress)
 local payoff = require("scripts/ModtownMadness/payoff")   -- one message with its offer at a refusing garage
@@ -265,16 +267,18 @@ local function orderText(here)
   if not o then return career.cashText() end  -- (the cash you have, all sessions: persist.lua)
   local d = flatDist(here, o.garage.pos)
   local what = (o.hot and "Hot " or "") .. (o.hot and o.label or capital(o.label))
-  if d < (cfg.carJobRadius or 6) then return hereText(what, o.garage.name) end
+  local wrong = cfg.carJobWrongCarText and string.lower(tostring(H.carModel())) ~= o.model and cfg.carJobWrongCarText
+  if d < (cfg.carJobRadius or 6) and not (wrong and H.onFoot()) then return hereText(what, o.garage.name) end
   local note = carNote(o)
   if note then return note end
   -- (play-fixes-8, play-test 30) in a car that isn't the ordered one: what
   -- to find, not the way to the garage ("Box truck: right in 60 m - mall
   -- 980 m" in the Mustang after the 4 s "Not the box truck they want";
-  -- "Van: downtown 30 m ahead" in the cab after a fare). On foot the
-  -- garage's way as before. carJobWrongCarText false: the garage's way
-  local wrong = cfg.carJobWrongCarText
-  if wrong and not H.onFoot() and string.lower(tostring(H.carModel())) ~= o.model then
+  -- "Van: downtown 30 m ahead" in the cab after a fare). On foot too
+  -- (play-test 31: two testers walked to a garage that wanted nothing from
+  -- them), unless the car you got out of is the one. carJobWrongCarText
+  -- false: the garage's way
+  if wrong then
     S.stats.wrongCarLines = (S.stats.wrongCarLines or 0) + 1
     local max = hudline.lineMax(cfg.jobLineMax or 40)
     local a = aLabel((o.hot and "hot " or "") .. o.label)
@@ -312,7 +316,11 @@ end
 local function lineText(here)
   local t = missions.lineText(here, place)
   if t then return t end
+  t = rampage.lineText()
+  if t then return t end
   t = police.lineText(here, place, direction)
+  if t then return t end
+  t = street.lineText(here, place)  -- (gta-street: a hot car)
   if t then return t end
   t = taxi.lineText(here, place)
   if t then return t end
@@ -348,7 +356,7 @@ function J.wantedText()
   local max = hudline.lineMax(cfg.jobLineMax or 40)
   local room = max - (max < (cfg.jobLineMax or 40) and 7 or 14)
   local ok, t = pcall(function()
-    local g = missions.wantedText(here, place, room) or getaway.wantedText(here, place, room)
+    local g = missions.wantedText(here, place, room) or rampage.lineText() or street.wantedText(here, place, room) or getaway.wantedText(here, place, room)
     if g then return g end
     local o = not missions.active() and S.order
     if o and o.hot and not H.onFoot() and string.lower(tostring(H.carModel())) == o.model then
@@ -360,8 +368,16 @@ function J.wantedText()
   return ok and t or nil
 end
 
--- refreshed every carJobLineRefresh s (a line-1 message blanks it), only
--- while you're not wanted: then the stars have the line
+-- the line as it is, on the screen again: every line-1 message blanks it
+-- (main.lua's line2Back)
+function J.putLine()
+  if not S or not cfg.carJobHudLine or (S.line or "") == "" then return end
+  S.linePut = os.clock()
+  pcall(function() Player.HUD:SetMessage2(hudline.pad(S.line)) end)  -- (clear of the HUD map)
+end
+
+-- refreshed every carJobLineRefresh s, only while you're not wanted: then
+-- the stars have the line
 local function updateLine(dt, here)
   if not cfg.carJobHudLine then return end
   S.lineIn = (S.lineIn or 0) - dt
@@ -370,6 +386,7 @@ local function updateLine(dt, here)
   if getaway.takeLineRefresh() then S.lineIn = 0 end
   if missions.takeLineRefresh() then S.lineIn = 0 end
   if police.takeLineRefresh() then S.lineIn = 0 end
+  if rampage.takeLineRefresh() then S.lineIn = 0 end
   if S.lineIn > 0 then return end
   S.lineIn = cfg.carJobLineRefresh or 0.5
   if H.wanted() > 0 then
@@ -385,8 +402,8 @@ local function updateLine(dt, here)
   if cfg.jobLineTrue ~= false and route.nearShown(0) then S.lineIn = math.min(S.lineIn, cfg.jobLineNearRefresh or 0.1) end
   route.shown(text)
   if text == "" and (S.line or "") == "" then return end
-  pcall(function() Player.HUD:SetMessage2(hudline.pad(text)) end)  -- (clear of the HUD map)
   S.line = text
+  if text ~= "" then J.putLine() else pcall(function() Player.HUD:SetMessage2("") end) end
 end
 
 -------------------------------------------------------------------------------
@@ -552,7 +569,7 @@ local function deliver()
       o.n, o.label, o.model, dmg * 100, money(o.pay), money(cut), money(pay), money(session.cash), session.delivered)
   -- you get out at the garage; the car stays in the bay (spent)
   local pos = Player.Car.Instance:GetMatrix():GetRow(3)
-  local out = H.exitCar and H.exitCar()
+  local out = H.exitCar and H.exitCar(false, o.garage.walk)
   if not out then log("car jobs: couldn't get you out of the car (%.1f m/s)", H.carSpeed and H.carSpeed() or -1) end
   S.spent = { pos = pos, model = o.model, switches = H.switches and H.switches() or 0 }
   S.lastModel = o.model
@@ -576,7 +593,7 @@ local function updateSpent(here)
   if now == sp.switches then return end
   if not sp.entry then
     for _, e in ipairs(H.parked and H.parked() or {}) do
-      if e.basename == sp.model and e.car:GetICS():GetPosition():Dist(sp.pos) < 8 then sp.entry = e break end
+      if e.basename == sp.model and e.car:GetICS():GetPosition():Dist(sp.pos) < 14 then sp.entry = e break end
     end
     if not sp.entry then S.spent = nil return end -- (a respawn rebuilt it: gone already)
   end
@@ -673,20 +690,25 @@ function J.init(config, logger, hooks)
     for _, g in ipairs(garagesHere()) do
       if flatDist(p, g.pos) < (cfg.jobGarageClear or 30) then return true end
     end
-    return false
+    if rampage.near(p) then return true end
+    local home = H.home and H.home()  -- (home.lua)
+    return home ~= nil and flatDist(p, home) < (cfg.jobGarageClear or 30)
   end)
   taxi.init(cfg, log, H, session, rnd, hud)
   delivery.init(cfg, log, H, session, rnd, hud)
   getaway.init(cfg, log, H, session, rnd, hud)
   -- a mission's car delivered: you get out, and it's put away as an order's
-  H.deliverCar = function(model)
+  -- walk: the pavement there
+  H.deliverCar = function(model, walk)
     local pos = Player.Car.Instance:GetMatrix():GetRow(3)
-    if H.exitCar then H.exitCar() end
+    if H.exitCar then H.exitCar(false, walk) end
     S.spent = { pos = pos, model = model, switches = H.switches and H.switches() or 0 }
   end
   H.direction = direction
   missions.init(cfg, log, H, rnd, hud)
-  missions.onStart = function() taxi.withdraw(); delivery.withdraw(); getaway.withdraw(); police.withdraw("mission") end
+  J.deliverCar, J.kerbClear = H.deliverCar, H.kerbClear
+  J.makeRoom = function(why) street.stop(why); taxi.withdraw(); delivery.withdraw(); getaway.withdraw(); police.withdraw(why) end
+  missions.onStart = function() J.makeRoom("mission") end
   police.init(cfg, log, H, session, hud)
 end
 
@@ -732,10 +754,11 @@ function J.update(dt)
   if not here then return end
   updateSpent(here)
   updateSeen(dt, here)
-  missions.update(dt, here, taxi.busy() or delivery.busy() or getaway.busy())
+  missions.update(dt, here, taxi.busy() or delivery.busy() or getaway.busy() or rampage.busy())
   missions.quiet = police.active()  -- (no hint line on duty)
-  police.update(dt, missions.active() or taxi.busy() or delivery.busy() or getaway.busy())
-  local mission = missions.active() or police.active()  -- (the order waits, no offers)
+  police.update(dt, missions.active() or taxi.busy() or delivery.busy() or getaway.busy() or rampage.busy())
+  if police.active() then street.stop("on duty") end
+  local mission = missions.active() or police.active() or street.busy() or rampage.busy()  -- (the order waits, no offers)
   if mission then
     S.zone = { inside = false, still = 0, warned = false, refusedAt = nil }
     if police.active() then S.nextIn = math.max(S.nextIn, 4.0) end  -- (off duty: its own message first)
@@ -782,7 +805,7 @@ function J.renderMap()
   if not S or not on() or not cfg.carJobMapIcon then return end
   local ok, err = pcall(function()
     if not mapMtx then mapMtx = Matrix34(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0) end
-    if S.order and not missions.active() and not police.active() then
+    if S.order and not missions.active() and not police.active() and not street.busy() and not rampage.busy() then
       local g = S.order.garage.pos
       mapMtx.m30, mapMtx.m31, mapMtx.m32 = g.x, g.y, g.z
       Player.HUD.Map:DrawIcon(cfg.carJobMapIconIndex or 3, mapMtx)
@@ -817,6 +840,11 @@ function J.renderMap()
       mapMtx.m30, mapMtx.m31, mapMtx.m32 = t.x, t.y, t.z
       Player.HUD.Map:DrawIcon(cfg.policeMapIconIndex or 2, mapMtx)
       police.countDraw()
+    end
+    t = street.mapTarget()
+    if t then
+      mapMtx.m30, mapMtx.m31, mapMtx.m32 = t.x, t.y, t.z
+      Player.HUD.Map:DrawIcon(cfg.carJobMapIconIndex or 3, mapMtx)
     end
     -- the next turn on the way shown on line 2, pointing the way to go
     local tp, td = route.mapTurn()
@@ -865,7 +893,7 @@ function J.order() return S and S.order end
 function J.session() return session end
 function J.state()
   if not S then return nil end
-  return { order = S.order, zone = S.zone, spent = S.spent, stats = S.stats, nextIn = S.nextIn, line = S.line,
+  return { order = S.order, zone = S.zone, spent = S.spent, stats = S.stats, nextIn = S.nextIn, line = S.line, linePut = S.linePut,
            lastText = S.lastText, mapErr = S.mapErr, angle = S.angle, seed = rngSeed, garageRank = S.garageRank }
 end
 -- tests: post an order for `model` now (nil: a random one from traffic);

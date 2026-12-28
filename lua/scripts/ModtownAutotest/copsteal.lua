@@ -587,7 +587,10 @@ local function csStopped(mode)
               local okDoor = (cs.minDoor1 or 99) <= 1.5
               local dd = flat(o.pos, cs.officerDoor)
               local okStay
-              if cfg().copStealOfficer == "stay" then
+              local runs = cfg().copStealOfficer == "stay" and cfg().officerRuns  -- (gta-street: after you once you drive off)
+              if runs then
+                okStay = o.phase == "chase" and o.chased == true
+              elseif cfg().copStealOfficer == "stay" then
                 okStay = o.phase == "watch" and dd >= 1.5 and dd <= cfg().copStealOfficerBackOff + 3
               else
                 okStay = (cs.maxAway or 0) >= 5
@@ -595,7 +598,7 @@ local function csStopped(mode)
               T.log("RESULT %sofficer at the door: '%s' outfit %s, closest %.2f m from the door in the first 1 s",
                     okDoor and "" or "FAIL ", tostring(o.model), tostring(o.variant), cs.minDoor1 or -1)
               T.log("RESULT %sofficer %s: now %.1f m from the door, phase %s (furthest %.1f m)", okStay and "" or "FAIL ",
-                    cfg().copStealOfficer == "stay" and "stays by the car" or "flees", dd, tostring(o.phase), cs.maxAway or 0)
+                    runs and "runs after you" or cfg().copStealOfficer == "stay" and "stays by the car" or "flees", dd, tostring(o.phase), cs.maxAway or 0)
             end
           end
           -- the drive: UP, UP+LEFT, release

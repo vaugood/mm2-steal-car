@@ -129,7 +129,11 @@ local function showStars(force)
   if not hud then return end
   local text = starsText(wanted)
   if text == "" and starsShown == "" and not force then return end -- (don't keep blanking other mods' lines)
-  pcall(function() hud:SetMessage2(M.hudline.pad(text)) end)  -- (clear of the HUD map)
+  -- (gta-hud) with the stars and your health drawn (hudbar.lua) the line is a job's target's
+  local line = text
+  if M.hudbar.on() then line = (text ~= "" and jobs.wantedText() or ""):gsub("^%l", string.upper) end  -- (nothing before it)
+  W.line2 = line  -- (tests)
+  pcall(function() hud:SetMessage2(M.hudline.pad(line)) end)  -- (clear of the HUD map)
   starsShown = text
 end
 local function updateStarsHud(dt)
@@ -222,6 +226,7 @@ local function crime(kind, pos)
     if kind == "car_steal" or kind == "carjack" then raiseWanted(c and c.label or "Car stolen!") return true end
     return false
   end
+  if M.rampage.free(kind) then return false end  -- (gta-rampage: what the run asks for)
   c = c or { heat = cfg.crimeDefaultHeat, witness = "cop", label = kind }
   local now = os.clock()
   if crimeLast[kind] and now - crimeLast[kind] < cfg.crimeRepeat then
@@ -256,7 +261,7 @@ local function crime(kind, pos)
   k.seen = k.seen + 1
   log("crime %s at %.0f, %.0f: seen (%s%s)", kind, pos.x, pos.z, w.how,
       w.i and string.format(", cop #%d %.0f m off", w.i, w.d) or "")
-  addHeat(c.heat, c.label or kind)
+  addHeat(c.heat * (kind == "cop_car_steal" and M.perks.scale("copcar") or 1), c.label or kind)
   rec.wantedAfter = wanted
   return true
 end
@@ -277,7 +282,7 @@ local function checkCrash(lastVel, dv, jolt, ddmg)
   local me = m:GetRow(3)
   local size = Player.Car.CarSim.Size  -- full width, height, length
   local best = nil
-  local function consider(kind, idx, p, otherVel)
+  local function consider(kind, idx, p, otherVel, block)
     -- distance from our body (a box) to its centre
     local d = p - me
     local lx, lz = dot(d, m:GetRow(0)), dot(d, m:GetRow(2))
@@ -291,7 +296,7 @@ local function checkCrash(lastVel, dv, jolt, ddmg)
     -- a jolt from this car pushes us away from it
     local push = jolt >= cfg.crashJolt and dot(dv, dir) / jolt or nil
     if push and push > -(cfg.crashPushAway or 0) then return end
-    best = { kind = kind, i = idx, reach = reach, mine = dot(lastVel, dir), theirs = dot(otherVel, dir), p = p, push = push }
+    best = { kind = kind, i = idx, reach = reach, mine = dot(lastVel, dir), theirs = dot(otherVel, dir), p = p, push = push, block = block }
   end
   for i = 0, AIMAP.NumAmbientVehicles - 1 do
     local amb = AIMAP:Vehicle(i)
@@ -307,8 +312,16 @@ local function checkCrash(lastVel, dv, jolt, ddmg)
     if p:Dist(me) < 12 then consider("cop", i, p, crimeWatch.copVel and crimeWatch.copVel[i] or cop.Car:GetICS().Velocity) end
   end)
   -- (the car you're chasing, quarry.lua: hitting it is no crime)
-  local q = M.quarry.car()
-  if q and q.Instance:GetMatrix():GetRow(3):Dist(me) < 12 then consider("quarry", 0, q.Instance:GetMatrix():GetRow(3), q:GetICS().Velocity) end
+  -- (gta-street) nor hitting a runaway; the police car after it is a police car
+  for n = 0, 2 do
+    local q
+    if n == 0 then q = M.quarry.car() else q = M.streetlife.car(n) end
+    if q and q.Instance:GetMatrix():GetRow(3):Dist(me) < 12 then
+      consider(n == 2 and "cop" or "quarry", -n, q.Instance:GetMatrix():GetRow(3), q:GetICS().Velocity)
+    end
+  end
+  -- (a roadblock's cars, heat.lua: standing police cars)
+  M.heat.eachBlockCar(function(k, p) if p:Dist(me) < 12 then consider("cop", -k, p, v(0, 0, 0), true) end end)
   if not best then return end
   if best.kind == "traffic" and M.quarry.isTraffic(best.i) then M.quarry.flee("hit") return end
   crimeWatch.lastCrash = { kind = best.kind, i = best.i, mine = best.mine, closing = best.mine - best.theirs,
@@ -320,6 +333,7 @@ local function checkCrash(lastVel, dv, jolt, ddmg)
   -- your speed towards it must be at least that share of the closing speed
   -- (reversing at 8 m/s, a patrol car drove into the cab at 15 m/s: "Rammed
   -- a cop!", 2 stars, busted 3 s later; play-test 30)
+  if best.kind == "traffic" then M.rampage.hit("car", best.i, best.p, best.mine) end
   local share = tonumber(cfg.copRamShare)
   local theirs = math.max(0, -best.theirs)
   local ramShort = share and best.kind == "cop" and best.mine >= cfg.copRamSpeed
@@ -328,6 +342,7 @@ local function checkCrash(lastVel, dv, jolt, ddmg)
     crimeWatch.ramNotOurs = (crimeWatch.ramNotOurs or 0) + 1
     log("crash into cop #%d: it drove into you (%.1f m/s towards you, yours %.1f): not a ram", best.i, theirs, best.mine)
   elseif best.kind == "cop" and best.mine >= cfg.copRamSpeed then
+    if best.block then M.heat.blockHit() end
     crime("cop_ram", me)
   elseif best.kind == "traffic" and best.mine >= cfg.trafficHitSpeed then
     crime("traffic_hit", me)
@@ -392,6 +407,7 @@ local function pedHitCheck(i, prev, now, speed, driven, final)
   rec.counted = true
   log("ped #%d hit by your car at %.1f m/s (body %.1f m off; nearest other car %s %.1f m)", i, speed, ours,
       tostring(other), math.min(otherD, 99))
+  M.rampage.hit("ped", i, now, speed)
   crime("ped_hit", now)
   return true
 end
@@ -848,6 +864,8 @@ local function steerCops(chasers, here)
       -- 120 m off for 10 s, even at 1 star) and rammed it at up to 40 m/s
       -- (farther than copChaseFar: copChaseFarOver, no catching up from far off)
       -- (copChaseFarOver per star, negative: far cops drop back slowly)
+      -- (nitro: as fast as you were before it, for a while; upgrades.lua)
+      local speed = M.upgrades.chaseSpeed(speed)
       local over = perStar(cfg.copChaseOver)
       if cfg.copChaseNear and cfg.copChaseNearOver and c.d < cfg.copChaseNear then over = perStar(cfg.copChaseNearOver) end
       local cap = math.max(cfg.copChaseMinCap or 0, speed + over)
@@ -1180,7 +1198,8 @@ local function updateWanted(dt)
     -- SetChaseTarget, modtown hook)
     local canBackup = false
     if starsOn() then
-      limit = perStar(cfg.starCops)
+      -- (a roadblock's cars count inside the most the city has at once)
+      limit = math.min(perStar(cfg.starCops), perStar(cfg.starCops, 5) - M.heat.blockCars())
       if copHook == nil and AIMAP.NumPolice > 0 then hasCopHook(AIMAP:Police(0)) end
       canBackup = cfg.copBackup and copHook == true
       if not canBackup then limit = math.min(limit, hookLimit) end
@@ -1292,7 +1311,8 @@ local function updateWanted(dt)
     -- in a car: out of sight (carSight) long enough after they searched,
     -- with nobody close...
     -- (only once a cop has had you in sight: never seen, the distance rule)
-    if sight and copsight.everSeen() and copsight.lost(cfg.carSightLoseTime * escape)
+    -- (M.heat.need: less once you've changed cars unseen)
+    if sight and copsight.everSeen() and copsight.lost(M.heat.need(cfg.carSightLoseTime * escape, "sight"))
        and nearest > (cfg.carSightMinDistance or 0) then
       wantedStats.lostBy = "sight (car)"
       clearWanted("You lost the cops")
@@ -1301,7 +1321,7 @@ local function updateWanted(dt)
     -- ...or far from every chasing cop long enough
     if nearest > cfg.escapeDistance * starScale(cfg.escapeDistanceScale or cfg.escapeScale) then
       if not still or noneLeft then calmFor = calmFor + dt end
-      if calmFor >= cfg.escapeTime * escape then wantedStats.lostBy = "distance"; clearWanted("You lost the cops") return end
+      if calmFor >= M.heat.need(cfg.escapeTime * escape, "calm") then wantedStats.lostBy = "distance"; clearWanted("You lost the cops") return end
     elseif cfg.calmDecay and nearest >= (cfg.calmResetDistance or 0) then
       -- a cop back inside the distance: the count runs down, not to 0
       calmFor = math.max(0, calmFor - dt * cfg.calmDecay)
@@ -1359,6 +1379,9 @@ local function updateWanted(dt)
     inBust = true
     if not still then bustRate = math.max(bustRate, cfg.footCopBustRate or 0.6) end
   end
+  -- (gta-hud) shooting it out on foot: somebody has to reach you first (outcome.lua)
+  local fair = M.outcome.fairBust(dt, wanted, chasers, here, officerD)
+  if fair ~= nil then inBust, bustRate = fair, still and 1.0 or (cfg.footCopBustRate or 0.6) end
   wantedStats.bustRate = bustRate
   if inBust and stopped then
     bustedFor = bustedFor + dt * bustRate
@@ -1470,6 +1493,51 @@ function W.info()
            waterPaused = wantedStats.waterPaused or 0, overWater = world.carOverWater(Player.Car),
            chaseTime = chaseTime, chaseOnYou = wantedStats.chaseOnYou, footSpeed = footVel and math.sqrt(footVel.x ^ 2 + footVel.z ^ 2) or 0,
            sight = copsight.isActive() and copsight.status() or "off" }
+end
+
+-- the escape right now (heat.lua): seen, everSeen, unseenFor, lostFor, calmFor,
+-- progress = 0..1 of the count nearest its end (always the same table)
+local esc = {}
+function W.escape()
+  local escape, on = starScale(cfg.escapeScale), copsight.isActive()
+  esc.calmFor, esc.lostFor, esc.unseenFor = calmFor, 0, calmFor
+  esc.seen, esc.everSeen = calmFor <= 0, true
+  esc.progress = calmFor / math.max(0.1, M.heat.need(cfg.escapeTime * escape, "calm"))
+  if not on then return esc end
+  local st, p = copsight.state(), 0
+  if P.onFoot() then
+    p = st.lostFor / math.max(0.1, cfg.sightLoseTime * escape)
+    local most = (tonumber(cfg.sightLoseMinUnseen) or 0) * escape
+    if most > 0 then p = math.min(p, st.unseenFor / most) end
+  else
+    if copsight.everSeen() then p = st.lostFor / math.max(0.1, M.heat.need(cfg.carSightLoseTime * escape, "sight")) end
+    p = math.max(p, esc.progress)
+  end
+  esc.seen, esc.everSeen, esc.unseenFor, esc.lostFor, esc.progress = st.seen, copsight.everSeen(), st.unseenFor, st.lostFor, p
+  return esc
+end
+
+-- n of the chasing cops farthest from you, minD m or more off, sent home (a
+-- roadblock's cars take their places in the cap: heat.lua). dry: only asks.
+function W.callOffFar(n, minD, dry)
+  local here, far = playerPosition(), {}
+  for i = 0, AIMAP.NumPolice - 1 do
+    local cop = AIMAP:Police(i)
+    if cop and cop.InPursuit then
+      local d = cop.Car:GetICS():GetPosition():Dist(here)
+      if d >= minD then far[#far + 1] = { i = i, cop = cop, d = d } end
+    end
+  end
+  if #far < n then return false end
+  if dry then return true end
+  table.sort(far, function(a, b) return a.d > b.d end)
+  for k = 1, n do
+    if copHook then pcall(function() far[k].cop:ClearChaseTarget(); far[k].cop:ClearSpeedCap() end) end
+    far[k].cop:CancelPursuit()
+    pcall(function() far[k].cop:StopSiren() end)
+    log("cop #%d called off at %.0f m: a roadblock takes its place", far[k].i, far[k].d)
+  end
+  return true
 end
 
 W.wanted = function() return wanted end

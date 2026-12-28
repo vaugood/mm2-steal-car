@@ -86,8 +86,9 @@ if ($CaptureOnly) {
   try {
   if ($Test) {
     Sync-ModScripts $root $game
-    foreach ($f in 'modtown_probe.log', 'modtown_autotest.log', 'modtown_play_in.txt', 'modtown_play_out.txt') { Remove-Item (Join-Path $game $f) -ErrorAction SilentlyContinue }
+    foreach ($f in 'modtown_probe.log', 'modtown_autotest.log', 'modtown_play_in.txt', 'modtown_play_out.txt', 'modtown_play_owner.txt') { Remove-Item (Join-Path $game $f) -ErrorAction SilentlyContinue }
     Remove-Item (Join-Path $game 'modtown_shot_*.png') -ErrorAction SilentlyContinue
+    if ($Test -eq 'play') { Set-Content (Join-Path $game 'modtown_play_owner.txt') "$PID", (Resolve-Path $root).Path }  # (play.ps1 looks whose game it is)
     if ($game -ne $root) { Note "test bed $game, mod scripts from $root" }
   }
   $start = Get-Date
@@ -234,7 +235,10 @@ foreach ($f in 'modtown_probe.log', 'modtown_autotest.log', 'modtown_play_out.tx
 Get-ChildItem (Join-Path $game 'modtown_shot_*.png') -ErrorAction SilentlyContinue | ForEach-Object {
   try { Move-Item $_.FullName -Destination $dest -ErrorAction Stop } catch { Copy-Item $_.FullName -Destination $dest -ErrorAction SilentlyContinue }
 }
-} finally { Exit-GameLock }
+} finally {
+  if ($Test) { Remove-Item (Join-Path $game 'modtown_play_owner.txt') -ErrorAction SilentlyContinue }
+  Exit-GameLock
+}
 
 # Windows crash (1000), hang (1002) and error-report (1001) events for the game.
 $events = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = $start.AddSeconds(-5) } -ErrorAction SilentlyContinue |

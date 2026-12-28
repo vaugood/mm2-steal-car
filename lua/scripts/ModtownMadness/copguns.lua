@@ -76,7 +76,7 @@ local function shoot(c, eye, speed, onFoot)
     local dmg = Player.Car.CarDamage
     local room = dmg.MaxDamage * cfg.copGunCarMax - dmg.DamageAmount
     if room > 0 then
-      local add = math.min(room, dmg.MaxDamage * cfg.copGunCarHit)
+      local add = math.min(room, dmg.MaxDamage * cfg.copGunCarHit * D.carScale())
       dmg:AddDamage(add)
       S.car = S.car + add / dmg.MaxDamage
     end

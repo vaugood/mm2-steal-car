@@ -6227,3 +6227,437 @@ Fixed in the review: "M again: give up" and other old messages came back after t
 Open: a person should play 8 and 9 at full speed; is the last leg of 10 too easy; should the runaway car start ahead of you; one case never reached in sf (045937, cause not found). A police car's route search can fail in the game (0x00446c31, `cityLevel::GetNeighborCount` from the hook's `ModtownFollowPerpetrator`): the game drops that cop and goes on; rare, seen before these missions, needs C++.
 
 **Fixes after the play-test of the four features (same branch)**: on foot with the cops after you, health is shown after the stars once you're hurt (`healthByStars`). The cops' bullets don't count against the car in mission 2. WASTED shows at once. Out of the police car within 45 m of a suspect the call goes on for 20 s (`policeFootNear`, `policeFootTime`). A suspect's car you shot to a stop is damaged when you take it (`quarryHurtLeft`). The P pages fit beside the small map. E together with jump or dive no longer locks you in the car. Open: one freeze in 9 sf runs of `nextfix to=shotup`, cause unknown, not seen again.
+
+## The city follows you on foot (gta-city branch, 2026-12-27)
+
+`citylife.lua`, a block at the end of `config.lua`, no C++. The game keeps traffic and pedestrians round the player's *car*; on foot you walked into an empty city some 200 m from it.
+
+- On foot the module tells the AI map which rooms *you* are in (player slots 1 and 2) and takes the parked car's (slot 0) out of use: there is one pool of 100 people, and the parked car kept them.
+- Traffic: your room and the one before. People: the road you're on and one further along the way you walk, so they are put on the pavement about 110 m off, not on the next block.
+- Back in a car, slot 0 gets the car's room first, then the others go.
+
+Within 120 m, 12 s averages, moving cars / people: sf 200 m from the car 2.2-2.8 / 14-17 (off: 0.2 / 17), 400 m 5.2-7.4 / 41-45 (off: 0.2 / 0); London 200 m 2.0-5.4 / 19-26 (off: 1.4 / 28), 400 m 2.9-6.1 / 64-70 (off: 0 / 0). In clear view within 150 m nothing appeared or vanished on those walks; with `footCityAhead = false` 28-31 people did, the nearest at 46 m. 0.001-0.004 ms a frame, the one frame of getting back in up to 16 ms; London's road graph (50 to 140 ms) is built in the level's first frame.
+
+**Difficulty changes** (switch: `footCity = false`): there is traffic to carjack wherever you walk, so getting away from the cops on foot is easier; and more people about means more witnesses.
+
+Also: once, five minutes into a walk on the Golden Gate Bridge, your position became "not a number" and the screen stayed blank. Cause not found (not seen in four more long walks, three of them over the bridge); you're now put back where you last were and the log says `on foot: lost` (`footLostBack`).
+
+Known: the game deals cars and people only on a change of room, so if you stay in one street the traffic thins out (as it does in a parked car): sf after a minute about 2 moving cars. A top-up from side streets was tried and cut, it made no difference. The Golden Gate Bridge has no people: its rooms don't list its own road. A few parks far from any road list no roads at all. After a respawn everything round you is new.
+
+## The drawn HUD, BUSTED / WASTED, a fairer arrest (gta-hud branch, 2026-12-27)
+
+Modules `screen.lua` (letters, boxes, titles, the black), `hudbar.lua`, `outcome.lua`; tunables in config.lua's last block; tests `gta_hud`.
+
+- **The bar** (`hudBar`), top right: the cash, counting to its new value with what came or went beside it; the stars; health when hurt; armour if `upgrades.lua` has any. Nobody sees you: the stars flash, a thin bar fills until they give up. Up to 4 marks at the picture's edge for chasing cops out of view. The stars leave line 2, so the job's target stays readable; `W.info().hud` still holds the old text for the tests. It moves down in the dashboard view, whose roof lining covers the top of the window.
+- **BUSTED / WASTED** (`bustScene`): the word, the sum, darkening, black at the cut, then 0.8 s of fading in; 3.4 s and 2.9 s in all. The engine clears the black by itself if the mod stops calling (tried: the update stopped in the black).
+- **The bill**: bail $100 a star + 10% of the cash (that part at most $1000); hospital $100 + 5% (at most $500). Half in a mission, never more than you have, nothing for drowning or without stars. Line 1 says what for.
+- **The stand-off** (`bustFair`): on foot, 3+ stars, the gun out: only the officer at your side or a police car within 2.2 m of you can arrest you, and not in the first 4 s. Without the gun, as before.
+- **Fixed**: "The cops are searching" came up after BUSTED (it had waited for line 1); now it's dropped when the stars go.
+
+Cost: 0.2-0.27 ms a frame drawing, about 0.4 at most with a title, 0.01-0.04 ms for the rest. In a London 5-star chase the frame rate was no lower with the bar on than off.
+
+**Difficulty changes**
+
+| change | easier or harder | switch |
+| --- | --- | --- |
+| bail when busted | harder | `bustFee` |
+| hospital bill when wasted | harder | `wastedFee` |
+| no arrest from across the road in a stand-off, 4 s grace | easier | `bustFair` |
+| marks for the cops, stars that flash unseen | easier | `hudBar` |
+
+Open: not seen in a really wide window (the game ignored `-width`/`-height`; the half-height view with the big map, 8:3, is right); no way to skip the scene; a cop's mark straight behind you can lie over your legs on foot; without a job line 2's idle "Cash $..." says the same as the bar.
+
+## The heat (gta-heat branch, 2026-12-27)
+
+`heat.lua`, tunables in config.lua's gta-heat block. Each part has its own switch.
+
+- **How the escape goes**: `heat.lost()` is nil, or 0 to 1 while no cop has seen you for 1.5 s, from the timers the chase already had (`W.escape()`), for the HUD's stars. "They lost you. Keep going!" ("Stay hidden!" on foot) after 3 s unseen, once a search and 15 s apart at least (`heatLostText`). The older "Out of sight" still comes the moment they lose you.
+- **Another car** (`heatSwap`): into a car they don't know (another model or paint, no police car) with no cop having seen you for 3 s: half of the time left goes, once a chase. A cop seeing you in it ends that, and being seen taking it counts as seen.
+- **Star tiers** (`heatTiers`): one line for 2, 3, 4 and 5 stars, once a chase, when the line is free.
+- **Roadblocks** (`roadBlocks`) from 3 stars: two police cars of the mod's own, lights on, angled over the road you're on, 250 to 500 m ahead and out of sight, one outer lane (4.5 m or more) always free. "Roadblock! Gap on the right" at 150 m. At most one a minute, the first after 12 s; none on foot, in a mission's first 20 s or within 150 m of its goal. Gone once you're past it and look away, after a respawn, or after you turn off. Traffic is stopped before it. Its cars are police cars: hitting one is "Rammed a cop!", E steals one.
+  - They fit where a road has three lanes or more, no median, a slope under 8 % and a straight run up to them: about 1 place in 8 in sf, so many chases have none. A turn off the road avoids them.
+  - They count inside the city's cop cap: recruiting stops two short, and at 5 stars the two farthest cops (120 m or more off) are sent home for them.
+  - Traffic too near to stop: no block there yet. The road graph and the two cars are made ready 1 s after the level starts (about 45 ms, once), so putting one out takes 2 to 3 ms.
+  - Off in London (`roadBlockCities`): see the numbers below.
+
+**Difficulty changes**
+
+| Change | Easier or harder | Switch |
+|---|---|---|
+| Into another car unseen: half of the time left till they give up | easier | `heatSwap = false` |
+| Roadblocks at 3 stars and more | harder | `roadBlocks = false` |
+| At 5 stars the two farthest cops go home while a roadblock stands | easier | `roadBlocks = false` |
+
+No timer, sight range or cop count was changed.
+
+**Measured**
+
+- Escapes, `stars_run` in sf, stars held at 3 to 5, two cops on your tail at the start: with roadblocks (13 of the 17 runs with one every 20 s, far more often than in the game) lost them in 10, busted in 4, still wanted after 150 s in 3; without, 13 runs: 6, 3 and 4. No difference to be seen: only 11 blocks came up in those 17 runs, 3 were near enough to be announced and none was driven through, for this autopilot turns off when a cop is close.
+- Avoidable: sent straight at one the mod put out itself (`heat to=plan`), the autopilot got by each time it reached one: 10 of 10 in sf, two of them with a scrape, 3 of 3 in London (2 more turned off). A straight drive in sf that ignored the message pushed its cars 3 to 7 m; in London it rammed them.
+- The swap: 5 s into a 45 s escape, the rest took 20 s instead of 40.
+- 2 minutes stopped 60 m before one (sf bridge, sf city, London): traffic queues behind it, up to 9 cars held; the cops come through the gap or round it, none got stuck. In the city the queue grew to 39 cars, behind you and the five cops round you more than behind the block.
+- 5 stars, frames a second with and without: sf 38.6 and 36.9, London 46.7 and 50.3 (an earlier run 47.9 and 50.3). So London stays off.
+- The module takes 0.02 to 0.05 ms a frame in a chase, 0.1 to 0.25 ms while a block stands; 4 to 7 ms in the worst single frame.
+
+Open: a chasing cop that hits one of its cars can shove it a long way (71 m once, in London; 5 to 8 m otherwise); the gap stayed 4.7 m or more wide in every run but those where your own car was driven into it. Nobody has played it by hand yet.
+
+## Money to spend: upgrades and perks (gta-money branch, 2026-12-27)
+
+`upgrades.lua`, `perks.lua`, sold and shown by `shop.lua`; tunables in config.lua's gta-money block. Kept in the career file as `up_nitro`, `up_body`, `up_vest`; perks are worked out from the counters already saved.
+
+- **Prices against your cash** (`shopShowCash`): "U: Mustang GT $4500 of $12400", or "Mustang GT $4500: $3375 short"; U without the cash: "Not enough: $3375 short". The same for repairs and the respray. "N: next offer (1 of 9)" follows the first offer of a visit.
+- **Nitro** ($10000, every car you drive): hold Left Shift, 3 s, full again in 30 s (`nitro*`). From 15 m/s, 3 s of UP: 28 m/s and 54 m without, 50 m/s and 117 m with it. Only with wheels on the ground. The cops' cap goes by the speed you had before it, plus 2.5 m/s each second, until 5 s after the last of it at least (`U.chaseSpeed`, used in wanted.lua; `nitroCopGain`, `nitroCopLag`). Measured 5 s after the key, at 3 stars, 4 autopilot chases with and 4 without: 82 m more between you and the cop against 12 m in sf, 38 m against 10 m in London (short streets: 16 to 91 m, most when there's a straight). With the cap going by your real speed: 19 m against 13 m. The game's own table of keys (`Input:PrintIODev()`) has nothing on Left Shift.
+- **Tough body** ($5000), then **tank body** ($10000): the car takes 0.6 / 0.35 of every knock and of the cops' bullets. What a knock adds is given back in the same frame. `U.spared()` keeps count of what was given back, and `jobkit.carDamage` adds it: cargo and the missions' "one piece" rules feel all of every knock, as before.
+- **Vest** ($400, 50 points, on foot): bullets and cars go through it first (`U.absorb`), "Health 100+38" by the stars. Gone when used up, busted or wasted.
+- **Perks**: taxi hop (5 fares, X in a taxi, every 4 s, never a paid jump), free repairs (5 orders), pay-offs 30 % off (5 getaways), a free vest after a bust or the hospital (5 suspects), a stolen police car 1 star instead of 2 (10 suspects). Every 5th package of a city: $500 and a vest. "New perk: ..." (or `screen.title`, if screen.lua is there), "Next: taxi hop in 2 fares" after a job, two "Next" lines on P. An old save has its perks at once, without a word; the packages found before don't pay again.
+- Prices: nitro and both bodies $25,000 (a vest $400 each time), all cars $23,500, together $48,500 of the missions' $69,500.
+- Cut: an engine tune (nitro does that job; no 0-60 was timed).
+
+**Difficulty changes** (switch in brackets)
+
+- Easier: getting away, and anything on a clock (timed jobs, missions), with nitro (`upgradeNitro`); bullets and crashes on your car, so also car orders, taxi fares and repair bills (`upgradeBody`); being shot at or run over on foot (`upgradeVest`); pay-offs, police cars, repairs, the vest after a respawn, $500 per 5 packages (`perks`).
+- Not easier: delivery cargo and the missions' cars with a tougher body.
+- Harder: nothing.
+- `upgrades`, `perks` and `shopShowCash` false: 0.3.20.
+
+Open: crashes do little damage in this game (28 m/s into a police car: 1-2 % of a wreck), so the body is worth its price mostly against bullets from 4 stars on. Nobody has heard the sounds. The nitro gauge and the title need screen.lua (another branch); here they were tried with a stand-in only. Nobody has played with nitro in a real chase: with the police held back 5 s after it, it may be too good. In first person the flames can't be seen. `offer_line` FAILs here as it does without this branch.
+
+## Burning cars, shot panic, jumping out (branch gta-boom, 2026-12-27)
+
+`boom.lua`, one block at the end of `config.lua` (`boom = false` turns it all off), scenario `boom to=<mode>`. No C++.
+
+- **Shot panic** (`boomPanic`): each shot of yours, at most every 1.5 s, makes up to 10 people within 30 m run, dive or throw up their arms (`peddodge.startle` with a `vary` function), and one car within 25 m honks, if the game has given one of them a voice just then. On foot and from the car.
+- **Traffic and police cars** (`boomTraffic`): one you have shot to a stop can still be aimed at, after everything else. 4 more hits and it burns: the driver runs out, 4 s later it explodes. A traffic car leaves a wreck of the mod's own (2 at most, never at the cost of a car you left), a police car stays the game's wreck. "This one is toast" at E.
+- **The blast:** people dive and run; on foot 45 health at 2 m, less further off, nothing from 10 m, never the last 5 unless you're nearer than 2 m (70). Your car takes up to a quarter of its damage, never past 90 %, so nothing sets off anything else. Cars you left and police cars are pushed; traffic runs on rails and isn't.
+- **Your own car** (`boomOwn`): full damage no longer stops and mends it. It burns, still drives, and line 1 counts 6 s down; in it you're WASTED, out of it and clear you aren't. A paid repair, a bust, a reset or a job puts the fire out. On a mission, a delivery, a taxi or getaway job or a police chase the game's own stop-and-mend stays. Being upside down never starts a fire.
+- **E in a moving car** (`boomBail`): above `maxExitSpeed` and up to 45 m/s you jump out with the stock dive, along with the car and 2.5 m aside. It costs 1.5 health per m/s over 5, at most 50, never the last 5. The car rolls on until it hits something. Walls, edges, water and cars are looked at on both sides; no room, in the air or upside down: E says why. Up to `maxExitSpeed` nothing has changed.
+- **For other modules:** `boom.blast(pos, { what, byPlayer, radius })`, `boom.listen(name, fn)`, `boom.burning()`. Blast damage on foot goes through `getShot`.
+
+**Difficulty changes** (each with its switch):
+
+- A shot-up traffic or police car can blow up beside you; an explosion a cop sees is a crime of 20 heat (`boomTraffic`, `boomCrime`).
+- Full damage outside a job can now cost you the car and your life; before, it cost 3.5 s (`boomOwn`).
+- You can leave a car at any speed up to 45 m/s, for health; before, E was refused (`boomBail`). Easier to get away on foot, dearer than stopping.
+- People clear off when you shoot, so fewer stand in the line of fire (`boomPanic`).
+
+**Tested in the game with real keys; screenshots of the main cases looked at.** Both cities: panic, traffic and police cars burning, your own car, getting out of it, jumps all over the city (sf 24 of 25, London 25 of 25, none into a wall, water or the car), the sound at the level's start. Only sf: the pier (10 of 10 dry; 5 of 10 with `bailSafe = false`), the car's cameras with the small map, a blast in first person, bust while burning, a job beginning, the game's own mending, a second level, the switches. Each part's switch off makes its scenario FAIL, and with `boom = false` none of it happens. Cost a frame: 0.02 ms idle, 0.06 ms with your car on fire, 0.15 ms with a blast's fire, 0.2 ms in the second after a panic (os.clock, 1 ms steps); a blast or a panic once 1 to 2 ms.
+
+**Found on the way:** the fire next to a shot police car was black: the game's engine smoke rule changes its picture once a badly damaged car has smoked (docs/lua-api-notes.md).
+
+**Open:** the honk is judged by the game's own answer that it plays, nobody has listened. Traffic isn't pushed (rails). No parts fly off. With other traffic in front it can take 10 to 17 s of firing before a police car burns: stopped cars come last for the crosshair. Upside down you can't jump out. At 40 m/s the jump is still the stock dive, at walking height. In first person the blast you're thrown by isn't seen. How often the player's own car burns in ordinary play, and whether 6 s is fair, a person should judge. `exit_speed` asserts the old refusal: run it with `cfg=boomBail:false`.
+
+## Markers, home, your car, one person (gta-home branch, 2026-12-27)
+
+`places.lua` (markers, map triangles), `home.lua` (the rest), the `gta-home` block at the end of `config.lua`. Lua only.
+
+- **Markers.** A yellow spanner turns over each of the three garages' kerbs, a purple house over home, each with a ring on the ground that is bright once you're inside; seen from 120 m, the ring from 70. On the map home is a purple triangle, the garages black ones (yellow is your own car's arrow; the garage of the current order stays green on top). A garage's marker goes while a mission's stop is within 40 m of it. `places.add` takes more kinds; one it doesn't know is a diamond. `places` and `placesMap` switch them off.
+- **Home.** One a city, free: an arched door below Coit Tower, a brick terrace by the Thames in London, 281 and 289 m from the nearest garage. On foot, or stopped in a car, without stars: full health. With stars: "Not with cops on your tail". Fares, cargo and getaways keep 30 m away. `home`.
+- **Your car.** A bought or resprayed car, or the one you stop in at home and keep with U, is saved per city (`car_sf=va_eurovan_f:3`) and stands at the kerb outside when Cruise starts. One slot: the old one goes. A bust or a hospital gives it back, and then it isn't outside too. A model without tuning is left out (the save keeps it). Not in a mission or on police duty. It doesn't count against `maxParkedCars`. `homeKeepCar`.
+- **You.** The first pedestrian you are is kept (`you=pedmodel_man:12`), in both cities, over restarts. At home on foot N changes the clothes, U switches between the game's two people (man, woman; 48 outfits each). Free. `newPedEachExit = true` brings the random ones back.
+- The shop's N and U say nothing at home; `persist.pressed(key, who)` lets two modules read one key.
+- Cost: about 0.17 ms a frame next to a marker, 0.02 ms elsewhere.
+
+**Difficulty changes.** Easier: free healing at home (`home`); the car a bust gives back can be a stolen one, and it stays from one session to the next (`homeKeepCar`). The kept car can be sold on a car order, given back by a bust and sold again: money for a bail (`homeKeepCar`; left so, taking the kept car away on a sale would cost a player their car). Nothing is harder.
+
+Open: damage to the kept car isn't saved; the kept car can be a police car, so police work can start without stealing one; no sound or owner's line on arrival.
+
+## Street life and chatter (gta-street branch, 2026-12-27)
+
+Things that happen without you (`streetlife.lua`), and words on line 1 that
+are only there for fun (`chatter.lua`, `districts.lua`). Config: the last
+block of `config.lua`. Tests: `street to=<mode>` (docs/testing.md).
+
+**Events**: one at a time, the first after 90 s, then 3 to 6 minutes from
+the end of one to the next (quiet time only), never the same kind twice
+running. None with stars, on a mission, on duty or on another job; a
+mission, police work, a bust, WASTED or the level's end stops the one that
+runs. Nothing on the HUD until you're within 40 m. Ignoring one costs nothing.
+
+- *snatch*: somebody runs along the pavement with a handbag, the owner after
+  them. Running into them, your car, or a shot: they fall, get up and run
+  off without it. The bag is picked up on foot: $60-120 if you keep it for a
+  minute, $150-300 if you take it back (arrow over the owner).
+- *hotcar*: an exotic at a kerb, horn going, indicators flashing. Taking it:
+  1 star and 5 minutes to any garage (line 2 has the clock and the way), paid
+  as a car order of that model, less the damage. The car order's own zone
+  waits meanwhile.
+- *chase*: a runaway and a police car with its lights and siren come past
+  you. Stop the runaway (ram, shoot, box in): $400.
+
+**Two cars driven at once** was the open question. It works: `quarry.lua`
+now makes more of itself (`Q.new()`), each instance with its own car, so
+police work and missions 6 to 10 keep theirs. New there: `Q.approach` (a way
+that ends by you), `Q.spawn` (a car at once, without taking a traffic car),
+`lead` (follow another instance's car along the way it took). The police car
+isn't one of the game's: ramming it is reported as `cop_ram` by the mod.
+`leaveParkedCar` has a `guest` flag: these cars don't push out the ones you left.
+
+**The officer** whose car you take runs after it for up to 7 s, then stands
+and looks (`carjack.lua`, `C.runAfter`). He can't catch you and changes no
+star. His one line, "Oi! That's my car!", is the only decorative text shown
+with stars (taking a police car always gives 2), and only if line 1 is free.
+
+**Words** never wait for line 1: free or dropped, and one cut short doesn't
+come back. Ten districts per city, each looked at in the game, not named
+again for 5 minutes; news in the car about something you did (5 to 8 minutes
+apart); a remark from a real pedestrian within 15 m (at most one a minute).
+
+**Cost** (Lua, a frame): chase 0.65-0.8 ms while it lasts (two driven cars;
+over the 0.5 ms target, under the 1 ms limit; since gta-next 0.54 ms, was 0.69
+on the same day, and its cars are built while the level loads: 62-93 ms there
+instead of 19-28 ms in one frame of the game), snatcher 0.05-0.1, hot car 0.03, nothing on 0.01.
+
+**Known limits**: the snatcher is not a stock pedestrian, so traffic doesn't
+swerve for them; a stopped runaway stays while you can see it; the news and
+remark pools are small (5 to 8 minutes apart hides it). The sounds were not
+judged by ear.
+
+### Difficulty changes
+
+- More ways to earn: bag up to $300, runaway $400, hot car up to $3500 x
+  (1 - damage), at most one of them every 3 minutes. Off: `streetLife = false`,
+  or one kind: `streetKinds`.
+- Taking the hot car gives 1 star at once, seen or not (`hotCarStars`).
+- Shooting the snatcher or near the runaway is a crime as any shot is.
+- Nothing else: ignoring an event, the officer and the words change nothing.
+
+## The GTA branches together (gta-next branch, 2026-12-27)
+
+gta-city, gta-hud, gta-heat, gta-money, gta-boom, gta-home and gta-street,
+merged in this order. What only showed once they were in one mod:
+
+- **Roadblock and street cars** in the list of parked cars don't push out the
+  ones you left (`leaveParkedCar`'s 4th argument, `M.leftCars`), nor take a
+  burnt-out wreck's place.
+- **Ramming** the police car of a street chase isn't a hit on a roadblock.
+- **A burning car with a tough body**, mended by the game in the middle: the
+  body gave the fire's damage back. It stays out of it now (`boom
+  to=ownbody`, control `ownbody_x`).
+- **The hot car** is a job for the others too: it doesn't burn, can't be kept
+  at home, and no roadblock stands by its garage.
+- **A blast** has its own hospital line ("mind the bang"), an explosion its
+  bail line ("loud car repairs").
+- **The drawn HUD** lies over the floating markers. A perk earned under
+  BUSTED / WASTED is said on line 1.
+- With the drawn gauge the line "Nitro's full again" isn't shown (as
+  upgrades.lua meant it).
+
+**Difficulty changes** by the merging itself: a hot car wrecked on the way is
+stopped and mended by the game instead of burning (easier than `boomOwn`
+alone); with a tough body a burning car goes off as without one (`boomOwn`).
+The branches' own changes are in their sections above.
+
+**Frame time at 5 stars** (`hitch to=five`, `five_drive`; 25 s, two runs each,
+this branch / master's Lua): in the car, standing, sf 47, 48 / 52, 51 frames a
+second with 5.1, 4.8 / 3.8, 3.9 ms of Lua a frame; London 40, 37 / 40, 41 with
+5.5, 5.2 / 5.6, 5.1 ms. UP held, sf 55, 55 / 54, 60 with 3.1, 3.1 / 3.2, 2.3 ms;
+London 46, 47 / 49, 49 with 5.9, 5.3 / 4.7, 4.9 ms. So up to about 1 ms and 2 to 5
+frames a second dearer. Median 17 ms, 95 % 33-34 ms on both (one London run
+here: median 33).
+
+**After the review** (`gta_next to=<mode>` reproduces each; docs/testing.md):
+
+- A hidden stand-in car used again gets a **new entry** in the list of parked
+  cars. The old table was used again too, so a roadblock, a wreck's list or a
+  street event that still held it took the car you had left for theirs.
+- **The garage**: U buys only what has been on line 1 for `shopReadTime`
+  (0.3 s); before that U shows it. A second U right after a purchase bought the
+  next upgrade unseen.
+- A tough body: cargo feels knocks past a whole wreck's worth; the share it
+  spared doesn't follow you into the next car for a frame.
+- Blown-up cars: a traffic car without a wreck of ours is an ordinary one again
+  200 m away; your own wreck still looks like one when you leave it.
+- The hot car says "Get it to a garage" when you have a star already too.
+- The bag picked up at once doesn't cut the thief's fall short.
+- Home's hint looks for the car's files only when line 1 is free.
+
+| Change after the review | Easier or harder | Switch |
+| --- | --- | --- |
+| Leaving the hot car (10 s in another car, or on foot 150 m off) ends its job; it ran on for 5 minutes and held up the others | harder | `hotCarLeave = 1e9` |
+| A street chase's police car, crashed or not, is a stolen police car: 2 stars | harder | none (`streetKinds.chase = 0`: no such car) |
+| With a tough body cargo and missions' cars take damage past a wreck's worth of knocks | harder | `upgradeBody` |
+
+Fixed since: putting out a hot car took one frame of 60-80 ms, 50 of them the
+search for a kerb through the whole city; the kerbs are now looked up once
+(about 40 ms at the first need) and the car takes 4 ms (`gta_next to=hotparts`).
+sf at 5 stars was slower than before these features: no single one pays for it
+(turned off in groups, two runs each: 46-50 fps, the runs' own spread), it's
+mostly the garbage clean-up going through a bigger live heap (10.6 MB, 8.6
+before). Now 53-54 fps, the old version 49.5-52.2: fewer clean-ups with 3
+stars or more (`gcEveryChase`), sirens read the traffic once a frame.
+
+Open: nobody has played it all together by hand; London only had a few of the
+scenarios on the merged branch.
+
+## Rampages (gta-rampage branch, 2026-12-28)
+
+`rampage.lua`, places in `rampagespots.lua`; switch `rampage`. Four markers a
+city (a skittle, a bomb; orange on the map), U in your car starts one:
+
+- **Skittles**: knock 8 to 12 people over in 45 s. They go flying (their
+  ragdoll is thrown, `rampageFling`), no blood, and get up again.
+- **Demolition**: wreck 5 or 6 cars in 60 s, run into at 8 m/s or blown up;
+  each counts once.
+
+Line 2 has the clock and the score. The clock runs on after the goal, for the
+best score (career file, `ramp_<id>`). U during a run, or up to 15 s after it:
+back at the start, with the damage the car had when you first began. None
+starts with stars, during a mission, police work or a job, and none of those
+starts during one. A bust, WASTED, the reset and the level's end stop it; on
+foot the clock runs on.
+
+Nothing new looks for people or cars: `wanted.lua` tells of each person and car
+yours hits, `boom.listen` of explosions. So with `wantedStars = false` there
+are no rampages.
+
+| Change | Easier or harder | Switch |
+| --- | --- | --- |
+| New cash, once each: $500 Skittles, $750 Demolition; $2500 a city | easier | `rampage`; `pay` in rampagespots.lua |
+| During a run, and 2 s after its clock, hitting people and traffic is no crime, in both kinds. Ramming cops, shots and explosions are | easier | `rampageFree`, `rampageFreeAfter` |
+| Your own car doesn't catch fire during a run (as on other jobs) | easier | none (`rampage`) |
+| U again takes off the damage done since the first start | easier | none (`rampage`) |
+
+Measured: well under 0.1 ms a frame in rampage.lua, all the markers' drawing
+0.1 to 0.16 ms at one, about nothing in a run. (The clock used counts whole
+ms, so these are averages over some 450 frames.)
+
+The goals come from a driver with real keys who heads for the nearest one: 7 to
+17 in Skittles and 5 to 11 in Demolition in sf, 11 to 12 and 7 to 9 in London.
+Nobody has played them by hand yet, so goals and times are a first guess.
+
+## Character in the missions (gta-contacts branch, 2026-12-28)
+
+`contacts.lua`: words on line 1, nothing else. Switch: `contacts` in
+`config.lua` (its last block has one for each part). Tests: `contacts
+to=<mode>` (docs/testing.md).
+
+- **Who**: Robin (1), Nigel (2, 6), Mags (3, 5, 10), Keith (4, 8), Vera (7),
+  Milo (9). Someone who gets in is any stock pedestrian, so no line says he
+  or she, or anything about looks.
+- **Before**: the hint "M: mission 1, Running late" is followed by the contact
+  ("Robin: I'm late. Drive me?") and the job ("Lift, on a clock (M: take
+  it)"). M for a mission you haven't been told about on this level shows the
+  job instead of starting it; M again takes it. So M starts a mission with one
+  press or two; `contactAsk = false`: always one, as before.
+- **During**: one to three lines, some seconds into a part of the mission,
+  each once a level. None with stars, so 3, 4, 5, 8 and 10 say little; none
+  during a rampage either (`rampage to=contacts`).
+- **After**: a line when it's done, failed or given up; none after BUSTED /
+  WASTED. It comes 7 to 11 s later: the pay, "they've lost you" and the car
+  order that comes back hold line 1 until then. The hint for the next mission
+  waits for it (about 3 s later than before).
+- **Fares**: a passenger's remark 7, 32 and 70 s into the ride and after a
+  knock of 4 m/s (at most every 15 s); none is used twice before all were.
+
+**Line rules**: 30 characters at most; a line whose moment finds line 1 taken
+is dropped, never queued. They are hints, the lowest kind: a mission's message
+goes over one at once and it doesn't come back. Line 2 (the way, the clock) is
+put back at once. The job after the first M answers a key, so it shows at once.
+
+**Difficulty changes**: none. No rule, clock or pay is touched. The first M
+only tells, so a mission's clock can start one key press later.
+
+**Cost**: under 0.01 ms a frame (looked at 4 times a second).
+
+**Known limits**: many lines are dropped in a busy city, on purpose; the
+replay picker (all missions done) gives no job text; the autotest turns
+`contactAsk` off for every scenario but `contacts` and `play`.
+
+## Play-test 31 fixes (gta-next branch, 2026-12-28)
+
+Two testers, San Francisco and London. Each bug was seen again first, in the game
+or in the testers' pictures; the check for it is `gta_next to=pt_<mode>`
+(docs/testing.md).
+
+- **Old hints** came back on line 1 after they stopped being so (`pt_hints`). A
+  message cut short comes back once at most, and not once its key is dropped.
+- **Line 2 went blank** under and after a line-1 message: the game blanks it.
+  `hudline.lua` puts it back in the same frame, for everyone (`pt_line2`).
+- **On foot with a car order** line 2 names the car, not the way to the garage
+  (`pt_order`).
+- **A mission's stop**: once you've been in it, 8 m further still counts
+  (`missionStopSlack`); with stars line 2 says "Here: lose the cops first", and
+  line 1 only once (`pt_stop`). Line 2 begins with a capital with stars too.
+- **At a garage** you get out on the pavement's side, and a car delivered puts
+  you on the pavement (`exitToPavement`, `pt_exit`).
+- **The corner of the HUD**: the cops' marks stay below health and vest; the
+  nitro is there too, no longer on the car's bumper (`pt_corner`).
+- **Words**: the news tells only how the last chase ended; "Stop! Thief!" isn't
+  covered by a garage's offer (`pt_words`). Buying a car says "It replaces your
+  ..."; at home U all the way round gives you your own clothes back (`pt_kept`).
+- **After a bust** your own car no longer also stands where you left it
+  (`respawnOneCar`, `pt_onecar`).
+- **Queues through green lights** (`pt_queue`): a car you leave in a lane, and
+  every garage's ring is in one, stops the traffic behind it, and then the
+  junction before it. After 2 minutes 5 cars (sf) and 9 (London) stood there;
+  none now. `leftcars.lua` puts such a car on the pavement beside it once
+  you're 60 m off (`leftCarAside`). Closer than that it still blocks its lane.
+- **play.ps1 -Start** no longer deletes the files of another session's game,
+  and commands go only to a game this checkout started.
+
+Not fixed: yellow text on a yellow or white car (the game draws lines 1 and 2,
+and Lua can't set their colour); the box truck's camera shows mostly roof.
+
+**Long runs** (`chaos to=11`, 11 minutes of random keys, each city): no freeze
+(never more than about a second between two marks of 60 frames), 50 to 55 fps
+from start to end. The game's memory grows by 35 to 55 MB in that time, and by
+43 to 51 MB with 0.3.20's Lua, so that isn't new. One of two runs in London
+logged the known `cityLevel::GetNeighborCount` exception (a cop's route search
+in the hook, needs C++); the game went on. "parked car moving" comes up with
+0.3.20's Lua too, more often.
+
+## Easier or harder: everything on gta-next against 0.3.20
+
+The whole list, with the switch that puts each one back. Where the branches'
+sections above say less, this table counts.
+
+| Change | Easier or harder | Switch |
+| --- | --- | --- |
+| **On foot** | | |
+| Traffic and people round you however far from your car: always a car to take | easier | `footCity = false` |
+| ...and more witnesses | harder | `footCity = false` |
+| Out on the pavement's side at a garage, not into the lane | easier | `exitToPavement = false` |
+| Gun out at 3 stars or more: only an officer or a car beside you arrests you, after 4 s | easier | `bustFair = false` |
+| **Being caught** | | |
+| Bail: $100 a star and 10 % of your cash (that part $1000 at most), half in a mission | harder | `bustFee = false` |
+| Hospital: $100 and 5 % (that part $500 at most), half in a mission, free after drowning | harder | `wastedFee = false` |
+| The car given back can be one you stole and kept, and lasts between games. Sold on an order, a bust gives it back again | easier | `homeKeepCar = false` |
+| Your own car isn't also left where it stood: one car less to use or sell | harder, a little | `respawnOneCar = false` |
+| **Chases** | | |
+| Marks for the cops, stars that flash while nobody sees you | easier | `hudBar = false` (`hudCopTicks = 0`: only the marks) |
+| Into another car unseen: half of the time left, once a chase | easier | `heatSwap = false` |
+| Roadblocks from 3 stars, sf only | harder | `roadBlocks = false` |
+| At 5 stars the two farthest cops go home while one stands | easier | `roadBlocks = false` |
+| E jumps out of a car at up to 45 m/s, for up to 50 health; it was refused | easier | `boomBail = false` |
+| **Shooting and fire** | | |
+| Traffic and police cars you go on shooting explode: up to 70 health beside one | harder | `boomTraffic = false` |
+| An explosion a cop sees is a crime (20 heat) | harder | `boomCrime = false` |
+| Your own car at full damage, outside a job, burns and explodes after 6 s; the game mended it in 3.5 s | harder | `boomOwn = false` |
+| People run from your shots, so fewer stand in the way | easier | `boomPanic = false` |
+| **Money and things to buy** | | |
+| Nitro, $10000: getting away and anything on a clock | easier | `upgradeNitro = false` |
+| Tough and tank body, $5000 and $10000: 0.6 and 0.35 of the damage, not for cargo and missions' cars | easier | `upgradeBody = false` |
+| ...with one, cargo and missions' cars go on taking damage past a wreck's worth of knocks | harder | `upgradeBody = false` |
+| Vest, $400: 50 points on foot | easier | `upgradeVest = false` |
+| Perks: taxi hop, free repairs, pay-offs 30 % off, a vest after a respawn, a police car for 1 star, $500 per 5 packages | easier | `perks = false` |
+| Free healing at home | easier | `home = false` |
+| **Street life** | | |
+| New money, one event every 3 to 6 minutes: a bag up to $300, a runaway $400, a hot car up to $3500 less its damage | easier | `streetLife = false` |
+| Taking the hot car is 1 star, seen or not | harder | `hotCarStars = 0` |
+| Leaving it ends its job | harder | `hotCarLeave = 1e9` |
+| It doesn't burn on the way: the game stops and mends it | easier | none (`streetLife`) |
+| The street chase's police car is a stolen police car: 2 stars | harder | `streetKinds.chase = 0` |
+| **Rampages** | | |
+| New money, once each: $500 or $750, $2500 a city | easier | `rampage = false` |
+| No crime for hitting people and traffic in a run and 2 s after | easier | `rampageFree = false` |
+| Your car doesn't burn in a run; U again takes off its damage | easier | none (`rampage`) |
+| **Missions** | | |
+| The first M only tells you what it is | neither | `contactAsk = false` |
+| A stop counts up to 8 m further out once you've been in it | easier | `missionStopSlack = 0` |
+
+Untouched: the stars' thresholds and timers, how far cops see, how many come,
+their speed and guns, the missions' pay, clocks and rules, the jobs' pay.
+
+The testers also asked for changes to the difficulty and the pace (what comes
+first, mission 1's pay, health, the hospital's price, shots on foot, hiding
+in a courtyard). None was made: two people's word isn't a measurement.

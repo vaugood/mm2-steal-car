@@ -23,6 +23,8 @@ return {
   -- Lua's garbage (docs/lua-api-notes.md): left to Lua, up to ~180 MB piled
   -- up and froze the game for 0.1-0.45 s every few seconds.
   gcEvery = 512,            -- kB of new garbage between clean-ups, ~4 ms each (false = Lua's own way)
+  gcEveryChase = 1024,      -- the same with gcChaseStars or more: few frames have 4 ms to spare then (false = gcEvery)
+  gcChaseStars = 3,
 
   -- keys (DirectInput codes, see lua/dinput_keys.lua)
   enterExitKey = DIK_E,
@@ -30,7 +32,7 @@ return {
   jumpKey = DIK_LSHIFT,
 
   -- who you are on foot
-  newPedEachExit = true,  -- a different random pedestrian every time you get out
+  newPedEachExit = false, -- true: a different random pedestrian every time you get out (gta-home: one person, home.lua)
 
   -- jumping (needs the modtown mm2hook build: pedScriptedPed.SnapToGround)
   jumpSpeed = 4.2,        -- m/s straight up at take-off (about 0.9 m high)
@@ -53,6 +55,8 @@ return {
   -- else the right side, then (a car on its side, a roof against a wall)
   -- the roof side, the underside, ahead, behind (world.exitSpot)
   exitSafeSpot = true,    -- false: always the car's left, even down through the road (a car on its side)
+  respawnOneCar = true,     -- a bust or the hospital gives your own car back: it goes from where you left it
+  exitToPavement = true,    -- at a garage you get out on the pavement's side; a car delivered puts you on it. false: the driver's door
   exitEndOffset = 3.2,    -- m from the car's centre ahead / behind
   exitCheckHeight = 0.8,  -- m above the road for the ray
   exitMaxStep = 1.0,      -- m the ground at the spot may differ from the road under the car
@@ -590,6 +594,9 @@ return {
   trafficRedLightRange = 25.0, -- m from the stop line (the hook's range: the AI's own junction approach)
 
   -- cars you leave behind when you take another one
+  leftCarAside = 60,      -- m; a car you left in a lane goes onto the pavement beside it once you're this
+                          -- far off: traffic queued behind it, junction and all (leftcars.lua). false: it stays
+  leftCarReach = 9,       -- m from the lane to the pavement's line, at most
   maxParkedCars = 3,      -- the oldest left car disappears past this many
   parkedSimRange = 150,   -- m; left cars this close to you get physics (can be pushed)
   parkHold = true,        -- parked cars hold on hills (brakes on all four wheels); false = old behaviour
@@ -1423,6 +1430,7 @@ return {
   missionNextDelay = 8.0,   -- s after one is done: the next one's hint
   missionAgainDelay = 6.0,  -- s after a failure: "M: try the mission again"
   missionStopRadius = 20.0, -- m from the kerb spot, stopped (missionStopSpeed m/s for missionStopTime s)
+  missionStopSlack = 8.0,   -- m further once you've been within that (rolled back a little)
   missionPickRadius = 14.0, -- (someone waiting: they walk to the car...
   missionBoardTime = 10.0,  -- ...and are in after this many s at most)
   missionWave = true,       -- they wave when you're within missionWaveDist m
@@ -1632,7 +1640,8 @@ return {
   -- (play-fixes-8, play-test 30) after that note, in a car that isn't the
   -- ordered one, line 2 says what to find instead of the way to the garage
   -- ("Box truck: right in 60 m - mall 980 m" in the Mustang). %s: "a box
-  -- truck". false: the garage's way in any car (the old line)
+  -- truck". On foot too, unless you got out of the ordered car (play-test
+  -- 31). false: the garage's way in any car (the old line)
   carJobWrongCarText = "Need: %s",
   -- while kept, the order still has the line carJobOfferKeepOrder s of every
   -- carJobOfferKeepCycle s (from the end of the first carJobOfferLine s)
@@ -1892,6 +1901,7 @@ return {
   shopMaxSpeed = 2.0,         -- m/s; in a car, slower than this
   shopCopRange = 40.0,        -- m; repairs and resprays refused with a chasing cop this close
   shopHintDelay = 1.0,        -- s at the garage before the hint (the jobs' and pay-off's messages come first)
+  shopReadTime = 0.3,        -- s an offer has to have been on the line before U buys it (before that U shows it)
   shopHintEvery = 8.0,        -- s; the hint again while you stay
   shopHintFresh = true,       -- a queued shop hint is dropped once it no longer holds: the stars gone (respray),
                               -- out / in, left the garage, busted (false: it showed late, play-test 23)
@@ -1997,4 +2007,291 @@ return {
   -- first-person camera
   eyeHeight = 1.65,       -- m above the feet
   eyeForward = 0.25,      -- m in front of the body centre
+
+  -- ==== gta-city: the city follows you on foot (citylife.lua) ====
+  footCity = true,        -- traffic and pedestrians are kept up round you on foot; false: round the parked car
+  footCityEvery = 0.25,   -- s between looks at which room you're in
+  footCityRelease = true, -- the parked car's surroundings give theirs up meanwhile (one pool for both);
+                          -- false: both kept (few people round you)
+  footCityAhead = 110,    -- m; people are put on the roads you walk towards from this far off (false: the game's way, about 50)
+  footCityBackFrames = 5, -- frames after getting in before the car takes over again
+  footLostBack = true,    -- on foot and your position isn't a number any more: back where you were (false: a blank screen)
+  -- ==== end of gta-city ====
+
+  ---------------------------------------------------------------------------
+  -- gta-hud: the standing HUD, BUSTED / WASTED, a fairer arrest on foot
+  ---------------------------------------------------------------------------
+  hudBar = true,          -- cash, stars, health and cop marks drawn (hudbar.lua); false: the stars on line 2, as before
+  hudBarEvery = 0.2,      -- s between looks at the stars and the cops
+  hudCashTime = 0.6,      -- s the cash takes to count to its new value...
+  hudCashFlash = 2.5,     -- ...and what came or went stays beside it
+  hudDashTop = 0.11,      -- the bar this much lower (of the window) in the dashboard view
+  hudCopTicks = 4,        -- marks at the picture's edge for the nearest chasing cops, at most (0: none)...
+  hudCopRange = 150,      -- m ...this near
+  hudLostAfter = 3,       -- s unseen before the stars flash (without heat.lua)
+  bustScene = true,       -- BUSTED / WASTED: the big word, dark, a black cut, fade in; false: the text line and a hard cut
+  bustDark = 0.6,         -- how dark the picture goes behind the word (0..1)
+  bustFadeIn = 0.8,       -- s
+  bustFee = true,         -- bail: bustFeeStar a star + bustFeeShare of your cash (at most bustFeeShareMax); false: free
+  bustFeeStar = 100, bustFeeShare = 0.10, bustFeeShareMax = 1000,
+  wastedFee = true,       -- hospital: flat + a share, as above; drowning is free; false: free
+  wastedFeeFlat = 100, wastedFeeShare = 0.05, wastedFeeShareMax = 500,
+  billMission = 0.5,      -- times either bill when it ends a mission
+  bustFair = true,        -- on foot with the gun out at bustFairStars+: only an officer or a car that reached you arrests you
+  bustFairStars = 3,
+  bustFairCar = 2.2,      -- m from you to a police car's body: right beside you
+  bustFairGrace = 4.0,    -- s they are with you before the bust timer starts...
+  bustFairForget = 2.0,   -- ...starting over once nobody has been for this long
+
+  ---------------------------------------------------------------------------
+  -- gta-heat: how the escape goes, changing cars, star tiers, roadblocks (heat.lua)
+  ---------------------------------------------------------------------------
+  heatLostAfter = 1.5,    -- s unseen before heat.lost() answers (the HUD's flashing stars)
+  heatLostText = true,    -- "They lost you" once a search...
+  heatLostSay = 3.0,      -- ...after this many s unseen
+  heatSwap = true,        -- into another car unseen: less time left till they give up (easier); false: no
+  heatSwapUnseen = 3.0,   -- s unseen before you get in
+  heatSwapLeft = 0.5,     -- times the time left, once a chase, until a cop sees you again
+  heatTiers = true,       -- each new star tier said once a chase
+  heatTierText = { nil, "They mean it now", "Expect roadblocks", "Now they're shooting", "All of them. All at once." },
+  heatTierNoBlocks = "They really mean it now",  -- 3 stars where there are no roadblocks
+  roadBlocks = true,      -- two police cars across the road ahead (harder); false: none
+  roadBlockCities = { sf = true },  -- the cities that have them (nil: all)
+  roadBlockFrom = 3,      -- stars
+  roadBlockFirst = 12,    -- s at those stars before the first
+  roadBlockEvery = 60,    -- s between them, at least
+  roadBlockMission = 20,  -- none this many s into a mission...
+  roadBlockGoal = 150,    -- ...nor this near (m) a mission's or getaway's goal
+  roadBlockNear = 250, roadBlockFar = 500,  -- m ahead along the road, out of your sight
+  roadBlockWarn = 150,    -- m; "Roadblock! Gap on the right"
+  roadBlockGap = 4.5,     -- m of road left free at one edge, at least
+  roadBlockView = 90,     -- m of plain view of it on the way there
+  roadBlockRun = 35,      -- m of road before it from the last junction, at least
+  roadBlockSpeed = 10,    -- m/s; none put out while you're slower
+  roadBlockSlope = 0.08,  -- the steepest road for one
+  roadBlockAngle = 62,    -- degrees the cars stand across the road
+  roadBlockCopFar = 120,  -- m; with every cop the city has after you, the farthest two this far off go home for it
+  roadBlockLife = 60,     -- s; then it goes as soon as you don't see it
+
+  -- ==== gta-money (upgrades.lua, perks.lua, shop.lua): begin ====
+  -- Prices: a first time through the missions pays $69,500. All of this
+  -- once is $25,400 and the six cars $23,500, so nearly a third of it is
+  -- left for repairs, vests, pay-offs (and a home).
+  shopShowCash = true,        -- the garage's offers show the price against your cash, or what you're short of
+                              -- (false: "Mustang GT $4500: U buy, N next", whatever you have)
+  upgrades = true,            -- false: none of the three below (bought ones do nothing, and stay in the save)
+  upgradeOrder = { "nitro", "body", "vest" }, -- among the garage's offers, before the cars
+  upgradeNitro = true,
+  nitroKey = DIK_LSHIFT,      -- hold it, in a car (on foot it's the jump)
+  nitroPrice = 10000,
+  nitroLabel = "Nitro",
+  nitroBoughtText = "Nitro fitted: hold Left Shift",
+  nitroReadyText = "Nitro's full again",
+  nitroTime = 3.0,            -- s of it in a full bottle...
+  nitroFill = 30.0,           -- ...and s until an empty one is full
+  nitroLeast = 0.5,           -- s left at least to light it
+  nitroPush = 9.0,            -- m/s2, on top of the engine
+  nitroTop = 60.0,            -- m/s; no push past this
+  nitroCopLeast = 10.0,       -- m/s; as you light it the police take you for as fast as you are, at least this...
+  nitroCopGain = 2.5,         -- ...and m/s more each second, until that's your speed again (their cap goes by it: copChaseOver)
+  nitroCopLag = 5.0,          -- s after the last of it that this goes on at least, however slow you get
+  nitroSound = "freightairblow", -- one of the game's own (false: silent)
+  nitroVolume = 0.8,
+  nitroGauge = { 0.42, 0.93, 0.16, 0.012 }, -- x, y, w, h (0..1 of the window), only with hudBar false (else it's under your health, top right)
+  upgradeBody = true,
+  bodyPrice = { 5000, 10000 },
+  bodyLabel = { "Tough body", "Tank body" },
+  bodyScale = { 0.6, 0.35 },  -- of what a crash or a cop's bullet does to the car (cargo and the missions' cars: all of it)
+  upgradeVest = true,
+  vestPrice = 400,
+  vestLabel = "Vest",
+  vestPoints = 50,            -- health it takes for you, then it's gone
+  vestBoughtText = "Vest on. It hides the gravy",
+  vestGoneText = "The vest has had it",
+  perks = true,               -- false: none of them
+  perkNeed = {                -- jobs until each (nil: no such perk)
+    hop = 5,                  -- fares
+    repair = 5,               -- car orders
+    payoff = 5,               -- getaways
+    vest = 5,                 -- suspects stopped
+    copcar = 10,              -- suspects stopped
+  },
+  perkScale = { repair = 0, payoff = 0.7, copcar = 0.25 }, -- x the price, the price, the crime's heat (40: 2 stars, 10: 1)
+  perkText = {                -- under the title, or the line after it
+    hop = "Press X in a taxi. Boing!",
+    repair = "Repairs are on the house",
+    payoff = "Pay-offs cost 30% less",
+    vest = "A vest each time you're back",
+    copcar = "Police cars: 1 star, not 2",
+  },
+  perkVestText = "Free vest, from your fans",
+  perkSayFor = 15.0,          -- s a "Next: ..." waits for a free line 1
+  perkPages = 2,              -- "Next: ..." pages at P, the nearest ones
+  perkSound = "lastwaypoint",
+  perkVolume = 0.6,
+  perkPackageEvery = 5,       -- hidden packages of a city (nil: no presents)...
+  perkPackagePay = 500,       -- ...$ each time, and a vest
+  hopKey = DIK_X,
+  hopSpeed = 8.5,             -- m/s up (about 1.9 m)
+  hopEvery = 4.0,             -- s
+  -- ==== gta-money: end ====
+
+  -- ===== branch gta-boom: burning cars, shot panic, jumping out (boom.lua) =====
+  boom = true,                -- false: nothing of it
+  boomPanic = true,           -- people run, dive or throw their arms up at a shot of yours; false: only at a hit
+  boomPanicRadius = 30,       -- m
+  boomPanicEvery = 1.5,       -- s at least between two
+  boomPanicMax = 10,          -- people at a time
+  boomPanicHorn = 25,         -- m; one car this near honks
+  boomTraffic = true,         -- traffic and police cars you go on shooting burn; false: stopped is stopped
+  boomHitsTraffic = 4,        -- hits on a traffic car already stopped...
+  boomHitsCop = 4,            -- ...or a police car already wrecked, until it burns
+  boomAimLast = 1.5,          -- how much such a car comes after the rest for the crosshair
+  boomFuse = 4,               -- s from the fire to the bang
+  boomOwn = true,             -- your own car burns at full damage; false: the game stops it and mends it in 3.5 s
+  boomOwnFuse = 6,            -- s
+  boomOwnCalm = 5,            -- s after a change of car or a reset with no fire
+  boomRadius = 10,            -- m of a blast; people run from 2.5 times that
+  boomHurt = 45,              -- health it costs on foot 2 m off, less further off; never the last 5...
+  boomHurtClose = 70,         -- ...but this, and maybe the last, nearer than 2 m
+  boomCarHurt = 0.25,         -- of your car's damage right beside it, less further off...
+  boomCarMax = 0.9,           -- ...and never past this (no chains)
+  boomPush = 6,               -- m/s the cars left behind and the police are thrown at
+  boomThrow = 7,              -- m/s the car itself goes up at...
+  boomSpin = 3.6,             -- ...rad/s it turns over at
+  boomSmoke = 20,             -- s the wreck smokes
+  boomShells = 2,             -- wrecks of traffic cars at a time
+  boomFlameClear = 3,         -- m; no flames nearer the camera than this (smoke: gunSmokeClear)
+  boomSound = "Sirens\\explosion", -- the game's own; false: silent
+  boomVolume = 1.0,
+  boomCrime = { heat = 20, witness = "cop", label = "Explosion!" },
+  boomBail = true,            -- E in a car faster than maxExitSpeed: jump out; false: refused
+  bailMax = 45,               -- m/s; faster than this: "Slow down first"
+  bailHurtFrom = 5,           -- m/s from which it hurts...
+  bailHurtPer = 1.5,          -- ...health per m/s over that...
+  bailHurtMax = 50,           -- ...at most (never the last 5)
+  bailSlide = 0.5,            -- m you slide per m/s (at least diveDistance)...
+  bailSlideMax = 14,          -- ...at most
+  bailAside = 2.5,            -- m of it to the side
+  bailRoom = 2.5,             -- m there must be, else the other side, else no
+  bailSafe = true,            -- false: walls, edges, water and cars aren't looked at (tests)
+  bailDrag = 4,               -- m/s2 the car slows down at as it rolls on
+  -- ===== end of gta-boom =====
+
+  -- ==== gta-home (places.lua, home.lua): markers, home, your car, who you are ====
+  -- (who you are on foot: newPedEachExit, near the top)
+  places = true,            -- false: no floating markers, no triangles for them on the map
+  placesMap = true,         -- the garages and home as triangles on the HUD map
+  placesRange = 120,        -- m a marker is drawn within...
+  placesRingRange = 70,     -- ...and its ring on the ground
+  placesHeight = 3.4,       -- m from the ground to its middle
+  placesGrow = 60,          -- m further off that make it once more its own size bigger
+  placesSpin = 1.0,         -- rad/s
+  placesRing = 3.0,         -- m: the ring's radius...
+  placesRingWidth = 0.35,
+  placesRingLift = 0.07,    -- ...and how far over the ground
+  placesMissionClear = 40,  -- m; a garage's marker is hidden while a mission's stop is this near
+  garageColour = "yellow",
+  garageMapIconIndex = 0,   -- the map's black (yellow, 5, is your own car's arrow); the current order's garage stays green
+  home = true,              -- false: no home (no healing, no kept car outside it, no new clothes)
+  homeSpots = {             -- the kerb nearest to { x, y, z }: over 60 m from the garages
+    sf = { -339.4, 68.9, -400.8, "the arched door below the tower" },
+    london = { -25.9, 0, 516.6, "the brick terrace with the porches" },
+  },
+  homeColour = "purple",
+  homeMapIconIndex = 7,     -- purple
+  homeRadius = 12,          -- m from the pavement spot
+  homeStopSpeed = 1.0,      -- m/s: slower than this in a car
+  homeHintDelay = 25,       -- s into a level: "Home: purple arrow on the map" (once ever)
+  homeKeepCar = true,       -- a car you buy, or keep with homeKey, is saved and stands outside (false: forgotten at the level's end)
+  homeCarAhead = { -9, 9, -15, 15 }, -- m along the kerb from home, tried in turn for a clear place
+  homeKey = DIK_U,          -- in a car: keep it; on foot: be someone else
+  homeLookKey = DIK_N,      -- on foot: other clothes
+
+  -----------------------------------------------------------------------------
+  -- gta-street: streetlife.lua and chatter.lua
+  -----------------------------------------------------------------------------
+  -- things that happen without you, one at a time, never with stars, on a
+  -- mission or on duty. false: none
+  streetLife = true,
+  streetFirst = 90,          -- s into the level (quiet time only) to the first...
+  streetGap = { 180, 360 },  -- ...and from the end of one to the next, at random
+  streetNear = 40,           -- m; nothing on the HUD about it with you further off than this
+  -- the kinds, and how often each comes up against the others (0: never)
+  streetKinds = { snatch = 3, hotcar = 2, chase = 3 },
+  -- a purse snatcher: run into them, dive into them, or shoot; pick the bag up on foot
+  snatchFrom = { 30, 75 },   -- m from you it happens
+  snatchTime = 45,           -- s before they've got away
+  snatchSpeed = 0.9,         -- of the stock run (yours: 6.5 to 7 m/s)...
+  snatchTired = 0.65,        -- ...and after snatchFresh s
+  snatchFresh = 14,          -- s
+  snatchReach = 1.1,         -- m; you this near and moving: caught
+  snatchBag = { 60, 120 },   -- $ in the bag, yours if you don't bring it back within snatchReturn s
+  snatchReward = { 150, 300 }, -- $ for bringing it back
+  snatchReturn = 60,         -- s
+  snatchChoice = 3,          -- s with the bag before its owner takes it back: time to walk off with it
+  -- an exotic with its alarm going, at a kerb; to any garage within hotCarTime s
+  hotCars = { "vppanozgt", "vpdb7", "vpauditt", "vppanoz", "vpbullet" },
+  hotCarFrom = 70,           -- m off, at least
+  hotCarWait = 150,          -- s it's there
+  hotCarTime = 300,          -- s once you have it
+  hotCarLeave = 10,          -- s in another car, or on foot hotCarAway m from it: the deal is off
+  hotCarAway = 150,          -- m
+  hotCarStars = 1,           -- when you take it
+  hotCarPay = 1.0,           -- times carJobPay, less the damage
+  hotCarSound = "horns\\carhornamb1",  -- the alarm (nil: none)
+  hotCarVolume = 0.8,
+  -- a runaway car with a police car after it, coming past you
+  chaseFrom = { 170, 260 },  -- m of road away it starts
+  chaseGap = 26,             -- m the police car is behind
+  chaseTime = 75,            -- s before it's over without you
+  chaseSpeed = 20,           -- m/s they start at
+  chasePay = 400,            -- $ if you stop it
+  chaseCars = { "vpmustang99", "vpbullet", "vpcaddie", "vpford" },
+  chaseSiren = { sf = "Sirens\\police1fastsirenloop", london = "Sirens\\Siren_London" },
+  chaseSirenVolume = 0.8,
+  -- the officer whose car you take runs after it, then gives up (only for the look)
+  officerRuns = true,
+  officerRunFrom = 6,        -- m you are away when he starts
+  officerRunLose = 70,       -- m; no use any more
+  officerRunTime = 7,        -- s
+  -- words on line 1, 30 characters at most, only when it's free
+  chatter = true,            -- false: none of them
+  districtNames = true,      -- the part of town, on the way in...
+  districtAgain = 300,       -- s before the same one is named again
+  news = true,               -- in a car, about something you did
+  newsGap = { 300, 480 },    -- s between two
+  newsDelay = 25,            -- s after the deed, at least
+  newsStale = 900,           -- s; older than this isn't news
+  remarks = true,            -- somebody on the pavement near you, about what you just did
+  remarkGap = 60,            -- s between two
+  remarkNear = 15,           -- m
+
+  -----------------------------------------------------------------------------
+  -- gta-rampage: rampage.lua (the places, goals and pay: rampagespots.lua)
+  -----------------------------------------------------------------------------
+  rampage = true,            -- skittles and demolition against a clock; false: none (nor with wantedStars = false)
+  rampageKey = DIK_U,        -- at a marker: start; during a run, or just after one: from the top
+  rampageKeyName = "U",
+  rampageRadius = 7,         -- m from the marker's middle
+  rampageMapIconIndex = 6,   -- orange
+  rampageClear = 30,         -- m; fares, cargo and contacts keep this far off
+  rampageHold = 3,           -- s at most the clock waits for you to get going
+  rampageAgainFor = 15,      -- s after a run in which the key starts it again
+  rampageRow = 2.5,          -- s for three hits: "STRIKE!"
+  rampageWreck = 8,          -- m/s towards a car: wrecked
+  rampageFling = true,       -- people you knock over in Skittles go flying; false: they tumble as usual
+  rampageFlingUp = 8,        -- m/s up
+  rampageFree = true,        -- during a run hitting people and traffic is no crime; false: it is, if a cop sees it
+  rampageFreeAfter = 2,      -- s after the clock ran out it still isn't
+
+  -- gta-contacts: contacts.lua, words only (line 1, as chatter's: free or dropped)
+  contacts = true,           -- false: none of them
+  contactOffers = true,      -- who it is and what the job is, after the hint for the next mission
+  contactAsk = true,         -- M for a mission you haven't been told about yet tells you; M again takes it. false: M starts it
+  contactLines = true,       -- during and after a mission
+  contactFares = true,       -- a taxi's passenger...
+  contactFareAt = { 7, 32, 70 }, -- s into the ride...
+  contactFareBump = 4.0,     -- m/s of a jolt: about that...
+  contactFareBumpGap = 15,   -- ...at most once in this many s
 }

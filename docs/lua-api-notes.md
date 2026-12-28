@@ -92,6 +92,8 @@ animations, as the plan wants.
 - `local ped = pedScriptedPed(); ped:Init(pedName)`
 - Random stock pedestrian: `AIMAP.CityData.NumPedTypes` and
   `AIMAP.CityData:GetGoodWeatherPedName(i)` / `GetBadWeatherPedName(i)`.
+  Both cities have the same two: `pedmodel_man`, `pedmodel_woman`, 48 outfits
+  each (gta-home). Setting `Variant` on a ped in use changes its clothes at once.
 - Must call `ped:Update()` every frame. It draws itself in the world and moves
   between level rooms automatically.
 - `ped:TravelTo(target, run)` walks or runs toward a point at the speed of the
@@ -558,6 +560,8 @@ Limits found in the C++ source:
   (0x42DBC0) counts +0xA18 down and, when it runs out, blanks both lines.
   `Player.HUD:SetMessage2(text)` sets the second line with no timer of its
   own: alone it stays up indefinitely; after any `SetMessage` it's gone.
+  (Since play-test 31 `hudline.lua` puts it back in the same frame, after a
+  message and when one runs out: up to 0.02 s blank, 1 s and more before.)
   The mod keeps the wanted stars there (`WANTED **---`, re-set after each
   message and every 0.5 s). Checked at the moment the stars change
   (low-star-balance: `stars_climb` 0->1->2->3, `stars_run` 1->2 in sf and
@@ -733,6 +737,15 @@ Limits found in the C++ source:
   checked separately. **(cam-polish)** Trees are bangers too, seen by the
   same mask (a trunk post and a canopy from ~2.5 m up): see "Trees are bangers"
   in the Camera section.
+- **A car standing in a lane stops the junction before it** (play-test 31,
+  `gta_next to=pt_queue_off`): traffic never goes round a car of yours, left
+  or driven. What comes along queues behind it or runs into it (`State` 4, 6),
+  and cars at the junction before it then stand at the line through every green
+  light (`GetJunctionAhead()`: light 3, 0.4 m to the line, never cleared to
+  enter): 5 cars in sf and 9 in London after 2 minutes, none with the car on
+  the pavement beside the lane. So `leftcars.lua` puts it there once you're 60 m
+  off. `ICS:SetMatrix` + `Level:Reparent` do for a move of a few metres;
+  `vehCar:Reset` would also mend the car (damage 0.30 -> 0).
 - **Traffic lanes** (`traffic_yield`): a traffic car drives on its path's
   lane vertex line (0.0-0.5 m off it); `amb.CurrentRoadId` is the
   `AIMAP:Path` index and `amb.CurrentLane` the lane index on its side
@@ -905,6 +918,17 @@ C++ source and disassembly (`objdump -d` on `midtown2.exe`; names from
   `onStateBegin`, then `:PlayOnce(volume, pitch)` any time: no freeze in
   ~10 runs, sf and London, `IsPlaying` true (not checked by ear); with
   `-noaudio` it does no harm.
+  (gta-street) The horn that froze the game mid-frame is fine there too:
+  `horns\\carhornamb1`, `Sirens\\police1fastsirenloop` and
+  `Sirens\\Siren_London` load in `onStateBegin`; `PlayLoop`, `SetVolume`
+  every frame and `Stop` work. `IsPlaying` is a property, not a function;
+  it was false 0.1 s after a `PlayOnce`, true while a loop ran.
+- **A stand-in police car has its light bar** (gta-street, `street
+  to=probe`): a `vehCar` built from Lua as `vpcop` has `car.Siren` with
+  4 lights; `car.Siren.Active = true` and they turn and glow.
+- **More than one car can be driven from Lua** (gta-street): two
+  `quarry.lua` instances at once, each writing its own car's velocities,
+  cost about 0.7 ms a frame together.
 - **F is the game's "Rotating Map" key** (its default keys; `gun to=map`:
   a press in the car flipped `Player.HUD.Map:GetOrient()`; `SetOrient(old)`
   puts it back). Left Ctrl is on no action in the default key list.
@@ -943,6 +967,31 @@ C++ source and disassembly (`objdump -d` on `midtown2.exe`; names from
   `EngineSmokeParticles` shows nothing while that car is undamaged.
   `DAlpha` is taken off the 0-255 alpha per update; the engine smoke's -9
   is gone in half a second.
+  The camera inside or close to big puffs fills the screen: leave them out
+  within a few metres, or make them smaller (boom.lua's `fireball`).
+- **Explosion sound:** `Sirens\explosion` loads into an `AudSoundBase` at
+  the level's start in both cities, no freeze; a name that isn't there gives
+  false. It plays on for more than 3 s and then stops by itself.
+- **A player car at full damage** (`boom to=probe_wreck`, `probe_hold`): one
+  frame at `MaxDamage` is enough. The game cuts the controls, the car stops
+  within 2 s, and about 3 s after that frame the damage is 0 and it drives
+  again, in place, no reset; the same with you on foot. Holding the damage
+  under full afterwards doesn't stop the mending. Set to 98 % from Lua in
+  the very frame it got full, the game never noticed: it drove on.
+- **`vehCarDamage.EngineSmokeRule` is one for all cars and changes:** once a
+  car near full damage has smoked, `TexFrameStart` / `TexFrameEnd` are 2
+  (0 before; fxpt8's picture of black smoke), and life, radius, fade and
+  gravity differ too. Particles made with a copy from then are black whatever
+  their `Color` (`probe_copshot`): set the frames yourself.
+- **A damaged vehCar's own smoke** is thick and black near full damage and
+  hides what burns in it: `CarDamage.EngineSmokeParticles:Reset()` every
+  frame keeps it away for that car only.
+- **Throwing a stand-in** (`probe_shell`): `Velocity` up 7-9 m/s and
+  `AngVelocity` on a parked `vehCar`'s ICS: it flies, turns over and lands.
+  `EjectAll` / `EjectOneshot` run without an error but no part was seen to
+  come off.
+- **A parked player car rolls on** if its `Velocity` is written back up every
+  frame (`probe_roll`: 57 m in 3.5 s from 20 m/s, against 6.5 m left alone).
 - **Pedestrians (`aiPedestrian`)** expose `Instance`, `Audio` and
   `DrawDebug` only. Their matrix (`aiPedestrian` + 0x3C) isn't reachable:
   `aiPedestrianInstance::SetMatrix` is an empty function (`ret 4`) and the
@@ -2129,6 +2178,16 @@ Tested with `job_probe` (sf) and `car_job`:
   1 s turn); since foot-feel the mod sets its matrix to the heading each
   frame it turns standing (`ped:SetMatrix(lookAt)`, 0.0 degrees off), the
   STAND animation plays on.
+- Writing `CarDamage.DamageAmount` sticks and counts for the game: 60 % set
+  to 10 % reads 10 % a second later, and a car taken past `MaxDamage` and
+  back below it in the same frame still drives (12.5 m/s after 2 s of UP; a
+  real wreck 3.5) (`gta_money to=probe`).
+- `Input:PrintIODev()` prints every key the game uses to `mm2.log`, one
+  block per device (`CONFIG: mmiKEYBOARD`). Free in a car: Left Shift, O and
+  others; X is "Prev. Checkpoint" (does nothing in Cruise), Y is chat, V the
+  thrill camera.
+- `Player.Car.Instance:GetMatrix()` has its origin on the ground, not in the
+  car's middle: something drawn at y -0.2 is under the road.
 - Damage: `Player.Car.CarDamage.DamageAmount` / `.MaxDamage`;
   `CarDamage:AddDamage(x)` adds damage the game's way (used by the test).
   **The units are huge**: vpbullet's `MaxDamage` is 343750, `MedDamage`
@@ -2226,7 +2285,8 @@ Tested with `job_probe` (sf) and `car_job`:
   (garage; an earlier note said yellow: the job-types `dj_map` shot shows
   it green beside the orange cargo icon), 4 red, 5 yellow, 6 orange
   (cargo), 7 purple (the hook's opponent default), 8 cyan (getaway),
-  9 pink.
+  9 pink. (Yellow is also the player's own arrow, which shows
+  the car, not you on foot. gta-home: black the garages, purple home.)
 - **Road graph distances** (job-types, `roads.lua`): the chase
   autopilot's graph (paths with two `GetIntersection` ends as edges, their
   `GetCenterVertex` polylines as lengths) with Dijkstra between the points
@@ -2493,6 +2553,35 @@ From the disassembly (`midtown2.map` names) and runs of `player_traffic`:
   379 on; 439 in London, from 540 on). A car sent along one heads for the
   world's origin: check a vertex before using the road.
 
+### Traffic and people round a room (gta-city branch)
+
+- `aiMap::Update` calls `AIMAP:AdjustAmbients(oldRoom, newRoom, slot)` and
+  `AIMAP:AdjustPedestrians(...)` when the player's *car* changes room; both
+  work from Lua, with room 0 for "none" and slots 0-3 (the game uses slot 0
+  only in single player). Each room lists roads; a road is in use while any
+  slot wants it. Roads of the old room only are cleared first (cars and
+  people back to the free lists), then roads that nobody had in use are
+  filled. A road already in use gets nobody, so register a room only when
+  there are free people, or it stays empty. Repeated calls are skipped.
+  Rooms are raw table indexes: pass only what `Level:FindRoomId` gives, > 0.
+- Nothing is filled without a room change: stand still and traffic thins
+  out. Traffic comes from a pool of 300 (never used up), people from 100.
+- A room's traffic list reaches some 300 m, a junction's less. A road
+  room's people list is that road and those that join it, no more. The
+  Golden Gate Bridge's rooms (566 to 571) don't list the bridge itself.
+- Waiting cars have `Instance.CurrentRoom == 0`, people on the map
+  `ListState == 1`. A car just dealt gets its room on its next update.
+- A game reset (`Game:Reset`) empties all slots and registers slot 0 at the
+  car's reset position.
+- This Lua gets "not a number" wrong: `nan < 5` and `nan <= 5` are true (`>`
+  and `>=` false). `x ~= x` works as a test. So "nearer than" tests let such
+  a position through. A traffic car *given* one freezes the game (tried);
+  none turned up by itself in 15 minutes of walking. One pedestrian had one
+  once, as its road went out of use (it only vanished).
+- `AIMAP:MapComponentType(room)` returns kind, id: 0 none, 1 road (id: the
+  path's), 2 shortcut, 3 junction. `Level:GetNeighbors(room)` starts with
+  zeros (a hook bug): skip them.
+
 ## Lua's garbage collector and the freezes (hitch branch, 2026-12-23)
 
 - **The game froze for 0.1-0.45 s every few seconds because of Lua's garbage
@@ -2511,6 +2600,10 @@ From the disassembly (`midtown2.map` names) and runs of `player_traffic`:
   `collectgarbage()` each time 512 kB have piled up; with so little to free
   it takes 3-5 ms (3 of them for the live 7 MB), and Lua's own collector
   never gets to start. Measure with `hitch` (`docs/testing.md`).
+- With 3 stars or more it's 1024 kB (`gcEveryChase`): frames there are close
+  to 16.7 ms, so each one with a clean-up is late (vsync: 33 ms). sf, 5 stars:
+  47.7-49.8 fps with 512, 53.2-53.8 with 1024 (3 runs each); on foot without
+  stars 1024 is worse (57.7 -> 56.3: only the longer clean-ups miss).
 - **Make less garbage too**: on foot, going through all ~300 traffic cars two
   or three times a frame for the few near you was 80 % of the mod's time and
   88 % of its garbage. A list kept between frames (`M.nearTraffic`) took it
@@ -2572,6 +2665,33 @@ From the disassembly (`midtown2.map` names) and runs of `player_traffic`:
   lap, in Circuit) time, `Player.HUD.CountdownTimer.Time` the Blitz /
   Crash Course time left; both 0 in Cruise. `Game.State` went 0/1 at the
   start to 5 (finished race) or 6 (Crash Course done).
+
+## Drawing on the screen (gta-hud, 2026-12-27; `screen.lua`)
+
+- **Quads in front of the camera**: `gfxPipeline.CurrentViewport` gives
+  `.CameraMatrix`, `.ProjectionMatrix` and `.WindowRect` in a cullable
+  node's `Cull`. A plane 5 m ahead, sized from the projection matrix, with
+  the depth test off, fits the window exactly: a frame drawn round the edge
+  sat on the edge in every car camera, looking back, on foot, in first
+  person and with both HUD maps (sf and London, 800x600). With the big map
+  the viewport is the upper half only: take the shape from `WindowRect`,
+  not from `gfxPipeline.Width/Height`, or letters come out squashed.
+- **At most 512 vertices between `vglBegin` and `vglEnd`.** The vertex
+  buffer holds more, but `vglEnd` draws with a fixed table of 512 indices
+  and reads past it: "Guru Meditation" in `vglEnd + 0x78`. Split it up.
+- **`gfxPipeline.SetFade(Vector4(0, 0, 0, a))`** covers everything: the
+  world, these quads and the HUD's text. `StartFade(colour, seconds)` runs
+  in the engine. Calling both every frame, the second one towards clear,
+  makes a black that goes away by itself if Lua stops.
+- The node isn't updated while the game is paused, so nothing is drawn then.
+
+## A knocked-over person's ragdoll (gta-rampage, 2026-12-28)
+
+While a person is down (`aiPedestrian.State` 3) and has one of the hook's 16
+ragdolls, `ped.Instance:GetEntity()` is the ragdoll's body and
+`:GetICS()` its physics: `Velocity` and `AngVelocity` can be written, and
+the person goes flying (seen in shots; `rampage.lua`, `fling`). nil without a
+ragdoll. rampage.lua looks for it for up to 0.5 s after the hit.
 
 ## Open questions to test in game
 

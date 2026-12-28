@@ -15,12 +15,15 @@ local avoid = nil
 function K.setAvoid(fn) avoid = fn end
 function K.avoided(p) return avoid ~= nil and avoid(p) or false end
 
--- the car you're in: damage 0..1 (DamageAmount / MaxDamage)
+-- the car you're in: damage (1: DamageAmount = MaxDamage), with what a tough
+-- body gave back (upgrades.lua): cargo gets every knock all the same. So it
+-- goes past 1 with a tough body (stopped at 1, no knock counted after that):
+-- for differences, not for a share
 function K.carDamage()
   local ok, f = pcall(function()
     local d = Player.Car.CarDamage
     if not d.MaxDamage or d.MaxDamage <= 0 then return 0 end
-    return math.max(0, math.min(1, d.DamageAmount / d.MaxDamage))
+    return math.max(0, d.DamageAmount / d.MaxDamage + require("scripts/ModtownMadness/upgrades").spared())
   end)
   return ok and f or 0
 end
