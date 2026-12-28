@@ -280,7 +280,7 @@ local function checkCrash(lastVel, dv, jolt, ddmg)
   local me = m:GetRow(3)
   local size = Player.Car.CarSim.Size  -- full width, height, length
   local best = nil
-  local function consider(kind, idx, p, otherVel)
+  local function consider(kind, idx, p, otherVel, block)
     -- distance from our body (a box) to its centre
     local d = p - me
     local lx, lz = dot(d, m:GetRow(0)), dot(d, m:GetRow(2))
@@ -294,7 +294,7 @@ local function checkCrash(lastVel, dv, jolt, ddmg)
     -- a jolt from this car pushes us away from it
     local push = jolt >= cfg.crashJolt and dot(dv, dir) / jolt or nil
     if push and push > -(cfg.crashPushAway or 0) then return end
-    best = { kind = kind, i = idx, reach = reach, mine = dot(lastVel, dir), theirs = dot(otherVel, dir), p = p, push = push }
+    best = { kind = kind, i = idx, reach = reach, mine = dot(lastVel, dir), theirs = dot(otherVel, dir), p = p, push = push, block = block }
   end
   for i = 0, AIMAP.NumAmbientVehicles - 1 do
     local amb = AIMAP:Vehicle(i)
@@ -310,10 +310,16 @@ local function checkCrash(lastVel, dv, jolt, ddmg)
     if p:Dist(me) < 12 then consider("cop", i, p, crimeWatch.copVel and crimeWatch.copVel[i] or cop.Car:GetICS().Velocity) end
   end)
   -- (the car you're chasing, quarry.lua: hitting it is no crime)
-  local q = M.quarry.car()
-  if q and q.Instance:GetMatrix():GetRow(3):Dist(me) < 12 then consider("quarry", 0, q.Instance:GetMatrix():GetRow(3), q:GetICS().Velocity) end
+  -- (gta-street) nor hitting a runaway; the police car after it is a police car
+  for n = 0, 2 do
+    local q
+    if n == 0 then q = M.quarry.car() else q = M.streetlife.car(n) end
+    if q and q.Instance:GetMatrix():GetRow(3):Dist(me) < 12 then
+      consider(n == 2 and "cop" or "quarry", -n, q.Instance:GetMatrix():GetRow(3), q:GetICS().Velocity)
+    end
+  end
   -- (a roadblock's cars, heat.lua: standing police cars)
-  M.heat.eachBlockCar(function(k, p) if p:Dist(me) < 12 then consider("cop", -k, p, v(0, 0, 0)) end end)
+  M.heat.eachBlockCar(function(k, p) if p:Dist(me) < 12 then consider("cop", -k, p, v(0, 0, 0), true) end end)
   if not best then return end
   if best.kind == "traffic" and M.quarry.isTraffic(best.i) then M.quarry.flee("hit") return end
   crimeWatch.lastCrash = { kind = best.kind, i = best.i, mine = best.mine, closing = best.mine - best.theirs,
@@ -333,7 +339,7 @@ local function checkCrash(lastVel, dv, jolt, ddmg)
     crimeWatch.ramNotOurs = (crimeWatch.ramNotOurs or 0) + 1
     log("crash into cop #%d: it drove into you (%.1f m/s towards you, yours %.1f): not a ram", best.i, theirs, best.mine)
   elseif best.kind == "cop" and best.mine >= cfg.copRamSpeed then
-    if best.i < 0 then M.heat.blockHit() end
+    if best.block then M.heat.blockHit() end
     crime("cop_ram", me)
   elseif best.kind == "traffic" and best.mine >= cfg.trafficHitSpeed then
     crime("traffic_hit", me)

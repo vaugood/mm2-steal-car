@@ -194,7 +194,7 @@ end
 -------------------------------------------------------------------------------
 -- a shape: boxes { colour, x, y, z, half sizes } round the object's middle
 local PURPLE, GOLD, WHITE, RED = { 0.62, 0.22, 0.95 }, { 1.0, 0.85, 0.15 }, { 1, 1, 1 }, { 0.95, 0.1, 0.1 }
-local ORANGE, BLACK = { 1.0, 0.45, 0.05 }, { 0.12, 0.12, 0.12 }
+local ORANGE, BLACK, BROWN = { 1.0, 0.45, 0.05 }, { 0.12, 0.12, 0.12 }, { 0.55, 0.26, 0.1 }
 local SHAPES = {
   package = {
     { PURPLE, 0, 0, 0, 0.36, 0.30, 0.36 },
@@ -205,6 +205,10 @@ local SHAPES = {
     { WHITE, 0, 0, 0, 0.42, 0.32, 0.18 },
     { RED, 0, 0, 0, 0.20, 0.065, 0.195 }, { RED, 0, 0, 0, 0.065, 0.20, 0.195 },  -- the cross, both sides
     { RED, 0, 0.38, 0, 0.14, 0.025, 0.04 }, { RED, -0.12, 0.35, 0, 0.025, 0.04, 0.04 }, { RED, 0.12, 0.35, 0, 0.025, 0.04, 0.04 },  -- the handle
+  },
+  bag = {  -- (gta-street: a snatched one)
+    { BROWN, 0, 0, 0, 0.34, 0.24, 0.13 }, { GOLD, 0, 0.06, 0, 0.06, 0.06, 0.145 },
+    { BROWN, -0.2, 0.36, 0, 0.03, 0.13, 0.03 }, { BROWN, 0.2, 0.36, 0, 0.03, 0.13, 0.03 }, { BROWN, 0, 0.48, 0, 0.2, 0.03, 0.03 },  -- the handle
   },
   case = {
     { ORANGE, 0, 0, 0, 0.55, 0.34, 0.13 },
@@ -325,7 +329,7 @@ end
 -- from the mod's onStateBegin, after init: our node joins this game's
 function P.attach()
   sounds = {}
-  if Game == nil or not S and not cfg.missions then return end
+  if Game == nil or not S and not cfg.missions and not cfg.streetLife then return end
   if node == nil then
     node = luaNode("modtownPickups")  -- kept for good, as gun.lua's
     node.AutoDeclareCullable = true

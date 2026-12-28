@@ -2197,4 +2197,61 @@ return {
   homeCarAhead = { -9, 9, -15, 15 }, -- m along the kerb from home, tried in turn for a clear place
   homeKey = DIK_U,          -- in a car: keep it; on foot: be someone else
   homeLookKey = DIK_N,      -- on foot: other clothes
+
+  -----------------------------------------------------------------------------
+  -- gta-street: streetlife.lua and chatter.lua
+  -----------------------------------------------------------------------------
+  -- things that happen without you, one at a time, never with stars, on a
+  -- mission or on duty. false: none
+  streetLife = true,
+  streetFirst = 90,          -- s into the level (quiet time only) to the first...
+  streetGap = { 180, 360 },  -- ...and from the end of one to the next, at random
+  streetNear = 40,           -- m; nothing on the HUD about it with you further off than this
+  -- the kinds, and how often each comes up against the others (0: never)
+  streetKinds = { snatch = 3, hotcar = 2, chase = 3 },
+  -- a purse snatcher: run into them, dive into them, or shoot; pick the bag up on foot
+  snatchFrom = { 30, 75 },   -- m from you it happens
+  snatchTime = 45,           -- s before they've got away
+  snatchSpeed = 0.9,         -- of the stock run (yours: 6.5 to 7 m/s)...
+  snatchTired = 0.65,        -- ...and after snatchFresh s
+  snatchFresh = 14,          -- s
+  snatchReach = 1.1,         -- m; you this near and moving: caught
+  snatchBag = { 60, 120 },   -- $ in the bag, yours if you don't bring it back within snatchReturn s
+  snatchReward = { 150, 300 }, -- $ for bringing it back
+  snatchReturn = 60,         -- s
+  snatchChoice = 3,          -- s with the bag before its owner takes it back: time to walk off with it
+  -- an exotic with its alarm going, at a kerb; to any garage within hotCarTime s
+  hotCars = { "vppanozgt", "vpdb7", "vpauditt", "vppanoz", "vpbullet" },
+  hotCarFrom = 70,           -- m off, at least
+  hotCarWait = 150,          -- s it's there
+  hotCarTime = 300,          -- s once you have it
+  hotCarStars = 1,           -- when you take it
+  hotCarPay = 1.0,           -- times carJobPay, less the damage
+  hotCarSound = "horns\\carhornamb1",  -- the alarm (nil: none)
+  hotCarVolume = 0.8,
+  -- a runaway car with a police car after it, coming past you
+  chaseFrom = { 170, 260 },  -- m of road away it starts
+  chaseGap = 26,             -- m the police car is behind
+  chaseTime = 75,            -- s before it's over without you
+  chaseSpeed = 20,           -- m/s they start at
+  chasePay = 400,            -- $ if you stop it
+  chaseCars = { "vpmustang99", "vpbullet", "vpcaddie", "vpford" },
+  chaseSiren = { sf = "Sirens\\police1fastsirenloop", london = "Sirens\\Siren_London" },
+  chaseSirenVolume = 0.8,
+  -- the officer whose car you take runs after it, then gives up (only for the look)
+  officerRuns = true,
+  officerRunFrom = 6,        -- m you are away when he starts
+  officerRunLose = 70,       -- m; no use any more
+  officerRunTime = 7,        -- s
+  -- words on line 1, 30 characters at most, only when it's free
+  chatter = true,            -- false: none of them
+  districtNames = true,      -- the part of town, on the way in...
+  districtAgain = 300,       -- s before the same one is named again
+  news = true,               -- in a car, about something you did
+  newsGap = { 300, 480 },    -- s between two
+  newsDelay = 25,            -- s after the deed, at least
+  newsStale = 900,           -- s; older than this isn't news
+  remarks = true,            -- somebody on the pavement near you, about what you just did
+  remarkGap = 60,            -- s between two
+  remarkNear = 15,           -- m
 }

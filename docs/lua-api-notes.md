@@ -907,6 +907,17 @@ C++ source and disassembly (`objdump -d` on `midtown2.exe`; names from
   `onStateBegin`, then `:PlayOnce(volume, pitch)` any time: no freeze in
   ~10 runs, sf and London, `IsPlaying` true (not checked by ear); with
   `-noaudio` it does no harm.
+  (gta-street) The horn that froze the game mid-frame is fine there too:
+  `horns\\carhornamb1`, `Sirens\\police1fastsirenloop` and
+  `Sirens\\Siren_London` load in `onStateBegin`; `PlayLoop`, `SetVolume`
+  every frame and `Stop` work. `IsPlaying` is a property, not a function;
+  it was false 0.1 s after a `PlayOnce`, true while a loop ran.
+- **A stand-in police car has its light bar** (gta-street, `street
+  to=probe`): a `vehCar` built from Lua as `vpcop` has `car.Siren` with
+  4 lights; `car.Siren.Active = true` and they turn and glow.
+- **More than one car can be driven from Lua** (gta-street): two
+  `quarry.lua` instances at once, each writing its own car's velocities,
+  cost about 0.7 ms a frame together.
 - **F is the game's "Rotating Map" key** (its default keys; `gun to=map`:
   a press in the car flipped `Player.HUD.Map:GetOrient()`; `SetOrient(old)`
   puts it back). Left Ctrl is on no action in the default key list.

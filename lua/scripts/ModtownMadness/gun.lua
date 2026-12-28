@@ -89,7 +89,10 @@ local function along(a, d, k) return v(a.x + d.x * k, a.y + d.y * k, a.z + d.z *
 -- a target's aim point now; nil when it's gone
 local function aimAt(t)
   local m
-  if t.kind == "ped" then
+  if t.kind == "extra" then
+    local p = G.extra and G.extra.pos()
+    return p and v(p.x, p.y + 1.0, p.z) or nil
+  elseif t.kind == "ped" then
     local ped = AIMAP:Pedestrian(t.i)
     if not ped or ped.State ~= 0 or D.pedDown(t.i) then return nil end
     local p = ped.Position
@@ -178,6 +181,8 @@ local function scan(from, fwd, back)
     local p, i = foot.officer()
     if p then add("officer", i, p, range, cone, -cfg.footGunOfficerFirst) end
   end
+  local e = not only and not back and G.extra and G.extra.pos()  -- (somebody of streetlife.lua's: { pos(), hit(from) })
+  if e then add("extra", 0, e, foot and cfg.footGunPedRange or cfg.gunPedRange, foot and cfg.footGunPedCone or cfg.gunPedCone, -0.3) end
   if qm then add("quarry", 0, qm:GetRow(3), cfg.quarryAimRange, back and cfg.gunBackCone or cone, -(cfg.quarryAimFirst or 0.8)) end
   if cfg.gunPeds and not back and not only and D.pedsOk() then
     each(foot and foot.peds, AIMAP.NumPedestrians, function(i)
@@ -211,6 +216,12 @@ local function hit(t, p, from)
     return
   end
   S.hits = S.hits + 1
+  if t.kind == "extra" then
+    S.target = nil
+    if G.extra then G.extra.hit(from) end
+    tell(t, p, true)
+    return
+  end
   if t.kind == "ped" then
     S.peds, S.target = S.peds + 1, nil
     local down = D.knockPed(t.i, p, from)

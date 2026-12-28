@@ -6360,3 +6360,62 @@ Open: crashes do little damage in this game (28 m/s into a police car: 1-2 % of 
 **Difficulty changes.** Easier: free healing at home (`home`); the car a bust gives back can be a stolen one, and it stays from one session to the next (`homeKeepCar`). Nothing is harder.
 
 Open: damage to the kept car isn't saved; the kept car can be a police car, so police work can start without stealing one; no sound or owner's line on arrival.
+
+## Street life and chatter (gta-street branch, 2026-12-27)
+
+Things that happen without you (`streetlife.lua`), and words on line 1 that
+are only there for fun (`chatter.lua`, `districts.lua`). Config: the last
+block of `config.lua`. Tests: `street to=<mode>` (docs/testing.md).
+
+**Events**: one at a time, the first after 90 s, then 3 to 6 minutes from
+the end of one to the next (quiet time only), never the same kind twice
+running. None with stars, on a mission, on duty or on another job; a
+mission, police work, a bust, WASTED or the level's end stops the one that
+runs. Nothing on the HUD until you're within 40 m. Ignoring one costs nothing.
+
+- *snatch*: somebody runs along the pavement with a handbag, the owner after
+  them. Running into them, your car, or a shot: they fall, get up and run
+  off without it. The bag is picked up on foot: $60-120 if you keep it for a
+  minute, $150-300 if you take it back (arrow over the owner).
+- *hotcar*: an exotic at a kerb, horn going, indicators flashing. Taking it:
+  1 star and 5 minutes to any garage (line 2 has the clock and the way), paid
+  as a car order of that model, less the damage. The car order's own zone
+  waits meanwhile.
+- *chase*: a runaway and a police car with its lights and siren come past
+  you. Stop the runaway (ram, shoot, box in): $400.
+
+**Two cars driven at once** was the open question. It works: `quarry.lua`
+now makes more of itself (`Q.new()`), each instance with its own car, so
+police work and missions 6 to 10 keep theirs. New there: `Q.approach` (a way
+that ends by you), `Q.spawn` (a car at once, without taking a traffic car),
+`lead` (follow another instance's car along the way it took). The police car
+isn't one of the game's: ramming it is reported as `cop_ram` by the mod.
+`leaveParkedCar` has a `guest` flag: these cars don't push out the ones you left.
+
+**The officer** whose car you take runs after it for up to 7 s, then stands
+and looks (`carjack.lua`, `C.runAfter`). He can't catch you and changes no
+star. His one line, "Oi! That's my car!", is the only decorative text shown
+with stars (taking a police car always gives 2), and only if line 1 is free.
+
+**Words** never wait for line 1: free or dropped, and one cut short doesn't
+come back. Ten districts per city, each looked at in the game, not named
+again for 5 minutes; news in the car about something you did (5 to 8 minutes
+apart); a remark from a real pedestrian within 15 m (at most one a minute).
+
+**Cost** (Lua, a frame): chase 0.65-0.8 ms while it lasts (two driven cars;
+over the 0.5 ms target, under the 1 ms limit; single frames of 27-47 ms when
+the first cars are built), snatcher 0.05-0.1, hot car 0.03, nothing on 0.01.
+
+**Known limits**: the snatcher is not a stock pedestrian, so traffic doesn't
+swerve for them; a stopped runaway stays while you can see it; the news and
+remark pools are small (5 to 8 minutes apart hides it). The sounds were not
+judged by ear.
+
+### Difficulty changes
+
+- More ways to earn: bag up to $300, runaway $400, hot car up to $3500 x
+  (1 - damage), at most one of them every 3 minutes. Off: `streetLife = false`,
+  or one kind: `streetKinds`.
+- Taking the hot car gives 1 star at once, seen or not (`hotCarStars`).
+- Shooting the snatcher or near the runaway is a crime as any shot is.
+- Nothing else: ignoring an event, the officer and the words change nothing.
