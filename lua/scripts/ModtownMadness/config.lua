@@ -2010,4 +2010,20 @@ return {
   heatTiers = true,       -- each new star tier said once a chase
   heatTierText = { nil, "They mean it now", "Expect roadblocks", "Now they're shooting", "All of them. All at once." },
   heatTierNoBlocks = "They really mean it now",  -- 3 stars where there are no roadblocks
+  roadBlocks = true,      -- two police cars across the road ahead (harder); false: none
+  roadBlockCities = { sf = true },  -- the cities that have them (nil: all)
+  roadBlockFrom = 3,      -- stars
+  roadBlockFirst = 12,    -- s at those stars before the first
+  roadBlockEvery = 60,    -- s between them, at least
+  roadBlockMission = 20,  -- none this many s into a mission...
+  roadBlockGoal = 150,    -- ...nor this near (m) a mission's or getaway's goal
+  roadBlockNear = 250, roadBlockFar = 430,  -- m ahead along the road, out of your sight
+  roadBlockWarn = 150,    -- m; "Roadblock! Gap on the right"
+  roadBlockGap = 4.5,     -- m of road left free at one edge, at least
+  roadBlockView = 90,     -- m of plain view of it on the way there
+  roadBlockRun = 45,      -- m of road before it from the last junction, at least
+  roadBlockSpeed = 10,    -- m/s; none put out while you're slower
+  roadBlockSlope = 0.08,  -- the steepest road for one
+  roadBlockAngle = 62,    -- degrees the cars stand across the road
+  roadBlockLife = 60,     -- s; then it goes as soon as you don't see it
 }

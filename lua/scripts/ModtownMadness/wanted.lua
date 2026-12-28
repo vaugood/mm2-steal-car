@@ -309,6 +309,8 @@ local function checkCrash(lastVel, dv, jolt, ddmg)
   -- (the car you're chasing, quarry.lua: hitting it is no crime)
   local q = M.quarry.car()
   if q and q.Instance:GetMatrix():GetRow(3):Dist(me) < 12 then consider("quarry", 0, q.Instance:GetMatrix():GetRow(3), q:GetICS().Velocity) end
+  -- (a roadblock's cars, heat.lua: standing police cars)
+  M.heat.eachBlockCar(function(k, p) if p:Dist(me) < 12 then consider("cop", -k, p, v(0, 0, 0)) end end)
   if not best then return end
   if best.kind == "traffic" and M.quarry.isTraffic(best.i) then M.quarry.flee("hit") return end
   crimeWatch.lastCrash = { kind = best.kind, i = best.i, mine = best.mine, closing = best.mine - best.theirs,
@@ -328,6 +330,7 @@ local function checkCrash(lastVel, dv, jolt, ddmg)
     crimeWatch.ramNotOurs = (crimeWatch.ramNotOurs or 0) + 1
     log("crash into cop #%d: it drove into you (%.1f m/s towards you, yours %.1f): not a ram", best.i, theirs, best.mine)
   elseif best.kind == "cop" and best.mine >= cfg.copRamSpeed then
+    if best.i < 0 then M.heat.blockHit() end
     crime("cop_ram", me)
   elseif best.kind == "traffic" and best.mine >= cfg.trafficHitSpeed then
     crime("traffic_hit", me)
@@ -1180,7 +1183,8 @@ local function updateWanted(dt)
     -- SetChaseTarget, modtown hook)
     local canBackup = false
     if starsOn() then
-      limit = perStar(cfg.starCops)
+      -- (a roadblock's cars count inside the most the city has at once)
+      limit = math.min(perStar(cfg.starCops), perStar(cfg.starCops, 5) - M.heat.blockCars())
       if copHook == nil and AIMAP.NumPolice > 0 then hasCopHook(AIMAP:Police(0)) end
       canBackup = cfg.copBackup and copHook == true
       if not canBackup then limit = math.min(limit, hookLimit) end

@@ -58,7 +58,7 @@ M.quarry = require("scripts/ModtownMadness/quarry") -- a car that runs from you 
 M.stunts = require("scripts/ModtownMadness/stunts") -- cash for jumps and near misses (stunts)
 M.pickups = require("scripts/ModtownMadness/pickups") -- hidden packages, first-aid kits (pickups)
 M.chasefix = require("scripts/ModtownMadness/chasefix") -- still by displacement, bust grace after a reset (chase-fixes)
-M.heat = require("scripts/ModtownMadness/heat") -- how the escape goes, changing cars, star tiers (gta-heat)
+M.heat = require("scripts/ModtownMadness/heat") -- how the escape goes, changing cars, star tiers, roadblocks (gta-heat)
 
 -------------------------------------------------------------------------------
 -- state
@@ -1142,7 +1142,8 @@ local function removeParked(entry)
 end
 
 -- Leaves a stand-in of `basename` in paint `variant` at matrix `mtx`.
-local function leaveParkedCar(basename, variant, mtx)
+-- block: one of a roadblock's (heat.lua), not counted among the cars you left.
+local function leaveParkedCar(basename, variant, mtx, block)
   local entry = nil
   for i, e in ipairs(parkedPool) do
     if e.basename == basename then entry = table.remove(parkedPool, i) break end
@@ -1153,7 +1154,7 @@ local function leaveParkedCar(basename, variant, mtx)
     entry = { car = car, basename = basename }
     table.insert(keepAlive, entry)
   end
-  entry.variant, entry.hurt = variant, nil
+  entry.variant, entry.hurt, entry.block = variant, nil, block
   pcall(function() entry.car.Instance:SetVariant(variant) end)
   -- Reset puts the model and physics at the reset position (in a room);
   -- then the exact matrix
@@ -1162,8 +1163,8 @@ local function leaveParkedCar(basename, variant, mtx)
   entry.car:GetICS():SetMatrix(mtx)
   Level:Reparent(entry.car.Instance)
   table.insert(parked, entry)
-  if #parked > cfg.maxParkedCars then
-    for _, e in ipairs(parked) do if not e.keep and e ~= entry then removeParked(e) break end end  -- (keep: a mission's car)
+  if not block and #parked - M.heat.blockCars() > cfg.maxParkedCars then
+    for _, e in ipairs(parked) do if not e.keep and not e.block and e ~= entry then removeParked(e) break end end  -- (keep: a mission's car)
   end
   log("left '%s' parked at %.1f, %.1f, %.1f", basename, mtx.m30, mtx.m31, mtx.m32)
   return entry
@@ -1410,6 +1411,7 @@ end
 local function takeParkedCar(target)
   local e = target.parked
   local mtx = copyMatrix(e.car:GetICS():GetMatrix())
+  if e.block then W.crime("cop_car_steal") end  -- (a roadblock's, heat.lua: not yours)
   removeParked(e)  -- first, so the car we leave behind can reuse it
   local hurt = e.hurt
   switchPlayerCar(e.basename, e.variant, mtx)
@@ -1934,7 +1936,7 @@ local function onUpdate()
   M.quarry.update(dt)  -- (in every state: it's a car on the road)
   M.copguns.update(dt, not respawn and not wasted and not jack and not M.entrycam.busy() and M.chasefix.graceLeft() <= 0,
                    playerPosition(), onFoot, onFoot and (moving == "run" and 6 or moving and 2 or 0) or carSpeed(Player.Car), W.wanted())
-  M.heat.update(dt)  -- (in every state)
+  M.heat.update(dt)  -- (in every state, a respawn too: a roadblock goes away)
   M.stunts.update(dt, not onFoot and not respawn and not jack and not M.entrycam.busy())
   -- career stats and the stats key; paying the cops off at a garage (persist.lua, payoff.lua)
   M.persist.update(dt)
@@ -2010,6 +2012,7 @@ local function onUpdate()
   -- the siren of a police car you drive (siren.lua)
   if not onFoot and keyPressed("sirenKey") then siren.toggle("siren key") end
   siren.update(onFoot)
+  M.heat.traffic()  -- (traffic stops before a roadblock, whatever the sirens want of it)
 
   updateStolenPlacement(dt)
   -- a car in deep water: its reset spot on the nearest road, the HUD after the reset (world.lua)
@@ -2279,13 +2282,19 @@ local function onStateBegin()
     -- one star less (a respray); the last one calls the cops off as losing them does
     lowerStars = function(message) return W.lowerStars(message) end,
   })
-  -- the escape for the HUD, changing cars, star tiers (heat.lua)
+  -- the escape for the HUD, changing cars, star tiers, roadblocks (heat.lua)
   M.heat.init(cfg, log, {
     hud = hudMessage, when = M.hudline.when, wanted = function() return W.wanted() end, onFoot = function() return onFoot end,
     respawning = function() return respawn ~= nil end, playerPos = playerPosition, speed = function() return carSpeed(Player.Car) end,
     switches = function() return eStats.switches or 0 end, city = cityName, escape = W.escape,
     model = function() return string.format("%s:%s", string.lower(currentBasename()), tostring(Player.Car.Instance.Variant)) end,
-    lastCrime = function() return W.crimeStats().last end,
+    lastCrime = function() return W.crimeStats().last end, live = reactions.live, carsNear = forEachCarNear,
+    parkCar = function(name, variant, mtx) return leaveParkedCar(name, variant, mtx, true) end,
+    removeParked = removeParked, parked = function() return parked end,
+    chasing = function() local n = 0; forEachCop(function(_, cop) if cop.InPursuit then n = n + 1 end end); return n end,
+    policeModel = function() return string.lower(tostring(AIMAP:Police(0).Car.CarDamage.Name)) end,
+    mission = function() return jobs.missions.active() end,
+    goals = function() return { jobs.missions.mapTarget(), jobs.getaway.mapTarget() } end,
   })
   -- per-city config values (cfg.cityTuning; no new local here: main.lua was
   -- at Lua's 200-local limit)
@@ -2297,6 +2306,7 @@ end
 local function onStateEnd()
   M.entrycam.cancel("level end")
   jobs.stop()
+  M.heat.stop()
   M.persist.stop()  -- (saves)
   for _, e in ipairs(parked) do pcall(hideStandIn, e) end
   parked = {}
@@ -2411,7 +2421,7 @@ M.api = {
   ownGroundSnap = function() return ownSnap() end,
   -- tests: start the busted / wasted respawn now (the real respawn path)
   copguns = function() return M.copguns end,
-  heat = M.heat,  -- (heat.lua: state(), lost())
+  heat = M.heat,  -- (heat.lua: state(), lost(), place(), clearBlock(), spotAt(), ahead())
   forceRespawn = function(kind) if not respawn then respawn = { kind = kind or "wasted", t = 0 } end end,
   -- tests: stop the mod driving the camera
   setCameraOverride = function(on) cameraOverride = on end,
