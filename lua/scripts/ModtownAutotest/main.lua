@@ -5842,7 +5842,7 @@ local function cjLightScenario(kind)
             go("find")
             return
           end
-          cj.want = tostring(t.amb.Instance:GetName()):gsub("_[Bb][Oo][Dd][Yy]$", ""):lower()
+          cj.want = tostring(t.amb.Instance:GetName()):gsub("_[Bb][Oo][Dd][Yy]$", ""):lower():gsub("^(vp.-)_amb$", "%1")
           cj.carAtTap = t.amb:GetMatrix():GetRow(3)
           cj.door = t.ap.door
           cj.speedAtTap = speed
