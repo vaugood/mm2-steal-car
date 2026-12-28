@@ -6269,6 +6269,15 @@ come back. Ten districts per city, each looked at in the game, not named
 again for 5 minutes; news in the car about something you did (5 to 8 minutes
 apart); a remark from a real pedestrian within 15 m (at most one a minute).
 
+**Cost** (Lua, a frame): chase 0.65-0.8 ms while it lasts (two driven cars;
+over the 0.5 ms target, under the 1 ms limit; single frames of 27-47 ms when
+the first cars are built), snatcher 0.05-0.1, hot car 0.03, nothing on 0.01.
+
+**Known limits**: the snatcher is not a stock pedestrian, so traffic doesn't
+swerve for them; a stopped runaway stays while you can see it; the news and
+remark pools are small (5 to 8 minutes apart hides it). The sounds were not
+judged by ear.
+
 ### Difficulty changes
 
 - More ways to earn: bag up to $300, runaway $400, hot car up to $3500 x
