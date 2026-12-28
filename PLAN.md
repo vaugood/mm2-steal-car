@@ -6598,6 +6598,14 @@ or in the testers' pictures; the check for it is `gta_next to=pt_<mode>`
 Not fixed: yellow text on a yellow or white car (the game draws lines 1 and 2,
 and Lua can't set their colour); the box truck's camera shows mostly roof.
 
+**Long runs** (`chaos to=11`, 11 minutes of random keys, each city): no freeze
+(never more than about a second between two marks of 60 frames), 50 to 55 fps
+from start to end. The game's memory grows by 35 to 55 MB in that time, and by
+43 to 51 MB with 0.3.20's Lua, so that isn't new. One of two runs in London
+logged the known `cityLevel::GetNeighborCount` exception (a cop's route search
+in the hook, needs C++); the game went on. "parked car moving" comes up with
+0.3.20's Lua too, more often.
+
 ## Easier or harder: everything on gta-next against 0.3.20
 
 The whole list, with the switch that puts each one back. Where the branches'
