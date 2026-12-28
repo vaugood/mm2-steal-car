@@ -473,6 +473,7 @@ function chase.update(dt, ev, here)
     ev.cop = b.spawn({ model = copModel(), legs = ev.way.legs, k = 1, at = ev.way.at, speed = cfg.chaseSpeed, lead = a, gap = 14, avoid = yours })
     if ev.cop then
       ev.lights = b.car()
+      b.debug().q.entry.police = true  -- (taking it is a crime, whatever became of it: main.lua)
       pcall(function() ev.lights.Siren.Active = true end)
     else ev.cop, ev.alone = true, true; log("street: no police car: the runaway alone") end
   end

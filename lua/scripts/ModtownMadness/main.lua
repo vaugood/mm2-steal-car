@@ -1475,7 +1475,7 @@ end
 local function takeParkedCar(target)
   local e = target.parked
   local mtx = copyMatrix(e.car:GetICS():GetMatrix())
-  if e.block then W.crime("cop_car_steal") end  -- (a roadblock's, heat.lua: not yours)
+  if e.block or e.police then W.crime("cop_car_steal") end  -- (a roadblock's, heat.lua, or a street chase's: not yours)
   removeParked(e)  -- first, so the car we leave behind can reuse it
   local hurt = e.hurt
   switchPlayerCar(e.basename, e.variant, mtx)
