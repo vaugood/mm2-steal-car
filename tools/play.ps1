@@ -56,17 +56,31 @@ function Wait-Reply([int]$Id, [int]$Seconds) {
   $false
 }
 
+# The game that runs now may be another session's: run.ps1 writes who has it
+# (its process id and checkout) once it holds the game lock, and deletes the
+# files of the run before then. So nothing is deleted here, and no command
+# goes to somebody else's game.
+$ownerFile = Join-Path $bed 'modtown_play_owner.txt'
+$root = (Resolve-Path (Split-Path -Parent $PSScriptRoot)).Path
+function Get-Owner { Get-Content $ownerFile -ErrorAction SilentlyContinue }
+
 if ($Start) {
-  Remove-Item $inFile, $outFile -ErrorAction SilentlyContinue
   $run = Join-Path $PSScriptRoot 'run.ps1'
-  Start-Process powershell -WindowStyle Minimized -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $run,
-    '-Test', 'play', '-City', $City, '-Car', $Car, '-TimeoutSec', '7200', '-StallSec', '30') | Out-Null
+  $runner = Start-Process powershell -PassThru -WindowStyle Minimized -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $run,
+    '-Test', 'play', '-City', $City, '-Car', $Car, '-TimeoutSec', '7200', '-StallSec', '30')
   "starting the game in $bed (waits its turn if another run holds the game)..."
+  $deadline = (Get-Date).AddMinutes(180)
+  while (@(Get-Owner)[0] -ne "$($runner.Id)") {
+    if ($runner.HasExited) { "the run ended before the game started (exit code $($runner.ExitCode))"; return }
+    if ((Get-Date) -gt $deadline) { 'gave up waiting for the game'; return }
+    Start-Sleep -Milliseconds 500
+  }
   [void](Wait-Reply 0 600)
   return
 }
 
 if (-not $Command) { Get-Help $MyInvocation.MyCommand.Path; return }
+if (@(Get-Owner)[1] -ne $root) { "no play game of this checkout is running (start one with -Start)"; return }
 $id = 1
 if (Test-Path $inFile) {
   $last = Get-Content $inFile | Where-Object { $_ -match '^\d+ ' } | Select-Object -Last 1
