@@ -10,6 +10,7 @@
 --         nogc     Lua's garbage collector stopped
 --         foot     on foot (real E)
 --         wanted   3 stars, never busted
+--         five     5 stars, never busted, never hurt
 --         drive    real UP held
 --         prof     PROF lines: our mod's time and garbage by function (slows it)
 --         run      real UP + SPACE held (with foot)
@@ -155,10 +156,11 @@ function F.register(scenarios, t, h)
       end },
     { at = 90, run = function() if S.flags.foot then T.log("KEYS tap E") end end },
     { at = 150, run = function()
-        if S.flags.wanted then 
+        if S.flags.wanted or S.flags.five then
           local c, a = H.modCfg, H.onfootApi()
           c.bustTime, c.starEvery = 999, 1e9
-          for _ = 1, 8 do if a.getWanted() < 3 then a.raiseWanted("test") end end
+          if S.flags.five then c.maxWanted = 5 end
+          for _ = 1, 8 do if a.getWanted() < (S.flags.five and 5 or 3) then a.raiseWanted("test") end end
           T.log("hitch: %d stars", a.getWanted())
         end
         if S.flags.drive or S.flags.run then T.log("KEYS down UP") end
@@ -167,7 +169,12 @@ function F.register(scenarios, t, h)
     { from = 31, to = 1e9, each = function()
         if not S or S.done then return end
         local now = os.clock()
-        if not S.t0 and now - S.start > 5 then S.t0 = now; S.last = nil; S.sum = {} end
+        if S.flags.five then
+          H.onfootApi().setHealth(100)
+          local d = Player.Car.CarDamage
+          if d.DamageAmount > 0.5 * d.MaxDamage then Player.Car:ClearDamage() end
+        end
+        if not S.t0 and now - S.start > (S.flags.five and 12 or 5) then S.t0 = now; S.last = nil; S.sum = {} end
         tick(now)
         if S.t0 and now - S.t0 >= S.secs then
           S.done = true
