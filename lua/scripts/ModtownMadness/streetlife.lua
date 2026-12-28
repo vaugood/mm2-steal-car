@@ -371,6 +371,14 @@ function hotcar.update(dt, ev, here)
     ev.p = here
     ev.driving = not D.onFoot() and D.carModel() == ev.model
     if ev.driving and ev.t < 5 then alarm(ev, dt, 0) else ev.lit = false end
+    -- in another car, or far from it on foot: over, or the other jobs would wait for the rest of hotCarTime
+    local left = not ev.driving and (not D.onFoot() or flat(Player.Car:GetICS():GetPosition(), here) > cfg.hotCarAway)
+    ev.leftFor = left and (ev.leftFor or 0) + dt or 0
+    if ev.leftFor > cfg.hotCarLeave then
+      event("Hot car left: deal's off", 3.0)
+      ev.over = "left it"
+      return
+    end
     if ev.t > cfg.hotCarTime then
       event("Buyer gave up. Keep the car.", 4.0)
       ev.over = "too late"

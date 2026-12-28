@@ -2226,6 +2226,8 @@ return {
   hotCarFrom = 70,           -- m off, at least
   hotCarWait = 150,          -- s it's there
   hotCarTime = 300,          -- s once you have it
+  hotCarLeave = 10,          -- s in another car, or on foot hotCarAway m from it: the deal is off
+  hotCarAway = 150,          -- m
   hotCarStars = 1,           -- when you take it
   hotCarPay = 1.0,           -- times carJobPay, less the damage
   hotCarSound = "horns\\carhornamb1",  -- the alarm (nil: none)
