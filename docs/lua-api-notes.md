@@ -2670,6 +2670,14 @@ From the disassembly (`midtown2.map` names) and runs of `player_traffic`:
   makes a black that goes away by itself if Lua stops.
 - The node isn't updated while the game is paused, so nothing is drawn then.
 
+## A knocked-over person's ragdoll (gta-rampage, 2026-12-28)
+
+While a person is down (`aiPedestrian.State` 3) and has one of the hook's 16
+ragdolls, `ped.Instance:GetEntity()` is the ragdoll's body and
+`:GetICS()` its physics: `Velocity` and `AngVelocity` can be written, and
+the person goes flying (seen in shots; `rampage.lua`, `fling`). nil without a
+ragdoll. rampage.lua looks for it for up to 0.5 s after the hit.
+
 ## Open questions to test in game
 
 1. ~~Can `mmPlayer:ReInit` swap cars mid-game?~~ Yes, with the audio fix,
