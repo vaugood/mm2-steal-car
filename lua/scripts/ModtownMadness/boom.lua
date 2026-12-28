@@ -96,7 +96,9 @@ local function puff(o)
       rule = asBirthRule()
       local g = vehCarDamage.EngineSmokeRule
       for _, k in ipairs(RULE) do rule[k] = g[k] end
-      rule.DAlphaVar = 0
+      -- (picture 0: once a car near full damage has smoked, the game's rule
+      -- has 2, black smoke, and the fire was black)
+      rule.DAlphaVar, rule.TexFrameStart, rule.TexFrameEnd = 0, 0, 0
     end
     rule.Position, rule.PositionVar = o.pos, v(o.spread, o.spread * 0.5, o.spread)
     local d = o.drift
@@ -110,8 +112,8 @@ local function puff(o)
 end
 
 local ORANGE, YELLOW, SOOT
-local function flames(p, big, drift)  -- (drift: along with a moving car)
-  puff({ n = big and 3 or 1, pos = p, spread = 0.7, vel = 3.4, velVar = 0.8, life = 0.6, r = 0.8, grow = -0.004, fade = -5, drift = drift,
+local function flames(p, big, drift, tall)  -- (drift: along with a moving car; tall: seen over the roof from behind)
+  puff({ n = big and 3 or 1, pos = p, spread = 0.7, vel = tall and 4 or 3.4, velVar = 0.8, life = 0.6, r = tall and 1.1 or 0.8, grow = -0.004, fade = -5, drift = drift,
          col = math.random() < 0.35 and YELLOW or ORANGE, clear = cfg.boomFlameClear or 3 })
 end
 local function soot(p)
@@ -625,14 +627,16 @@ function B.update(dt)
         f.wait = 0.06
         if far < 150 then
           local back = m:GetRow(2)
-          local z = f.nose or 1.5
-          local p = v(f.pos.x - back.x * z, f.pos.y + 0.9 - back.y * z, f.pos.z - back.z * z)
+          -- (another's car: near the roof, or it hides the fire from behind)
+          local tall = f.kind ~= "own"
+          local z, high = tall and 0.7 or 1.5, tall and 1.3 or 0.9
+          local p = v(f.pos.x - back.x * z, f.pos.y + high - back.y * z, f.pos.z - back.z * z)
           local l = f.last
           f.last = { x = p.x, z = p.z, t = S.t }
           local w = l and S.t - l.t
           local drift = w and w > 0 and w < 0.5 and v((p.x - l.x) / w * 0.9, 0, (p.z - l.z) / w * 0.9) or nil
           -- (burnt out: smoke, and flames for the first few seconds)
-          if not f.dead or f.smoke > (cfg.boomSmoke or 20) - 6 then flames(p, not f.dead, drift) end
+          if not f.dead or f.smoke > (cfg.boomSmoke or 20) - 6 then flames(p, not f.dead, drift, tall) end
           f.odd = not f.odd
           if f.odd then soot(p) end
         end
@@ -662,6 +666,7 @@ function B.state() return S end
 function B.sound()
   return { loaded = snd ~= nil, play = function(x) snd:PlayOnce(x, 1.0) end, playing = function() return snd.IsPlaying end }
 end
+function B.rule() return rule end
 function B.particles() return ptx and ptx.NumActive or 0 end
 
 return B

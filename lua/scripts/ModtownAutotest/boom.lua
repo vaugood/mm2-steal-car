@@ -263,9 +263,6 @@ local function shootTillBang(name, kind, turn)
   ok(f.kind == kind and BM().burning() == 1 and select(2, BM().burning()) == nil, "burning() 1, a %s #%s, %.1f s left", f.kind, tostring(f.i), f.left)
   wait(0.9); T.log("SHOT bm_%s_fire1", name)
   T.log("INFO %d particles, %s puffs kept back, gun.lua's %s kept back, error %s", BM().particles(), tostring(S().kept), tostring(G().smokeKept), tostring(S().err or G().smokeErr or BM().lastError))
-  if turn then  -- (the same with the game's own smoke over it, as it was: black)
-    BM().testSmoke = true; wait(1); T.log("SHOT bm_%s_smoke", name); BM().testSmoke = nil; wait(0.1)
-  end
   local out = #api().carjack.drivers()
   wait(1.5); T.log("SHOT bm_%s_fire2", name)
   ok(out > 0, "%d driver(s) out and running", out)
@@ -311,6 +308,43 @@ function MODE.cop()
     api().setHeading(math.atan(c.x - p.x, c.z - p.z))
   end)
   ok(AIMAP:Police(f.i).IsDamagedOut, "the police car is a wreck")
+end
+-- a police car you shot burns orange, siren or not, wherever the cops are; the
+-- game's rule for engine smoke has the picture of black smoke by then (control)
+function MODE.probe_copshot()
+  getOut()
+  H.modCfg.bustTime, H.modCfg.copGuns, H.modCfg.boomFuse, H.modCfg.boomHurt = 1e6, false, 1e6, 0
+  H.modCfg.gunPeds, H.modCfg.boomHitsTraffic = false, 1e6
+  local cop = copAhead(16); wait(1)
+  api().gun().prefer("cop", 0)
+  key("tap", "F"); wait(0.5); key("down", "F")
+  ok(untilTrue(35, function()
+    local p, c = api().getPosition(), cop.Car.Instance:GetMatrix():GetRow(3)
+    api().setHeading(math.atan(c.x - p.x, c.z - p.z))
+    return S().stats.fires > 0
+  end), "it burns")
+  key("up", "F")
+  local B, mine, game = BM(), BM().rule(), vehCarDamage.EngineSmokeRule
+  local function look(name, s)
+    wait(s or 1.2)
+    T.log("PROBE copshot %s: siren %s, picture %s, the game's %s", name, tostring(cop.Car.Siren.Active), tostring(mine.TexFrameStart), tostring(game.TexFrameStart))
+    T.log("SHOT bm_cs_%s", name); wait(0.3)
+  end
+  look("asis")
+  local on = false
+  local each = F.each
+  F.each = function() each(); if on ~= nil then cop.Car.Siren.Active = on end end
+  look("nosiren", 1.5)
+  on = nil
+  local c = cop.Car.Instance:GetMatrix():GetRow(3)
+  local h = api().getHeading()
+  B.blast(v(c.x - math.cos(h) * 7, c.y + 0.5, c.z + math.sin(h) * 7), { what = "test", radius = 0.1 }); wait(0.2); T.log("SHOT bm_cs_beside"); wait(3)
+  api().setHeading(h + 2.4); wait(1); local p = api().getPosition()
+  B.blast(v(p.x + math.sin(h + 2.4) * 14, p.y + 0.5, p.z + math.cos(h + 2.4) * 14), { what = "test", radius = 0.1 }); wait(0.2); T.log("SHOT bm_cs_away"); wait(3)
+  api().setHeading(h); wait(1)
+  mine.TexFrameStart, mine.TexFrameEnd = 2, 2; look("control")
+  mine.TexFrameStart, mine.TexFrameEnd = 0, 0; look("again")
+  F.each = each
 end
 
 -------------------------------------------------------------------------------
