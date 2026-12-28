@@ -80,12 +80,6 @@ C.FARE = {
   bump = { '"Was that a kerb?"', '"That\'s coming off the tip."', '"You found a wall. Well done."', '"I felt that in my teeth."', '"Is there a second belt?"' },
 }
 
--- (a line-1 message blanks line 2 until its next refresh: back at once, as chatter.lua)
-local function line2Back()
-  local line = D.wanted() == 0 and D.line2()
-  if line and line ~= "" then pcall(function() Player.HUD:SetMessage2(hudline.pad(line)) end) end
-end
-
 local function say(text, secs)
   if #text > C.MAX then log("contacts: too long (%d): %s", #text, text) return false end
   if (not cfg.contactsRude and not chatter.free()) or D.wanted() > 0 or rampage.busy() then
@@ -96,7 +90,6 @@ local function say(text, secs)
   D.hud(text, secs or 3.0, cfg.contactsRude and "event" or "hint", "contacts", cfg.contactsRude)
   S.stats.said, S.lastText = S.stats.said + 1, text
   log("contacts: %s", text)
-  line2Back()
   return true
 end
 
@@ -128,7 +121,6 @@ local function onAsk(n)
   S.told[n], S.stats.asked, S.asking = true, S.stats.asked + 1, n
   S.offer = { n = n, step = 3, at = S.t + 4.3 }
   D.hud(jobText(n), 4.0, nil, hudline.when("mission-ask", function() return S ~= nil and S.asking == n and not rampage.busy() end), true)
-  line2Back()
   log("contacts: mission %d: %s", n, jobText(n))
   return true
 end

@@ -366,8 +366,16 @@ function J.wantedText()
   return ok and t or nil
 end
 
--- refreshed every carJobLineRefresh s (a line-1 message blanks it), only
--- while you're not wanted: then the stars have the line
+-- the line as it is, on the screen again: every line-1 message blanks it
+-- (main.lua's line2Back)
+function J.putLine()
+  if not S or not cfg.carJobHudLine or (S.line or "") == "" then return end
+  S.linePut = os.clock()
+  pcall(function() Player.HUD:SetMessage2(hudline.pad(S.line)) end)  -- (clear of the HUD map)
+end
+
+-- refreshed every carJobLineRefresh s, only while you're not wanted: then
+-- the stars have the line
 local function updateLine(dt, here)
   if not cfg.carJobHudLine then return end
   S.lineIn = (S.lineIn or 0) - dt
@@ -392,8 +400,8 @@ local function updateLine(dt, here)
   if cfg.jobLineTrue ~= false and route.nearShown(0) then S.lineIn = math.min(S.lineIn, cfg.jobLineNearRefresh or 0.1) end
   route.shown(text)
   if text == "" and (S.line or "") == "" then return end
-  pcall(function() Player.HUD:SetMessage2(hudline.pad(text)) end)  -- (clear of the HUD map)
   S.line = text
+  if text ~= "" then J.putLine() else pcall(function() Player.HUD:SetMessage2("") end) end
 end
 
 -------------------------------------------------------------------------------
@@ -882,7 +890,7 @@ function J.order() return S and S.order end
 function J.session() return session end
 function J.state()
   if not S then return nil end
-  return { order = S.order, zone = S.zone, spent = S.spent, stats = S.stats, nextIn = S.nextIn, line = S.line,
+  return { order = S.order, zone = S.zone, spent = S.spent, stats = S.stats, nextIn = S.nextIn, line = S.line, linePut = S.linePut,
            lastText = S.lastText, mapErr = S.mapErr, angle = S.angle, seed = rngSeed, garageRank = S.garageRank }
 end
 -- tests: post an order for `model` now (nil: a random one from traffic);

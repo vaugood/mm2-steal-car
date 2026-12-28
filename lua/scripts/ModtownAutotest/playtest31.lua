@@ -7,6 +7,9 @@
 --              rampage), one cut short again and again gives up; one that
 --              still holds comes back
 
+--   pt_line2   line 2 is back within a frame or two of any line-1 message
+--              coming up or running out (shots line2_up, line2_out)
+
 local P = {}
 
 function P.register(F)
@@ -28,6 +31,30 @@ function P.register(F)
   local function carTo(g, along)
     local _, d = H.CJ.approachLine(g)
     H.CJ.placeCar(g.pos + d * (along or 0), d)
+  end
+
+  function M.pt_line2()
+    cfg().missions = false  -- (its hint, longer than ours, would hold the line)
+    need(untilTrue(12, function() return (api().jobs.state().line or "") ~= "" end), "line 2: '%s'", tostring(api().jobs.state().line))
+    api().jobs.state().nextIn = 600
+    wait(5)
+    local worst, wasUp = 0, nil
+    -- the longest line 2 is gone: from a line-1 change to the next time it's put
+    for k = 1, 6 do
+      wait(0.23 * k)
+      local t0 = os.clock()
+      say("Message " .. k, 1.0)
+      local up = untilTrue(1, function() return (api().jobs.state().linePut or 0) >= t0 end)
+      if k == 6 then shot("pt_line2_up") end
+      -- (its time is up)
+      need(untilTrue(6, function() local c = api().hudLine().cur; return not c or not c.up end), "message %d ran out", k)
+      local t1 = os.clock()
+      local out = untilTrue(1, function() return (api().jobs.state().linePut or 0) >= t1 - 0.001 end)
+      if k == 6 then shot("pt_line2_out") end
+      worst = math.max(worst, up or 1, out or 1)
+      T.log("message %d: line 2 back %.3f s after it came up, %.3f s after it ran out", k, up or -1, out or -1)
+    end
+    ok(worst < 0.06, "line 2 gone for %.3f s at most", worst)
   end
 
   function M.pt_hints()

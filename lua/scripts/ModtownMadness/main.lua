@@ -123,10 +123,16 @@ local function hudMessage(text, seconds, kind, key, now)
   if M.hudline.post(text, seconds, kind, key, now) then return end
   M.showLine1(text, seconds)
 end
+-- line 2 put back at once: the stars, or without them the jobs' line (it
+-- waited up to carJobLineRefresh s: play-test 31)
+M.line2Back = function()
+  W.refreshStarsHud()
+  if W.wanted() == 0 and not M.outcome.scene() then jobs.putLine() end
+end
 M.showLine1 = function(text, seconds, pos)
   local hud = Player and Player.HUD
   if hud then hud:SetMessage(M.outcome.covers(text) and "" or text, seconds or 2.0, pos or 0) end
-  W.refreshStarsHud()
+  M.line2Back()
   -- (tests: api.watchHud; without hudline's padding for the HUD map)
   if M.hudWatch and text ~= "" then pcall(M.hudWatch, (text:gsub("%s+$", "")), seconds) end
 end
@@ -2296,7 +2302,6 @@ local function onStateBegin()
     hud = hudMessage, live = reactions.live, nearTraffic = M.nearTraffic, stolen = function() return copStolen end,
     wanted = function() return W.wanted() end, switches = function() return eStats.switches or 0 end,
     waterEntries = function() return world.carWaterStats().entered end,
-    line2 = function() local j = jobs.state(); return j and j.line end,
     shotDamage = function() return M.copguns.state().car end,
   })
   M.gun.attach()
@@ -2357,7 +2362,7 @@ local function onStateBegin()
   world.init(cfg, log)
   world.reset()
   world.resetCar()
-  M.hudline.init(cfg, log, M.showLine1)
+  M.hudline.init(cfg, log, M.showLine1, M.line2Back)
   M.carWaterHooks = {
     findSpot = function(p) return sidewalkSpot(p) end,
     -- the game's water message left the HUD's lines mid-screen: line 1
@@ -2431,10 +2436,10 @@ local function onStateBegin()
   M.chatter.init(cfg, log, {
     hud = hudMessage, wanted = function() return W.wanted() end, playerPos = playerPosition, city = cityName,
     onFoot = function() return onFoot end, carSpeed = function() return carSpeed(Player.Car) end, crimes = W.crimeStats,
-    line2 = function() local j = jobs.state(); return j and j.line end, water = function() return world.carWaterStats().entered end,
+    water = function() return world.carWaterStats().entered end,
   })
   M.contacts.init(cfg, log, {
-    hud = hudMessage, wanted = function() return W.wanted() end, line2 = function() local j = jobs.state(); return j and j.line end,
+    hud = hudMessage, wanted = function() return W.wanted() end,
   })
   M.streetlife.init(cfg, log, {
     hud = hudMessage, wanted = function() return W.wanted() end, playerPos = playerPosition, city = cityName, onFoot = function() return onFoot end,

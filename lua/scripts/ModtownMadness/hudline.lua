@@ -39,6 +39,7 @@ local L = {}
 local cfg = nil
 local log = function() end
 local show = function() end
+local back = function() end
 
 local RANK = { hint = 1, info = 2, event = 3 }
 
@@ -47,8 +48,9 @@ local stats = nil
 
 local function rank(kind) return RANK[kind] or 3 end
 
-function L.init(config, logger, showFn)
-  cfg, log, show = config, logger or log, showFn or show
+-- backFn: puts line 2 back (the game blanks both lines when line 1's time is up)
+function L.init(config, logger, showFn, backFn)
+  cfg, log, show, back = config, logger or log, showFn or show, backFn or back
   S = { t = 0, cur = nil, queue = {}, mode = nil, lastMode = nil, pos = 0 }
   stats = { posted = 0, shown = 0, queued = 0, replaced = 0, dropped = 0, kept = 0, cut = 0, waitMax = 0 }
 end
@@ -325,6 +327,9 @@ function L.update(dt)
   S.t = S.t + dt
   if avoid() then mapTick() end
   watchTick()
+  -- (the frame isn't known exactly: the game counts its own time)
+  local over = S.cur and S.t - S.cur.at - S.cur.secs
+  if over and over > -0.1 and over < 0.2 then back() end
   local q = S.queue
   if #q == 0 then return end
   -- too old to be worth showing

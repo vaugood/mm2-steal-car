@@ -78,9 +78,6 @@ function C.say(text, secs)
   end
   D.hud(text, secs or 3.0, "hint", "chatter")
   S.stats.said, S.lastText = S.stats.said + 1, text
-  -- (a line-1 message blanks line 2 until its next refresh: back at once, as stunts.lua)
-  local line = D.wanted() == 0 and D.line2 and D.line2()
-  if line and line ~= "" then pcall(function() Player.HUD:SetMessage2(hudline.pad(line)) end) end
   return true
 end
 
