@@ -560,6 +560,8 @@ Limits found in the C++ source:
   (0x42DBC0) counts +0xA18 down and, when it runs out, blanks both lines.
   `Player.HUD:SetMessage2(text)` sets the second line with no timer of its
   own: alone it stays up indefinitely; after any `SetMessage` it's gone.
+  (Since play-test 31 `hudline.lua` puts it back in the same frame, after a
+  message and when one runs out: up to 0.02 s blank, 1 s and more before.)
   The mod keeps the wanted stars there (`WANTED **---`, re-set after each
   message and every 0.5 s). Checked at the moment the stars change
   (low-star-balance: `stars_climb` 0->1->2->3, `stars_run` 1->2 in sf and
@@ -735,6 +737,15 @@ Limits found in the C++ source:
   checked separately. **(cam-polish)** Trees are bangers too, seen by the
   same mask (a trunk post and a canopy from ~2.5 m up): see "Trees are bangers"
   in the Camera section.
+- **A car standing in a lane stops the junction before it** (play-test 31,
+  `gta_next to=pt_queue_off`): traffic never goes round a car of yours, left
+  or driven. What comes along queues behind it or runs into it (`State` 4, 6),
+  and cars at the junction before it then stand at the line through every green
+  light (`GetJunctionAhead()`: light 3, 0.4 m to the line, never cleared to
+  enter): 5 cars in sf and 9 in London after 2 minutes, none with the car on
+  the pavement beside the lane. So `leftcars.lua` puts it there once you're 60 m
+  off. `ICS:SetMatrix` + `Level:Reparent` do for a move of a few metres;
+  `vehCar:Reset` would also mend the car (damage 0.30 -> 0).
 - **Traffic lanes** (`traffic_yield`): a traffic car drives on its path's
   lane vertex line (0.0-0.5 m off it); `amb.CurrentRoadId` is the
   `AIMAP:Path` index and `amb.CurrentLane` the lane index on its side

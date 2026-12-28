@@ -19,6 +19,11 @@
 --              round gives you yourself back, clothes and all
 --   pt_onecar  bust in a stolen car: your own car is given back, and gone
 --              from where you left it; the stolen one's kind stays
+--   pt_queue   (2.5 min) your car left in a garage's ring, on the lane: it goes
+--              onto the pavement once you're off, and nobody stands through a
+--              green light at the junctions (it lists who stands, and why)
+--   pt_aside   the same for a stand-in: back in it, and it drives
+--   pt_queue_off   the same with leftCarAside false: must FAIL
 --   pt_order   on foot with a car order: line 2 names the car to find, not
 --              the way to the garage, also at the garage; out of the ordered
 --              car: the garage's way
@@ -241,6 +246,116 @@ function P.register(F)
     wait(1); shot("pt_onecar")
     ok(count(own) == 0, "and standing where you left it: %d", count(own))
   end
+
+  function M.pt_queue()
+    h.quietCops()
+    cfg().carJobs, cfg().streetEvents = false, false
+    local g = garage()
+    h.getOut()
+    local function watch(what, secs)
+      local cars, t0 = {}, os.clock()
+      while os.clock() - t0 < secs do
+        for i = 0, AIMAP.NumAmbientVehicles - 1 do
+          local amb = AIMAP:Vehicle(i)
+          if amb ~= nil and amb.Instance.Flags ~= 0 then
+            local p = amb:GetMatrix():GetRow(3)
+            local c = cars[i]
+            if p.x ~= 0 and flat(p, g.pos) < 90 and amb.Speed < 0.3 then
+              if not c or flat(c.p, p) > 1.0 then c = { t = os.clock(), p = v(p.x, p.y, p.z), green = 0, last = os.clock() }; cars[i] = c end
+              local good, kind, light, d, appr, clear = pcall(function() return amb:GetJunctionAhead() end)
+              if good then
+                if kind == 1 and light == 3 then c.green = c.green + os.clock() - c.last end
+                c.why = string.format("control %s, light %s, %.1f m to the line, approach %.0f, cleared %s, state %s", kind, light, d, appr, tostring(clear), tostring(amb.State))
+              end
+              c.last = os.clock()
+            elseif c then
+              if c.last - c.t > 15 then
+                T.log("RESULT %s: car %d stood %.0f s at %.0f, %.0f (light green for %.0f s of it); %s", what, i, c.last - c.t, c.p.x, c.p.z, c.green, tostring(c.why))
+              end
+              cars[i] = nil
+            end
+          end
+        end
+        wait(0.1)
+      end
+      local n = 0
+      for i, c in pairs(cars) do
+        if c.last - c.t > 30 then
+          n = n + 1
+          T.log("RESULT %s: car %d STILL stands after %.0f s at %.0f, %.0f (light green for %.0f s of it); %s", what, i, c.last - c.t, c.p.x, c.p.z, c.green, tostring(c.why))
+        end
+      end
+      T.log("RESULT %s: %d cars standing for over 30 s at the end of %d s", what, n, secs)
+      for i = 0, AIMAP.NumAmbientVehicles - 1 do
+        local amb = AIMAP:Vehicle(i)
+        if amb ~= nil and amb.Instance.Flags ~= 0 and amb.State ~= 0 then
+          local p = amb:GetMatrix():GetRow(3)
+          if flat(p, g.pos) < 150 then T.log("RESULT %s: car %d in state %s at %.0f, %.0f", what, i, tostring(amb.State), p.x, p.z) end
+        end
+      end
+      shot("pt_queue_" .. what)
+      return n
+    end
+    local function clear(r)
+      for i = 0, AIMAP.NumAmbientVehicles - 1 do
+        local amb = AIMAP:Vehicle(i)
+        if amb ~= nil and amb.Instance.Flags ~= 0 and flat(amb:GetMatrix():GetRow(3), g.pos) < r then return false, amb end
+      end
+      return true
+    end
+    -- yours left in the ring, put there with nothing near; you 75 m off
+    h.getIn()
+    untilTrue(60, function() return clear(30) end)
+    carTo(g); wait(1); h.getOut()
+    damage(0.3)
+    local K = require("scripts/ModtownMadness/jobkit")
+    local was, dmg = T.carPos(), K.carDamage()
+    local at
+    for _, a in ipairs({ -75, 75, -95, 95 }) do
+      at = api().carjack.pavementNear(g.pos + g.fwd * a, 20)
+      if at then break end
+    end
+    api().placePed(ground(at), 0)
+    local n = watch("parked", 120)
+    T.log("RESULT the car: %.1f m from where you left it, damage %.2f, %.2f before", flat(T.carPos(), was), K.carDamage(), dmg)
+    ok(n == 0, "%d cars held up for over 30 s", n)
+    ok(math.abs(K.carDamage() - dmg) < 0.03, "as damaged as it was")
+    -- back to it: it drives
+    local m = Player.Car:GetICS():GetMatrix()
+    local r = m:GetRow(0)
+    api().placePed(ground(m:GetRow(3) - r * 1.9), 0); wait(1); shot("pt_queue_car")
+    tap("E")
+    ok(untilTrue(8, function() return not api().isOnFoot() end), "E: in it again")
+    wait(1); h.key("UP", true); wait(2.5); h.key("UP", false)
+    ok(flat(T.carPos(), m:GetRow(3)) > 4, "and off: %.0f m", flat(T.carPos(), m:GetRow(3)))
+  end
+  -- one left for another car (a stand-in), and the one you came in
+  function M.pt_aside()
+    h.quietCops()
+    cfg().carJobs = false
+    local g = garage()
+    carTo(g, 60); wait(1)
+    local m = Player.Car:GetICS():GetMatrix()
+    local e = api().parkCar("vpbug", 0, Matrix34(m.m00, m.m01, m.m02, m.m10, m.m11, m.m12, m.m20, m.m21, m.m22, g.pos.x, g.pos.y + 0.4, g.pos.z))
+    wait(2)
+    local function off() return flat(e.car:GetICS():GetPosition(), g.pos) end
+    local mine = T.carPos()
+    ok(off() < 1.5, "you're 60 m off: %.1f m from where it was left", off())
+    carTo(g, 80)
+    ok(untilTrue(5, function() return off() > 2 end), "80 m off: %.1f m, on the pavement", off())
+    carTo(g, -14); wait(2); shot("pt_aside")
+    h.getOut()
+    local r, p = e.car:GetICS():GetMatrix():GetRow(0), e.car:GetICS():GetPosition()
+    ok(math.abs(p.y - g.walk.y) < 1.5, "%.2f m over the pavement", p.y - g.walk.y)
+    api().placePed(ground(p - r * 1.9), 0); wait(0.5)
+    tap("E")
+    ok(untilTrue(8, function() return not api().isOnFoot() and string.lower(tostring(api().getCarName())) == "vpbug" end), "in it")
+    p = T.carPos()
+    wait(0.5); h.key("UP", true); wait(2.5); h.key("UP", false)
+    ok(flat(T.carPos(), p) > 4, "and off: %.0f m", flat(T.carPos(), p))
+  end
+  -- the control: it stays in the lane (must FAIL)
+  function M.pt_queue_off() cfg().leftCarAside = false; M.pt_queue() end
 
   function M.pt_order()
     h.quietCops()

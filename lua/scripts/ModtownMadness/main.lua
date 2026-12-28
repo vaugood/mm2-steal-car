@@ -66,6 +66,7 @@ M.streetlife = require("scripts/ModtownMadness/streetlife") -- things that happe
 M.rampage = require("scripts/ModtownMadness/rampage") -- skittles and demolition against a clock (gta-rampage)
 M.chatter = require("scripts/ModtownMadness/chatter") -- district names, news, remarks (gta-street)
 M.contacts = require("scripts/ModtownMadness/contacts") -- who the missions come from, passengers' words (gta-contacts)
+M.leftcars = require("scripts/ModtownMadness/leftcars")  -- cars you left go off the lane (play-test 31)
 M.chasefix = require("scripts/ModtownMadness/chasefix") -- still by displacement, bust grace after a reset (chase-fixes)
 M.citylife = require("scripts/ModtownMadness/citylife") -- traffic and people round you on foot, not round the car (gta-city)
 M.screen = require("scripts/ModtownMadness/screen") -- drawing on the screen: block letters, boxes (gta-hud)
@@ -2182,6 +2183,7 @@ local function onUpdate()
   end
   W.updateCrimeWatch(dt)
   W.update(dt)
+  M.leftcars.update(dt, playerPosition())
   M.shoveguard.update(dt, onFoot)  -- (after the chase's caps: cops don't shove the car you left, play-fixes-8)
   W.updateStarsHud(dt)
   if #parked > 0 then updateParkedCars(playerPosition()) end
@@ -2304,6 +2306,24 @@ local function onStateBegin()
   M.entrycam.reset()
   M.footwall.init(cfg, log)
   M.shoveguard.init(cfg, log, { parked = function() return parked end, stolen = function() return copStolen end })
+  M.leftcars.init(cfg, log, {
+    pavement = carjack.pavementNear, groundAt = world.groundAt, topSurface = world.onTopSurface,
+    -- every car of yours that stands somewhere: ref, p, m, name; mine: it may be moved
+    cars = function()
+      local l = {}
+      for _, e in ipairs(parked) do
+        local m = e.car:GetICS():GetMatrix()
+        l[#l + 1] = { ref = e, p = m:GetRow(3), m = m, name = e.basename,
+          mine = not (e.keep or e.home or e.block or e.guest or e.police or e.driver),
+          move = function(to) e.car:GetICS():SetMatrix(to); Level:Reparent(e.car.Instance) end }
+      end
+      local m = Player.Car:GetICS():GetMatrix()
+      l[#l + 1] = { ref = "player", p = m:GetRow(3), m = m, name = currentBasename(), mine = onFoot and not respawn,
+        -- (no vehCar:Reset, which mends it)
+        move = function(to) Player.Car:GetICS():SetMatrix(to); Level:Reparent(Player.Car.Instance); parkCar(true) end }
+      return l
+    end,
+  })
   M.footwall.parked = function() return parked end  -- (the cars you left: boxes for the bust camera, play-fixes-8)
   M.chasefix.init(cfg, log)
   M.citylife.init(cfg, log)
@@ -2780,6 +2800,7 @@ M.api = {
   isDown = function() return action ~= nil end,
   respawnPending = function() return respawn and respawn.kind or nil end,
   lastRespawn = function() return lastRespawn end,
+  leftCars = function() return M.leftcars end,
   parkCar = leaveParkedCar, parkedCars = function() return parked end,
   getCarName = function() return Player.Car.CarDamage.Name end,
   isInAir = function() return air ~= nil end,

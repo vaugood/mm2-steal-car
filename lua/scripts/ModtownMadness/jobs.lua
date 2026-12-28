@@ -593,7 +593,7 @@ local function updateSpent(here)
   if now == sp.switches then return end
   if not sp.entry then
     for _, e in ipairs(H.parked and H.parked() or {}) do
-      if e.basename == sp.model and e.car:GetICS():GetPosition():Dist(sp.pos) < 8 then sp.entry = e break end
+      if e.basename == sp.model and e.car:GetICS():GetPosition():Dist(sp.pos) < 14 then sp.entry = e break end
     end
     if not sp.entry then S.spent = nil return end -- (a respawn rebuilt it: gone already)
   end

@@ -199,6 +199,21 @@ local function nearestOn(a, b, p)
   return a + (b - a) * k, k
 end
 
+-- the pavement line's point nearest p within r m, and the line's direction there
+function C.pavementNear(p, r)
+  local best, at, dir = r, nil, nil
+  for _, e in ipairs(segsNear(p, r)) do
+    local a, b = e.line.pts[e.k], e.line.pts[e.k + 1]
+    local q = nearestOn(a, b, p)
+    local d = flat(q, p)
+    if d < best then
+      local l = flat(a, b)
+      best, at, dir = d, q, v((b.x - a.x) / l, 0, (b.z - a.z) / l)
+    end
+  end
+  return at, dir
+end
+
 local function legClear(a, b)
   local h = v(0, cfg.wallCheckHeight, 0)
   return PHYS:Collide(a + h, b + h) == nil

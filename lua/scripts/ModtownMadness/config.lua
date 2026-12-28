@@ -594,6 +594,9 @@ return {
   trafficRedLightRange = 25.0, -- m from the stop line (the hook's range: the AI's own junction approach)
 
   -- cars you leave behind when you take another one
+  leftCarAside = 60,      -- m; a car you left in a lane goes onto the pavement beside it once you're this
+                          -- far off: traffic queued behind it, junction and all (leftcars.lua). false: it stays
+  leftCarReach = 9,       -- m from the lane to the pavement's line, at most
   maxParkedCars = 3,      -- the oldest left car disappears past this many
   parkedSimRange = 150,   -- m; left cars this close to you get physics (can be pushed)
   parkHold = true,        -- parked cars hold on hills (brakes on all four wheels); false = old behaviour
