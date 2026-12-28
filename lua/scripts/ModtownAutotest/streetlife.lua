@@ -108,8 +108,10 @@ local function goTo(p, run)
   key("SPACE", run and math.abs(d) < 0.9)
 end
 local function outOfCar()
-  if not api().isOnFoot() then tap("E") end
-  need(untilTrue(6, function() return api().isOnFoot() and not api().entryCam().busy() end), "E: out of the car")
+  local at = 0  -- (rolling faster than getting out allows: again)
+  need(untilTrue(10, function()
+    if not api().isOnFoot() and os.clock() - at > 3 then at = os.clock(); tap("E") end
+    return api().isOnFoot() and not api().entryCam().busy() end), "E: out of the car")
   wait(0.3)
 end
 
@@ -747,7 +749,7 @@ function MODE.fp()
   local n0 = parkedCount()
   H.CJ.setMap(1)
   outOfCar()
-  tap("C")
+  if not broken then tap("C") end
   ok(untilTrue(3, function() return api().isFirstPerson() end), "C: first person")
   local ev = force("snatch")
   local n = 0
@@ -785,6 +787,7 @@ function MODE.restart()
   local f = io.open(mark)
   if f then
     f:close(); os.remove(mark)
+    if broken then force("chase"); wait(1) end
     ok(not L().state().ev and parkedCount() == 0 and L().stats().chase == nil, "begun again: no event, no cars left over (next in %.0f s)", L().state().nextIn)
     ok(L().sounds().alarm and L().sounds().siren, "the sounds are there again")
     force("chase"); wait(3)
