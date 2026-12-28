@@ -15,6 +15,7 @@ local L = {}
 local cfg, log, D
 local S = { next = 0, moved = 0, none = 0 }
 local seen = setmetatable({}, { __mode = "k" })  -- where each one was looked at
+local last = setmetatable({}, { __mode = "k" })  -- where each one was a second ago
 
 local function flat(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.z - b.z) ^ 2) end
 
@@ -22,6 +23,7 @@ function L.init(config, logFn, deps)
   cfg, log, D = config, logFn, deps
   S = { next = 0, moved = 0, none = 0 }
   seen = setmetatable({}, { __mode = "k" })
+  last = setmetatable({}, { __mode = "k" })
 end
 function L.stats() return S end
 
@@ -54,7 +56,10 @@ function L.update(dt, here)
   if S.next > 0 then return end
   S.next = 1.0
   for _, c in ipairs(D.cars()) do
-    if c.mine and flat(c.p, here) > cfg.leftCarAside then
+    -- (not one that still rolls: you jumped out of it, or it was hit)
+    local still = last[c.ref] and flat(last[c.ref], c.p) < 0.2
+    last[c.ref] = { x = c.p.x, z = c.p.z }
+    if c.mine and still and flat(c.p, here) > cfg.leftCarAside then
       local known = seen[c.ref]
       -- (each once where it stands)
       if not known or flat(known, c.p) > 2 then
