@@ -569,7 +569,7 @@ local function deliver()
       o.n, o.label, o.model, dmg * 100, money(o.pay), money(cut), money(pay), money(session.cash), session.delivered)
   -- you get out at the garage; the car stays in the bay (spent)
   local pos = Player.Car.Instance:GetMatrix():GetRow(3)
-  local out = H.exitCar and H.exitCar()
+  local out = H.exitCar and H.exitCar(false, o.garage.walk)
   if not out then log("car jobs: couldn't get you out of the car (%.1f m/s)", H.carSpeed and H.carSpeed() or -1) end
   S.spent = { pos = pos, model = o.model, switches = H.switches and H.switches() or 0 }
   S.lastModel = o.model
@@ -698,9 +698,10 @@ function J.init(config, logger, hooks)
   delivery.init(cfg, log, H, session, rnd, hud)
   getaway.init(cfg, log, H, session, rnd, hud)
   -- a mission's car delivered: you get out, and it's put away as an order's
-  H.deliverCar = function(model)
+  -- walk: the pavement there
+  H.deliverCar = function(model, walk)
     local pos = Player.Car.Instance:GetMatrix():GetRow(3)
-    if H.exitCar then H.exitCar() end
+    if H.exitCar then H.exitCar(false, walk) end
     S.spent = { pos = pos, model = model, switches = H.switches and H.switches() or 0 }
   end
   H.direction = direction

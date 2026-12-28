@@ -9,6 +9,8 @@
 
 --   pt_line2   line 2 is back within a frame or two of any line-1 message
 --              coming up or running out (shots line2_up, line2_out)
+--   pt_exit    a car order delivered: you stand on the pavement; E at a
+--              garage: out on the pavement's side
 --   pt_order   on foot with a car order: line 2 names the car to find, not
 --              the way to the garage, also at the garage; out of the ordered
 --              car: the garage's way
@@ -74,6 +76,47 @@ function P.register(F)
     local text = tostring(api().jobs.state().line)
     cfg().missionStopTime = 0.6
     ok(untilTrue(4, function() return not ms.active() end), "rolled back to %.1f m ('%s'): the mission ends", flat(T.carPos(), dest.kerb), text)
+  end
+
+  function M.pt_exit()
+    h.quietCops()
+    -- (by the door on the pavement's side: h.getIn's side is the traffic's)
+    local function back(g)
+      local m = Player.Car:GetICS():GetMatrix()
+      local r, c = m:GetRow(0), m:GetRow(3)
+      local k = (g.walk.x - c.x) * r.x + (g.walk.z - c.z) * r.z > 0 and 1 or -1
+      api().placePed(ground(c + r * (k * (Player.Car.CarSim.Size.x / 2 + 0.8))), math.atan(-r.x * k, -r.z * k)); wait(0.4)
+      tap("E")
+      need(untilTrue(8, function() return not api().isOnFoot() and not api().entryCam().busy() end), "E: in again"); wait(0.5)
+    end
+    local last
+    cfg().missions = false
+    for k, g in ipairs(api().jobs.garages()) do
+      -- E in the ring, on the lane traffic drives there
+      if last then back(last) end
+      last = g
+      carTo(g); wait(1)
+      h.getOut()
+      local p, c = api().getPosition(), T.carPos()
+      ok(flat(p, g.walk) < flat(c, g.walk), "%s, E: you %.1f m from the pavement spot, the car %.1f m", g.name, flat(p, g.walk), flat(c, g.walk))
+      shot("pt_exit_e" .. k)
+      back(g)
+      -- delivered
+      carTo(g, 40); wait(0.5)
+      api().jobs.postOrder(string.lower(tostring(api().getCarName())), { hot = false })
+      local o = api().jobs.order()
+      o.garage = g
+      local t0 = os.clock()
+      carTo(g)
+      need(untilTrue(8, function() return said("Delivered!", t0) end), "%s: delivered", g.name)
+      wait(0.6)
+      p = api().getPosition()
+      ok(flat(p, g.walk) < 1.5, "%s, delivered: you %.1f m from the pavement spot, %.1f m from the car, %.2f m over it", g.name, flat(p, g.walk),
+         flat(p, T.carPos()), p.y - g.walk.y)
+      shot("pt_exit_d" .. k)
+      api().jobs.state().spent.switches = -1  -- (the same car serves for the next garage)
+      wait(1)
+    end
   end
 
   function M.pt_order()

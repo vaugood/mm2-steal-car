@@ -398,7 +398,7 @@ function hotcar.update(dt, ev, here)
         end
         local n = round10((cfg.carJobPay[ev.model] or cfg.carJobPay.default) * cfg.hotCarPay * math.max(0, 1 - kit.carDamage()))
         pay("the hot " .. ev.model .. " sold", n)
-        D.deliverCar(ev.model)
+        D.deliverCar(ev.model, ev.garage.walk)
         event(string.format("Sold, no questions: +$%d", n), 4.0)
         S.stats.sold = S.stats.sold + 1
         tell("sold", { pay = n, label = ev.label })

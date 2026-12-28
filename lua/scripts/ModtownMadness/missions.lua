@@ -428,9 +428,9 @@ function car.update(m, dt, here)
   end
   if not atStop(here, m.dest) then m.still = 0 return end
   if stoppedClean(m, dt) then
-    local name = m.model
+    local name, walk = m.model, m.dest.walk
     complete(math.floor(pay(m) * (0.5 + 0.5 * m.cond) + 0.5), string.format(", car %.0f %%", m.cond * 100))
-    H.deliverCar(name)
+    H.deliverCar(name, walk)
   end
 end
 

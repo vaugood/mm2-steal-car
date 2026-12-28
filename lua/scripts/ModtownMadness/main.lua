@@ -946,7 +946,17 @@ W.init(cfg, log, {
 -------------------------------------------------------------------------------
 -- getting out and in
 -------------------------------------------------------------------------------
-local function exitCar(shot)
+-- at a garage: its pavement (its ring lies on the kerb lane, and the
+-- driver's door is on the traffic's side, play-test 31)
+function M.garagePavement(p)
+  if cfg.exitToPavement == false or not cfg.carJobs then return nil end
+  for _, g in ipairs(jobs.garages()) do
+    if g.walk and math.sqrt((p.x - g.pos.x) ^ 2 + (p.z - g.pos.z) ^ 2) < (cfg.shopRadius or 15) then return g.walk end
+  end
+end
+
+-- at: a pavement spot to be put on (a car delivered), not beside the car
+local function exitCar(shot, at)
   if onFoot then return false end
   local speed = carSpeed(Player.Car)
   if speed > cfg.maxExitSpeed then
@@ -962,7 +972,11 @@ local function exitCar(shot)
   local mtx = Player.Car.Instance:GetMatrix()
   local carFwd = mtx:GetRow(2) * -1.0 -- cars face -Z
   -- (play-test 23: a spot on the open side, at road height, not inside a wall)
-  local spot, side, refused = world.exitSpot(mtx)
+  local spot, side, refused = world.exitSpot(mtx, M.garagePavement(mtx:GetRow(3)))
+  if at and cfg.exitToPavement ~= false and spot then
+    local y = world.groundAt(at)
+    if y and math.abs(y - spot.y) < 2 then spot, side = v(at.x, y + 0.05, at.z), "on the pavement" end
+  end
   eStats.exitSide, eStats.exitRefused = side, refused  -- (tests)
   if spot == nil then
     -- (play-fixes-5) water all round (the end of sf's pier): stay in
@@ -976,7 +990,7 @@ local function exitCar(shot)
   if cfg.sirenOffOnExit then siren.off("got out", "offOnExit") end
   if ped == nil or cfg.newPedEachExit then pickPed() end
   ped:SetMatrix(mtx)
-  placePed(spot, headingFromVector(carFwd))
+  placePed(spot, headingFromVector(side == "on the pavement" and mtx:GetRow(3) - spot or carFwd))
 
   onFoot = true
   eStats.exits = (eStats.exits or 0) + 1  -- (jobs.lua: a car got into again is "entered" again, carJobCarNote)
