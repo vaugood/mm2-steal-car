@@ -1634,7 +1634,8 @@ return {
   -- (play-fixes-8, play-test 30) after that note, in a car that isn't the
   -- ordered one, line 2 says what to find instead of the way to the garage
   -- ("Box truck: right in 60 m - mall 980 m" in the Mustang). %s: "a box
-  -- truck". false: the garage's way in any car (the old line)
+  -- truck". On foot too, unless you got out of the ordered car (play-test
+  -- 31). false: the garage's way in any car (the old line)
   carJobWrongCarText = "Need: %s",
   -- while kept, the order still has the line carJobOfferKeepOrder s of every
   -- carJobOfferKeepCycle s (from the end of the first carJobOfferLine s)

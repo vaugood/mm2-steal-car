@@ -267,16 +267,18 @@ local function orderText(here)
   if not o then return career.cashText() end  -- (the cash you have, all sessions: persist.lua)
   local d = flatDist(here, o.garage.pos)
   local what = (o.hot and "Hot " or "") .. (o.hot and o.label or capital(o.label))
-  if d < (cfg.carJobRadius or 6) then return hereText(what, o.garage.name) end
+  local wrong = cfg.carJobWrongCarText and string.lower(tostring(H.carModel())) ~= o.model and cfg.carJobWrongCarText
+  if d < (cfg.carJobRadius or 6) and not (wrong and H.onFoot()) then return hereText(what, o.garage.name) end
   local note = carNote(o)
   if note then return note end
   -- (play-fixes-8, play-test 30) in a car that isn't the ordered one: what
   -- to find, not the way to the garage ("Box truck: right in 60 m - mall
   -- 980 m" in the Mustang after the 4 s "Not the box truck they want";
-  -- "Van: downtown 30 m ahead" in the cab after a fare). On foot the
-  -- garage's way as before. carJobWrongCarText false: the garage's way
-  local wrong = cfg.carJobWrongCarText
-  if wrong and not H.onFoot() and string.lower(tostring(H.carModel())) ~= o.model then
+  -- "Van: downtown 30 m ahead" in the cab after a fare). On foot too
+  -- (play-test 31: two testers walked to a garage that wanted nothing from
+  -- them), unless the car you got out of is the one. carJobWrongCarText
+  -- false: the garage's way
+  if wrong then
     S.stats.wrongCarLines = (S.stats.wrongCarLines or 0) + 1
     local max = hudline.lineMax(cfg.jobLineMax or 40)
     local a = aLabel((o.hot and "hot " or "") .. o.label)

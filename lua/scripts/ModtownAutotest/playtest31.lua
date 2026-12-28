@@ -9,6 +9,9 @@
 
 --   pt_line2   line 2 is back within a frame or two of any line-1 message
 --              coming up or running out (shots line2_up, line2_out)
+--   pt_order   on foot with a car order: line 2 names the car to find, not
+--              the way to the garage, also at the garage; out of the ordered
+--              car: the garage's way
 
 local P = {}
 
@@ -31,6 +34,21 @@ function P.register(F)
   local function carTo(g, along)
     local _, d = H.CJ.approachLine(g)
     H.CJ.placeCar(g.pos + d * (along or 0), d)
+  end
+
+  function M.pt_order()
+    h.quietCops()
+    cfg().missions = false
+    local function line() return tostring(api().jobs.state().line) end
+    api().jobs.postOrder("va_eurovan_f", { hot = false })
+    local o = api().jobs.order()
+    h.getOut(); wait(1.5)
+    shot("pt_order_foot")
+    ok(line():find("^Need: "), "on foot, a van ordered: '%s'", line())
+    api().placePed(ground(o.garage.pos), 0); wait(1.5)
+    ok(line():find("^Need: "), "on foot at its garage: '%s'", line())
+    api().jobs.postOrder(string.lower(tostring(api().getCarName())), { hot = false }); wait(1.5)
+    ok(not line():find("^Need"), "out of the ordered car: '%s'", line())
   end
 
   function M.pt_line2()
