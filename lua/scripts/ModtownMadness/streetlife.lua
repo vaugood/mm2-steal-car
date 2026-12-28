@@ -760,7 +760,7 @@ local function load(what, name)
 end
 
 -- One stand-in of every model an event may need, built while the level loads:
--- the first of a model is read from disk, 30-70 ms in the middle of the game
+-- the first of a model takes 5-25 ms, 19-28 for a chase's two, in one frame
 local function warm()
   local t0, had, n = os.clock(), {}, 0
   local list = { (cfg.streetKinds.chase or 0) > 0 and copModel() or nil }

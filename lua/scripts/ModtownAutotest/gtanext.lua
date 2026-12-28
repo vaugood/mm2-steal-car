@@ -15,6 +15,7 @@
 --         hotstar    the hot car taken with a star already: line 1 says so
 --         copcar     a street chase's crashed police car taken: a crime
 --         bagfall    the bag picked up while the thief still falls: the fall goes on
+--         firstcar   the longest frame when an event's first cars are put out
 --     only there once the branches are together
 --         flash      a cop sees you, then nobody: hudbar's stars flash and its bar fills by heat.lost()
 --         gear       vest, health, nitro gauge and a perk's title on the real screen.lua
@@ -433,6 +434,22 @@ function MODE.bagfall()
   ok(most < 2.6, "1.6 s after they fell they are %.1f m away (the fall itself is 2 m)", most)
   wait(2.5)
   ok(flat(th.pos, from) > 3, "then up and off: %.1f m", flat(th.pos, from))
+end
+
+-- the longest frame and the frame's place when each event's cars are first put out
+function MODE.firstcar()
+  quietCops()
+  getOut(); wait(2)
+  for _, kind in ipairs({ "chase", "hotcar" }) do
+    local most, last, own = 0, os.clock(), 0
+    untilTrue(3, function() local t = os.clock(); most = math.max(most, t - last); last = t end)
+    local before = most
+    local t = untilTrue(20, function() last = os.clock(); local got = L().force(kind); own = os.clock() - last; return got end)
+    most = 0
+    untilTrue(1.5, function() local n = os.clock(); most = math.max(most, n - last); last = n end)
+    T.log("RESULT ok first %s (%.1f s of trying): %.0f ms to put out; longest frame %.0f ms, %.0f ms before it", kind, t or -1, own * 1000, most * 1000, before * 1000)
+    L().stop("test", true); wait(1)
+  end
 end
 
 -------------------------------------------------------------------------------
