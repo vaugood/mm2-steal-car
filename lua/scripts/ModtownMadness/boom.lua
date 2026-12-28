@@ -179,19 +179,26 @@ function B.reaction(d)
   return r < 0.65 and "run" or r < 0.9 and "brace" or "dive"
 end
 
+-- one car near you honks: tried every frame for a while, as a car can only
+-- when the game has given it a voice (most have none at any moment)
 local function honk(p)
-  local best, bd = nil, cfg.boomPanicHorn or 25
+  local near = {}
   for _, i in ipairs(D.nearTraffic(p, 25) or {}) do
     local amb = AIMAP:Vehicle(i)
     if amb and D.live(amb) and not S.dead["traffic" .. i] and S.t - (S.honked[i] or -99) > 8 then
       local d = amb:GetMatrix():GetRow(3):Dist(p)
-      if d < bd then best, bd = i, d end
+      if d < (cfg.boomPanicHorn or 25) then near[#near + 1] = { i = i, d = d, amb = amb } end
     end
   end
-  if not best then return end
-  S.honked[best] = S.t
-  local ok, played = pcall(function() return AIMAP:Vehicle(best):PlayAvoidanceHorn() end)
-  if ok and played then S.stats.honks = S.stats.honks + 1 end
+  table.sort(near, function(a, b) return a.d < b.d end)
+  for _, c in ipairs(near) do
+    local ok, played = pcall(function() return c.amb:PlayAvoidanceHorn() end)
+    if ok and played then
+      S.honked[c.i], S.honkTill = S.t, nil
+      S.stats.honks, S.stats.honker = S.stats.honks + 1, c.i
+      return
+    end
+  end
 end
 
 -- gun.lua: you fired from `from`
@@ -201,7 +208,7 @@ function B.shot(from)
   S.panicAt = S.t
   S.stats.panics = S.stats.panics + 1
   S.stats.startled = S.stats.startled + (D.startle(from, cfg.boomPanicRadius or 30, 10, cfg.boomPanicMax or 10, 0.6, B.reaction) or 0)
-  honk(from)
+  S.honkTill = S.t + 1.2
 end
 
 -------------------------------------------------------------------------------
@@ -610,6 +617,9 @@ function B.update(dt)
   S.t = S.t + dt
   updateOwn(dt)
   updateRoll(dt)
+  if S.honkTill then
+    if S.t > S.honkTill then S.honkTill = nil else honk(D.playerPos()) end
+  end
   local here = #S.fires > 0 and D.playerPos()
   for k = #S.fires, 1, -1 do
     local f = S.fires[k]

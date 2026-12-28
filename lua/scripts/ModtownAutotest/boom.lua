@@ -7,6 +7,7 @@
 --     shot panic
 --         panic      on foot among people: one shot, they run, dive, arms up
 --         paniccar   the same from the car
+--         honk       behind a traffic car: one honks (cfg=boomPanicHorn:0)
 --     traffic and police cars
 --         traffic    F held at a traffic car on foot: stopped, on fire, the
 --                    driver runs, it explodes, the wreck can't be got into
@@ -381,6 +382,13 @@ local function panicShot(name)
   key("down", "F"); wait(4.2); key("up", "F")
   T.log("INFO %d shots, panics %d, queued %d, honks %d; run %d dive %d brace %d", G().shots, S().stats.panics, S().stats.startled, S().stats.honks,
         seen.run or 0, seen.dive or 0, seen.brace or 0)
+  local near = 0
+  for i = 0, AIMAP.NumAmbientVehicles - 1 do
+    local a = AIMAP:Vehicle(i)
+    if a and api().reactions.live(a) and a:GetMatrix():GetRow(3):Dist(api().isOnFoot() and api().getPosition() or T.carPos()) < 25 then near = near + 1 end
+  end
+  T.log("INFO traffic within 25 m now: %d, last to honk #%s", near, tostring(S().stats.honker))
+  if name == "honk" then ok(S().stats.honks > 0, "%d honk(s)", S().stats.honks) return end
   ok(G().shots >= 8, "%d shots", G().shots)
   ok(S().stats.panics >= 3 and S().stats.panics <= 5, "%d panics in 6 s", S().stats.panics)
   local kinds = 0; for _ in pairs(seen) do kinds = kinds + 1 end
@@ -392,6 +400,13 @@ function MODE.panic()
   local p = crowd()
   api().placePed(p, 0); wait(0.8)
   panicShot("panic")
+end
+-- behind a traffic car: somebody honks (control: cfg=boomPanicHorn:0)
+function MODE.honk()
+  H.modCfg.gunPeds, H.modCfg.gunRange = false, 1
+  local t = behind(9, 0)
+  H.CJ.placeCar(v(t.q.x, t.q.y + 0.5, t.q.z), t.f); wait(0.5)
+  panicShot("honk")
 end
 function MODE.paniccar()
   H.modCfg.gunPeds, H.modCfg.gunRange = false, 1
@@ -777,6 +792,7 @@ function MODE.cost()
   part("nothing going on", 5)
   onFire(); part("your car on fire", 4)
   local t = os.clock(); B.shot(T.carPos()); T.log("RESULT ok cost a panic: %.2f ms", (os.clock() - t) * 1000)
+  part("after a panic", 1.2)
   t = os.clock(); B.blast(T.carPos() + v(0, 0, 30), { what = "test" }); T.log("RESULT ok cost a blast: %.2f ms", (os.clock() - t) * 1000)
   part("the blast's fire", 1.5)
   B.update, B.draw = u, d
