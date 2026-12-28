@@ -5,8 +5,8 @@
 --   places.add{ id = "garage:docks", kind = "garage", pos = Vector3 (on the
 --     ground), colour = "yellow", radius = 8, visible = function() ... end,
 --     map = 5, size = 1 }
---       kind: "garage" (a spanner), "home" (a house), anything else a
---       diamond; colour: a name below, or { r, g, b }; visible (optional)
+--       kind: "garage" (a spanner), "home" (a house), "skittle", "bomb",
+--       anything else a diamond; colour: a name below, or { r, g, b }; visible (optional)
 --       is asked four times a second: false hides it, on the map too, and
 --       nobody is inside it; map: the map's icon colour (nil: not on it).
 --       The same id again replaces the old one. All are gone at the next
@@ -76,6 +76,17 @@ local SHAPES = {
     { "main", 0.63, { -0.2, -0.8, 0.2, -0.8, 0.2, -0.12, -0.2, -0.12 } },                     -- the door, front and back
     { "glass", 0.63, { 0.36, -0.42, 0.62, -0.42, 0.62, -0.12, 0.36, -0.12 } },
     { "glass", 0.63, { -0.62, -0.42, -0.36, -0.42, -0.36, -0.12, -0.62, -0.12 } },
+  },
+  skittle = {
+    { "white", 0.3, { -0.24, -0.9, 0.24, -0.9, 0.4, -0.4, 0.4, 0.0, 0.16, 0.45, -0.16, 0.45, -0.4, 0.0, -0.4, -0.4 } },
+    { "main", 0.2, { -0.2, 0.36, 0.2, 0.36, 0.16, 0.6, -0.16, 0.6 } },                        -- the band
+    { "white", 0.24, octagon(0.8, 0.27) },
+  },
+  bomb = {
+    { "dark", 0.5, octagon(-0.2, 0.75) },
+    { "main", 0.54, octagon(-0.2, 0.4) },
+    { "white", 0.12, { -0.12, 0.45, 0.12, 0.45, 0.34, 0.95, 0.12, 0.95 } },                   -- the fuse, lit
+    { "orange", 0.16, octagon(1.05, 0.2) },
   },
   diamond = {
     { "main", 0.16, { 0, -0.8, 0.55, 0, 0, 0.8, -0.55, 0 } },
