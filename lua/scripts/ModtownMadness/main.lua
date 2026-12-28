@@ -2292,7 +2292,8 @@ local function onStateBegin()
     repairs = function() return M.shop.stats().repairs end,  -- (paid for at a garage: the fire is out)
     -- your own car doesn't burn on a mission, a job or a chase
     exempt = function()
-      return jobs.missions.active() or jobs.delivery.busy() or jobs.taxi.busy() or jobs.getaway.busy() or M.quarry.state() ~= "none"
+      return jobs.missions.active() or jobs.delivery.busy() or jobs.taxi.busy() or jobs.getaway.busy()
+             or M.streetlife.busy() or M.quarry.state() ~= "none"
     end,
     -- the driver (officer) of a car on fire gets out and runs
     driverOut = function(kind, i, m)
@@ -2482,7 +2483,7 @@ local function onStateBegin()
     chasing = function() local n = 0; forEachCop(function(_, cop) if cop.InPursuit then n = n + 1 end end); return n end,
     policeModel = function() return string.lower(tostring(AIMAP:Police(0).Car.CarDamage.Name)) end,
     callOffFar = W.callOffFar, mission = function() return jobs.missions.active() end,
-    goals = function() return { jobs.missions.mapTarget(), jobs.getaway.mapTarget() } end,
+    goals = function() return { jobs.missions.mapTarget(), jobs.getaway.mapTarget(), M.streetlife.mapTarget() } end,
   })
   -- markers, home, the car you keep, who you are (places.lua, home.lua)
   M.places.init(cfg, log, { playerPos = playerPosition })
@@ -2499,7 +2500,7 @@ local function onStateBegin()
     playerPos = playerPosition, onFoot = function() return onFoot end, carSpeed = function() return carSpeed(Player.Car) end,
     respawning = function() return respawn ~= nil end, driverSide = driverSide,
     busy = function() return wasted or jack ~= nil or action ~= nil or air ~= nil or M.entrycam.busy() end,
-    working = function() return jobs.missions.active() or require("scripts/ModtownMadness/police").active() end,
+    working = function() return jobs.missions.active() or require("scripts/ModtownMadness/police").active() or M.streetlife.busy() end,
     health = function() return health end, heal = function(n) health = math.min(cfg.maxHealth, health + n) end,
     ped = function() return pedName, ped and pedProp(ped, "Variant"), ped and pedProp(ped, "VariantCount") end,
     -- another person or other clothes, where you stand
