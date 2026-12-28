@@ -660,12 +660,16 @@ function B.update(dt)
       end
     end
   end
-  -- burnt-out ones the game has mended or moved are cars again
+  -- burnt-out ones the game has mended or moved are cars again; so is a
+  -- traffic car gunForget m off: gun.lua lets go of it there and it drives on
   if next(S.dead) then
     S.checkIn = (S.checkIn or 0) - dt
     if S.checkIn <= 0 then
       S.checkIn = 0.5
-      for k, f in pairs(S.dead) do if not matrixOf(f) then S.dead[k] = nil end end
+      local me = D.playerPos()
+      for k, f in pairs(S.dead) do
+        if not matrixOf(f) or f.kind == "traffic" and f.pos:Dist(me) > (cfg.gunForget or 200) then S.dead[k] = nil end
+      end
     end
   end
   if ptx and ptx.NumActive > 0 then ptx:Update() end
