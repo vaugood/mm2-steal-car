@@ -17,6 +17,7 @@
 --       wasd      W S A D against the arrows; their stock functions don't
 --                 happen, and do on the keys in wasdMoved
 --       wasdoff   wasd = false: they do what they do in the stock game
+--       gears     manual: 1 shifts up (it was A), Z down; pictures only
 --       gun       F, then the mouse far to the side: straight ahead stays in view
 --       shots     E out and in with the camera turned: no jump but the cuts
 --       cams      C through the game's cameras: outside ones turn, others don't
@@ -302,6 +303,20 @@ function MODE.wasd()
   local on = dash(); shot("wasd_dash")
   tap("7"); wait(1.5)
   ok(on and near(), "7 (was D): dashboard %s, and back %s", tostring(on), tostring(near()))
+end
+
+-- manual gears: A (shift up) moved to 1, Z (down) is where it was. No gear
+-- to read from Lua: the number in the dashboard's rev counter tells
+function MODE.gears()
+  put(0, bridge()); wait(1.5)
+  tap("7"); wait(1.5)
+  tap("T"); wait(0.6)
+  key("W", true); wait(1.5)
+  shot("gears_0")
+  for i, k in ipairs({ "A", "1", "Z" }) do tap(k); wait(0.5); shot("gears_" .. i .. k) end
+  key("W", false)
+  tap("T"); wait(0.6)
+  tap("7"); wait(1.5)
 end
 
 function MODE.wasdoff()
