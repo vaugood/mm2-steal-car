@@ -2000,7 +2000,7 @@ return {
 
   -- ==== gta-money (upgrades.lua, perks.lua, shop.lua): begin ====
   -- Prices: a first time through the missions pays $69,500. All of this
-  -- once is $30,000 and the six cars $23,500, so about a quarter of it is
+  -- once is $25,400 and the six cars $23,500, so nearly a third of it is
   -- left for repairs, vests, pay-offs (and a home).
   shopShowCash = true,        -- the garage's offers show the price against your cash, or what you're short of
                               -- (false: "Mustang GT $4500: U buy, N next", whatever you have)
@@ -2019,6 +2019,7 @@ return {
   nitroTop = 60.0,            -- m/s; no push past this
   nitroCopLeast = 10.0,       -- m/s; as you light it the police take you for as fast as you are, at least this...
   nitroCopGain = 2.5,         -- ...and m/s more each second, until that's your speed again (their cap goes by it: copChaseOver)
+  nitroCopLag = 5.0,          -- s after the last of it that this goes on at least, however slow you get
   nitroSound = "freightairblow", -- one of the game's own (false: silent)
   nitroVolume = 0.8,
   nitroGauge = { 0.42, 0.93, 0.16, 0.012 }, -- x, y, w, h (0..1 of the window), with a drawn HUD (screen.lua) only

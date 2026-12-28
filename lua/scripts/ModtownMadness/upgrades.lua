@@ -9,7 +9,7 @@
 --     m/s2 more for nitroTime s in all, full again nitroFill s later. It's a
 --     push on the car's velocity, not more engine. The police cars' speed cap
 --     goes by yours (wanted.lua), so for them you're as fast as before it
---     plus nitroCopGain m/s each second, until that has caught up with you:
+--     plus nitroCopGain m/s each second, until that has caught up with you (nitroCopLag s after it at least):
 --     a gap opens (U.chaseSpeed).
 --   * tough body (two levels): part of each step of damage is given back the
 --     frame it's done, and the cops' bullets do that much less (copguns.lua).
@@ -218,7 +218,10 @@ local function updateNitro(dt, driving, pressed, held, wreck)
   -- the cops' idea of your speed comes up to yours again
   if S.asIf then
     S.asIf = S.asIf + cfg.nitroCopGain * dt
-    if not go and S.asIf >= speed then S.asIf = nil end
+    -- (not before nitroCopLag s after the last of it: braking for the next
+    -- corner put them right behind you again)
+    S.lag = go and cfg.nitroCopLag or S.lag - dt
+    if S.lag <= 0 and S.asIf >= speed then S.asIf = nil end
   end
 end
 
@@ -291,7 +294,7 @@ end
 
 function U.init(config, logger, deps)
   cfg, log, D = config, logger or log, deps
-  S = { t = 0, charge = cfg.nitroTime or 0, armed = false, burning = false, asIf = nil, dmg = nil, shots = 0, switches = nil,
+  S = { t = 0, charge = cfg.nitroTime or 0, armed = false, burning = false, asIf = nil, lag = 0, dmg = nil, shots = 0, switches = nil,
         spared = 0, drawn = 0, stats = { burns = 0, empty = 0 } }
   if on() then log("upgrades: nitro %s, body %d, vest %d", tostring(hasNitro()), bodyLevel(), vest()) end
 end

@@ -6,7 +6,8 @@
 --              and whether a write to DamageAmount sticks
 --     nitro    real Left Shift: without it, with it, empty, filling up, in the
 --              air, first person, on foot (the jump)
---     gap      three stars, a cop 14 m behind, the autopilot, Left Shift: a gap;
+--     gap      three stars, a cop 14 m behind, the autopilot, Left Shift: a gap
+--              (eight chases, by turns with and without, about 100 s);
 --              controls gap_none (no nitro) and gap_cap (the cops' cap goes by
 --              your real speed) must FAIL
 --     body     the same crash with no, a tough and a tank body; what cargo feels
@@ -19,10 +20,12 @@
 --     hop      (car=vpcab) real X; control hop_car (another car) must FAIL;
 --              hop_fast: no jump paid at 22 m/s; its control hop_paid must FAIL
 --     copcar   a police car taken with real E: one star; control copcar_none must FAIL
+--     burnbust busted, then wasted in the car, with Left Shift down: the nitro stops
 --     save     the file, then the level ended and begun again
 --     gauge    what screen.lua is asked for (a stand-in)
 --     cost     ms a frame
 --     off      all three switches off: as before
+--   any of them with _map after it (shop_map): the small map on
 --   delivery_job_tank, mission_tank to=car: those tests with a tank body on
 
 local F = {}
@@ -277,21 +280,23 @@ end
 
 -- three stars, a cop right behind, the autopilot: how far off it is
 -- _none: without the nitro; _cap: the cops keep to your real speed (what it'd be without U.chaseSpeed)
-local function gap(shift)
+local function gap(shift, secs, seed)
   local c = H.modCfg
   c.bustTime = 999
   own("up_nitro", 1)
   H.placeOnOpenRoad(T); wait(0.5)
   local b = Player.Car.Instance:GetMatrix():GetRow(2)
   local cop = putCop(0, -14)
+  cop.Car:ClearDamage()
   wait(0.3)
   for _ = 1, 3 do api().raiseWanted("test") end
   Player.Car:GetICS().Velocity = v(-b.x * 18, 0, -b.z * 18)
   cop.Car:GetICS().Velocity = v(-b.x * 18, 0, -b.z * 18)
+  if seed then math.randomseed(seed) end
   must(H.pilot.start(false), "the autopilot has a road")
   local t0, last, lit, row = os.clock(), os.clock(), false, {}
   local nextAt = 0
-  while os.clock() - t0 < 14 do
+  while os.clock() - t0 < (secs or 14) do
     local now = os.clock()
     H.pilot.tick(now - last, 55)
     last = now
@@ -311,11 +316,20 @@ local function gap(shift)
   T.log("RESULT gap (m) each second: %s", (function() local s = {}; for i, d in ipairs(row) do s[i] = string.format("%.0f", d) end return table.concat(s, " ") end)())
   return row
 end
--- (at 15 m/s or more the whole time a cop comes no closer than it is: 30 m more in 5 s is a gap)
+-- One chase says little (the same drive without nitro opens 0 to 20 m): eight
+-- of them, by turns with and without, and the means. m more by 5 s after the key
 local function opened(shift, note)
-  local r = gap(shift)
-  local most = math.max(r[5], r[6], r[7], r[8])
-  ok(most - r[3] > 30, "%s%.0f m when Left Shift goes down at 2 s, %.0f m at most by 7 s", note or "", r[3], most)
+  local sum = { [true] = 0, [false] = 0 }
+  for k = 1, 8 do
+    local with = k % 2 == 0
+    api().clearWanted("test"); U().state().charge, U().state().asIf = 3, nil
+    local r = gap(with and shift, 8.5, math.ceil(k / 2))  -- (a pair goes down the same streets)
+    local more = r[8] - r[3]
+    sum[with] = sum[with] + more / 4
+    T.log("RESULT chase %d, %s: %+.0f m", k, with and shift and "Left Shift" or "without", more)
+    wait(0.5)
+  end
+  ok(sum[true] - sum[false] > 12, "%smean of 4: %+.0f m with nitro, %+.0f m without", note or "", sum[true], sum[false])
 end
 function MODE.gap() opened(true) end
 function MODE.gap_none() opened(false, "(control, must FAIL) ") end
@@ -490,6 +504,7 @@ function MODE.shop()
   untilTrue(6, function() return said("Repair $750: $735 short") end)
   ok(said("Repair $750: $735 short"), "'%s'", tostring(said("short")))
   shot("money_repair_short")
+  untilTrue(4, function() return T.carSpeed() < 0.5 end)
   tap("U"); untilTrue(4, function() return said("Not enough") end)
   ok(said("Not enough: $735 short") and share() > 0.29, "U: '%s', damage still %.2f", tostring(said("Not enough")), share())
   d.jobs_car = 5
@@ -683,6 +698,28 @@ function MODE.copcar_none() ok(copcar(9) == 1, "(control, must FAIL) one star wi
 -- the save, the switches, the cost
 -------------------------------------------------------------------------------
 local FLAG, FILE = "modtown_money_flag.txt", "modtown_save_money_test.txt"
+function MODE.burnbust()
+  noCops(); listen()
+  own("up_nitro", 1); own("up_body", 2)
+  for _, kind in ipairs({ "busted", "wasted" }) do
+    sprint(false)
+    U().state().charge = 3
+    T.log("KEYS down UP"); T.log("KEYS down LSHIFT")
+    ok(untilTrue(2, function() return U().state().burning end), "%s: burning before it", kind)
+    wait(0.4)
+    api().forceRespawn(kind)
+    wait(0.3)
+    local q, drawn = U().state().charge, U().state().drawn
+    shot("money_burn_" .. kind)
+    ok(not U().state().burning and U().state().drawn == drawn and U().state().charge >= q and q > 1, "%s: it stops, %.2f s left", kind, q)
+    must(untilTrue(12, function() return not api().respawnPending() end), "back")
+    wait(0.5)
+    ok(not U().state().burning and U().nitro() and U().carDamageScale() == 0.35, "nitro and body kept, the held key does nothing")
+    T.log("KEYS release"); wait(1.5)
+    if api().isOnFoot() then api().enterCar() end
+    wait(2)
+  end
+end
 function MODE.save()
   local flag = io.open(FLAG, "r")
   if flag then
@@ -796,8 +833,13 @@ function F.register(scenarios, t, h)
         local mode = os.getenv("MODTOWN_TEST_TO") or "probe"
         c.carJobHot, c.taxiFares, c.deliveries, c.getaways, c.missions = false, false, false, false, false
         -- (the garages are the car orders': none posted)
-        c.carJobs, c.carJobFirstDelay = mode == "shop" or mode == "off", 600
-        co = coroutine.create(function() wait(1.0); MODE[mode]() end)
+        c.carJobs, c.carJobFirstDelay = mode:find("^shop") ~= nil or mode == "off", 600
+        co = coroutine.create(function() 
+          wait(1.0)
+          local name, map = mode:gsub("_map$", "")
+          if map > 0 then pcall(function() Player.HUD.Map:SetMapMode(1) end); wait(0.5) end
+          MODE[name]()
+        end)
       end },
     { from = 31, to = 1e9, each = function()
         if not co then return end
