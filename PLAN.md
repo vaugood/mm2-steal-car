@@ -6357,7 +6357,7 @@ Open: crashes do little damage in this game (28 m/s into a police car: 1-2 % of 
 - The shop's N and U say nothing at home; `persist.pressed(key, who)` lets two modules read one key.
 - Cost: about 0.17 ms a frame next to a marker, 0.02 ms elsewhere.
 
-**Difficulty changes.** Easier: free healing at home (`home`); the car a bust gives back can be a stolen one, and it stays from one session to the next (`homeKeepCar`). Nothing is harder.
+**Difficulty changes.** Easier: free healing at home (`home`); the car a bust gives back can be a stolen one, and it stays from one session to the next (`homeKeepCar`). The kept car can be sold on a car order, given back by a bust and sold again: money for a bail (`homeKeepCar`; left so, taking the kept car away on a sale would cost a player their car). Nothing is harder.
 
 Open: damage to the kept car isn't saved; the kept car can be a police car, so police work can start without stealing one; no sound or owner's line on arrival.
 
@@ -6403,8 +6403,9 @@ again for 5 minutes; news in the car about something you did (5 to 8 minutes
 apart); a remark from a real pedestrian within 15 m (at most one a minute).
 
 **Cost** (Lua, a frame): chase 0.65-0.8 ms while it lasts (two driven cars;
-over the 0.5 ms target, under the 1 ms limit; single frames of 27-47 ms when
-the first cars are built), snatcher 0.05-0.1, hot car 0.03, nothing on 0.01.
+over the 0.5 ms target, under the 1 ms limit; since gta-next 0.54 ms, was 0.69
+on the same day, and its cars are built while the level loads: 62-93 ms there
+instead of 19-28 ms in one frame of the game), snatcher 0.05-0.1, hot car 0.03, nothing on 0.01.
 
 **Known limits**: the snatcher is not a stock pedestrian, so traffic doesn't
 swerve for them; a stopped runaway stays while you can see it; the news and
@@ -6446,5 +6447,37 @@ stopped and mended by the game instead of burning (easier than `boomOwn`
 alone); with a tough body a burning car goes off as without one (`boomOwn`).
 The branches' own changes are in their sections above.
 
-Open: nobody has played it all together by hand; London only had a few of the
+**Frame time at 5 stars** (`hitch to=five`, `five_drive`; 25 s, two runs each,
+this branch / master's Lua): in the car, standing, sf 47, 48 / 52, 51 frames a
+second with 5.1, 4.8 / 3.8, 3.9 ms of Lua a frame; London 40, 37 / 40, 41 with
+5.5, 5.2 / 5.6, 5.1 ms. UP held, sf 55, 55 / 54, 60 with 3.1, 3.1 / 3.2, 2.3 ms;
+London 46, 47 / 49, 49 with 5.9, 5.3 / 4.7, 4.9 ms. So up to about 1 ms and 2 to 5
+frames a second dearer. Median 17 ms, 95 % 33-34 ms on both (one London run
+here: median 33).
+
+**After the review** (`gta_next to=<mode>` reproduces each; docs/testing.md):
+
+- A hidden stand-in car used again gets a **new entry** in the list of parked
+  cars. The old table was used again too, so a roadblock, a wreck's list or a
+  street event that still held it took the car you had left for theirs.
+- **The garage**: U buys only what has been on line 1 for `shopReadTime`
+  (0.3 s); before that U shows it. A second U right after a purchase bought the
+  next upgrade unseen.
+- A tough body: cargo feels knocks past a whole wreck's worth; the share it
+  spared doesn't follow you into the next car for a frame.
+- Blown-up cars: a traffic car without a wreck of ours is an ordinary one again
+  200 m away; your own wreck still looks like one when you leave it.
+- The hot car says "Get it to a garage" when you have a star already too.
+- The bag picked up at once doesn't cut the thief's fall short.
+- Home's hint looks for the car's files only when line 1 is free.
+
+| Change after the review | Easier or harder | Switch |
+| --- | --- | --- |
+| Leaving the hot car (10 s in another car, or on foot 150 m off) ends its job; it ran on for 5 minutes and held up the others | harder | `hotCarLeave = 1e9` |
+| A street chase's police car, crashed or not, is a stolen police car: 2 stars | harder | none (`streetKinds.chase = 0`: no such car) |
+| With a tough body cargo and missions' cars take damage past a wreck's worth of knocks | harder | `upgradeBody` |
+
+Open: nobody has played it all together by hand; putting out a hot car takes
+one frame of 60-80 ms (the car itself 5-12 ms of it; the rest is probably the
+search for a kerb through the whole city, `sidewalkSpot`, not measured apart); London only had a few of the
 scenarios on the merged branch.
