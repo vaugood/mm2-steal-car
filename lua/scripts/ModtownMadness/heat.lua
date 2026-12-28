@@ -40,7 +40,8 @@ end
 
 -- deps: hud, wanted, onFoot, respawning, playerPos, speed, switches, model, lastCrime, parkCar, removeParked,
 -- parked, carsNear, live, chasing (cops after you now), policeModel, goals (points to keep clear of),
--- callOffFar (wanted.lua: the farthest cops sent home), mission (one is running), escape (wanted.lua: the escape's counts), when (hudline.lua)
+-- callOffFar (wanted.lua: the farthest cops sent home), mission (one is running), escape (wanted.lua: the escape's counts), when (hudline.lua),
+-- offer (payoff.lua: a garage has its price for you)
 function H.init(config, logger, deps)
   cfg, log, D = config, logger or log, deps or {}
   H.reset()
@@ -125,7 +126,9 @@ local function updateTier(w)
   if not text then return end
   S.stats.tiers = S.stats.tiers + 1
   -- ("info": under the crime that brought the star, up when the line is free)
-  D.hud(text, 2.5, "info", D.when("heat-tier", function() return D.wanted() == w end))
+  -- (not at a garage that offers a pay-off: its price waits for the same free
+  -- line, below an "info", and was dropped or 8 s late: shop_fixes)
+  D.hud(text, 2.5, "info", D.when("heat-tier", function() return D.wanted() == w and not D.offer() end))
 end
 
 -------------------------------------------------------------------------------

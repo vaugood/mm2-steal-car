@@ -2511,7 +2511,7 @@ local function onStateBegin()
     removeParked = removeParked, parked = function() return parked end,
     chasing = function() local n = 0; forEachCop(function(_, cop) if cop.InPursuit then n = n + 1 end end); return n end,
     policeModel = function() return string.lower(tostring(AIMAP:Police(0).Car.CarDamage.Name)) end,
-    callOffFar = W.callOffFar, mission = function() return jobs.missions.active() end,
+    callOffFar = W.callOffFar, offer = M.payoff.offering, mission = function() return jobs.missions.active() end,
     goals = function() return { jobs.missions.mapTarget(), jobs.getaway.mapTarget(), M.streetlife.mapTarget() } end,
   })
   -- markers, home, the car you keep, who you are (places.lua, home.lua)

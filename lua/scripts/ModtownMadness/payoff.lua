@@ -195,6 +195,9 @@ function Y.update(dt)
   if S then S.lastText = string.format("Paid off the cops: -%s", money(cost)) end
 end
 
+-- you're at a garage whose price you can pay (heat.lua leaves line 1 to it)
+function Y.offering() return S ~= nil and S.at ~= nil and S.hintCost ~= nil end
+
 -- tests and other mods
 function Y.stats() return stats end
 function Y.state() return S end
