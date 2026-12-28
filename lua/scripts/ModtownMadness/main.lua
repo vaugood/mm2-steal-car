@@ -63,6 +63,7 @@ M.boom = require("scripts/ModtownMadness/boom") -- burning cars, shot panic, bai
 M.places = require("scripts/ModtownMadness/places") -- floating markers, map triangles (gta-home)
 M.home = require("scripts/ModtownMadness/home") -- home, the car you keep, who you are (gta-home)
 M.streetlife = require("scripts/ModtownMadness/streetlife") -- things that happen without you (gta-street)
+M.rampage = require("scripts/ModtownMadness/rampage") -- skittles and demolition against a clock (gta-rampage)
 M.chatter = require("scripts/ModtownMadness/chatter") -- district names, news, remarks (gta-street)
 M.chasefix = require("scripts/ModtownMadness/chasefix") -- still by displacement, bust grace after a reset (chase-fixes)
 M.citylife = require("scripts/ModtownMadness/citylife") -- traffic and people round you on foot, not round the car (gta-city)
@@ -2021,6 +2022,7 @@ local function onUpdate()
   M.shop.update(dt)
   M.places.update(dt)
   M.home.update(dt)
+  M.rampage.update(dt, M.driving, respawn and respawn.kind or wasted and "wasted")
   M.streetlife.update(dt, respawn and respawn.kind or wasted and "wasted")
   M.chatter.update(dt, not respawn and not wasted and not jack and not M.entrycam.busy())
   if respawn then
@@ -2295,7 +2297,7 @@ local function onStateBegin()
     -- your own car doesn't burn on a mission, a job or a chase
     exempt = function()
       return jobs.missions.active() or jobs.delivery.busy() or jobs.taxi.busy() or jobs.getaway.busy()
-             or M.streetlife.busy() or M.quarry.state() ~= "none"
+             or M.streetlife.busy() or M.quarry.state() ~= "none" or M.rampage.busy()
     end,
     -- the driver (officer) of a car on fire gets out and runs
     driverOut = function(kind, i, m)
@@ -2422,7 +2424,7 @@ local function onStateBegin()
   -- the garage's shop (shop.lua): repairs, cars for sale, resprays
   M.shop.init(cfg, log, {
     hud = hudMessage, wanted = function() return W.wanted() end, respawning = function() return respawn ~= nil end,
-    busy = function() return jack ~= nil or action ~= nil or air ~= nil end,
+    busy = function() return jack ~= nil or action ~= nil or air ~= nil or M.rampage.busy() end,
     onFoot = function() return onFoot end, playerPos = playerPosition, carSpeed = function() return carSpeed(Player.Car) end,
     carModel = currentBasename, canDrive = canDriveModel, parked = function() return parked end, city = cityName,
     -- a bought car: the player car rebuilt as it at the kerb (the takeover
@@ -2458,7 +2460,7 @@ local function onStateBegin()
     end,
     -- one star less (a respray); the last one calls the cops off as losing them does
     lowerStars = function(message) return W.lowerStars(message) end,
-    atHome = M.home.here,  -- (U and N are home's there)
+    atHome = function() return M.home.here() or M.rampage.here() end,  -- (U and N are theirs there)
   })
   -- the standing HUD, the BUSTED / WASTED scene (hudbar.lua, outcome.lua), drawn by screen.lua
   M.screen.init(cfg, log)
@@ -2527,6 +2529,29 @@ local function onStateBegin()
       return clear and Player.Car:GetICS():GetPosition():Dist(p) > 6
     end,
   })
+  -- skittles and demolition (rampage.lua): after boom's and places' init
+  M.rampage.init(cfg, log, {
+    hud = hudMessage, city = cityName, wanted = function() return W.wanted() end, playerPos = playerPosition,
+    onFoot = function() return onFoot end, carSpeed = function() return carSpeed(Player.Car) end,
+    working = function() return M.streetlife.busy() end, makeRoom = jobs.makeRoom,
+    -- U belongs to a garage or home here
+    taken = function(p)
+      for _, g in ipairs(jobs.garages()) do if flatDist(g.pos, p) < 30 then return true end end
+      return M.home.here()
+    end,
+    -- no other car within `gap` m
+    clear = function(p, gap)
+      local clear = true
+      forEachCarNear(p, gap, function() clear = false end)
+      for _, e in ipairs(parked) do if e.car:GetICS():GetPosition():Dist(p) < gap then clear = false end end
+      return clear
+    end,
+    placeCar = function(p, fwd)
+      placeCar(p, fwd)
+      local ics = Player.Car:GetICS()
+      ics.Velocity, ics.AngVelocity = v(0, 0, 0), v(0, 0, 0)
+    end,
+  })
   M.places.attach()
   M.screen.attach()  -- (after everything that draws in the world: over it)
   -- per-city config values (cfg.cityTuning; no new local here: main.lua was
@@ -2543,6 +2568,7 @@ local function onStateEnd()
   jobs.stop()
   M.heat.stop()
   M.streetlife.stop("level end", true)
+  M.rampage.stop("level end")  -- (before the career is saved)
   M.persist.stop()  -- (saves)
   for _, e in ipairs(parked) do pcall(hideStandIn, e) end
   parked = {}
@@ -2553,6 +2579,7 @@ local function onReset()
   M.footcop.putAway("reset")
   M.boom.onReset()
   M.streetlife.stop("reset", true)
+  M.rampage.stop("reset")
   respawn = nil
   jack = nil
   -- (reset in the middle of a jump, a dive or WASTED: left on, E did
@@ -2757,6 +2784,7 @@ M.api = {
   -- (gta-street) things that happen without you: state(), force(kind); names, news and remarks: state()
   streetlife = function() return M.streetlife end,
   chatter = function() return M.chatter end,
+  rampage = function() return M.rampage end,  -- (gta-rampage): state(), record(id)
   setHealth = function(h) health = tonumber(h) or health end,  -- (tests; play.ps1 passes text)
   -- a cop on foot (footcop.lua): state(), stats()
   footCop = function() return M.footcop end,

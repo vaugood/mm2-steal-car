@@ -2257,4 +2257,21 @@ return {
   remarks = true,            -- somebody on the pavement near you, about what you just did
   remarkGap = 60,            -- s between two
   remarkNear = 15,           -- m
+
+  -----------------------------------------------------------------------------
+  -- gta-rampage: rampage.lua (the places, goals and pay: rampagespots.lua)
+  -----------------------------------------------------------------------------
+  rampage = true,            -- skittles and demolition against a clock; false: none (nor with wantedStars = false)
+  rampageKey = DIK_U,        -- at a marker: start; during a run, or just after one: from the top
+  rampageKeyName = "U",
+  rampageRadius = 7,         -- m from the marker's middle
+  rampageMapIconIndex = 6,   -- orange
+  rampageClear = 30,         -- m; fares, cargo and contacts keep this far off
+  rampageHold = 3,           -- s at most the clock waits for you to get going
+  rampageAgainFor = 15,      -- s after a run in which the key starts it again
+  rampageRow = 2.5,          -- s for three hits: "STRIKE!"
+  rampageWreck = 8,          -- m/s towards a car: wrecked
+  rampageFling = true,       -- people you knock over in Skittles go flying; false: they tumble as usual
+  rampageFlingUp = 8,        -- m/s up
+  rampageFree = true,        -- during a run hitting people and traffic is no crime; false: it is, if a cop sees it
 }

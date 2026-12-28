@@ -36,6 +36,7 @@ local taxi = require("scripts/ModtownMadness/taxi")
 local delivery = require("scripts/ModtownMadness/delivery")
 local getaway = require("scripts/ModtownMadness/getaway")
 local kit = require("scripts/ModtownMadness/jobkit")
+local rampage = require("scripts/ModtownMadness/rampage")
 
 local cfg, log, D = nil, function() end, {}
 local S = nil
@@ -567,6 +568,7 @@ local KINDS = { snatch = snatch, hotcar = hotcar, chase = chase }
 
 local function quiet()
   return D.wanted() == 0 and not missions.active() and not police.active() and not taxi.busy() and not delivery.busy() and not getaway.busy()
+         and not rampage.busy()
 end
 
 local function begin(kind, here)

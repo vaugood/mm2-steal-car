@@ -74,6 +74,7 @@ local roads = require("scripts/ModtownMadness/roads")
 local route = require("scripts/ModtownMadness/route")
 local missions = require("scripts/ModtownMadness/missions")
 local police = require("scripts/ModtownMadness/police")
+local rampage = require("scripts/ModtownMadness/rampage") -- (gta-rampage)
 local kit = require("scripts/ModtownMadness/jobkit")
 local career = require("scripts/ModtownMadness/persist") -- cash kept between sessions (save-progress)
 local payoff = require("scripts/ModtownMadness/payoff")   -- one message with its offer at a refusing garage
@@ -313,6 +314,8 @@ end
 local function lineText(here)
   local t = missions.lineText(here, place)
   if t then return t end
+  t = rampage.lineText()
+  if t then return t end
   t = police.lineText(here, place, direction)
   if t then return t end
   t = street.lineText(here, place)  -- (gta-street: a hot car)
@@ -351,7 +354,7 @@ function J.wantedText()
   local max = hudline.lineMax(cfg.jobLineMax or 40)
   local room = max - (max < (cfg.jobLineMax or 40) and 7 or 14)
   local ok, t = pcall(function()
-    local g = missions.wantedText(here, place, room) or street.wantedText(here, place, room) or getaway.wantedText(here, place, room)
+    local g = missions.wantedText(here, place, room) or rampage.lineText() or street.wantedText(here, place, room) or getaway.wantedText(here, place, room)
     if g then return g end
     local o = not missions.active() and S.order
     if o and o.hot and not H.onFoot() and string.lower(tostring(H.carModel())) == o.model then
@@ -373,6 +376,7 @@ local function updateLine(dt, here)
   if getaway.takeLineRefresh() then S.lineIn = 0 end
   if missions.takeLineRefresh() then S.lineIn = 0 end
   if police.takeLineRefresh() then S.lineIn = 0 end
+  if rampage.takeLineRefresh() then S.lineIn = 0 end
   if S.lineIn > 0 then return end
   S.lineIn = cfg.carJobLineRefresh or 0.5
   if H.wanted() > 0 then
@@ -676,6 +680,7 @@ function J.init(config, logger, hooks)
     for _, g in ipairs(garagesHere()) do
       if flatDist(p, g.pos) < (cfg.jobGarageClear or 30) then return true end
     end
+    if rampage.near(p) then return true end
     local home = H.home and H.home()  -- (home.lua)
     return home ~= nil and flatDist(p, home) < (cfg.jobGarageClear or 30)
   end)
@@ -691,7 +696,8 @@ function J.init(config, logger, hooks)
   H.direction = direction
   missions.init(cfg, log, H, rnd, hud)
   J.deliverCar, J.kerbClear = H.deliverCar, H.kerbClear
-  missions.onStart = function() street.stop("mission"); taxi.withdraw(); delivery.withdraw(); getaway.withdraw(); police.withdraw("mission") end
+  J.makeRoom = function(why) street.stop(why); taxi.withdraw(); delivery.withdraw(); getaway.withdraw(); police.withdraw(why) end
+  missions.onStart = function() J.makeRoom("mission") end
   police.init(cfg, log, H, session, hud)
 end
 
@@ -737,11 +743,11 @@ function J.update(dt)
   if not here then return end
   updateSpent(here)
   updateSeen(dt, here)
-  missions.update(dt, here, taxi.busy() or delivery.busy() or getaway.busy())
+  missions.update(dt, here, taxi.busy() or delivery.busy() or getaway.busy() or rampage.busy())
   missions.quiet = police.active()  -- (no hint line on duty)
-  police.update(dt, missions.active() or taxi.busy() or delivery.busy() or getaway.busy())
+  police.update(dt, missions.active() or taxi.busy() or delivery.busy() or getaway.busy() or rampage.busy())
   if police.active() then street.stop("on duty") end
-  local mission = missions.active() or police.active() or street.busy()  -- (the order waits, no offers)
+  local mission = missions.active() or police.active() or street.busy() or rampage.busy()  -- (the order waits, no offers)
   if mission then
     S.zone = { inside = false, still = 0, warned = false, refusedAt = nil }
     if police.active() then S.nextIn = math.max(S.nextIn, 4.0) end  -- (off duty: its own message first)
@@ -788,7 +794,7 @@ function J.renderMap()
   if not S or not on() or not cfg.carJobMapIcon then return end
   local ok, err = pcall(function()
     if not mapMtx then mapMtx = Matrix34(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0) end
-    if S.order and not missions.active() and not police.active() and not street.busy() then
+    if S.order and not missions.active() and not police.active() and not street.busy() and not rampage.busy() then
       local g = S.order.garage.pos
       mapMtx.m30, mapMtx.m31, mapMtx.m32 = g.x, g.y, g.z
       Player.HUD.Map:DrawIcon(cfg.carJobMapIconIndex or 3, mapMtx)
