@@ -23,6 +23,8 @@ return {
   -- Lua's garbage (docs/lua-api-notes.md): left to Lua, up to ~180 MB piled
   -- up and froze the game for 0.1-0.45 s every few seconds.
   gcEvery = 512,            -- kB of new garbage between clean-ups, ~4 ms each (false = Lua's own way)
+  gcEveryChase = 1024,      -- the same with gcChaseStars or more: few frames have 4 ms to spare then (false = gcEvery)
+  gcChaseStars = 3,
 
   -- keys (DirectInput codes, see lua/dinput_keys.lua)
   enterExitKey = DIK_E,

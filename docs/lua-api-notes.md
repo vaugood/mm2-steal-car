@@ -2589,6 +2589,10 @@ From the disassembly (`midtown2.map` names) and runs of `player_traffic`:
   `collectgarbage()` each time 512 kB have piled up; with so little to free
   it takes 3-5 ms (3 of them for the live 7 MB), and Lua's own collector
   never gets to start. Measure with `hitch` (`docs/testing.md`).
+- With 3 stars or more it's 1024 kB (`gcEveryChase`): frames there are close
+  to 16.7 ms, so each one with a clean-up is late (vsync: 33 ms). sf, 5 stars:
+  47.7-49.8 fps with 512, 53.2-53.8 with 1024 (3 runs each); on foot without
+  stars 1024 is worse (57.7 -> 56.3: only the longer clean-ups miss).
 - **Make less garbage too**: on foot, going through all ~300 traffic cars two
   or three times a frame for the few near you was 80 % of the mod's time and
   88 % of its garbage. A list kept between frames (`M.nearTraffic`) took it

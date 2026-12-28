@@ -1990,8 +1990,12 @@ end
 -- (3-4 ms). Left alone, Lua frees 100 MB of old vectors and matrices in a few
 -- huge batches: 0.1-0.45 s freezes (docs/lua-api-notes.md, `hitch`).
 function M.collectGarbage()
-  if not cfg.gcEvery then return end
-  if not M.gcBase or collectgarbage("count") > M.gcBase + cfg.gcEvery then
+  local every = cfg.gcEvery
+  if not every then return end
+  -- in a chase frames are near 16.7 ms: any with a clean-up in it is late,
+  -- so half as many. Not always: on foot without stars only the longer ones are
+  if cfg.gcEveryChase and W.wanted() >= cfg.gcChaseStars then every = cfg.gcEveryChase end
+  if not M.gcBase or collectgarbage("count") > M.gcBase + every then
     collectgarbage("collect")
     M.gcBase = collectgarbage("count")
   end

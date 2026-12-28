@@ -6477,9 +6477,16 @@ here: median 33).
 | A street chase's police car, crashed or not, is a stolen police car: 2 stars | harder | none (`streetKinds.chase = 0`: no such car) |
 | With a tough body cargo and missions' cars take damage past a wreck's worth of knocks | harder | `upgradeBody` |
 
-Open: nobody has played it all together by hand; putting out a hot car takes
-one frame of 60-80 ms (the car itself 5-12 ms of it; the rest is probably the
-search for a kerb through the whole city, `sidewalkSpot`, not measured apart); London only had a few of the
+Fixed since: putting out a hot car took one frame of 60-80 ms, 50 of them the
+search for a kerb through the whole city; the kerbs are now looked up once
+(about 40 ms at the first need) and the car takes 4 ms (`gta_next to=hotparts`).
+sf at 5 stars was slower than before these features: no single one pays for it
+(turned off in groups, two runs each: 46-50 fps, the runs' own spread), it's
+mostly the garbage clean-up going through a bigger live heap (10.6 MB, 8.6
+before). Now 53-54 fps, the old version 49.5-52.2: fewer clean-ups with 3
+stars or more (`gcEveryChase`), sirens read the traffic once a frame.
+
+Open: nobody has played it all together by hand; London only had a few of the
 scenarios on the merged branch.
 
 ## Rampages (gta-rampage branch, 2026-12-28)
