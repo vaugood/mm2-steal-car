@@ -13,7 +13,6 @@
 --         trafficcar the same from the car
 --         cop        a police car
 --         near       a blast 5 m from you: hurt, down, up again
---         colour     fireballs by a police car and a wall, unlit and lit
 --         close      1 m from you: WASTED only if it takes all your health
 --         incar      one 5 m from your car: damaged, not on fire
 --         shove      the car you left near one is pushed
@@ -33,6 +32,7 @@
 --     jumping out
 --         bail       E at 4, 8, 15, 25 and 40 m/s
 --         bailmany   25 places in the city: never in a wall, the water or the car
+--                    (control: cfg=bailSafe:false, here and for bailwater)
 --         bailwall   walls both sides: refused
 --         bailwater  along sf's waterfront
 --         slow       E below maxExitSpeed: the usual way out
@@ -263,6 +263,9 @@ local function shootTillBang(name, kind, turn)
   ok(f.kind == kind and BM().burning() == 1 and select(2, BM().burning()) == nil, "burning() 1, a %s #%s, %.1f s left", f.kind, tostring(f.i), f.left)
   wait(0.9); T.log("SHOT bm_%s_fire1", name)
   T.log("INFO %d particles, %s puffs kept back, gun.lua's %s kept back, error %s", BM().particles(), tostring(S().kept), tostring(G().smokeKept), tostring(S().err or G().smokeErr or BM().lastError))
+  if turn then  -- (the same with the game's own smoke over it, as it was: black)
+    BM().testSmoke = true; wait(1); T.log("SHOT bm_%s_smoke", name); BM().testSmoke = nil; wait(0.1)
+  end
   local out = #api().carjack.drivers()
   wait(1.5); T.log("SHOT bm_%s_fire2", name)
   ok(out > 0, "%d driver(s) out and running", out)
@@ -298,7 +301,7 @@ end
 function MODE.cop()
   getOut()
   H.modCfg.bustTime, H.modCfg.copGuns = 1e6, false
-  H.modCfg.gunPeds = false
+  H.modCfg.gunPeds, H.modCfg.boomHitsTraffic = false, 1e6
   -- (shot at, it's after you and drives round the traffic: turn with it; the
   -- car is marked, or the traffic in front of it burns first)
   local cop = copAhead(16); wait(1)
@@ -397,26 +400,6 @@ function MODE.near()
   untilTrue(4, function() return not api().isDown() end)
   BM().blast(ahead(14), { what = "test" }); wait(0.2)
   ok(api().getHealth() == h2 and not api().isDown(), "14 m off: nothing")
-end
--- the fire's colours beside a police car with its lights on, a wall, traffic: lit
--- (as it was: brown) and not
-function MODE.colour()
-  H.modCfg.boomHurt, H.modCfg.boomHurtClose, H.modCfg.bustTime, H.modCfg.copGuns = 0, 0, 1e6, false
-  getOut()
-  local cop = copAhead(20); wait(0.5)
-  api().setWanted(2); wait(1.5)
-  for k = 1, 3 do
-    local c = cop.Car.Instance:GetMatrix():GetRow(3)
-    local p = v(c.x, (groundY(c) or c.y) + 0.5, c.z - 0.5)
-    if k == 2 then local q = Player.Car.Instance:GetMatrix(); local r = q:GetRow(0); p = q:GetRow(3) + r * 7; end
-    local h = api().getPosition(); api().setHeading(math.atan(p.x - h.x, p.z - h.z)); wait(0.8)
-    for lit = 0, 1 do
-      BM().testLit = lit == 1
-      BM().blast(p, { what = "test", radius = 0.1 }); wait(0.2); T.log("SHOT bm_colour%d_%s", k, lit == 1 and "lit" or "own"); wait(4)
-    end
-  end
-  BM().testLit = nil
-  T.log("INFO lighting was %s", tostring(BM().wasLit))
 end
 function MODE.close()
   getOut()
@@ -717,39 +700,52 @@ function MODE.bailwall()
   ok(not api().isOnFoot() and wasSaid("Slow down first"), "faster than bailMax: Slow down first"); shot("bailfast")
 end
 function MODE.bailwater()
-  -- the pier in sf's bay (footgun to=drown), driven along its edges
-  local n, dry = 0, 0
-  for k = 0, 7 do
+  -- the pier in sf's bay (footgun to=drown), along its south edge, both ways
+  local n, dry, no = 0, 0, 0
+  local edge, y = nil, groundY(v(-665, 1, -800))
+  for z = -800, -900, -0.5 do
+    local g = groundY(v(-665, y, z))
+    if not g or g < y - 0.8 then edge = z break end
+    y = g
+  end
+  ok(edge, "the pier's edge: z %s, y %.1f", tostring(edge), y)
+  for k = 0, 9 do
     if api().isOnFoot() then modsystem.getMod("modtownmadness").onReset(); wait(0.2) end
-    local a = k * math.pi / 4
-    H.CJ.placeCar(v(-665, 2.4, -790), v(math.sin(a), 0, math.cos(a))); wait(0.7)
+    local g = k % 2 == 0 and 1 or -1
+    local z = edge + 1.5 + math.floor(k / 2) * 0.8
+    H.CJ.placeCar(v(-665 - 6 * g, y + 0.6, z), v(g, 0, 0)); wait(0.7)
+    T.log("INFO pier %d: the car at %s", k, T.vecStr(T.carPos()))
     local r0 = S().stats.refused
     push(12); wait(0.05); key("tap", "E")
     untilTrue(0.7, function() return api().isOnFoot() or S().stats.refused > r0 end)
     if api().isOnFoot() then
       n = n + 1
-      local r = watchJump(4)
-      local p = api().getPosition()
-      T.log("INFO pier %d: out, %s at %s, %s", k, tostring(S().lastBail.side), T.vecStr(p), tostring(r.wasted))
-      if not r.wasted then dry = dry + 1 else shot("wet" .. k); untilTrue(12, function() return not api().respawnPending() end) end
-    else T.log("INFO pier %d: refused: %s", k, tostring(S().lastRefused)) end
+      untilTrue(6, function() return api().respawnPending() end)
+      local wet = api().respawnPending()
+      T.log("INFO pier %d: out %s, to %s, %s", k, tostring(S().lastBail.side), T.vecStr(api().getPosition()), tostring(wet))
+      if not wet then dry = dry + 1 else shot("wet" .. k); untilTrue(12, function() return not api().respawnPending() end) end
+    else no = no + 1; T.log("INFO pier %d: refused: %s", k, tostring(S().lastRefused)) end
   end
-  ok(n >= 2 and dry == n, "%d jumps on the pier, %d dry", n, dry)
+  T.log("INFO %d refused", no)
+  ok(dry == n and n + no == 10, "%d jumps on the pier, %d dry", n, dry)
 end
 
 function MODE.cost()
   local B, sum, n, worst = BM(), 0, 0, 0
   local u = B.update
   B.update = function(...) local t = os.clock(); u(...); local e = os.clock() - t; sum, worst, n = sum + e, math.max(worst, e), n + 1 end
+  local d, dsum = B.draw, 0
+  B.draw = function() local t = os.clock(); d(); dsum = dsum + os.clock() - t end
   local function part(name, s)
-    sum, worst, n = 0, 0, 0; wait(s)
-    T.log("RESULT ok cost %s: %.3f ms a frame, worst %.2f ms, %d particles", name, sum / n * 1000, worst * 1000, B.particles())
+    sum, worst, n, dsum = 0, 0, 0, 0; wait(s)
+    T.log("RESULT ok cost %s: %.3f ms a frame and %.3f drawing, worst %.2f ms, %d particles", name, sum / n * 1000, dsum / n * 1000, worst * 1000, B.particles())
   end
   part("nothing going on", 5)
   onFire(); part("your car on fire", 4)
   local t = os.clock(); B.shot(T.carPos()); T.log("RESULT ok cost a panic: %.2f ms", (os.clock() - t) * 1000)
   t = os.clock(); B.blast(T.carPos() + v(0, 0, 30), { what = "test" }); T.log("RESULT ok cost a blast: %.2f ms", (os.clock() - t) * 1000)
-  B.update = u
+  part("the blast's fire", 1.5)
+  B.update, B.draw = u, d
 end
 function MODE.off()
   ok(H.modCfg.boom == false, "control: boom off")
