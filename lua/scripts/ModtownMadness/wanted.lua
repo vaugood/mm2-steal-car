@@ -1292,7 +1292,8 @@ local function updateWanted(dt)
     -- in a car: out of sight (carSight) long enough after they searched,
     -- with nobody close...
     -- (only once a cop has had you in sight: never seen, the distance rule)
-    if sight and copsight.everSeen() and copsight.lost(cfg.carSightLoseTime * escape)
+    -- (M.heat.need: less once you've changed cars unseen)
+    if sight and copsight.everSeen() and copsight.lost(M.heat.need(cfg.carSightLoseTime * escape, "sight"))
        and nearest > (cfg.carSightMinDistance or 0) then
       wantedStats.lostBy = "sight (car)"
       clearWanted("You lost the cops")
@@ -1301,7 +1302,7 @@ local function updateWanted(dt)
     -- ...or far from every chasing cop long enough
     if nearest > cfg.escapeDistance * starScale(cfg.escapeDistanceScale or cfg.escapeScale) then
       if not still or noneLeft then calmFor = calmFor + dt end
-      if calmFor >= cfg.escapeTime * escape then wantedStats.lostBy = "distance"; clearWanted("You lost the cops") return end
+      if calmFor >= M.heat.need(cfg.escapeTime * escape, "calm") then wantedStats.lostBy = "distance"; clearWanted("You lost the cops") return end
     elseif cfg.calmDecay and nearest >= (cfg.calmResetDistance or 0) then
       -- a cop back inside the distance: the count runs down, not to 0
       calmFor = math.max(0, calmFor - dt * cfg.calmDecay)
@@ -1470,6 +1471,28 @@ function W.info()
            waterPaused = wantedStats.waterPaused or 0, overWater = world.carOverWater(Player.Car),
            chaseTime = chaseTime, chaseOnYou = wantedStats.chaseOnYou, footSpeed = footVel and math.sqrt(footVel.x ^ 2 + footVel.z ^ 2) or 0,
            sight = copsight.isActive() and copsight.status() or "off" }
+end
+
+-- the escape right now (heat.lua): seen, everSeen, unseenFor, lostFor, calmFor,
+-- progress = 0..1 of the count nearest its end (always the same table)
+local esc = {}
+function W.escape()
+  local escape, on = starScale(cfg.escapeScale), copsight.isActive()
+  esc.calmFor, esc.lostFor, esc.unseenFor = calmFor, 0, calmFor
+  esc.seen, esc.everSeen = calmFor <= 0, true
+  esc.progress = calmFor / math.max(0.1, M.heat.need(cfg.escapeTime * escape, "calm"))
+  if not on then return esc end
+  local st, p = copsight.state(), 0
+  if P.onFoot() then
+    p = st.lostFor / math.max(0.1, cfg.sightLoseTime * escape)
+    local most = (tonumber(cfg.sightLoseMinUnseen) or 0) * escape
+    if most > 0 then p = math.min(p, st.unseenFor / most) end
+  else
+    if copsight.everSeen() then p = st.lostFor / math.max(0.1, M.heat.need(cfg.carSightLoseTime * escape, "sight")) end
+    p = math.max(p, esc.progress)
+  end
+  esc.seen, esc.everSeen, esc.unseenFor, esc.lostFor, esc.progress = st.seen, copsight.everSeen(), st.unseenFor, st.lostFor, p
+  return esc
 end
 
 W.wanted = function() return wanted end

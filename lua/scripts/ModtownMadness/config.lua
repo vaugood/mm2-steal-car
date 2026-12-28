@@ -1997,4 +1997,17 @@ return {
   -- first-person camera
   eyeHeight = 1.65,       -- m above the feet
   eyeForward = 0.25,      -- m in front of the body centre
+
+  ---------------------------------------------------------------------------
+  -- gta-heat: how the escape goes, changing cars, star tiers, roadblocks (heat.lua)
+  ---------------------------------------------------------------------------
+  heatLostAfter = 1.5,    -- s unseen before heat.lost() answers (the HUD's flashing stars)
+  heatLostText = true,    -- "They lost you" once a search...
+  heatLostSay = 3.0,      -- ...after this many s unseen
+  heatSwap = true,        -- into another car unseen: less time left till they give up (easier); false: no
+  heatSwapUnseen = 3.0,   -- s unseen before you get in
+  heatSwapLeft = 0.5,     -- times the time left, once a chase, until a cop sees you again
+  heatTiers = true,       -- each new star tier said once a chase
+  heatTierText = { nil, "They mean it now", "Expect roadblocks", "Now they're shooting", "All of them. All at once." },
+  heatTierNoBlocks = "They really mean it now",  -- 3 stars where there are no roadblocks
 }

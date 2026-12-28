@@ -58,6 +58,7 @@ M.quarry = require("scripts/ModtownMadness/quarry") -- a car that runs from you 
 M.stunts = require("scripts/ModtownMadness/stunts") -- cash for jumps and near misses (stunts)
 M.pickups = require("scripts/ModtownMadness/pickups") -- hidden packages, first-aid kits (pickups)
 M.chasefix = require("scripts/ModtownMadness/chasefix") -- still by displacement, bust grace after a reset (chase-fixes)
+M.heat = require("scripts/ModtownMadness/heat") -- how the escape goes, changing cars, star tiers (gta-heat)
 
 -------------------------------------------------------------------------------
 -- state
@@ -1933,6 +1934,7 @@ local function onUpdate()
   M.quarry.update(dt)  -- (in every state: it's a car on the road)
   M.copguns.update(dt, not respawn and not wasted and not jack and not M.entrycam.busy() and M.chasefix.graceLeft() <= 0,
                    playerPosition(), onFoot, onFoot and (moving == "run" and 6 or moving and 2 or 0) or carSpeed(Player.Car), W.wanted())
+  M.heat.update(dt)  -- (in every state)
   M.stunts.update(dt, not onFoot and not respawn and not jack and not M.entrycam.busy())
   -- career stats and the stats key; paying the cops off at a garage (persist.lua, payoff.lua)
   M.persist.update(dt)
@@ -2277,6 +2279,14 @@ local function onStateBegin()
     -- one star less (a respray); the last one calls the cops off as losing them does
     lowerStars = function(message) return W.lowerStars(message) end,
   })
+  -- the escape for the HUD, changing cars, star tiers (heat.lua)
+  M.heat.init(cfg, log, {
+    hud = hudMessage, when = M.hudline.when, wanted = function() return W.wanted() end, onFoot = function() return onFoot end,
+    respawning = function() return respawn ~= nil end, playerPos = playerPosition, speed = function() return carSpeed(Player.Car) end,
+    switches = function() return eStats.switches or 0 end, city = cityName, escape = W.escape,
+    model = function() return string.format("%s:%s", string.lower(currentBasename()), tostring(Player.Car.Instance.Variant)) end,
+    lastCrime = function() return W.crimeStats().last end,
+  })
   -- per-city config values (cfg.cityTuning; no new local here: main.lua was
   -- at Lua's 200-local limit)
   require("scripts/ModtownMadness/citytune").apply(cfg, cityName(), log)
@@ -2401,6 +2411,7 @@ M.api = {
   ownGroundSnap = function() return ownSnap() end,
   -- tests: start the busted / wasted respawn now (the real respawn path)
   copguns = function() return M.copguns end,
+  heat = M.heat,  -- (heat.lua: state(), lost())
   forceRespawn = function(kind) if not respawn then respawn = { kind = kind or "wasted", t = 0 } end end,
   -- tests: stop the mod driving the camera
   setCameraOverride = function(on) cameraOverride = on end,
