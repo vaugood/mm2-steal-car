@@ -21,6 +21,7 @@
 --     swap     into another car unseen: less time left. swap_x: heatSwap off: must FAIL
 --     swapseen the same with a cop looking: nothing
 --     tiers    2 to 5 stars, each said once a chase. tiers_x: off: must FAIL
+--     fps      5 stars: frames a second with a block and without
 --     off      every switch off: nothing said, no block, no bonus
 --     <mode>+<mode>...  one after the other in one run
 
@@ -777,6 +778,35 @@ end
 function MODE.swapseen()
   swap(true)
   ok(st().swaps == 0, "a cop looking: no bonus (%s)", tostring(st().swapRefused))
+end
+
+-- 5 stars, the cops round your car: frames a second with a block 60 m on and without, three times
+function MODE.fps()
+  local spot = cityRoad()
+  approach(spot, 60)
+  cfg().roadBlockLife = 1e9
+  stars(5, true)
+  wait(20)
+  local sum = { [true] = { 0, 0, 0 }, [false] = { 0, 0, 0 } }
+  for k = 1, 6 do
+    local on = k % 2 == 1
+    -- (as the mod does it: two cops fewer with one)
+    if on then
+      local D = Q().deps()
+      D.callOffFar(math.max(0, D.chasing() + 2 - cfg().starCops[5]), 0)
+      put(spot)
+    else Q().clearBlock("test") end
+    wait(6)
+    local t0, n, worst, last = os.clock(), 0, 0, os.clock()
+    untilTrue(15, function() local t = os.clock(); worst = math.max(worst, t - last); last = t; n = n + 1 end)
+    local c = sum[on]
+    c[1], c[2], c[3] = c[1] + n, c[2] + os.clock() - t0, math.max(c[3], worst)
+    local chasing = 0
+    for _, x in ipairs(copsNow()) do if x.on then chasing = chasing + 1 end end
+    T.log("%s: %.1f frames a second, longest %.0f ms, %d chasing, block %s", on and "with" or "without", n / (os.clock() - t0), worst * 1000, chasing, tostring(block() ~= nil))
+  end
+  local a, b = sum[true], sum[false]
+  ok(a[1] / a[2] > 0.95 * b[1] / b[2], "5 stars: %.1f frames a second with a roadblock, %.1f without", a[1] / a[2], b[1] / b[2])
 end
 
 function MODE.tiers()
