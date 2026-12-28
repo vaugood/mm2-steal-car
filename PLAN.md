@@ -6227,3 +6227,27 @@ Fixed in the review: "M again: give up" and other old messages came back after t
 Open: a person should play 8 and 9 at full speed; is the last leg of 10 too easy; should the runaway car start ahead of you; one case never reached in sf (045937, cause not found). A police car's route search can fail in the game (0x00446c31, `cityLevel::GetNeighborCount` from the hook's `ModtownFollowPerpetrator`): the game drops that cop and goes on; rare, seen before these missions, needs C++.
 
 **Fixes after the play-test of the four features (same branch)**: on foot with the cops after you, health is shown after the stars once you're hurt (`healthByStars`). The cops' bullets don't count against the car in mission 2. WASTED shows at once. Out of the police car within 45 m of a suspect the call goes on for 20 s (`policeFootNear`, `policeFootTime`). A suspect's car you shot to a stop is damaged when you take it (`quarryHurtLeft`). The P pages fit beside the small map. E together with jump or dive no longer locks you in the car. Open: one freeze in 9 sf runs of `nextfix to=shotup`, cause unknown, not seen again.
+
+## Burning cars, shot panic, jumping out (branch gta-boom, 2026-12-27)
+
+`boom.lua`, one block at the end of `config.lua` (`boom = false` turns it all off), scenario `boom to=<mode>`. No C++.
+
+- **Shot panic** (`boomPanic`): each shot of yours, at most every 1.5 s, makes up to 10 people within 30 m run, dive or throw up their arms (`peddodge.startle` with a `vary` function), and one car within 25 m honks, if the game has given one of them a voice just then. On foot and from the car.
+- **Traffic and police cars** (`boomTraffic`): one you have shot to a stop can still be aimed at, after everything else. 4 more hits and it burns: the driver runs out, 4 s later it explodes. A traffic car leaves a wreck of the mod's own (2 at most, never at the cost of a car you left), a police car stays the game's wreck. "This one is toast" at E.
+- **The blast:** people dive and run; on foot 45 health at 2 m, less further off, nothing from 10 m, never the last 5 unless you're nearer than 2 m (70). Your car takes up to a quarter of its damage, never past 90 %, so nothing sets off anything else. Cars you left and police cars are pushed; traffic runs on rails and isn't.
+- **Your own car** (`boomOwn`): full damage no longer stops and mends it. It burns, still drives, and line 1 counts 6 s down; in it you're WASTED, out of it and clear you aren't. A paid repair, a bust, a reset or a job puts the fire out. On a mission, a delivery, a taxi or getaway job or a police chase the game's own stop-and-mend stays. Being upside down never starts a fire.
+- **E in a moving car** (`boomBail`): above `maxExitSpeed` and up to 45 m/s you jump out with the stock dive, along with the car and 2.5 m aside. It costs 1.5 health per m/s over 5, at most 50, never the last 5. The car rolls on until it hits something. Walls, edges, water and cars are looked at on both sides; no room, in the air or upside down: E says why. Up to `maxExitSpeed` nothing has changed.
+- **For other modules:** `boom.blast(pos, { what, byPlayer, radius })`, `boom.listen(name, fn)`, `boom.burning()`. Blast damage on foot goes through `getShot`.
+
+**Difficulty changes** (each with its switch):
+
+- A shot-up traffic or police car can blow up beside you; an explosion a cop sees is a crime of 20 heat (`boomTraffic`, `boomCrime`).
+- Full damage outside a job can now cost you the car and your life; before, it cost 3.5 s (`boomOwn`).
+- You can leave a car at any speed up to 45 m/s, for health; before, E was refused (`boomBail`). Easier to get away on foot, dearer than stopping.
+- People clear off when you shoot, so fewer stand in the line of fire (`boomPanic`).
+
+**Tested in the game with real keys; screenshots of the main cases looked at.** Both cities: panic, traffic and police cars burning, your own car, getting out of it, jumps all over the city (sf 24 of 25, London 25 of 25, none into a wall, water or the car), the sound at the level's start. Only sf: the pier (10 of 10 dry; 5 of 10 with `bailSafe = false`), the car's cameras with the small map, a blast in first person, bust while burning, a job beginning, the game's own mending, a second level, the switches. Each part's switch off makes its scenario FAIL, and with `boom = false` none of it happens. Cost a frame: 0.02 ms idle, 0.06 ms with your car on fire, 0.15 ms with a blast's fire, 0.2 ms in the second after a panic (os.clock, 1 ms steps); a blast or a panic once 1 to 2 ms.
+
+**Found on the way:** the fire next to a shot police car was black: the game's engine smoke rule changes its picture once a badly damaged car has smoked (docs/lua-api-notes.md).
+
+**Open:** the honk is judged by the game's own answer that it plays, nobody has listened. Traffic isn't pushed (rails). No parts fly off. With other traffic in front it can take 10 to 17 s of firing before a police car burns: stopped cars come last for the crosshair. Upside down you can't jump out. At 40 m/s the jump is still the stock dive, at walking height. In first person the blast you're thrown by isn't seen. How often the player's own car burns in ordinary play, and whether 6 s is fair, a person should judge. `exit_speed` asserts the old refusal: run it with `cfg=boomBail:false`.
