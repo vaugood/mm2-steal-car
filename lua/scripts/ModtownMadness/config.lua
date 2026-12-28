@@ -2274,4 +2274,5 @@ return {
   rampageFling = true,       -- people you knock over in Skittles go flying; false: they tumble as usual
   rampageFlingUp = 8,        -- m/s up
   rampageFree = true,        -- during a run hitting people and traffic is no crime; false: it is, if a cop sees it
+  rampageFreeAfter = 2,      -- s after the clock ran out it still isn't
 }

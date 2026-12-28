@@ -13,7 +13,7 @@
 --   hunt_ped_x:z:dir_...  the driver for 45 s from such places
 --
 -- Controls, must FAIL: cfg=rampage:false (any), skittles cfg=pedHitMinSpeed:99,
--- demolition cfg=rampageWreck:99, refuse cfg=rampageFree:false
+-- demolition cfg=rampageWreck:99, refuse cfg=rampageFree:false and cfg=rampageFreeAfter:0
 
 local F = {}
 local T, H, co
@@ -299,7 +299,7 @@ local function play(kind)
   local n = st().run and st().run.n or 0
   press(); wait(0.3)
   ok(st().run and st().run.n == 0 and st().run.left > s.time - 2, "U in the middle of a run: from the top (had %d, now %s)", n, st().run and st().run.n or "none")
-  if st().run then st().run.left = 0.1 end
+  if st().run then st().run.left, st().run.hold = 0.1, 0 end
   wait(1)
   ok(RP().record(s.id) == best, "a worse score doesn't replace the best: %d", (RP().record(s.id)))
 end
@@ -335,9 +335,14 @@ function MODE.refuse()
   cfg().crimeNeedsWitness = false
   ok(not api().crime("ped_hit") and api().getHeat() == 0, "a person hit during it is no crime: heat %.0f", api().getHeat())
   ok(api().crime("shooting") and api().getHeat() > 0, "a shot is one as always: heat %.0f", api().getHeat())
+  if st().run then st().run.left, st().run.hold = 0.1, 0 end
+  wait(0.6)
+  local h = api().getHeat()
+  ok(not RP().busy() and not api().crime("ped_hit") and api().getHeat() <= h, "nor just after the clock")
+  wait(2.5)
+  ok(api().crime("ped_hit"), "3 s after it, it is one again")
   cfg().crimeNeedsWitness = true
-  if st().run then st().run.left = 0.1 end
-  wait(1)
+  wait(0.3); api().clearWanted("test"); wait(1)
   -- on foot
   driveUp(s); tap("E")
   need(untilTrue(6, function() return api().isOnFoot() end), "out of the car")
@@ -370,7 +375,7 @@ function MODE.ends()
   need(untilTrue(6, function() return api().isOnFoot() end), "out of the car")
   shot("ends_foot")
   ok(RP().busy() and (RP().lineText() or ""):find("Get back in"), "line 2: '%s'", tostring(RP().lineText()))
-  st().run.left = 0.2; wait(1)
+  st().run.left, st().run.hold = 0.2, 0; wait(1)
   ok(not RP().busy(), "the clock ends it on foot too")
 end
 
@@ -438,7 +443,7 @@ function MODE.cost()
     noKeys()
     ok(inside / n < 0.0005 and draw / n < 0.0005, "cost %s: %.4f ms a frame, worst %.2f, all markers' drawing %.3f, frame %.1f ms", how, inside / n * 1000, worst * 1000,
        draw / n * 1000, (os.clock() - t0) / n * 1000)
-    if st().run then st().run.left = 0.1; wait(0.5) end
+    if st().run then st().run.left, st().run.hold = 0.1, 0; wait(0.5) end
   end
 end
 

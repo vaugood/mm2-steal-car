@@ -112,6 +112,9 @@ local function over(why)
   S.lastOver = { id = r.spot.id, n = r.n, why = why, done = r.done, best = math.max(r.best, r.n) }
   log("rampage: %s over (%s): %d of %d%s", r.spot.id, why or "time", r.n, r.spot.goal, new and ", a new best" or "")
   if why then return end
+  -- (the clock runs out with you at speed on the pavement, and wanted.lua takes
+  -- a moment to tell whose hit it was)
+  S.freeTill = S.t + (cfg.rampageFreeAfter or 2)
   S.last = { spot = r.spot, dmg = r.dmg, till = S.t + (cfg.rampageAgainFor or 15), sayIn = 3.2 }
   local sub = new and "New best!" or "Best: " .. r.best
   if D.wanted() == 0 then sub = sub .. "  " .. key() .. ": again" end
@@ -298,7 +301,7 @@ function R.near(p)
   if S and on() then for _, s in ipairs(S.spots) do if flat(s.at, p) < (cfg.rampageClear or 30) then return true end end end
   return false
 end
-function R.free(kind) return S ~= nil and S.run ~= nil and cfg.rampageFree ~= false and (kind == "ped_hit" or kind == "traffic_hit") end
+function R.free(kind) return S ~= nil and (S.run ~= nil or S.t < (S.freeTill or 0)) and cfg.rampageFree ~= false and (kind == "ped_hit" or kind == "traffic_hit") end
 
 -- line 2 (jobs.lua)
 function R.lineText()
