@@ -223,7 +223,8 @@ end
 
 -- what you can do here, once a visit, when nothing else is up
 local function hint()
-  if D.working() then return end
+  -- (line 1 first: the rest looks for the cars' files, not something for every frame)
+  if D.working() or not lineFree() then return end
   local text
   if D.onFoot() then
     if not cfg.newPedEachExit then text = "N: clothes  U: someone else" end
