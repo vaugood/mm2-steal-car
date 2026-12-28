@@ -2782,6 +2782,18 @@ index 3fa2287..4a5a62c 100644
          //lua
          static void BindLua(LuaState L);
      };
+diff --git a/src/modules/creature/crskeleton.h b/src/modules/creature/crskeleton.h
+index 389a580..55c9500 100644
+--- a/src/modules/creature/crskeleton.h
++++ b/src/modules/creature/crskeleton.h
+@@ -30,6 +30,7 @@ namespace MM2
+         int dword_08;
+         Matrix34* SomeMatrix;
+     public:
++        crBone* GetBones()                                  { return Bones; } // modtown (feel): in the order of the .skel file
+         AGE_API void Init(crSkeletonData *a1, Matrix34 *a2) { hook::Thunk<0x57C5D0>::Call<void>(this, a1, a2); }
+         AGE_API void Update()                               { hook::Thunk<0x57C630>::Call<void>(this); }
+         AGE_API void Attach(Matrix34 *a1)                   { hook::Thunk<0x57C650>::Call<void>(this, a1); }
 diff --git a/src/modules/data/stack.cpp b/src/modules/data/stack.cpp
 index c254b50..a670594 100644
 --- a/src/modules/data/stack.cpp
@@ -3275,10 +3287,10 @@ index cf7addf..ddebe12 100644
 \ No newline at end of file
 diff --git a/src/modules/node/camorbit.cpp b/src/modules/node/camorbit.cpp
 new file mode 100644
-index 0000000..59b5f2e
+index 0000000..29f2f52
 --- /dev/null
 +++ b/src/modules/node/camorbit.cpp
-@@ -0,0 +1,242 @@
+@@ -0,0 +1,289 @@
 +#include "camorbit.h"
 +#include <modules\node.h>
 +#include <modules\vehicle.h>
@@ -3311,6 +3323,11 @@ index 0000000..59b5f2e
 +float camOrbit::Elevation = 0.0f;
 +float camOrbit::Reach = 1.0f;
 +bool camOrbit::Active = false;
++Matrix34 camOrbit::shown;
++Matrix34 camOrbit::from;
++float camOrbit::easeFor = 0.0f;
++float camOrbit::easeAt = 0.0f;
++int camOrbit::easeWait = 0;
 +
 +namespace
 +{
@@ -3346,6 +3363,46 @@ index 0000000..59b5f2e
 +    yaw = newYaw;
 +    pitch = newPitch;
 +    left = kPatience;
++}
++
++void camOrbit::Ease(float seconds)
++{
++    if (turnedView == nullptr || !(seconds > 0.0f) || !(seconds < 5.0f)) { easeFor = 0.0f; return; }
++    from = shown;
++    easeFor = seconds;
++    easeAt = 0.0f;
++    easeWait = 3; // (a camera just switched to shows its old place for a frame or two)
++}
++
++bool camOrbit::Glide(camBaseCS* cam)
++{
++    if (easeFor <= 0.0f) return false;
++    Matrix34 to = cam->GetMatrix();
++    Vector3 a = from.GetRow(3), b = to.GetRow(3);
++    float k = 0.0f;
++    if (easeWait > 0) { if (!ROOT->IsPaused()) easeWait--; }
++    else
++    {
++        if (easeAt == 0.0f && (a.Dist(b) > 25.0f || Clear(a, b) < 1.0f || Clear(b, a) < 1.0f)) { easeFor = 0.0f; return false; }
++        if (!ROOT->IsPaused()) easeAt += datTimeManager::Seconds;
++        k = easeAt / easeFor;
++        if (!(k < 1.0f)) { easeFor = 0.0f; return false; }
++        k = k * k * (3.0f - 2.0f * k);
++    }
++    // where it looks: by the angles, so it never rolls over
++    Vector3 za = from.GetRow(2), zb = to.GetRow(2);
++    float ya = std::atan2(za.X, za.Z), yb = std::atan2(zb.X, zb.Z);
++    float pa = std::asin(std::fmax(-1.0f, std::fmin(1.0f, za.Y))), pb = std::asin(std::fmax(-1.0f, std::fmin(1.0f, zb.Y)));
++    float dy = std::remainder(yb - ya, 6.2831853f);
++    float y = ya + dy * k, p = pa + (pb - pa) * k;
++    float cy = std::cos(y), sy = std::sin(y), cp = std::cos(p), sp = std::sin(p);
++    Matrix34 m = to;
++    m.SetRow(0, Vector3(cy, 0.0f, -sy));
++    m.SetRow(1, Vector3(-sy * sp, cp, -cy * sp));
++    m.SetRow(2, Vector3(sy * cp, sp, cy * cp));
++    m.SetRow(3, a + (b - a) * k);
++    cam->SetMatrix(m);
++    return true;
 +}
 +
 +float camOrbit::Share(camViewCS* view)
@@ -3455,6 +3512,7 @@ index 0000000..59b5f2e
 +        turned = nullptr;
 +        slope = rest = 0.0f;
 +        reach = 1.0f;
++        easeFor = 0.0f;
 +    }
 +    turnedView = view;
 +    if (turned != nullptr)
@@ -3476,16 +3534,16 @@ index 0000000..59b5f2e
 +    if (ROOT->IsPaused()) {} // (no mod runs then: it stays as it is)
 +    else if (left > 0) left--;
 +    else yaw = pitch = 0.0f;
-+    if (Active)
++    Matrix34 before = cam->GetMatrix();
++    bool changed = Active && Turn(view, cam, share);
++    if (Glide(cam)) changed = true;
++    if (changed)
 +    {
-+        Matrix34 before = cam->GetMatrix();
-+        if (Turn(view, cam, share))
-+        {
-+            own = before;
-+            ours = cam->GetMatrix();
-+            turned = cam;
-+        }
++        own = before;
++        ours = cam->GetMatrix();
++        turned = cam;
 +    }
++    shown = cam->GetMatrix();
 +
 +    // ...and the picture
 +    gfxRenderState::SetCamera(cam->GetMatrix());
@@ -3510,6 +3568,7 @@ index 0000000..59b5f2e
 +{
 +    LuaBinding(L).beginClass<camOrbit>("camOrbit")
 +        .addStaticFunction("Set", &Set)
++        .addStaticFunction("Ease", &Ease)
 +        .addStaticVariable("Height", &Height)
 +        .addStaticVariable("MinElevation", &MinElevation)
 +        .addStaticVariable("MaxElevation", &MaxElevation)
@@ -3523,10 +3582,10 @@ index 0000000..59b5f2e
 +}
 diff --git a/src/modules/node/camorbit.h b/src/modules/node/camorbit.h
 new file mode 100644
-index 0000000..22da292
+index 0000000..4bfc95f
 --- /dev/null
 +++ b/src/modules/node/camorbit.h
-@@ -0,0 +1,57 @@
+@@ -0,0 +1,64 @@
 +#pragma once
 +#include <mm2_common.h>
 +#include <modules\vector.h>
@@ -3573,6 +3632,9 @@ index 0000000..22da292
 +        // every frame; not asked for kPatience frames: back to 0 (a pause doesn't count).
 +        // yaw: the view turns right; pitch: the camera goes up
 +        static void Set(float yaw, float pitch);
++        // the next `seconds` the picture glides from where it is now to whatever
++        // camera is up by then (a cut if a wall or the ground is in between)
++        static void Ease(float seconds);
 +        static void Update(camViewCS* view);
 +        void ViewUpdate(); // camViewCS::Update (`this` is the view)
 +        static void Install();
@@ -3582,6 +3644,10 @@ index 0000000..22da292
 +        static float slope, rest, reach; // eased: the car's nose up (rad), the usual distance, Reach
 +        static float Seconds();          // since the last frame
 +        static bool Turn(camViewCS* view, camBaseCS* cam, float share);
++        static Matrix34 shown, from;     // the last picture; the one a glide starts at
++        static float easeFor, easeAt;
++        static int easeWait;
++        static bool Glide(camBaseCS* cam);
 +    };
 +}
 diff --git a/src/modules/ped/pedanim.h b/src/modules/ped/pedanim.h
@@ -3641,10 +3707,44 @@ index 63d29e6..579fdbb 100644
                  .addFunction("SetVariant", &SetVariant) // lvlInstance parity
                  .endClass();
 diff --git a/src/modules/ped/pedscripted.cpp b/src/modules/ped/pedscripted.cpp
-index 918d4b2..7cc26d1 100644
+index 918d4b2..9252f55 100644
 --- a/src/modules/ped/pedscripted.cpp
 +++ b/src/modules/ped/pedscripted.cpp
-@@ -147,9 +147,10 @@ void pedScriptedPed::SetPosition(Vector3 const& position)
+@@ -2,6 +2,9 @@
+ #include "pedscripted.h"
+ #include <modules\level\level.h>
+ #include <modules\phys\physmgr.h>
++#include <modules\creature.h>
++#include <modules\model.h>
++#include <cmath>
+ 
+ using namespace MM2;
+ 
+@@ -32,6 +35,11 @@ AGE_API void pedScriptedPedInstance::SetMatrix(const Matrix34& a1)
+ 
+ AGE_API void pedScriptedPedInstance::Draw(int lod)
+ {
++    if (m_Ped->GetLegs() != 0.0f)
++    {
++        m_Ped->DrawPosed(lod >= 2);
++        return;
++    }
+     auto animationInstance = m_Ped->GetAnimation();
+     gfxRenderState::SetWorldMatrix(m_Ped->GetMatrix());
+     animationInstance.Draw(lod >= 2);
+@@ -52,6 +60,11 @@ pedScriptedPed::pedScriptedPed()
+     m_CurrentRoom = 0;
+     m_SnapToGround = true;
+     m_State = pedScriptedPed::STATE_IDLE;
++    m_SlideDir.Set(Vector3::ORIGIN);
++    m_SlideBack = false;
++    m_SlideScale = 1.0f;
++    m_SlideFrame = 0.0f;
++    m_Legs = 0.0f;
+ }
+ 
+ pedScriptedPed::~pedScriptedPed()
+@@ -147,9 +160,10 @@ void pedScriptedPed::SetPosition(Vector3 const& position)
          lvlSegment segment;
          lvlIntersection intersection;
  
@@ -3657,7 +3757,7 @@ index 918d4b2..7cc26d1 100644
          if (dgPhysManager::Instance->Collide(segment, &intersection, m_CurrentRoom, nullptr, 0x20))
          {
              m_FinalPosition = intersection.IntersectionPoint.Point;
-@@ -173,6 +174,50 @@ void pedScriptedPed::SetMatrix(Matrix34 const& matrix)
+@@ -173,6 +187,136 @@ void pedScriptedPed::SetMatrix(Matrix34 const& matrix)
      m_Forward.Normalize();
  }
  
@@ -3705,13 +3805,116 @@ index 918d4b2..7cc26d1 100644
 +    return anim->GetSequence(index)->FrameCount;
 +}
 +
++// modtown (feel)
++void pedScriptedPed::Slide(Vector3 dir, bool run, bool back, float scale)
++{
++    int sequence = run ? m_seqRUN : m_seqWALK;
++    if (m_State != STATE_SLIDING || m_Animation.GetCurrentState() != sequence)
++    {
++        m_Animation.Start(sequence);
++        m_SlideFrame = 0.0f;
++        m_LastAnimFrame = 0;
++        m_LastAnimState = sequence;
++    }
++    m_State = STATE_SLIDING;
++    m_SlideDir.Set(dir);
++    m_SlideBack = back;
++    m_SlideScale = scale;
++}
++
++float pedScriptedPed::GetLegs() const { return m_Legs; }
++void pedScriptedPed::SetLegs(float angle) { m_Legs = std::isfinite(angle) ? angle : 0.0f; }
++
++// the animation keeps step with the ground: 30 frames a second at the stock
++// speed, forwards or backwards
++void pedScriptedPed::UpdateSlide()
++{
++    auto sequence = m_Animation.GetAnimation()->GetSequence(m_Animation.GetCurrentState());
++    float seconds = datTimeManager::Seconds;
++    float count = static_cast<float>(sequence->FrameCount);
++    m_SlideFrame = std::fmod(m_SlideFrame + (m_SlideBack ? -30.0f : 30.0f) * m_SlideScale * seconds, count);
++    if (m_SlideFrame < 0.0f) m_SlideFrame += count;
++    if (!(m_SlideFrame < count)) m_SlideFrame = 0.0f;
++    m_Animation.SetCurrentFrame(static_cast<int>(m_SlideFrame));
++
++    Vector3 from = Vector3(m_Position);
++    if (m_SnapToGround) from.Y = m_FinalPosition.Y;
++    this->SetPosition(from + m_SlideDir * (sequence->FSpeed * m_SlideScale * seconds));
++}
++
++namespace
++{
++    // a bone turned about its parent's upright axis, where it is
++    void TurnBone(crBone& bone, float angle)
++    {
++        float c = std::cos(angle), s = std::sin(angle);
++        for (int i = 0; i < 3; i++)
++        {
++            Vector3 r = bone.Matrix.GetRow(i);
++            bone.Matrix.SetRow(i, Vector3(r.X * c + r.Z * s, r.Y, r.Z * c - r.X * s));
++        }
++    }
++}
++
++// as pedAnimationInstance::Draw (0x57B370), with the hips and legs turned
++// away from the upper body: half of it in the pelvis, half in the hip joints
++void pedScriptedPed::DrawPosed(bool highLod)
++{
++    auto pedanim = m_Animation.GetAnimation();
++    auto sequence = pedanim->GetSequence(m_Animation.GetCurrentState());
++    auto animation = sequence->pCrAnimation;
++    int count = animation->GetFrameCount();
++    int frame = m_Animation.GetCurrentFrame();
++    frame = frame < 0 ? 0 : frame >= count ? count - 1 : frame;
++
++    crAnimFrame pose = crAnimFrame();
++    float part = m_State == STATE_SLIDING ? m_SlideFrame - std::floor(m_SlideFrame) : 0.0f;
++    if (part > 0.0f) pose.Blend(part, animation->GetFrame(frame), animation->GetFrame((frame + 1) % count));
++    else pose.Copy(animation->GetFrame(frame));
++
++    auto skeleton = pedanim->GetSkeleton();
++    hook::StaticThunk<0x57B410>::Call<void>(skeleton, &pose); // the bones from the frame
++
++    auto& data = pedanim->SkeletonData;
++    crBone* bones = skeleton->GetBones();
++    for (int i = 0; i < data.NumBones; i++)
++    {
++        const char* name = data.Bones[i].Name;
++        if (!strcmp(name, "pelvis") || !strcmp(name, "hip_l") || !strcmp(name, "hip_r")) TurnBone(bones[i], m_Legs * 0.5f);
++    }
++
++    Matrix44 matrices[32];
++    skeleton->Update();
++    skeleton->Attach(matrices);
++    gfxRenderState::SetWorldMatrix(this->GetMatrix());
++    if (highLod) pedanim->GetModel()->Draw(matrices, pedanim->GetShaders(m_Animation.GetVariant()), 0xFFFFFFFF);
++    else pedanim->DrawSkeleton(m_Animation.GetVariant(), skeleton);
++}
++
  void MM2::pedScriptedPed::UpdateWalkRun()
  {
      Vector3 dirToTarget = m_Target - m_Position;
-@@ -256,5 +301,11 @@ void pedScriptedPed::BindLua(LuaState L)
+@@ -229,9 +373,13 @@ void pedScriptedPed::Update()
+         break;
+     case pedScriptedPed::STATE_GENANIM:
+         this->UpdateAnimation();
++        break;
++    case pedScriptedPed::STATE_SLIDING:
++        this->UpdateSlide();
++        break;
+     }
+     
+-    m_Animation.Update();
++    if (m_State != STATE_SLIDING) m_Animation.Update();
+     m_CurrentRoom = lvlLevel::GetSingleton()->FindRoomId(m_Position, m_CurrentRoom);
+     if (m_Instance->GetRoomId() != m_CurrentRoom)
+     {
+@@ -256,5 +404,13 @@ void pedScriptedPed::BindLua(LuaState L)
          .addFunction("SetPosition", &SetPosition)
          .addFunction("GetMatrix", &GetMatrix)
          .addFunction("SetMatrix", &SetMatrix)
++        .addFunction("Slide", &Slide)
++        .addProperty("Legs", &GetLegs, &SetLegs)
 +        .addProperty("SnapToGround", &GetSnapToGround, &SetSnapToGround)
 +        .addProperty("Variant", &GetVariant, &SetVariant)
 +        .addPropertyReadOnly("VariantCount", &GetVariantCount)
@@ -3721,10 +3924,32 @@ index 918d4b2..7cc26d1 100644
          .endClass();
  }
 diff --git a/src/modules/ped/pedscripted.h b/src/modules/ped/pedscripted.h
-index 13486c6..66cae49 100644
+index 13486c6..778b433 100644
 --- a/src/modules/ped/pedscripted.h
 +++ b/src/modules/ped/pedscripted.h
-@@ -71,6 +71,15 @@ namespace MM2
+@@ -29,6 +29,7 @@ namespace MM2
+         static const int STATE_IDLE = 0;
+         static const int STATE_TARGETING = 1;
+         static const int STATE_GENANIM = 2;
++        static const int STATE_SLIDING = 3; // modtown (feel): Slide
+     private:
+         pedAnimationInstance m_Animation;
+         Vector3 m_FinalPosition;
+@@ -52,6 +53,13 @@ namespace MM2
+         int m_seqSTAND;
+         int m_seqWALK;
+         int m_seqRUN;
++
++        // modtown (feel): Slide and Legs
++        Vector3 m_SlideDir;
++        bool m_SlideBack;
++        float m_SlideScale;
++        float m_SlideFrame;
++        float m_Legs;
+     public:
+         pedScriptedPed();
+         ~pedScriptedPed();
+@@ -71,6 +79,25 @@ namespace MM2
          void SetPosition(Vector3 const & position);
          void SetMatrix(Matrix34 const& matrix);
  
@@ -3737,6 +3962,16 @@ index 13486c6..66cae49 100644
 +        int GetCurrentFrame() const;
 +        int GetSequenceFrameCount(const char* name) const;
 +
++        // modtown (feel): walk or run along `dir` (flat, unit) for the next
++        // Update without turning the body, at `scale` times the stock speed;
++        // `back`: the legs go backwards. Call it every frame; Stop() ends it
++        void Slide(Vector3 dir, bool run, bool back, float scale);
++        // modtown (feel): the hips and legs turned from the body, radians (+ is left)
++        float GetLegs() const;
++        void SetLegs(float angle);
++        void DrawPosed(bool highLod);
++
++        void UpdateSlide();
          void UpdateWalkRun();
          void UpdateAnimation();
          void Update();
