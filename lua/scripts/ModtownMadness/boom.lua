@@ -385,10 +385,10 @@ local function shell(f, m)
   if not name or not D.canDrive(name) then return nil end
   for k = #S.shells, 1, -1 do if not D.isParked(S.shells[k]) then table.remove(S.shells, k) end end
   local list = D.parked()
-  while #S.shells > 0 and (#S.shells >= (cfg.boomShells or 2) or #list >= cfg.maxParkedCars) do
+  while #S.shells > 0 and (#S.shells >= (cfg.boomShells or 2) or D.leftCars() >= cfg.maxParkedCars) do
     D.removeParked(table.remove(S.shells, 1))
   end
-  if #list >= cfg.maxParkedCars then return nil end  -- (the cars you left stay)
+  if D.leftCars() >= cfg.maxParkedCars then return nil end  -- (the cars you left stay)
   local variant = amb.Instance.Variant
   amb.Instance.Flags = 0
   local e = D.parkCar(name, variant, m)

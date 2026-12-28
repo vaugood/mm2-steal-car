@@ -2277,6 +2277,7 @@ local function onStateBegin()
     switches = function() return eStats.switches or 0 end, stolen = function() return copStolen end, eachCop = forEachCop,
     crime = function(kind, pos) return W.crime(kind, pos) end,
     parked = function() return parked end, parkCar = leaveParkedCar, removeParked = removeParked, copyMatrix = copyMatrix,
+    leftCars = M.leftCars,  -- (a roadblock's cars and the one outside home take no wreck's place)
     isParked = function(e) for _, q in ipairs(parked) do if q == e then return true end end return false end,
     modelOf = trafficBasename, canDrive = hasPlayerTuning, driverSide = driverSide, clearOfCars = clearOfCars,
     wet = function(p) return world.wetSpot(p) ~= nil end,
