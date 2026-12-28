@@ -11,12 +11,13 @@
 --              your real speed) must FAIL
 --     body     the same crash with no, a tough and a tank body; what cargo feels
 --     bullets  real cops' hits on the car, without and with a tank body
---     wreck    the same crash from 99.7 % damage: a wreck without
+--     wreck    the same crash from 99 % damage: a wreck without
 --     vest     shot at on foot: the vest, then health; busted; the free one
 --     knock    run over with a vest on
 --     shop     real U / N / P at the first garage: short, enough, bought
 --     perks    counters to perks, the lines, an old save, the fifth package
---     hop      (car=vpcab) real X; control hop_car (another car) must FAIL
+--     hop      (car=vpcab) real X; control hop_car (another car) must FAIL;
+--              hop_fast: no jump paid at 22 m/s; its control hop_paid must FAIL
 --     copcar   a police car taken with real E: one star; control copcar_none must FAIL
 --     save     the file, then the level ended and begun again
 --     gauge    what screen.lua is asked for (a stand-in)
@@ -325,11 +326,11 @@ function MODE.gap_cap() H.modCfg.nitroCopGain = 1000; opened(true, "(control, mu
 -- a police car across the road ahead, driven into at 25 m/s: the damage
 local crashes = 0
 local function crash(level, before)
-  own("up_body", level > 0 and level or nil)
-  api().shop.state().hintIn = 1e9
+  own("up_body", nil)
   H.placeOnOpenRoad(T); wait(0.4)
   Player.Car:ClearDamage(); wait(0.1)
   if before then local d = Player.Car.CarDamage; d.DamageAmount = d.MaxDamage * before; wait(0.1) end
+  own("up_body", level > 0 and level or nil); wait(0.1)
   crashes = crashes + 1
   local cop = putCop(crashes % 5, 22)  -- (another one each time: a wrecked one stays where it is)
   cop.ChasePlayers = false
@@ -390,17 +391,18 @@ end
 -- nearly a wreck, then the crash: the tank body saves it, without it a wreck
 function MODE.wreck()
   noCops(); H.modCfg.crimes = {}
-  local y = 0
+  local d = {}
   for _, level in ipairs({ 0, 2 }) do
-    y = 0
-    crash(level, 0.997)
-    local d = share()
-    local v0 = T.carSpeed()
-    T.log("KEYS release"); wait(0.5); T.log("KEYS down DOWN"); wait(2.5); y = T.carSpeed(); T.log("KEYS up DOWN")
-    T.log("RESULT level %d from 99.7 %%: damage %.4f after the crash, %.1f m/s after 2.5 s backing off", level, d, y)
+    for _ = 1, 6 do  -- (some miss)
+      local _, felt = crash(level, 0.993)
+      if felt > 0.9985 then break end
+    end
+    d[level] = share()
+    T.log("KEYS release"); wait(0.5); T.log("KEYS down DOWN"); wait(2.5); T.log("KEYS up DOWN")
+    T.log("RESULT level %d from 99.3 %%: damage %.4f after the crash, %.1f m/s after 2.5 s backing off", level, d[level], T.carSpeed())
     shot("money_wreck" .. level)
-    Player.Car:ClearDamage(); wait(0.5)
   end
+  ok(d[0] >= 1 and d[2] < 1, "the crash that wrecks the car doesn't wreck the tank body")
 end
 
 -------------------------------------------------------------------------------
@@ -622,6 +624,32 @@ function MODE.hop()
   ok(K().state().stats.hops == 2, "and again after 4 s")
   ok(#flights >= 1 and X.state().stats.jumps == 0 and persist().cash() == cash, "%d flights, no jump paid, the first is '%s'", #flights, tostring(flights[1] and flights[1].fault))
 end
+-- at 20 m/s, off a crest's edge or not: no jump paid. hop_paid: stunts.lua never told, must FAIL
+local function fast(told)
+  noCops(); listen()
+  persist().data().jobs_fare = 5
+  -- (a hop on the flat is too short for a paid jump anyway: with easy rules only "shoved" is left)
+  local c = H.modCfg
+  c.stuntAirMin, c.stuntJumpSpeed, c.stuntJumpDist, c.stuntFallMin = 0.3, 5, 4, 0
+  local X, paid = api().stunts(), 0
+  X.trace = function(kind, e) if kind == "flight" and e.air > 0.3 then T.log("FLIGHT %.2f s, %.1f m: %s", e.air, e.dist, tostring(e.fault)) end end
+  for _ = 1, 3 do
+    H.placeOnOpenRoad(T); wait(0.8)
+    local b, j, n = Player.Car.Instance:GetMatrix():GetRow(2), X.state().stats.jumps, K().state().stats.hops
+    Player.Car:GetICS().Velocity = v(-b.x * 22, 0, -b.z * 22)
+    T.log("KEYS down UP"); wait(0.3)
+    for _ = 1, 4 do
+      tap("X")
+      if untilTrue(0.4, function() return K().state().stats.hops > n end) then break end
+    end
+    untilTrue(3, function() if not told then X.state().touchAt = -99 end end)
+    T.log("KEYS up UP")
+    paid = paid + X.state().stats.jumps - j
+  end
+  ok(paid == 0 and K().state().stats.hops == 3, "%s%d hops at 22 m/s, %d jumps paid", told and "" or "(control, must FAIL) ", K().state().stats.hops, paid)
+end
+function MODE.hop_fast() fast(true) end
+function MODE.hop_paid() fast(false) end
 -- any other car: X does nothing
 function MODE.hop_car()
   noCops()
@@ -721,9 +749,16 @@ function MODE.cost()
     end
   end
   local function report(what) T.log("RESULT cost %s: %.4f ms a frame, at most %.2f ms (%d frames)", what, 1000 * sum / math.max(1, n), 1000 * most, n); sum, n, most = 0, 0, 0 end
-  sprint(false); report("driving")
-  local kb = collectgarbage("count")
-  sprint(true); report("burning")
+  -- (os.clock ticks every 1 ms: only means over many frames say anything)
+  T.log("KEYS down SPACE"); wait(12); report("standing"); T.log("KEYS up SPACE")
+  local drawing, m = 0, 0
+  U().timing = function(t) drawing, m = drawing + t, m + 1 end
+  H.modCfg.nitroPush, H.modCfg.nitroTime = 0, 30
+  U().state().charge = 30
+  T.log("KEYS down SPACE"); T.log("KEYS down LSHIFT"); wait(1); sum, n, most, drawing, m = 0, 0, 0, 0, 0
+  wait(12); report("burning")
+  T.log("RESULT cost of the flames: %.4f ms a frame (%d frames)", 1000 * drawing / math.max(1, m), m)
+  U().timing = nil
 end
 function MODE.gauge()
   noCops()

@@ -6227,3 +6227,24 @@ Fixed in the review: "M again: give up" and other old messages came back after t
 Open: a person should play 8 and 9 at full speed; is the last leg of 10 too easy; should the runaway car start ahead of you; one case never reached in sf (045937, cause not found). A police car's route search can fail in the game (0x00446c31, `cityLevel::GetNeighborCount` from the hook's `ModtownFollowPerpetrator`): the game drops that cop and goes on; rare, seen before these missions, needs C++.
 
 **Fixes after the play-test of the four features (same branch)**: on foot with the cops after you, health is shown after the stars once you're hurt (`healthByStars`). The cops' bullets don't count against the car in mission 2. WASTED shows at once. Out of the police car within 45 m of a suspect the call goes on for 20 s (`policeFootNear`, `policeFootTime`). A suspect's car you shot to a stop is damaged when you take it (`quarryHurtLeft`). The P pages fit beside the small map. E together with jump or dive no longer locks you in the car. Open: one freeze in 9 sf runs of `nextfix to=shotup`, cause unknown, not seen again.
+
+## Money to spend: upgrades and perks (gta-money branch, 2026-12-27)
+
+`upgrades.lua`, `perks.lua`, sold and shown by `shop.lua`; tunables in config.lua's gta-money block. Kept in the career file as `up_nitro`, `up_body`, `up_vest`; perks are worked out from the counters already saved.
+
+- **Prices against your cash** (`shopShowCash`): "U: Mustang GT $4500 of $12400", or "Mustang GT $4500: $3375 short"; U without the cash: "Not enough: $3375 short". The same for repairs and the respray. "N: next offer (1 of 9)" follows the first offer of a visit.
+- **Nitro** ($10000, every car you drive): hold Left Shift, 3 s, full again in 30 s (`nitro*`). From 15 m/s, 3 s of UP: 28 m/s and 54 m without, 50 m/s and 117 m with it. Only with wheels on the ground. The cops' cap goes by the speed you had before it, plus 2.5 m/s each second (`U.chaseSpeed`, used in wanted.lua): a cop 14 m behind was 56 m behind 5 s later; without nitro 31 m, with the cap going by your real speed 35 m. The game's own table of keys (`Input:PrintIODev()`) has nothing on Left Shift.
+- **Tough body** ($5000), then **tank body** ($10000): the car takes 0.6 / 0.35 of every knock and of the cops' bullets. What a knock adds is given back in the same frame. `U.spared()` keeps count of what was given back, and `jobkit.carDamage` adds it: cargo and the missions' "one piece" rules feel all of every knock, as before.
+- **Vest** ($400, 50 points, on foot): bullets and cars go through it first (`U.absorb`), "Health 100+38" by the stars. Gone when used up, busted or wasted.
+- **Perks**: taxi hop (5 fares, X in a taxi, every 4 s, never a paid jump), free repairs (5 orders), pay-offs 30 % off (5 getaways), a free vest after a bust or the hospital (5 suspects), a stolen police car 1 star instead of 2 (10 suspects). Every 5th package of a city: $500 and a vest. "New perk: ..." (or `screen.title`, if screen.lua is there), "Next: taxi hop in 2 fares" after a job, two "Next" lines on P. An old save has its perks at once, without a word; the packages found before don't pay again.
+- Prices: all upgrades $25,000, all cars $23,500, together $48,500 of the missions' $69,500.
+- Cut: an engine tune (nitro does that job; no 0-60 was timed).
+
+**Difficulty changes** (switch in brackets)
+
+- Easier: getting away with nitro (`upgradeNitro`); bullets and crashes on your car, so also car orders, taxi fares and repair bills (`upgradeBody`); being shot at or run over on foot (`upgradeVest`); pay-offs, police cars, repairs, the vest after a respawn, $500 per 5 packages (`perks`).
+- Not easier: delivery cargo and the missions' cars with a tougher body.
+- Harder: nothing.
+- `upgrades`, `perks` and `shopShowCash` false: 0.3.20.
+
+Open: crashes do little damage in this game (28 m/s into a police car: 1-2 % of a wreck), so the body is worth its price mostly against bullets from 4 stars on. Nobody has heard the sounds. The nitro gauge and the title need screen.lua (another branch); here they were tried with a stand-in only.

@@ -304,7 +304,9 @@ function U.attach()
     node = luaNode("modtownUpgrades")  -- kept for good, as pickups.lua's
     node.AutoDeclareCullable = true
     node.Cull = function()
+      local t0 = U.timing and os.clock()
       local ok, err = pcall(draw)
+      if t0 then U.timing(os.clock() - t0) end
       if not ok and not U.lastError then U.lastError = tostring(err); log("upgrades draw error: %s", U.lastError) end
     end
   end

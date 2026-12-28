@@ -149,6 +149,7 @@ local function hop()
   local car = Player.Car
   local ground = car.CarSim:OnGround()
   if S.t < S.hopAt or ground == 0 or ground == false then return end
+  S.hopWant = 0
   S.hopAt = S.t + cfg.hopEvery
   S.stats.hops = S.stats.hops + 1
   D.noStunt()
@@ -169,7 +170,9 @@ function K.update(dt, driving, pressed)
     if age > cfg.perkSayFor or D.wanted() > 0 then S.say = nil
     elseif age > 0.5 and lineFree() then D.hud(S.say, 2.5, "info", "perk"); S.say = nil end
   end
-  if pressed and driving and K.has("hop") and D.isTaxi() then hop() end
+  -- (pressed just before the wheels touch: as they do)
+  if pressed then S.hopWant = S.t + 0.3 end
+  if driving and S.t < S.hopWant and K.has("hop") and D.isTaxi() then hop() end
 end
 
 -- you've been busted or wasted and are back on your feet (main.lua)
@@ -192,7 +195,7 @@ end
 
 function K.init(config, logger, deps)
   cfg, log, D = config, logger or log, deps
-  S = { t = 0, lookIn = 0, data = nil, have = {}, count = {}, say = nil, hopAt = 0, stats = { unlocked = 0, hops = 0 } }
+  S = { t = 0, lookIn = 0, data = nil, have = {}, count = {}, say = nil, hopAt = 0, hopWant = 0, stats = { unlocked = 0, hops = 0 } }
   sound = nil
   if not cfg.perks or not cfg.perkSound or Game == nil then return end
   local ok, err = pcall(function()
