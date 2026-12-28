@@ -49,4 +49,10 @@ status, `docs/lua-api-notes.md` for what the hook's Lua API really does, and
   session (or the user) if a change needs C++.
 - Keep tunables in `config.lua`, keep features small and separable (every
   feature is an open loop), reuse stock game assets.
-- Commit only on your own branch; don't push or merge.
+- Commit only on your own branch, in small commits that each do one thing,
+  and push that branch often (`git push origin <branch>`). Only the main
+  session merges, and only it pushes `master`. Never force-push.
+- The GitHub repo is public. No game files or anything made from them, no
+  logs or saves, no keys, nothing personal about the player (name, e-mail,
+  computer). `tools/pre-push` checks every push (installed as
+  `.git/hooks/pre-push`): if it stops one, fix the commit, never skip it.
