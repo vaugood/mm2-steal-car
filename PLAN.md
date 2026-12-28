@@ -6247,4 +6247,4 @@ Open: a person should play 8 and 9 at full speed; is the last leg of 10 too easy
 - Harder: nothing.
 - `upgrades`, `perks` and `shopShowCash` false: 0.3.20.
 
-Open: crashes do little damage in this game (28 m/s into a police car: 1-2 % of a wreck), so the body is worth its price mostly against bullets from 4 stars on. Nobody has heard the sounds. The nitro gauge and the title need screen.lua (another branch); here they were tried with a stand-in only.
+Open: crashes do little damage in this game (28 m/s into a police car: 1-2 % of a wreck), so the body is worth its price mostly against bullets from 4 stars on. Nobody has heard the sounds. The nitro gauge and the title need screen.lua (another branch); here they were tried with a stand-in only. Nobody has played with nitro in a real chase: with the police held back 5 s after it, it may be too good. In first person the flames can't be seen. `offer_line` FAILs here as it does without this branch.
