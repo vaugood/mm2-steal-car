@@ -1,0 +1,34 @@
+#!/bin/sh
+# Stops a push that would publish something it shouldn't: game files,
+# binaries, logs, saves, personal e-mail addresses, keys. Install once per
+# clone (worktrees share it):  cp tools/pre-push .git/hooks/pre-push
+# It looks at every commit the remote doesn't have yet.
+bad=0
+say() { echo "pre-push: $*" >&2; bad=1; }
+none=0000000000000000000000000000000000000000
+old=40de5dafe38808bdbcab4f95e5df673e518021a0   # early empty lock, window layout and start-up log, looked at
+if git cat-file -e "$old" 2>/dev/null; then skip="$old $old^@"; else skip=""; fi
+
+types='\.(lua|md|ps1|py|cmd|patch|txt|yml)$|(^|/)(VERSION|\.gitignore|\.gitattributes|LICENSE|pre-push)$'
+never='(^|/)(players|vendor|logs|dist|hook-build)/|^mods/|modtown_save|(^|/)\.env|settings\.local\.json'
+mail='[A-Za-z0-9._%+-]+@(gmail|googlemail|outlook|hotmail|live|yahoo|icloud|proton|protonmail|aol)\.'
+keys='gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{15,}|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|BEGIN [A-Z ]*PRIVATE KEY|xox[bap]-[A-Za-z0-9-]{10,}'
+
+while read -r lref lsha rref rsha; do
+  [ "$lsha" = "$none" ] && continue
+  revs=$(git rev-list "$lsha" --not --remotes=origin)
+  [ -z "$revs" ] && continue
+  who=$(git log --format='%ae%n%ce' "$lsha" --not --remotes=origin | sort -u | grep -v 'noreply')
+  [ -n "$who" ] && say "$lref: a commit carries an address that isn't a noreply one"
+  files=$(git log --format= --name-only --diff-filter=ACMR -m "$lsha" --not --remotes=origin $skip | sort -u)
+  x=$(printf '%s\n' "$files" | grep -v '^$' | grep -vE "$types"); [ -n "$x" ] && say "$lref: file type not allowed: $x"
+  x=$(printf '%s\n' "$files" | grep -E "$never"); [ -n "$x" ] && say "$lref: must not be published: $x"
+  x=$(git log --format= --numstat -m "$lsha" --not --remotes=origin | awk '$1=="-"{print $3}' | sort -u)
+  [ -n "$x" ] && say "$lref: binary: $x"
+  n=$(git log -p -m --format=%B "$lsha" --not --remotes=origin | grep -aE '^[^-]' | grep -acEi "$mail")
+  [ "$n" -gt 0 ] && say "$lref: $n line(s) with a personal e-mail address"
+  n=$(git log -p -m --format=%B "$lsha" --not --remotes=origin | grep -acE "$keys")
+  [ "$n" -gt 0 ] && say "$lref: $n line(s) that look like a key"
+done
+[ "$bad" = 1 ] && { echo "pre-push: nothing was pushed" >&2; exit 1; }
+exit 0
