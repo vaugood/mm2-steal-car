@@ -58,6 +58,7 @@ M.quarry = require("scripts/ModtownMadness/quarry") -- a car that runs from you 
 M.stunts = require("scripts/ModtownMadness/stunts") -- cash for jumps and near misses (stunts)
 M.pickups = require("scripts/ModtownMadness/pickups") -- hidden packages, first-aid kits (pickups)
 M.chasefix = require("scripts/ModtownMadness/chasefix") -- still by displacement, bust grace after a reset (chase-fixes)
+M.citylife = require("scripts/ModtownMadness/citylife") -- traffic and people round you on foot, not round the car (gta-city)
 
 -------------------------------------------------------------------------------
 -- state
@@ -1915,6 +1916,7 @@ local function onUpdate()
 
   if homeCar == nil then homeCar = MMSTATE.VehicleName or Player.Car.CarDamage.Name end
   M.hudline.update(dt)  -- (messages waiting for line 1)
+  M.citylife.update(dt, onFoot, pedPos)  -- (in every state: a respawn or a carjack moves you too)
   sampleKeys()
   local ePressed = keyPressed("enterExitKey")
   if ePressed then eStats.presses = eStats.presses + 1 end
@@ -2056,6 +2058,20 @@ local function onUpdate()
         checkCarHits()
       end
     end
+    -- (gta-city) A place that isn't a number: seen once, on the Golden Gate
+    -- Bridge, cause not found; a blank screen for good. Back where you were.
+    local at = pedPos
+    if at.x == at.x and at.y == at.y and at.z == at.z and heading == heading then
+      M.lastFoot, M.lastHeading = at, heading
+    elseif M.lastFoot and cfg.footLostBack ~= false then
+      log("on foot: lost (%s, %s, %s; heading %s; %s%s%s, dt %.4f): back to %.1f, %.1f, %.1f", tostring(at.x), tostring(at.y), tostring(at.z), tostring(heading),
+          action and "down " or "", air and "in the air " or "", tostring(moving), dt, M.lastFoot.x, M.lastFoot.y, M.lastFoot.z)
+      M.footLost = (M.footLost or 0) + 1
+      if air then air = nil; hookSnap(true) end
+      action = nil
+      ped:SetMatrix(lookAtMatrix(M.lastFoot, M.lastFoot + forwardFromHeading(M.lastHeading)))
+      placePed(M.lastFoot, M.lastHeading)
+    end
     -- deep water: drowned (world.lua)
     if world.updateWater(dt, pedPos, air ~= nil or respawn ~= nil) then
       health, wasted, action = 0, true, nil
@@ -2091,7 +2107,7 @@ local function onUpdate()
 end
 
 local function onStateBegin()
-  M.gcBase, M.nearList = nil, nil
+  M.gcBase, M.nearList, M.lastFoot = nil, nil, nil
   onFoot, ped, pedName, moving, savedCamera, savedTarget, lastClock = false, nil, nil, nil, nil, nil, nil
   pedCache, air = {}, nil
   virtualInput = nil
@@ -2133,6 +2149,7 @@ local function onStateBegin()
   M.shoveguard.init(cfg, log, { parked = function() return parked end, stolen = function() return copStolen end })
   M.footwall.parked = function() return parked end  -- (the cars you left: boxes for the bust camera, play-fixes-8)
   M.chasefix.init(cfg, log)
+  M.citylife.init(cfg, log)
   M.gun.init(cfg, log, {
     hud = hudMessage, live = reactions.live, lineClear = copsight.lineClear, playerPos = playerPosition,
     stolen = function() return copStolen end, crime = function(kind, pos) return W.crime(kind, pos) end,
@@ -2286,6 +2303,7 @@ end
 -- so the level doesn't hold instances that Lua owns.
 local function onStateEnd()
   M.entrycam.cancel("level end")
+  M.citylife.stop()
   jobs.stop()
   M.persist.stop()  -- (saves)
   for _, e in ipairs(parked) do pcall(hideStandIn, e) end
@@ -2483,6 +2501,8 @@ M.api = {
   stunts = function() return M.stunts end,
   -- hidden packages and first-aid kits (pickups.lua): state(), found(city), spots(city)
   pickups = function() return M.pickups end,
+  cityLife = function() return M.citylife end,  -- (citylife.lua): state()
+  footLost = function() return M.footLost or 0 end,  -- (tests: times put back from nowhere)
   setHealth = function(h) health = tonumber(h) or health end,  -- (tests; play.ps1 passes text)
   -- a cop on foot (footcop.lua): state(), stats()
   footCop = function() return M.footcop end,
