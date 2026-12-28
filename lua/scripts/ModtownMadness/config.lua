@@ -2325,6 +2325,27 @@ return {
   mouseCamGunYaw = 25,       -- degrees off straight ahead at most with the gun out (it shoots where the car points)
   mouseCamWalls = true,      -- in front of walls and hills, not behind them
   wasd = true,               -- W A S D drive and walk, as the arrow keys (which stay); false: they do what they do in the stock game
+  -- on foot: footcam.lua (the mouse's speed and invert Y are mouseCamSpeed, mouseCamInvertY)
+  footMouse = true,          -- the mouse turns the camera round you, the keys are directions in the picture; false: as in 0.4.0
+  footClick = true,          -- left click shoots on foot, as F does
+  footMouseAim = 0.7,        -- times mouseCamSpeed with the gun out
+  footMouseLow = -35,        -- degrees the camera looks down at least (below 0: up)...
+  footMouseHigh = 65,        -- ...and at most
+  footMouseRest = 8,         -- ...and when you get out
+  footMouseLook = 1.55,      -- m over your feet the point it turns round is
+  footMouseNear = 1.3,       -- m; nearer to you than this it rises to look over your head
+  footMouseCars = true,      -- it stays in front of cars too, not only of walls and props
+  footTurnTo = 12,           -- rad/s at most you turn towards the way you push
+  footFollow = 2.6,          -- as long as nobody has touched the mouse the camera comes round as you run to the
+                             -- side (rad/s at most) and when you stop; false: it stays
+  footFollowWait = 0.6,      -- s standing before it does
+  footAimSide = 0.75,        -- running with the gun out or in first person: sideways this share of the speed...
+  footAimBack = 0.55,        -- ...and backwards this one
+  footLegsStand = 50,        -- degrees you turn on the spot like that before the feet step round
+  footMouseCone = 12,        -- degrees off the middle of the picture cars and cops are aimed at with the mouse (footGunCone without)...
+  footMousePedCone = 7,      -- ...and people (footGunPedCone)
+  footMouseDot = 0.005,      -- the dot in the middle while the crosshair is on a target beside it
+  footCamGlide = 0.45,       -- s the picture glides from one camera to the next getting in and out; 0: a cut
   -- a key that does what W A S D did: wide angle, shift up, next checkpoint, dashboard
   wasdMoved = { { DIK_6, DIK_W }, { DIK_1, DIK_A }, { DIK_9, DIK_S }, { DIK_7, DIK_D } },
 }

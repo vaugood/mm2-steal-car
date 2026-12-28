@@ -79,17 +79,18 @@ local function stockReverse(on)
   end
 end
 
--- every frame, whatever state you're in. driving: in the car, in control
-function C.update(dt, driving)
+-- every frame, whatever state you're in. driving: in the car, in control;
+-- foot: the mouse is wanted on foot (footcam.lua)
+function C.update(dt, driving, foot)
   if not S then return end
   driveKeys()
   if not C.available() then return end
   local mine = cfg.mouseCam == true and ioKeyboard.Device ~= 0
   stockReverse(not mine or cfg.mouseCamReverse == false)
-  if not mine then S.yaw, S.pitch, S.x = 0, 0, nil; camOrbit.Set(0, 0); ioMouse.Hold(false); return end
+  if not mine then S.yaw, S.pitch, S.x = 0, 0, nil; camOrbit.Set(0, 0); ioMouse.Hold(foot == true); return end
   local up = camOrbit.Active
   local on = driving and up and not D.bigMap()
-  ioMouse.Hold(on)
+  ioMouse.Hold(on or foot == true)
 
   local dx, dy = 0, 0
   if on then

@@ -128,7 +128,12 @@ local function score(p, from, fwd, range, cone)
   if d < (S.foot and 0.6 or 2) or d > range then return nil end
   local l = math.sqrt(fwd.x * fwd.x + fwd.z * fwd.z)
   if l < 0.1 then return nil end
-  local off = math.deg(math.acos(math.max(-1, math.min(1, (dx * fwd.x + dz * fwd.z) / (d * l)))))
+  local c = (dx * fwd.x + dz * fwd.z) / (d * l)
+  if S.foot and S.foot.point then  -- (feel: aimed with the mouse, up and down count too)
+    local dy = p.y + 0.9 - from.y
+    c = (dx * fwd.x + dy * fwd.y + dz * fwd.z) / math.sqrt(d * d + dy * dy)
+  end
+  local off = math.deg(math.acos(math.max(-1, math.min(1, c))))
   if off > cone then return nil end
   return d / range + off / cone, d
 end
@@ -151,7 +156,8 @@ end
 local function scan(from, fwd, back)
   local cands, foot = {}, S.foot
   local range, cone = nil, nil  -- (nil: the car's)
-  if foot then range, cone = cfg.footGunRange, cfg.footGunCone end
+  if foot then range, cone = cfg.footGunRange, foot.cone or cfg.footGunCone end
+  local pedCone = foot and (foot.pedCone or cfg.footGunPedCone) or cfg.gunPedCone
   local function add(kind, i, p, range, cone, more)
     local s, d = score(p, from, fwd, range, cone)
     if not s then return end
@@ -182,13 +188,13 @@ local function scan(from, fwd, back)
     if p then add("officer", i, p, range, cone, -cfg.footGunOfficerFirst) end
   end
   local e = not only and not back and G.extra and G.extra.pos()  -- (somebody of streetlife.lua's: { pos(), hit(from) })
-  if e then add("extra", 0, e, foot and cfg.footGunPedRange or cfg.gunPedRange, foot and cfg.footGunPedCone or cfg.gunPedCone, -0.3) end
+  if e then add("extra", 0, e, foot and cfg.footGunPedRange or cfg.gunPedRange, pedCone, -0.3) end
   if qm then add("quarry", 0, qm:GetRow(3), cfg.quarryAimRange, back and cfg.gunBackCone or cone, -(cfg.quarryAimFirst or 0.8)) end
   if cfg.gunPeds and not back and not only and D.pedsOk() then
     each(foot and foot.peds, AIMAP.NumPedestrians, function(i)
       local ped = AIMAP:Pedestrian(i)
       if ped and ped.State == 0 and not D.pedDown(i) then
-        add("ped", i, ped.Position, foot and cfg.footGunPedRange or cfg.gunPedRange, foot and cfg.footGunPedCone or cfg.gunPedCone, cfg.gunPedLast)
+        add("ped", i, ped.Position, foot and cfg.footGunPedRange or cfg.gunPedRange, pedCone, cfg.gunPedLast)
       end
     end)
   end
@@ -449,7 +455,7 @@ function G.update(dt, can, pressed, held, back, foot)
     S.out, S.idle, S.scanIn = true, 0, 0
     S.cool = cfg.gunDraw or 0.25
     if foot then
-      if not S.toldFoot then S.toldFoot = true; D.hud("F: shoot. Left Ctrl: dive", 3.0, "info", "gun") end
+      if not S.toldFoot then S.toldFoot = true; D.hud(D.click() and "F or click: shoot. Ctrl: dive" or "F: shoot. Left Ctrl: dive", 3.0, "info", "gun") end
     elseif not S.told then S.told = true; D.hud("F: shoot. Hold Left Ctrl: aim behind", 3.0, "info", "gun") end
     log("gun: out%s", foot and " (on foot)" or "")
   end
@@ -472,7 +478,8 @@ function G.update(dt, can, pressed, held, back, foot)
   if S.target and S.target.kind ~= "quarry" and after(from, fwd) then S.target = nil end  -- (between scans)
   local p = S.target and aimAt(S.target)
   if S.target and not p then S.target = nil end
-  S.aim = p or along(from, fwd, S.aimD or reach())
+  S.aim = p or (foot and foot.point and not S.aimWall and foot.point) or along(from, fwd, S.aimD or reach())
+  S.dot = foot and foot.point or nil
   if (pressed or held) and S.cool <= 0 then fire(from, fwd) end
 end
 
@@ -533,6 +540,13 @@ local function draw()
     rglEnableDisable(RGL_DEPTH_TEST, false)
     vglBegin(DRAWMODE_TRIANGLELIST, 0)
     local on = S.target ~= nil
+    -- (feel) the middle of the picture, when the crosshair sits on a target beside it
+    if on and S.dot and S.foot and S.foot.point then
+      local b = cam:GetRow(2)
+      local at, w = v(eye.x - b.x * 3, eye.y - b.y * 3, eye.z - b.z * 3), 3 * (cfg.footMouseDot or 0.005)
+      rglSetColor(Vector4(0, 0, 0, 1)); bar(at, r, u, -w * 1.7, -w * 1.7, w * 1.7, w * 1.7)
+      rglSetColor(Vector4(1, 1, 1, 1)); bar(at, r, u, -w, -w, w, w)
+    end
     for pass = 1, 2 do  -- a dark edge, then the colour
       local e = pass == 1 and 0.05 or 0
       rglSetColor(pass == 1 and Vector4(0, 0, 0, 1) or (on and Vector4(1, 0.1, 0.1, 1) or Vector4(1, 1, 1, 1)))

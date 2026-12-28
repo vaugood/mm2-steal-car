@@ -53,6 +53,7 @@ M.footwall = require("scripts/ModtownMadness/footwall") -- walls on foot: slidin
 M.footcop = require("scripts/ModtownMadness/footcop") -- an officer gets out and runs after you (foot-cops)
 M.gun = require("scripts/ModtownMadness/gun") -- shooting from the car (shooting)
 M.mousecam = require("scripts/ModtownMadness/mousecam") -- the mouse turns the camera in the car; W A S D (feel)
+M.footcam = require("scripts/ModtownMadness/footcam") -- the mouse on foot: the camera, running by it, aiming (feel)
 M.footgun = require("scripts/ModtownMadness/footgun") -- shooting on foot, with gun.lua (foot-gun)
 M.copguns = require("scripts/ModtownMadness/copguns") -- cops shoot back at high stars (shooting)
 M.quarry = require("scripts/ModtownMadness/quarry") -- a car that runs from you (police-work)
@@ -329,6 +330,17 @@ local function updateCamera()
     useOnFootCamera()
   end
 
+  if M.footcam.on() then  -- (feel: the mouse's camera)
+    local eye, look, yaw, down = M.footcam.camera(pedPos, M.footDt or 0)
+    -- (given by a point ahead of it: the orbit camera won't come nearer to its target than 0.5 m)
+    local lead = 1.5
+    local cd = math.cos(down)
+    aimCamera(cam, eye + v(math.sin(yaw) * cd * lead, -math.sin(down) * lead, math.cos(yaw) * cd * lead))
+    cam.Azimuth, cam.Distance, cam.Height, cam.Incline = yaw + math.pi, lead, 0, down
+    M.orbitAim = { target = look, cam = eye, down = down }
+    return
+  end
+
   local fwd = forwardFromHeading(heading)
   local target, dist, height, incline
   local az = heading + math.pi  -- behind us
@@ -370,6 +382,7 @@ local function updateCamera()
   local o = M.orbitAim or {}
   M.orbitAim = o
   local flatDist = dist * math.cos(incline)
+  o.down = nil
   o.target, o.cam = target, target + v(math.sin(az) * flatDist, height + dist * math.sin(incline), math.cos(az) * flatDist)
 end
 -------------------------------------------------------------------------------
@@ -457,10 +470,13 @@ local function pickPed(name, variant)
       tostring(pedProp(p, "Variant")), tostring(count or "?"))
 end
 
-local function placePed(pos, h)
+local function placePed(pos, h, keepCamera)
   heading = h
+  if not keepCamera then M.footcam.place(h) end
   pedPos = pos
   setPedPos(pos)
+  -- (feel: facing it at once; the first step would turn the body in one frame)
+  if M.footcam.on() and not keepCamera then ped:SetMatrix(lookAtMatrix(pos, pos + forwardFromHeading(h))) end
   ped:Stop()
   moving = nil
   M.footwall.reset()  -- (the camera doesn't ease out from where it was)
@@ -652,12 +668,20 @@ end
 local function updateWalking(dt)
   local inp = readInput()
   -- (foot-feel: a ramp and a lower rate unless running; footturn.lua)
-  local turned = M.footturn.turn(cfg, inp.steering or 0, dt, inp.run and (inp.throttle or 0) > cfg.inputDeadzone)
-  heading = heading + turned
+  local mouse, turned, way, share, running = M.footcam.on(), 0, nil, 1, inp.run
+  if mouse then  -- (feel: the way pushed, by the camera)
+    local h
+    h, way, share, running = M.footcam.steer(dt, inp, heading, moving, function(s, t, r) return M.footturn.turn(cfg, s, t, r) end)
+    turned, heading = h - heading, h
+  else
+    turned = M.footturn.turn(cfg, inp.steering or 0, dt, inp.run and (inp.throttle or 0) > cfg.inputDeadzone)
+    heading = heading + turned
+  end
 
   local fwd = forwardFromHeading(heading)
   local dir = nil
-  if (inp.throttle or 0) > cfg.inputDeadzone then
+  if mouse then dir = way and forwardFromHeading(way)
+  elseif (inp.throttle or 0) > cfg.inputDeadzone then
     dir = fwd
   elseif (inp.brake or 0) > cfg.inputDeadzone then
     dir = fwd * -1.0
@@ -670,14 +694,32 @@ local function updateWalking(dt)
   elseif dir and blockedByWall(pedPos, dir) then dir = nil end
   local before = pedPos
 
-  if dir then
+  local legs, back, step
+  if mouse then
+    legs, back, step = M.footcam.legs(dt, heading, dir and headingFromVector(dir))
+    M.footWay, M.footShare = dir, share  -- (a jump goes that way)
+  end
+  if mouse and M.footcam.aiming() then
+    -- facing one way, going another
+    ped:SetMatrix(lookAtMatrix(pedPos, pedPos + fwd))
+    if dir then
+      moving = running and "run" or "walk"
+      ped:Slide(dir, running, back, share)
+    else
+      if step then ped:Slide(v(0, 0, 0), false, legs < 0, 0.8) elseif moving or M.footStep then ped:Stop() end
+      moving = nil
+    end
+    M.footStep = step
+    turned = 0  -- (done)
+  elseif dir then
     local want = inp.run and "run" or "walk"
     ped:TravelTo(pedPos + dir * cfg.lookAhead, want == "run")
     moving = want
-  elseif moving then
+  elseif moving or M.footStep then
     ped:Stop()
     moving = nil
   end
+  if not (mouse and M.footcam.aiming()) then M.footStep = nil end
   -- standing and steering: the body turns with the heading (only TravelTo
   -- turns it otherwise, so it stood still while the camera swung round)
   if not dir and turned ~= 0 and cfg.footTurnBody ~= false then
@@ -756,6 +798,8 @@ local function updateAction(dt)
   pedPos = ped:GetMatrix():GetRow(3)
   if action.t >= DIVE_TOTAL_TIME then
     action = nil
+    -- (feel: you face the way you lie; the next step turns you from there)
+    if M.footcam.on() then heading = headingFromVector(ped:GetMatrix():GetRow(2) * -1.0) end
     ped:Stop()  -- (wasted: the respawn refills health)
   end
 end
@@ -782,6 +826,10 @@ local function startJump()
   if moving == "run" then speed = cfg.runSpeed elseif moving == "walk" then speed = cfg.walkSpeed end
   if (inp.brake or 0) > cfg.inputDeadzone and (inp.throttle or 0) <= cfg.inputDeadzone then
     speed = -speed -- backing up
+  end
+  if M.footcam.on() then  -- (feel: the way you were going, which needn't be the way you face)
+    speed = math.abs(speed) * (M.footShare or 1)
+    if moving and M.footWay then fwd = M.footWay end
   end
   ped:Stop()
   hookSnap(false)
@@ -811,6 +859,11 @@ local function updateAir(dt)
   air.t = air.t + dt
   -- a little steering in the air
   local steer = readInput().steering or 0
+  if M.footcam.on() then
+    steer = 0
+    M.footcam.keepLegs()
+    if M.footcam.aiming() then heading = headingFromVector(M.footcam.fwd()) end
+  end
   if math.abs(steer) > cfg.inputDeadzone then
     heading = heading - steer * cfg.turnRate * dt
   end
@@ -1000,9 +1053,14 @@ local function exitCar(shot, at)
   parkCar(true)
   useOnFootCamera()
   -- (the real E: the camera shot from the far side, the ped steps out from the door: entrycam.lua)
-  if shot then M.entrycam.startExit(mtx, Player.Car.CarSim.Size, spot, side) end
+  if not (shot and M.entrycam.startExit(mtx, Player.Car.CarSim.Size, spot, side)) then M.glide() end
   log("got out at %.1f, %.1f, %.1f (%s%s)", spot.x, spot.y, spot.z, side, (refused ~= "" and ("; refused " .. refused)) or "")
   return true
+end
+
+-- (feel) the picture glides from one camera to the next instead of a cut
+function M.glide()
+  if M.footcam.on() and not cameraOverride and (cfg.footCamGlide or 0) > 0 then camOrbit.Ease(cfg.footCamGlide) end
 end
 
 -- (gta-boom) jumping out of a moving car: `plan` is boom.lua's bailPlan
@@ -1015,6 +1073,7 @@ function M.bailOut(plan)
   eStats.exits = (eStats.exits or 0) + 1
   parkCar(true)
   useOnFootCamera()
+  M.glide()
   startDive(plan.dir, plan.dist)
   action.dist = plan.dist  -- (checked along the ground: startDive's level ray stops at a hill)
   M.boom.bailed(plan)
@@ -1463,6 +1522,7 @@ local function finishEnter(kind, dist)
   onFoot = false
   parkCar(false)
   M.entrycam.jackEnded("in")
+  M.glide()
   restoreCamera()
   log("got in (%s, %.1f m)", kind, dist or 0)
 end
@@ -2070,13 +2130,15 @@ local function onUpdate()
   carjack.update(dt, playerPosition())
   M.footcop.update(dt, playerPosition())  -- (a cop out on foot after you)
   updateStolenCops()
+  M.driving = not onFoot and not respawn and not wasted and not jack and not M.entrycam.busy()
+  -- (feel) the mouse: the car's camera, or yours on foot (held through the shots in between)
+  M.mousecam.update(dt, M.driving, M.footcam.on() and (onFoot or M.entrycam.busy()) and not respawn and not wasted)
+  M.footcam.update(dt, onFoot and not respawn and not wasted and not M.entrycam.busy(), ioMouse.Held == true)
   M.footgun.update(dt, onFoot and not respawn and not wasted and not jack and not M.entrycam.busy(),
                    action ~= nil or air ~= nil or world.waterStats().inFor > 0)
-  M.gun.update(dt, not onFoot and not respawn and not jack and not M.entrycam.busy(), keyPressed("gunKey"),
-               cfg.gunKey ~= nil and keyHeld[cfg.gunKey] == true, cfg.gunBackKey ~= nil and keyHeld[cfg.gunBackKey] == true, M.footgun)
+  M.gun.update(dt, not onFoot and not respawn and not jack and not M.entrycam.busy(), keyPressed("gunKey") or M.footcam.state().clicked,
+               cfg.gunKey ~= nil and keyHeld[cfg.gunKey] == true or M.footcam.state().firing, cfg.gunBackKey ~= nil and keyHeld[cfg.gunBackKey] == true, M.footgun)
   -- (before anything reads the car's damage: part of it is given back)
-  M.driving = not onFoot and not respawn and not wasted and not jack and not M.entrycam.busy()
-  M.mousecam.update(dt, M.driving)
   M.upgrades.update(dt, M.driving, respawn and respawn.kind, keyPressed("nitroKey"), cfg.nitroKey ~= nil and keyHeld[cfg.nitroKey] == true)
   M.perks.update(dt, M.driving, keyPressed("hopKey"))
   M.quarry.update(dt)  -- (in every state: it's a car on the road)
@@ -2208,7 +2270,8 @@ local function onUpdate()
       if keyPressed("diveKey") then
         -- dive left, or right while steering right
         local side = readInput().steering > cfg.inputDeadzone and -1 or 1
-        startDive(leftOf(heading) * side, cfg.diveDistance)
+        -- (feel: left and right in the picture)
+        startDive(leftOf(M.footcam.on() and headingFromVector(M.footcam.fwd()) or heading) * side, cfg.diveDistance)
         updateAction(dt)
       else
         updateWalking(dt)
@@ -2229,6 +2292,7 @@ local function onUpdate()
       ped:SetMatrix(lookAtMatrix(M.lastFoot, M.lastFoot + forwardFromHeading(M.lastHeading)))
       placePed(M.lastFoot, M.lastHeading)
     end
+    M.footcam.done(ped)
     -- deep water: drowned (world.lua)
     if world.updateWater(dt, pedPos, air ~= nil or respawn ~= nil) then
       health, wasted, action = 0, true, nil
@@ -2327,10 +2391,16 @@ local function onStateBegin()
     end,
   })
   M.footwall.parked = function() return parked end  -- (the cars you left: boxes for the bust camera, play-fixes-8)
+  M.footwall.nearTraffic = function(p) return M.nearTraffic(p, 25) end
+  M.footcam.init(cfg, log, {
+    out = function() local s = M.gun.state(); return onFoot and s ~= nil and s.out and s.foot ~= nil end, firstPerson = function() return firstPerson end,
+    lineClear = copsight.lineClear, footwall = M.footwall,
+  })
   M.chasefix.init(cfg, log)
   M.citylife.init(cfg, log)
   M.gun.init(cfg, log, {
     hud = hudMessage, live = reactions.live, lineClear = copsight.lineClear, playerPos = playerPosition,
+    click = function() return M.footcam.on() and cfg.footClick ~= false end,
     stolen = function() return copStolen end, crime = function(kind, pos) return W.crime(kind, pos) end,
     pedsOk = peddodge.ready, pedDown = peddodge.isActive,
     -- a pedestrian shot: down it goes; those near it dive or cower
@@ -2344,6 +2414,7 @@ local function onStateBegin()
   M.footgun.init(cfg, log, {
     pos = playerPosition, fwd = function() return forwardFromHeading(heading) end, firstPerson = function() return firstPerson end,
     out = function() return M.gun.state().out end, moving = function() return moving end,
+    mouse = function(from) if M.footcam.mouseAim() then return M.footcam.aim(from, M.footDt or 0, cfg.footGunRange) end end,
     -- (as turning on the spot does: updateWalking)
     face = function()
       ped:SetMatrix(lookAtMatrix(pedPos, pedPos + forwardFromHeading(heading)))
@@ -2462,7 +2533,8 @@ local function onStateBegin()
     stunts = M.stunts, carsNear = forEachCarNear,  -- (missions2.lua)
     home = function() return cfg.home ~= false and M.home.pos() or nil end,  -- (offers keep clear of it)
     -- the ped's own heading on foot (route words, foot-polish), flat unit
-    footFwd = function() return forwardFromHeading(heading) end,
+    -- (feel: the camera's way, left and right are the picture's)
+    footFwd = function() return M.footcam.on() and M.footcam.fwd() or forwardFromHeading(heading) end,
   })
   -- saved progress and the pay-off (persist.lua, payoff.lua)
   M.persist.init(cfg, log, {
@@ -2708,7 +2780,8 @@ M.entrycam.init(cfg, log, {
   pedPos = function() return pedPos end,
   moving = function() return moving end,
   setMoving = function(m) moving = m end,
-  placePed = function(pos, h) placePed(pos, h) end,
+  -- (at the door on the way in: the camera stays where you had it)
+  placePed = function(pos, h) local s = M.entrycam.state(); placePed(pos, h, s ~= nil and s.kind ~= "exit") end,
   -- the body turned to the heading (placePed only moves it)
   orient = function()
     ped:SetMatrix(lookAtMatrix(pedPos, pedPos + forwardFromHeading(heading)))
@@ -2824,7 +2897,7 @@ M.api = {
   -- cars left behind: list of { car = vehCar, basename = ..., variant = ... }
   getParkedCars = function() return parked end,
   -- tests: turn the on-foot player to face a world heading (radians)
-  setHeading = function(h) heading = h end,
+  setHeading = function(h) heading = h; M.footcam.place(h) end,
   -- tests: where a respawn of `kind` from `here` would go (no side effects)
   respawnSpotFor = function(kind, here) return pickRespawnSpot(kind, here) end,
   -- tests: cops sent back at the last respawn { reset, left }; deep water { room, level, depth, inFor, drowned }
@@ -2898,6 +2971,7 @@ M.api = {
   orbit = function() return M.orbitAim end,
   -- (play-fixes-5) the last getting-out spot check: { side, refused, water }
   mouseCam = function() return M.mousecam end,
+  footCam = function() return M.footcam end,  -- (footcam.lua): state()
   exitInfo = function() return { side = eStats.exitSide, refused = eStats.exitRefused, water = eStats.exitWater } end,
 }
 

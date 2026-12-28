@@ -233,7 +233,7 @@ local bodiesOn = false
 
 function FW.carBodies(on) bodiesOn = on and true or false; if not bodiesOn then bodies = nil end end
 
-local function collectBodies(target, radius)
+local function collectBodies(target, radius, nearOnly)
   local list = {}
   local function add(m, front, back, side, height)
     local o = m:GetRow(3)
@@ -258,8 +258,9 @@ local function collectBodies(target, radius)
     local cop = AIMAP:Police(i)
     if cop and cop.Car then pcall(sized, cop.Car) end
   end
-  for i = 0, AIMAP.NumAmbientVehicles - 1 do
-    local amb = AIMAP:Vehicle(i)
+  local only = nearOnly and FW.nearTraffic and FW.nearTraffic(target)  -- (feel: every frame, so not all 300)
+  for k = 0, (only and #only or AIMAP.NumAmbientVehicles) - 1 do
+    local amb = AIMAP:Vehicle(only and only[k + 1] or k)
     if amb and amb.Instance.Flags ~= 0 then
       pcall(function() add(amb:GetMatrix(), amb.FrontBumperDistance, amb.BackBumperDistance, math.max(amb.LSideDistance, amb.RSideDistance)) end)
     end
@@ -323,6 +324,29 @@ local function clearShare(a, b, both, count)
     end
   end
   return k
+end
+
+-- (feel, footcam.lua) the share of a -> b with no wall, prop or car on it
+function FW.clear(a, b) return clearShare(a, b, true) end
+
+-- (feel, footcam.lua) how far from `look` along unit `back` (any way) the
+-- mouse's camera may be, `far` at most: in front of the city, props and
+-- cars, its own width clear too (`right`: flat unit across the picture)
+function FW.reach(look, back, far, right)
+  local gap, side = cfg.camWallGap or 0.4, cfg.camSideProbe or 0.4
+  if cfg.footMouseCars ~= false then
+    local ok, list = pcall(collectBodies, look, far + 6, true)
+    bodies = ok and list or nil
+  end
+  local want = look + back * (far + gap)
+  local k = clearShare(look, want, true, true)
+  for _, o in ipairs({ right * side, right * -side, v(0, side * 0.7, 0), v(0, -side * 0.7, 0) }) do
+    k = math.min(k, clearShare(look, want + o, false))
+  end
+  bodies = nil
+  if k >= 1 then return far end
+  stats.camPulls = stats.camPulls + 1
+  return math.max(0.25, k * (far + gap) - gap)
 end
 
 -- flat unit `d` turned by `a` radians
