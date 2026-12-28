@@ -6562,3 +6562,94 @@ only tells, so a mission's clock can start one key press later.
 **Known limits**: many lines are dropped in a busy city, on purpose; the
 replay picker (all missions done) gives no job text; the autotest turns
 `contactAsk` off for every scenario but `contacts` and `play`.
+
+## Play-test 31 fixes (gta-next branch, 2026-12-28)
+
+Two testers, San Francisco and London. Each bug was seen again first, in the game
+or in the testers' pictures; the check for it is `gta_next to=pt_<mode>`
+(docs/testing.md).
+
+- **Old hints** came back on line 1 after they stopped being so (`pt_hints`). A
+  message cut short comes back once at most, and not once its key is dropped.
+- **Line 2 went blank** under and after a line-1 message: the game blanks it.
+  `hudline.lua` puts it back in the same frame, for everyone (`pt_line2`).
+- **On foot with a car order** line 2 names the car, not the way to the garage
+  (`pt_order`).
+- **A mission's stop**: once you've been in it, 8 m further still counts
+  (`missionStopSlack`); with stars line 2 says "Here: lose the cops first", and
+  line 1 only once (`pt_stop`). Line 2 begins with a capital with stars too.
+- **At a garage** you get out on the pavement's side, and a car delivered puts
+  you on the pavement (`exitToPavement`, `pt_exit`).
+- **The corner of the HUD**: the cops' marks stay below health and vest; the
+  nitro is there too, no longer on the car's bumper (`pt_corner`).
+- **Words**: the news tells only how the last chase ended; "Stop! Thief!" isn't
+  covered by a garage's offer (`pt_words`). Buying a car says "It replaces your
+  ..."; at home U all the way round gives you your own clothes back (`pt_kept`).
+- **After a bust** your own car no longer also stands where you left it
+  (`respawnOneCar`, `pt_onecar`).
+- **Queues through green lights** (`pt_queue`): a car you leave in a lane, and
+  every garage's ring is in one, stops the traffic behind it, and then the
+  junction before it. After 2 minutes 5 cars (sf) and 9 (London) stood there;
+  none now. `leftcars.lua` puts such a car on the pavement beside it once
+  you're 60 m off (`leftCarAside`). Closer than that it still blocks its lane.
+- **play.ps1 -Start** no longer deletes the files of another session's game,
+  and commands go only to a game this checkout started.
+
+Not fixed: yellow text on a yellow or white car (the game draws lines 1 and 2,
+and Lua can't set their colour); the box truck's camera shows mostly roof.
+
+## Easier or harder: everything on gta-next against 0.3.20
+
+The whole list, with the switch that puts each one back. Where the branches'
+sections above say less, this table counts.
+
+| Change | Easier or harder | Switch |
+| --- | --- | --- |
+| **On foot** | | |
+| Traffic and people round you however far from your car: always a car to take | easier | `footCity = false` |
+| ...and more witnesses | harder | `footCity = false` |
+| Out on the pavement's side at a garage, not into the lane | easier | `exitToPavement = false` |
+| Gun out at 3 stars or more: only an officer or a car beside you arrests you, after 4 s | easier | `bustFair = false` |
+| **Being caught** | | |
+| Bail: $100 a star and 10 % of your cash (that part $1000 at most), half in a mission | harder | `bustFee = false` |
+| Hospital: $100 and 5 % (that part $500 at most), half in a mission, free after drowning | harder | `wastedFee = false` |
+| The car given back can be one you stole and kept, and lasts between games. Sold on an order, a bust gives it back again | easier | `homeKeepCar = false` |
+| Your own car isn't also left where it stood: one car less to use or sell | harder, a little | `respawnOneCar = false` |
+| **Chases** | | |
+| Marks for the cops, stars that flash while nobody sees you | easier | `hudBar = false` (`hudCopTicks = 0`: only the marks) |
+| Into another car unseen: half of the time left, once a chase | easier | `heatSwap = false` |
+| Roadblocks from 3 stars, sf only | harder | `roadBlocks = false` |
+| At 5 stars the two farthest cops go home while one stands | easier | `roadBlocks = false` |
+| E jumps out of a car at up to 45 m/s, for up to 50 health; it was refused | easier | `boomBail = false` |
+| **Shooting and fire** | | |
+| Traffic and police cars you go on shooting explode: up to 70 health beside one | harder | `boomTraffic = false` |
+| An explosion a cop sees is a crime (20 heat) | harder | `boomCrime = false` |
+| Your own car at full damage, outside a job, burns and explodes after 6 s; the game mended it in 3.5 s | harder | `boomOwn = false` |
+| People run from your shots, so fewer stand in the way | easier | `boomPanic = false` |
+| **Money and things to buy** | | |
+| Nitro, $10000: getting away and anything on a clock | easier | `upgradeNitro = false` |
+| Tough and tank body, $5000 and $10000: 0.6 and 0.35 of the damage, not for cargo and missions' cars | easier | `upgradeBody = false` |
+| ...with one, cargo and missions' cars go on taking damage past a wreck's worth of knocks | harder | `upgradeBody = false` |
+| Vest, $400: 50 points on foot | easier | `upgradeVest = false` |
+| Perks: taxi hop, free repairs, pay-offs 30 % off, a vest after a respawn, a police car for 1 star, $500 per 5 packages | easier | `perks = false` |
+| Free healing at home | easier | `home = false` |
+| **Street life** | | |
+| New money, one event every 3 to 6 minutes: a bag up to $300, a runaway $400, a hot car up to $3500 less its damage | easier | `streetLife = false` |
+| Taking the hot car is 1 star, seen or not | harder | `hotCarStars = 0` |
+| Leaving it ends its job | harder | `hotCarLeave = 1e9` |
+| It doesn't burn on the way: the game stops and mends it | easier | none (`streetLife`) |
+| The street chase's police car is a stolen police car: 2 stars | harder | `streetKinds.chase = 0` |
+| **Rampages** | | |
+| New money, once each: $500 or $750, $2500 a city | easier | `rampage = false` |
+| No crime for hitting people and traffic in a run and 2 s after | easier | `rampageFree = false` |
+| Your car doesn't burn in a run; U again takes off its damage | easier | none (`rampage`) |
+| **Missions** | | |
+| The first M only tells you what it is | neither | `contactAsk = false` |
+| A stop counts up to 8 m further out once you've been in it | easier | `missionStopSlack = 0` |
+
+Untouched: the stars' thresholds and timers, how far cops see, how many come,
+their speed and guns, the missions' pay, clocks and rules, the jobs' pay.
+
+The testers also asked for changes to the difficulty and the pace (what comes
+first, mission 1's pay, health, the hospital's price, shots on foot, hiding
+in a courtyard). None was made: two people's word isn't a measurement.
