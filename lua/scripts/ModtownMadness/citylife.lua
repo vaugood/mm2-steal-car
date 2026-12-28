@@ -279,6 +279,7 @@ function C.update(dt, onFoot, pos)
   if not S then return end
   if not S.edges and cfg.footCity ~= false and cfg.footCityAhead ~= false then loadEdges() end
   if not S.ped and not S.released and not (onFoot and pos) then return end
+  if onFoot and pos and pos.x ~= pos.x then return end  -- (not a number: main.lua puts you back)
   local t0 = os.clock()
   if onFoot and pos and cfg.footCity ~= false then
     S.back = 0

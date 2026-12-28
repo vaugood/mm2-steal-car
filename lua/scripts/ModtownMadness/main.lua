@@ -2058,6 +2058,20 @@ local function onUpdate()
         checkCarHits()
       end
     end
+    -- (gta-city) A place that isn't a number: seen once, on the Golden Gate
+    -- Bridge, cause not found; a blank screen for good. Back where you were.
+    local at = pedPos
+    if at.x == at.x and at.y == at.y and at.z == at.z and heading == heading then
+      M.lastFoot, M.lastHeading = at, heading
+    elseif M.lastFoot and cfg.footLostBack ~= false then
+      log("on foot: lost (%s, %s, %s; heading %s; %s%s%s, dt %.4f): back to %.1f, %.1f, %.1f", tostring(at.x), tostring(at.y), tostring(at.z), tostring(heading),
+          action and "down " or "", air and "in the air " or "", tostring(moving), dt, M.lastFoot.x, M.lastFoot.y, M.lastFoot.z)
+      M.footLost = (M.footLost or 0) + 1
+      if air then air = nil; hookSnap(true) end
+      action = nil
+      ped:SetMatrix(lookAtMatrix(M.lastFoot, M.lastFoot + forwardFromHeading(M.lastHeading)))
+      placePed(M.lastFoot, M.lastHeading)
+    end
     -- deep water: drowned (world.lua)
     if world.updateWater(dt, pedPos, air ~= nil or respawn ~= nil) then
       health, wasted, action = 0, true, nil
@@ -2093,7 +2107,7 @@ local function onUpdate()
 end
 
 local function onStateBegin()
-  M.gcBase, M.nearList = nil, nil
+  M.gcBase, M.nearList, M.lastFoot = nil, nil, nil
   onFoot, ped, pedName, moving, savedCamera, savedTarget, lastClock = false, nil, nil, nil, nil, nil, nil
   pedCache, air = {}, nil
   virtualInput = nil
@@ -2488,6 +2502,7 @@ M.api = {
   -- hidden packages and first-aid kits (pickups.lua): state(), found(city), spots(city)
   pickups = function() return M.pickups end,
   cityLife = function() return M.citylife end,  -- (citylife.lua): state()
+  footLost = function() return M.footLost or 0 end,  -- (tests: times put back from nowhere)
   setHealth = function(h) health = tonumber(h) or health end,  -- (tests; play.ps1 passes text)
   -- a cop on foot (footcop.lua): state(), stats()
   footCop = function() return M.footcop end,

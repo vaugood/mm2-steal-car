@@ -2005,5 +2005,6 @@ return {
                           -- false: both kept (few people round you)
   footCityAhead = 110,    -- m; people are put on the roads you walk towards from this far off (false: the game's way, about 50)
   footCityBackFrames = 5, -- frames after getting in before the car takes over again
+  footLostBack = true,    -- on foot and your position isn't a number any more: back where you were (false: a blank screen)
   -- ==== end of gta-city ====
 }

@@ -2513,6 +2513,10 @@ From the disassembly (`midtown2.map` names) and runs of `player_traffic`:
   `ListState == 1`. A car just dealt gets its room on its next update.
 - A game reset (`Game:Reset`) empties all slots and registers slot 0 at the
   car's reset position.
+- This Lua gets "not a number" wrong: `nan < 5` and `nan <= 5` are true (`>`
+  and `>=` false). `x ~= x` works as a test. So "nearer than" tests let such
+  a position through. A traffic car *given* one freezes the game (tried);
+  none has turned up by itself in 11 minutes of walking.
 - `AIMAP:MapComponentType(room)` returns kind, id: 0 none, 1 road (id: the
   path's), 2 shortcut, 3 junction. `Level:GetNeighbors(room)` starts with
   zeros (a hook bug): skip them.

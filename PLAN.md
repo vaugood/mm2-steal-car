@@ -6240,4 +6240,6 @@ Within 120 m, 12 s averages, moving cars / people: sf 200 m from the car 2.2-2.8
 
 **Difficulty changes** (switch: `footCity = false`): there is traffic to carjack wherever you walk, so getting away from the cops on foot is easier; and more people about means more witnesses.
 
+Also: once, five minutes into a walk on the Golden Gate Bridge, your position became "not a number" and the screen stayed blank. Cause not found (not seen in the six long walks since); you're now put back where you last were and the log says `on foot: lost` (`footLostBack`).
+
 Known: the game deals cars and people only on a change of room, so if you stay in one street the traffic thins out (as it does in a parked car): sf after a minute about 2 moving cars. A top-up from side streets was tried and cut, it made no difference. The Golden Gate Bridge has no people: its rooms don't list its own road. A few parks far from any road list no roads at all. After a respawn everything round you is new.

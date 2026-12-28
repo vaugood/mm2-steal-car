@@ -33,6 +33,12 @@
 --   city_restart [to=quit]
 --       on foot 200 m off: the game's own reset; on foot again; census.
 --       quit: the level is left on foot instead and started again.
+--   city_nan [to=heading|none]
+--       how this Lua compares "not a number"; then, walking, your position
+--       (heading: the way you face) becomes one: you must be walking on
+--       from where you were a moment later, not looking at a blank screen.
+--       none: nothing is done to you. Control that must FAIL:
+--       cfg=footLostBack:false
 --   city_rooms
 --       probe: which rooms of the city have roads listed round them.
 --   city_pedrooms
@@ -133,6 +139,33 @@ local function watch()
   local jumped = S.quiet ~= nil and os.clock() < S.quiet
   S.lastPos = v(pos.x, pos.y, pos.z)
   local W = S.pops
+  -- (this Lua's < is true for a number that isn't one: compare the text)
+  local function odd(kind, i, q, more)
+    if S.odd[kind .. i] or not tostring(q.x):find("n", 1, true) then return end
+    S.odd[kind .. i] = true
+    S.odds[kind] = (S.odds[kind] or 0) + 1
+    if S.odds[kind] <= 5 then T.log("ODD %s #%d: position %s %s %s; %s", kind, i, tostring(q.x), tostring(q.y), tostring(q.z), more()) end
+  end
+  if (api().footLost() or 0) > (S.lost or 0) then
+    S.lost = api().footLost()
+    T.log("LOST: the mod put you back %d times; last good %.1f %.1f %.1f", S.lost, pos.x, pos.y, pos.z)
+  end
+  if S.lookOdd ~= os.time() then
+    S.lookOdd = os.time()
+    for i = 0, AIMAP.NumAmbientVehicles - 1 do
+      local a = AIMAP:Vehicle(i)
+      if a and a.Instance.Flags ~= 0 then
+        odd(a.Instance.CurrentRoom ~= 0 and "car" or "waiting car", i, a:GetMatrix():GetRow(3), function()
+          return string.format("room %d, %s m/s", a.Instance.CurrentRoom, tostring(a.Speed)) end)
+      end
+    end
+    for i = 0, AIMAP.NumPedestrians - 1 do
+      local p = AIMAP:Pedestrian(i)
+      odd(p.ListState == 1 and "ped" or "waiting ped", i, p.Position, function()
+        return string.format("list %d, state %d, heading %s", p.ListState, p.State, tostring(p.Heading)) end)
+    end
+    odd("you", 0, pos, function() return "on foot " .. tostring(api().isOnFoot()) end)
+  end
   for i = 0, AIMAP.NumAmbientVehicles - 1 do
     local a = AIMAP:Vehicle(i)
     if a then
@@ -293,7 +326,7 @@ local function has(flag) return S.flags:find("_" .. flag, 1, true) ~= nil end
 local function go(phase, now) S.phase, S.t = phase, now end
 
 local function begin(extra)
-  S = { flags = "_" .. to(), phase = "out", t = os.clock(), pops = { cars = {}, peds = {}, n = 0, seen = 0, near = 1e9 }, marks = {}, bad = 0, nextLog = 0, shots = 0 }
+  S = { flags = "_" .. to(), phase = "out", t = os.clock(), pops = { cars = {}, peds = {}, n = 0, seen = 0, near = 1e9 }, marks = {}, odd = {}, odds = {}, bad = 0, nextLog = 0, shots = 0 }
   for k, x in pairs(extra or {}) do S[k] = x end
 end
 
@@ -312,6 +345,7 @@ local function costResult()
   local st = api().cityLife().state()
   if st then
     local s = st.stats
+    T.log("RESULT not a number: cars %d, waiting cars %d, people %d, waiting people %d, you %d, put back %d times", S.odds.car or 0, S.odds["waiting car"] or 0, S.odds.ped or 0, S.odds["waiting ped"] or 0, S.odds.you or 0, api().footLost())
     T.log("RESULT cost: citylife.lua %.4f ms a frame, worst %.2f ms, %d frames; %d looks, %d room changes, %d roads ahead, %d hand-backs, car's room changed %d times, no room %d times",
           s.ms / math.max(1, s.frames), s.msMax, s.frames, s.looks, s.moves, s.aheads, s.handBacks, s.carMoves, s.noRoom)
   end
@@ -772,6 +806,54 @@ local function scenario(tick, extra)
   }
 end
 
+-------------------------------------------------------------------------------
+-- city_nan
+-------------------------------------------------------------------------------
+local function nanTick()
+  local now = os.clock()
+  local dt = now - S.t
+  watch()
+  if S.phase == "out" then
+    if not S.tapped then
+      S.tapped = true
+      local z = 0
+      local n = z / z
+      for _, x in ipairs({ n, -n }) do
+        T.log("RESULT numbers: %s < 5 %s, > 5 %s, <= 5 %s, >= 5 %s, == itself %s, ~= itself %s; max(5, x) %s, min(5, x) %s",
+              tostring(x), tostring(x < 5), tostring(x > 5), tostring(x <= 5), tostring(x >= 5), tostring(x == x), tostring(x ~= x),
+              tostring(math.max(5, x)), tostring(math.min(5, x)))
+      end
+      T.log("KEYS tap E")
+    end
+    if dt > 4 then
+      if not api().isOnFoot() then T.log("RESULT FAIL set-up: E didn't get you out"); go("end", now) return end
+      T.log("KEYS down UP")
+      go("odd", now)
+    end
+  elseif S.phase == "odd" then
+    api().setHealth(100)
+    if dt > 2 and not S.gone then
+      local p = here()
+      S.gone, S.at0 = true, v(p.x, p.y, p.z)
+      local n = (now - now) / (now - now)
+      if to() == "heading" then api().setHeading(n)
+      elseif to() ~= "none" then api().placePed(v(n, n, n), 0) end
+    end
+    if dt > 2.1 and not S.shot then S.shot = true; T.log("SHOT cw_nan1") end
+    if dt > 6 then
+      local p = here()
+      T.log("KEYS release")
+      T.log("SHOT cw_nan2")
+      local fine = p.x == p.x and p.y == p.y and p.z == p.z
+      local d = fine and flat(p, S.at0) or -1
+      verdict(fine and d > 2 and d < 15 and (to() == "none" or api().footLost() > 0), "you: %s %s %s, walked %.1f m in the 4 s since; put back %d times", tostring(p.x), tostring(p.y), tostring(p.z), d, api().footLost())
+      go("end", now)
+    end
+  elseif S.phase == "end" then
+    if dt > 1.5 then T.quit() end
+  end
+end
+
 function P.register(scenarios, t, helpers)
   T, H = t, helpers
   scenarios.city_walk = scenario(walkScenarioTick)
@@ -792,6 +874,7 @@ function P.register(scenarios, t, helpers)
     return { second = second }
   end)
   scenarios.city_restart.menuLoaded = function() T.log("in the menu") end
+  scenarios.city_nan = scenario(nanTick)
   scenarios.city_rooms = scenario(roomsTick)
   scenarios.city_pedrooms = scenario(pedRoomsTick)
 end
