@@ -82,8 +82,10 @@ function O.begin(kind, by, delay)
   local sub
   if by == "water" then sub = "The swim was free"
   elseif c.bill > 0 then
-    sub = string.format("%s $%d%s", kind == "busted" and "Bail" or "Hospital bill", c.bill, c.half and " (half price)" or "")
+    sub = string.format("%s $%d", kind == "busted" and "Bail" or "Hospital bill", c.bill)
   end
+  -- (line 1 says so too, but in the dark)
+  if c.mission then sub = "Mission failed" .. (sub and ". " .. sub or "") end
   screen.title(kind == "busted" and "BUSTED" or "WASTED", sub, delay, kind == "busted" and "blue" or "red",
                { dark = cfg.bustDark or 0.6, darkIn = 1.0, hold = true })
 end
@@ -117,7 +119,7 @@ function O.update(dt)
     -- (dropped: the game's reset, the level's end)
     if not D.respawn() then
       S.scene = nil
-      screen.clearTitle(); screen.black(0)
+      if cfg.bustScene ~= false then screen.clearTitle(); screen.black(0) end
       return
     end
     if cfg.bustScene ~= false and c.t > c.delay - BLACK_IN then screen.black((c.t - c.delay + BLACK_IN) / BLACK_IN * 1.15) end
@@ -126,7 +128,7 @@ function O.update(dt)
   local fade = cfg.bustFadeIn or 0.8
   if cfg.bustScene == false or c.t >= BLACK_HOLD + fade then
     S.scene = nil
-    screen.black(0)
+    if cfg.bustScene ~= false then screen.black(0) end
     return
   end
   screen.black(1 - math.max(0, c.t - BLACK_HOLD) / fade)
