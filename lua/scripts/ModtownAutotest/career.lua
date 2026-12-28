@@ -244,7 +244,10 @@ local function writeSteps()
       end },
     { at = 1600, run = function(T)
         local st = jobs().state()
-        local want = "Cash $1545 (2 jobs)"
+        -- (the bust's bail: $254 with the stolen car's star, nothing without)
+        local d = persist().data()
+        local bail = d.cars_stolen > (W.stolen0 or 0) and require("scripts/ModtownMadness/config").bustFee and 254 or 0
+        local want = string.format("Cash $%d (2 jobs)", 1545 - bail)
         T.log("RESULT %s HUD line 2 '%s' (want '%s'); cashText '%s'", st and st.line == want and "ok" or "FAIL",
               tostring(st and st.line), want, persist().cashText())
         T.log("SHOT sp_line2")
