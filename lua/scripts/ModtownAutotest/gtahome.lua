@@ -304,7 +304,10 @@ function MODE.buy(again)
     onFootNow(); noCops()
     local g = api().jobs.garages()[1]
     api().placePed(g.walk, heading(g.walk, g.pos)); texts = {}
-    need(untilTrue(10, function() return said("U buy") end), "the garage's offer"); shot("buy_offer")
+    need(untilTrue(10, function() return said("U: Nitro") end), "the garage's offer")
+    -- (the upgrades come first: on to the first car)
+    for _ = 1, 6 do if said("U: New Beetle") then break end; wait(0.6); tap("N"); wait(0.6) end
+    need(said("U: New Beetle"), "N: the Beetle: %s", table.concat(texts, " | ")); shot("buy_offer")
     tap("U"); wait(1); shot("buy")
     check(api().getCarName() == "vpbug" and persist.extra(key) == "vpbug:" .. paint() and inFile(key .. "=vpbug"), "bought and kept: %s", tostring(persist.extra(key)))
     return restart()
