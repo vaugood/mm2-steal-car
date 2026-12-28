@@ -26,6 +26,9 @@
 --         ownmend    the game's own mending in the middle: burns on
 --         ownroof    on its roof, not at full damage: no fire
 --         ownjob     on a delivery: no fire
+--         ownstreet  the same with the hot car (streetlife.lua)
+--         ownbody    on fire with a tank body bought: the damage stays up, WASTED,
+--                    the hospital line. ownbody_x: the body doesn't know: must FAIL
 --         ownmoved   put somewhere else while it burns: out
 --         ownbust    busted while it burns: the new car doesn't
 --         ownswap    into another car while it burns: the one left goes off
@@ -581,13 +584,32 @@ function MODE.ownroof()
   shot("ownroof")
   ok(n > 60 and not BM().burning(), "%d frames on the roof, no fire", n)
 end
-function MODE.ownjob()
+-- the body gives back part of what a knock adds, and the fire adds damage too
+function MODE.ownbody(broken)
+  local P = require("scripts/ModtownMadness/persist")
+  P.setExtra("up_body", "2"); P.earn("test", 5000)
+  if broken then local hot = BM().hot; BM().hot = function(x) if x == "own" then return false end return hot(x) end end
+  local d = dmg()
+  onFire(); wait(0.3)
+  local low, given = 1, 0
+  local t = untilTrue(8, function()
+    if S().stats.blasts > 0 then return true end
+    low, given = math.min(low, d.DamageAmount / d.MaxDamage), math.max(given, api().upgrades().spared())
+  end)
+  ok(low > 0.97 and given < 0.001, "with a tank body: damage %.3f at least, %.3f given back", low, given)
+  ok(t, "it goes off %.1f s later", t or -1)
+  ok(untilTrue(12, function() return not api().respawnPending() and wasSaid("^Hospital") end), "back"); wait(0.3); shot("ownbody")
+  ok(wasSaid("mind the bang"), "the hospital line knows why")
+end
+function MODE.ownbody_x() MODE.ownbody(true) end
+function MODE.ownstreet() MODE.ownjob(api().streetlife()) end
+function MODE.ownjob(who)
   local mod = modsystem.getMod("modtownmadness")
-  local D = api().jobs.delivery
+  local D = who or api().jobs.delivery
   local real = D.busy
   D.busy = function() return true end
   wreckIt(); wait(2)
-  ok(not BM().burning(), "on a delivery: no fire"); wait(4)
+  ok(not BM().burning(), "on a job: no fire"); wait(4)
   ok(dmg().DamageAmount == 0, "the game mends it itself, as before")
   D.busy = real
   onFire(); wait(0.5); D.busy = function() return true end; wait(0.3)
