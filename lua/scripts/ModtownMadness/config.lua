@@ -1892,6 +1892,7 @@ return {
   shopMaxSpeed = 2.0,         -- m/s; in a car, slower than this
   shopCopRange = 40.0,        -- m; repairs and resprays refused with a chasing cop this close
   shopHintDelay = 1.0,        -- s at the garage before the hint (the jobs' and pay-off's messages come first)
+  shopReadTime = 0.3,        -- s an offer has to have been on the line before U buys it (before that U shows it)
   shopHintEvery = 8.0,        -- s; the hint again while you stay
   shopHintFresh = true,       -- a queued shop hint is dropped once it no longer holds: the stars gone (respray),
                               -- out / in, left the garage, busted (false: it showed late, play-test 23)

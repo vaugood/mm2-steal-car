@@ -87,8 +87,8 @@ local function dropHint(why)
   end
 end
 
-local function hud(text, seconds, kind, key)
-  if H and H.hud then H.hud(text, seconds or 3.0, kind, key) end
+local function hud(text, seconds, kind, key, now)
+  if H and H.hud then H.hud(text, seconds or 3.0, kind, key, now) end
   if S then S.lastText, S.lastTextAt = text, S.t end
 end
 
@@ -336,14 +336,18 @@ local function kerbSpot(g, here)
   return nil, nil, table.concat(tried, "; ")
 end
 
+local function sameOffer(a, b) return a ~= nil and a.index == b.index and a.label == b.label and a.price == b.price end
+
+-- why "asked": U before it was on the line: up at once
 local function showOffer(why)
   S.offer = firstNotOwned(S.offer or 1)
   local o = offer(S.offer)
   if not o then return end
   stats.offers = stats.offers + 1
+  o.text, o.read = offerText(o), sameOffer(S.shown, o) and S.shown.read or 0
   S.shown = o
   log("shop: offer (%s) %d: %s '%s' (%s) %s", why, o.index, o.label, o.basename, tostring(o.class), money(o.price))
-  hud(offerText(o), 4.0, why == "arrived" and "hint" or "event", "shop")
+  hud(o.text, 4.0, why == "arrived" and "hint" or "event", "shop", why == "asked")
 end
 
 local function nextCar()
@@ -361,6 +365,9 @@ local function buy(g, here)
   local o = offer(S.offer or 1)
   if not o then return end
   if o.up and o.owned or not o.up and haveIt(o.basename) then return showOffer("next") end  -- (you have that one: the next is shown instead)
+  -- (not yet on the line: a second U right after a purchase bought the next
+  -- offer, thousands of dollars, unseen)
+  if not (sameOffer(S.shown, o) and S.shown.read >= (cfg.shopReadTime or 0.3)) then S.hintIn = cfg.shopHintEvery or 8.0; return showOffer("asked") end
   if persist.cash() + 1e-6 < o.price then
     return refuse("refusedCash", tooDear(o.label, o.price), 3.0)
   end
@@ -541,9 +548,13 @@ function Sh.update(dt)
     -- arriving (or getting out / in, or wanted / not): the hint after a
     -- moment; while wanted after the pay-off's own (3 s)
     if S.at then dropHint("now " .. ctx) end
-    S.at, S.ctx, S.tellNext = g.name, ctx, foot
+    S.at, S.ctx, S.tellNext, S.shown = g.name, ctx, foot, nil
     S.hintIn = (cfg.shopHintDelay or 1.0) + (H.wanted() > 0 and 2.5 or 0)
     log("shop: at the %s garage (%.1f m), %s", g.name, d, ctx)
+  end
+  if S.shown then
+    local cur = hudline.state().cur
+    if cur and cur.text == S.shown.text then S.shown.read = S.shown.read + dt end
   end
   S.hintIn = S.hintIn - dt
   if S.hintIn <= 0 and not keyPay and not keyNext then
