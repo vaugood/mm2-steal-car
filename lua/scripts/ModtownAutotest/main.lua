@@ -4069,6 +4069,8 @@ require("scripts/ModtownAutotest/gtanext").register(scenarios, T, { onfootApi = 
 require("scripts/ModtownAutotest/playtest31").register(require("scripts/ModtownAutotest/gtanext"))
 -- rampages (rampage.lua): rampage to=<mode>
 require("scripts/ModtownAutotest/rampage").register(scenarios, T, { onfootApi = onfootApi, modCfg = modCfg, placeOnOpenRoad = placeOnOpenRoad, CJ = require("scripts/ModtownAutotest/carjobs").h })
+-- crash dents (dents.lua): dents to=<mode>+... car=<name> [cfg=dents:false]
+require("scripts/ModtownAutotest/dents").register(scenarios, T, { onfootApi = onfootApi, modCfg = modCfg, placeOnOpenRoad = placeOnOpenRoad, aimFreecam = aimFreecam })
 -- hitch (hitch.lua): hitch [to=nomod_nogc_foot_...]
 require("scripts/ModtownAutotest/hitch").register(scenarios, T, { onfootApi = onfootApi, modCfg = modCfg, placeOnOpenRoad = placeOnOpenRoad })
 -- gta-hud (gtahud.lua): gta_hud to=<mode>
