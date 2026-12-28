@@ -127,8 +127,9 @@ function U.carDamageScale()
   return n > 0 and cfg.bodyScale[n] or 1
 end
 
--- the share of a wreck given back on this car so far
-function U.spared() return S and S.spared or 0 end
+-- the share of a wreck given back on this car so far (just changed cars: the
+-- jobs ask before our next update, and the last car's isn't this one's)
+function U.spared() return S and S.switches == D.switches() and S.spared or 0 end
 
 local function updateBody(d, amount, most)
   local shots, switches = D.shotDamage(), D.switches()
