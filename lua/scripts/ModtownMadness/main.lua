@@ -1185,9 +1185,9 @@ end
 
 local function removeParked(entry)
   for i, e in ipairs(parked) do
-    if e == entry then table.remove(parked, i) break end
+    if e == entry then table.remove(parked, i); hideStandIn(entry) return end
   end
-  hideStandIn(entry)
+  -- (not one of them any more: its car may stand for another by now)
 end
 
 -- how many of the parked cars are ones you left: not a roadblock's, not
@@ -1204,7 +1204,9 @@ end
 local function leaveParkedCar(basename, variant, mtx, extra)
   local entry = nil
   for i, e in ipairs(parkedPool) do
-    if e.basename == basename then entry = table.remove(parkedPool, i) break end
+    -- (a new entry each time: whoever still holds the old one, a roadblock,
+    -- a wreck's list, a runaway, would take this car for theirs)
+    if e.basename == basename then table.remove(parkedPool, i); entry = { car = e.car, basename = basename, burnt = e.burnt } break end
   end
   if entry == nil then
     local car = vehCar()
@@ -1213,7 +1215,7 @@ local function leaveParkedCar(basename, variant, mtx, extra)
     table.insert(keepAlive, entry)
   end
   if entry.burnt then entry.burnt = nil; entry.car:ClearDamage() end  -- (gta-boom: it was a wreck)
-  entry.variant, entry.hurt, entry.keep, entry.home = variant, nil, nil, nil
+  entry.variant = variant
   entry.block, entry.guest = extra == "block" or nil, extra == "guest" or nil
   pcall(function() entry.car.Instance:SetVariant(variant) end)
   -- Reset puts the model and physics at the reset position (in a room);
