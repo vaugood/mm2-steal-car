@@ -12,6 +12,9 @@
 --   pt_order   on foot with a car order: line 2 names the car to find, not
 --              the way to the garage, also at the garage; out of the ordered
 --              car: the garage's way
+--   pt_stop    a mission's stop: 24 m off is near enough once you've been
+--              nearer; stopped there with stars line 2 says so, line 1 once;
+--              line 2 begins with a capital
 
 local P = {}
 
@@ -34,6 +37,43 @@ function P.register(F)
   local function carTo(g, along)
     local _, d = H.CJ.approachLine(g)
     H.CJ.placeCar(g.pos + d * (along or 0), d)
+  end
+
+  function M.pt_stop()
+    h.quietCops()
+    cfg().carJobFirstDelay, cfg().contactAsk = 1e9, false
+    local ms = api().jobs.missions
+    save().data().missions = 1
+    tap("M")
+    need(untilTrue(4, function() return ms.active() end), "mission 2")
+    local m = ms.state().m
+    need(untilTrue(20, function() return m.next end), "its lock-up picked")
+    local s = m.spot
+    H.CJ.placeCar(ground(s.kerb - s.fwd * 9, 3), s.fwd); wait(1)
+    ms.spareCar(m.model); wait(1.5)
+    need(m.phase == "deliver", "in the car (%s)", tostring(m.phase))
+    local dest = m.dest
+    local function off(d) H.CJ.placeCar(ground(dest.kerb - dest.fwd * d, 4), dest.fwd) end
+    local function line() return tostring(require("scripts/ModtownMadness/wanted").line2) end
+    -- with stars
+    h.stars(1)
+    off(60); wait(1.2)
+    ok(line():find("^%u") or line():find("^%d"), "with a star, on the way: '%s'", line())
+    local t0 = os.clock()
+    off(5); wait(10)
+    shot("pt_stop_stars")
+    ok(line():find("ose the cops first"), "stopped there with a star, line 2: '%s'", line())
+    ok(times("Lose the cops first", t0) == 1, "line 1 said 'Lose the cops first' %d times in 10 s", times("Lose the cops first", t0))
+    off(60)
+    wait(0.5); api().clearWanted("test"); wait(1)
+    -- "stop here", then stopped a little short
+    cfg().missionStopTime = 1e9
+    off(16)
+    need(untilTrue(3, function() return tostring(api().jobs.state().line):find("stop here") end), "at 16 m: '%s'", tostring(api().jobs.state().line))
+    off(24); wait(1.2)
+    local text = tostring(api().jobs.state().line)
+    cfg().missionStopTime = 0.6
+    ok(untilTrue(4, function() return not ms.active() end), "rolled back to %.1f m ('%s'): the mission ends", flat(T.carPos(), dest.kerb), text)
   end
 
   function M.pt_order()

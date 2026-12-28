@@ -32,7 +32,7 @@
 --   target(m)                  for the map (nil: none)
 --   stop(m, why)               puts back all it took (called twice at worst)
 -- X is what it gets from missions.lua: setPhase, fail(why, text),
--- complete(amount, note), pay(m), atKerb, stoppedClean, roadTo, plan /
+-- complete(amount, note), pay(m), atStop, stoppedClean, roadTo, plan /
 -- planned (a stop picked over some frames: m.next), clock(s), now(),
 -- running(m), dirty() (line 2 anew); someone waiting at a kerb: waiting,
 -- pickUp, leftThem, meetLine.
@@ -182,7 +182,7 @@ function loose.update(m, dt, here)
     if H.wanted() >= stars then hud("You have the bag! Lose the cops", 4.0)
     else H.setWanted(stars, "mission", "You have the bag! Lose the cops") end
   elseif m.phase == "run" then
-    if H.onFoot() or not X.atKerb(here, m.dest, cfg.missionStopRadius or 20) then m.still = 0 return end
+    if H.onFoot() or not X.atStop(here, m.dest) then m.still = 0 return end
     if X.stoppedClean(m, dt) then X.complete(X.pay(m), string.format(", %.0f s with the bag", X.now() - m.phaseAt)) end
   end
 end
@@ -190,7 +190,7 @@ end
 function loose.line(m, here, place, room)
   if m.phase == "run" then
     if H.onFoot() then return room and "get a car!" or "Get back in a car!" end
-    if X.atKerb(here, m.dest, cfg.missionStopRadius or 20) and not room then return "Drop-off: stop here" end
+    if X.atStop(here, m.dest) and not room then return "Drop-off: stop here" end
     return place(m.dest.kerb, "", "drop-off", room)
   end
   if m.phase == "bag" then
@@ -567,7 +567,7 @@ function film.update(m, dt, here)
     X.dirty()
   end
   if X.leftThem(m, dt) or H.onFoot() or m.phase == "shoot" then return end
-  if not X.atKerb(here, m.dest, cfg.missionStopRadius or 20) then m.still = 0 return end
+  if not X.atStop(here, m.dest) then m.still = 0 return end
   if X.stoppedClean(m, dt) then X.complete(X.pay(m), string.format(", on film with %.0f s left of %.0f", m.left, m.time)) end
 end
 
@@ -583,7 +583,7 @@ function film.line(m, here, place, room)
     return first({ n .. " - near misses, jumps", n .. " - near misses", n .. " near misses", n .. " stunts", n }, room)
   end
   if H.onFoot() then return room and "get a car!" or "Get back in a car!" end
-  if X.atKerb(here, m.dest, cfg.missionStopRadius or 20) and not room then return "Studio: stop here" end
+  if X.atStop(here, m.dest) and not room then return "Studio: stop here" end
   return place(m.dest.kerb, "", "studio", room)
 end
 film.hot = film.line
@@ -713,7 +713,7 @@ function vault.update(m, dt, here)
       m.raised = true
       H.setWanted((cfg.missionVaultStars or { 4, 5 })[2], "mission", "Every cop in town!")
     end
-    if not X.atKerb(here, m.dest, cfg.missionStopRadius or 20) then return end
+    if not X.atStop(here, m.dest) then return end
     if not H.onFoot() and H.carSpeed() >= (cfg.missionHideoutSpeed or 6) then return end
     m.starsAtEnd = H.wanted()
     X.complete(X.pay(m), string.format(", %s, %d stars at the hideout, %.0f s with the case", H.onFoot() and "on foot" or "in a car", m.starsAtEnd, X.now() - m.phaseAt))
@@ -723,7 +723,7 @@ end
 
 function vault.line(m, here, place, room)
   if m.phase == "run" then
-    if X.atKerb(here, m.dest, cfg.missionStopRadius or 20) and not H.onFoot() then return room and "hideout: slow down" or "Hideout: slow down" end
+    if X.atStop(here, m.dest) and not H.onFoot() then return room and "hideout: slow down" or "Hideout: slow down" end
     return place(m.dest.kerb, "", "hideout", room)
   end
   if m.phase == "case" then

@@ -1425,6 +1425,7 @@ return {
   missionNextDelay = 8.0,   -- s after one is done: the next one's hint
   missionAgainDelay = 6.0,  -- s after a failure: "M: try the mission again"
   missionStopRadius = 20.0, -- m from the kerb spot, stopped (missionStopSpeed m/s for missionStopTime s)
+  missionStopSlack = 8.0,   -- m further once you've been within that (rolled back a little)
   missionPickRadius = 14.0, -- (someone waiting: they walk to the car...
   missionBoardTime = 10.0,  -- ...and are in after this many s at most)
   missionWave = true,       -- they wave when you're within missionWaveDist m
