@@ -500,7 +500,8 @@ function MODE.ram()
   local t = ramCar(1, ev, 45, function() return ev.stoppedAt or ev.closing end)
   noKeys()
   key("DOWN", true); wait(0.6); noKeys()
-  ok(t and ev.you and cash() - F.cash0 == cfg().chasePay, "stopped after %.0f s (%s): +$%d, line 1 '%s'", t or -1, tostring(L().cars()[1].why()), cash() - F.cash0, (said("You stopped") or {}).text or "-")
+  -- (a near miss on the way there pays a little too)
+  ok(t and ev.you and cash() - F.cash0 >= cfg().chasePay and cash() - F.cash0 < cfg().chasePay + 100, "stopped after %.0f s (%s): +$%d, line 1 '%s'", t or -1, tostring(L().cars()[1].why()), cash() - F.cash0, (said("You stopped") or {}).text or "-")
   T.log("stars %d, crimes %d", api().getWanted(), #api().crimes())
   shot("ram_stopped")
   wait(4)
@@ -617,7 +618,7 @@ end
 
 function MODE.names()
   local city = string.lower(tostring(MMSTATE.CityName))
-  local d = require("scripts/ModtownMadness/districts")[city][4]
+  local d = require("scripts/ModtownMadness/districts")[city][city == "sf" and 4 or 7]  -- (London's test road is inside Westminster)
   local s = api().jobs.missions.kerbSpot(v(d[1], 0, d[2]))
   if broken then cfg().districtAgain = 0; cfg().chatterRude = true end
   cfg().packageHints = 0  -- (a package near the spot takes line 1)
