@@ -132,6 +132,10 @@ function U.spared() return S and S.spared or 0 end
 
 local function updateBody(d, amount, most)
   local shots, switches = D.shotDamage(), D.switches()
+  if D.burning() then  -- (on fire, boom.lua holds the damage where it wants it)
+    S.dmg, S.spared = nil, 0
+    return
+  end
   if S.dmg == nil or switches ~= S.switches then
     S.spared = 0
   elseif amount < S.dmg - 0.001 * most then

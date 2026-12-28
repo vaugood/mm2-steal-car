@@ -2379,7 +2379,7 @@ local function onStateBegin()
   -- upgrades and perks (upgrades.lua, perks.lua; after persist's init: they read the career)
   M.upgrades.init(cfg, log, {
     hud = hudMessage, wanted = function() return W.wanted() end, switches = function() return eStats.switches or 0 end,
-    shotDamage = function() return M.copguns.state().car end,
+    shotDamage = function() return M.copguns.state().car end, burning = function() return M.boom.hot("own") end,
   })
   M.upgrades.attach()
   M.perks.init(cfg, log, {
