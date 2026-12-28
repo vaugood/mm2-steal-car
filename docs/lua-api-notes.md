@@ -943,6 +943,31 @@ C++ source and disassembly (`objdump -d` on `midtown2.exe`; names from
   `EngineSmokeParticles` shows nothing while that car is undamaged.
   `DAlpha` is taken off the 0-255 alpha per update; the engine smoke's -9
   is gone in half a second.
+  The camera inside or close to big puffs fills the screen: leave them out
+  within a few metres, or make them smaller (boom.lua's `fireball`).
+- **Explosion sound:** `Sirens\explosion` loads into an `AudSoundBase` at
+  the level's start in both cities, no freeze; a name that isn't there gives
+  false. It plays on for more than 3 s and then stops by itself.
+- **A player car at full damage** (`boom to=probe_wreck`, `probe_hold`): one
+  frame at `MaxDamage` is enough. The game cuts the controls, the car stops
+  within 2 s, and about 3 s after that frame the damage is 0 and it drives
+  again, in place, no reset; the same with you on foot. Holding the damage
+  under full afterwards doesn't stop the mending. Set to 98 % from Lua in
+  the very frame it got full, the game never noticed: it drove on.
+- **`vehCarDamage.EngineSmokeRule` is one for all cars and changes:** once a
+  car near full damage has smoked, `TexFrameStart` / `TexFrameEnd` are 2
+  (0 before; fxpt8's picture of black smoke), and life, radius, fade and
+  gravity differ too. Particles made with a copy from then are black whatever
+  their `Color` (`probe_copshot`): set the frames yourself.
+- **A damaged vehCar's own smoke** is thick and black near full damage and
+  hides what burns in it: `CarDamage.EngineSmokeParticles:Reset()` every
+  frame keeps it away for that car only.
+- **Throwing a stand-in** (`probe_shell`): `Velocity` up 7-9 m/s and
+  `AngVelocity` on a parked `vehCar`'s ICS: it flies, turns over and lands.
+  `EjectAll` / `EjectOneshot` run without an error but no part was seen to
+  come off.
+- **A parked player car rolls on** if its `Velocity` is written back up every
+  frame (`probe_roll`: 57 m in 3.5 s from 20 m/s, against 6.5 m left alone).
 - **Pedestrians (`aiPedestrian`)** expose `Instance`, `Audio` and
   `DrawDebug` only. Their matrix (`aiPedestrian` + 0x3C) isn't reachable:
   `aiPedestrianInstance::SetMatrix` is an empty function (`ret 4`) and the

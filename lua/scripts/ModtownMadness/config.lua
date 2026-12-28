@@ -2125,4 +2125,46 @@ return {
   hopSpeed = 8.5,             -- m/s up (about 1.9 m)
   hopEvery = 4.0,             -- s
   -- ==== gta-money: end ====
+
+  -- ===== branch gta-boom: burning cars, shot panic, jumping out (boom.lua) =====
+  boom = true,                -- false: nothing of it
+  boomPanic = true,           -- people run, dive or throw their arms up at a shot of yours; false: only at a hit
+  boomPanicRadius = 30,       -- m
+  boomPanicEvery = 1.5,       -- s at least between two
+  boomPanicMax = 10,          -- people at a time
+  boomPanicHorn = 25,         -- m; one car this near honks
+  boomTraffic = true,         -- traffic and police cars you go on shooting burn; false: stopped is stopped
+  boomHitsTraffic = 4,        -- hits on a traffic car already stopped...
+  boomHitsCop = 4,            -- ...or a police car already wrecked, until it burns
+  boomAimLast = 1.5,          -- how much such a car comes after the rest for the crosshair
+  boomFuse = 4,               -- s from the fire to the bang
+  boomOwn = true,             -- your own car burns at full damage; false: the game stops it and mends it in 3.5 s
+  boomOwnFuse = 6,            -- s
+  boomOwnCalm = 5,            -- s after a change of car or a reset with no fire
+  boomRadius = 10,            -- m of a blast; people run from 2.5 times that
+  boomHurt = 45,              -- health it costs on foot 2 m off, less further off; never the last 5...
+  boomHurtClose = 70,         -- ...but this, and maybe the last, nearer than 2 m
+  boomCarHurt = 0.25,         -- of your car's damage right beside it, less further off...
+  boomCarMax = 0.9,           -- ...and never past this (no chains)
+  boomPush = 6,               -- m/s the cars left behind and the police are thrown at
+  boomThrow = 7,              -- m/s the car itself goes up at...
+  boomSpin = 3.6,             -- ...rad/s it turns over at
+  boomSmoke = 20,             -- s the wreck smokes
+  boomShells = 2,             -- wrecks of traffic cars at a time
+  boomFlameClear = 3,         -- m; no flames nearer the camera than this (smoke: gunSmokeClear)
+  boomSound = "Sirens\\explosion", -- the game's own; false: silent
+  boomVolume = 1.0,
+  boomCrime = { heat = 20, witness = "cop", label = "Explosion!" },
+  boomBail = true,            -- E in a car faster than maxExitSpeed: jump out; false: refused
+  bailMax = 45,               -- m/s; faster than this: "Slow down first"
+  bailHurtFrom = 5,           -- m/s from which it hurts...
+  bailHurtPer = 1.5,          -- ...health per m/s over that...
+  bailHurtMax = 50,           -- ...at most (never the last 5)
+  bailSlide = 0.5,            -- m you slide per m/s (at least diveDistance)...
+  bailSlideMax = 14,          -- ...at most
+  bailAside = 2.5,            -- m of it to the side
+  bailRoom = 2.5,             -- m there must be, else the other side, else no
+  bailSafe = true,            -- false: walls, edges, water and cars aren't looked at (tests)
+  bailDrag = 4,               -- m/s2 the car slows down at as it rolls on
+  -- ===== end of gta-boom =====
 }
