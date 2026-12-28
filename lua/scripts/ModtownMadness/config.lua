@@ -2019,6 +2019,7 @@ return {
   snatchBag = { 60, 120 },   -- $ in the bag, yours if you don't bring it back within snatchReturn s
   snatchReward = { 150, 300 }, -- $ for bringing it back
   snatchReturn = 60,         -- s
+  snatchChoice = 3,          -- s with the bag before its owner takes it back: time to walk off with it
   -- an exotic with its alarm going, at a kerb; to any garage within hotCarTime s
   hotCars = { "vppanozgt", "vpdb7", "vpauditt", "vppanoz", "vpbullet" },
   hotCarFrom = 70,           -- m off, at least
