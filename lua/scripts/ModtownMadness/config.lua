@@ -2304,7 +2304,7 @@ return {
   dentMaxSide = 0.22,        -- ...and sideways
   dentRadius = 0.55,         -- m; how wide a dent is...
   dentRadiusPer = 0.03,      -- ...and how much wider per m/s
-  dentCrumple = 0.35,        -- 0: smooth dents; 1: very uneven ones
-  dentPaint = 0.4,           -- scratched paint round it, a share of its width; 0: none
+  dentCrumple = 0.55,        -- 0: smooth dents; 1: very uneven ones
+  dentPaint = 0.5,           -- scratched paint round it, a share of its width; 0: none
   dentLog = false,           -- every hit in mm2.log
 }

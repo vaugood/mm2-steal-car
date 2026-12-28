@@ -3052,10 +3052,10 @@ index a74c937..a1eb693 100644
  #include "vehicle\caraudiocontainer.h"
 diff --git a/src/modules/vehicle/cardents.cpp b/src/modules/vehicle/cardents.cpp
 new file mode 100644
-index 0000000..c980853
+index 0000000..70ca5ce
 --- /dev/null
 +++ b/src/modules/vehicle/cardents.cpp
-@@ -0,0 +1,617 @@
+@@ -0,0 +1,628 @@
 +#include "cardents.h"
 +#include <modules\vehicle.h>
 +#include <modules\gfx\packet.h>
@@ -3081,8 +3081,8 @@ index 0000000..c980853
 +float vehCarDents::MaxSide = 0.22f;
 +float vehCarDents::Radius = 0.55f;
 +float vehCarDents::RadiusPer = 0.03f;
-+float vehCarDents::Crumple = 0.35f;
-+float vehCarDents::Paint = 0.4f;
++float vehCarDents::Crumple = 0.55f;
++float vehCarDents::Paint = 0.5f;
 +bool vehCarDents::Debug = false;
 +
 +namespace
@@ -3162,6 +3162,7 @@ index 0000000..c980853
 +    Vec g_velocity[2];
 +    DWORD g_lastAt = 0;
 +    DWORD g_speedFrom = 0;
++    const vehCarModel* g_speedOf = nullptr;
 +
 +    float Milliseconds(const LARGE_INTEGER& since)
 +    {
@@ -3419,6 +3420,14 @@ index 0000000..c980853
 +    if (!Enabled || car == nullptr || !car->IsPlayer())
 +        return;
 +    DWORD now = GetTickCount();
++    if (model != g_speedOf)
++    {
++        // another car: the last one's speed isn't its own
++        g_speedOf = model;
++        g_speed[0] = g_speed[1] = 0.0f;
++        g_velocity[0] = g_velocity[1] = Vec{ 0, 0, 0 };
++        g_speedFrom = now;
++    }
 +    if (now - g_speedFrom > 150)
 +    {
 +        g_speed[1] = now - g_speedFrom > 300 ? 0.0f : g_speed[0];
@@ -3466,7 +3475,7 @@ index 0000000..c980853
 +        // that takes 5 off yours. At the first contact it still has its own
 +        // speed. (Traffic weighs 500 kg here, so not by weight alone.)
 +        float between = fabsf(Dot(moving - From(other->GetVelocity()), normal));
-+        if (first && otherMass > 300.0f)
++        if (first && otherMass > 300.0f && strength > 0.15f) // (more than a brush)
 +            strength = std::max(strength, between * std::max(0.6f, otherMass / (otherMass + car->GetCarSim()->GetMass())));
 +        closing = std::max(closing, between);
 +        strength = std::min(strength, closing);
@@ -3557,7 +3566,7 @@ index 0000000..c980853
 +        if (end)
 +        {
 +            hit.at.x = centre.x + off.x * 0.25f;
-+            hit.radius = std::max(hit.radius, half.x * 2.1f);
++            hit.radius = std::max(hit.radius, half.x * 1.6f);
 +        }
 +        else
 +        {
@@ -3643,6 +3652,8 @@ index 0000000..c980853
 +{
 +    if (model == g_owner)
 +        Drop();
++    if (model == g_speedOf)
++        g_speedOf = nullptr;
 +}
 +
 +void vehCarDents::BindLua(LuaState L)
