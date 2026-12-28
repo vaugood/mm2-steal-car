@@ -6253,8 +6253,8 @@ No timer, sight range or cop count was changed.
 
 **Measured**
 
-- Escapes, `stars_run` in sf, stars held at 3 to 5, two cops on your tail at the start: with roadblocks (12 of the 17 runs with one every 20 s, far more often than in the game) lost them in 10, busted in 4, still wanted after 150 s in 3; without, 13 runs: 6, 3 and 4. No difference to be seen: only 11 blocks came up in those 17 runs, 3 were near enough to be announced and none was driven through, for this autopilot turns off when a cop is close.
-- Avoidable: sent straight at one the mod put out itself (`heat to=plan`), the autopilot got by every time: 13 of 13 in sf, two of them with a scrape, 3 of 3 in London (2 more turned off). A straight drive in sf that ignored the message pushed its cars 3 to 7 m; in London it rammed them.
+- Escapes, `stars_run` in sf, stars held at 3 to 5, two cops on your tail at the start: with roadblocks (13 of the 17 runs with one every 20 s, far more often than in the game) lost them in 10, busted in 4, still wanted after 150 s in 3; without, 13 runs: 6, 3 and 4. No difference to be seen: only 11 blocks came up in those 17 runs, 3 were near enough to be announced and none was driven through, for this autopilot turns off when a cop is close.
+- Avoidable: sent straight at one the mod put out itself (`heat to=plan`), the autopilot got by each time it reached one: 10 of 10 in sf, two of them with a scrape, 3 of 3 in London (2 more turned off). A straight drive in sf that ignored the message pushed its cars 3 to 7 m; in London it rammed them.
 - The swap: 5 s into a 45 s escape, the rest took 20 s instead of 40.
 - 2 minutes stopped 60 m before one (sf bridge, sf city, London): traffic queues behind it, up to 9 cars held; the cops come through the gap or round it, none got stuck. In the city the queue grew to 39 cars, behind you and the five cops round you more than behind the block.
 - 5 stars, frames a second with and without: sf 38.6 and 36.9, London 46.7 and 50.3 (an earlier run 47.9 and 50.3). So London stays off.
