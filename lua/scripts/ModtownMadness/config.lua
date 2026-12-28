@@ -2296,7 +2296,7 @@ return {
   contactFareBumpGap = 15,   -- ...at most once in this many s
 
   -- dents: dents.lua and the hook (vehCarDents); your car only
-  dents = true,              -- crashes dent the bodywork; false: as in the stock game
+  dents = false,             -- true: crashes dent the bodywork (off here: not decided yet); false: as in the stock game
   dentMinHit = 4.0,          -- m/s; a weaker knock leaves nothing
   dentPer = 0.022,           -- m deep per m/s above that...
   dentMaxHit = 0.40,         -- ...one hit's at most
