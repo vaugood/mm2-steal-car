@@ -2036,6 +2036,7 @@ return {
   bailSlideMax = 14,          -- ...at most
   bailAside = 2.5,            -- m of it to the side
   bailRoom = 2.5,             -- m there must be, else the other side, else no
+  bailSafe = true,            -- false: walls, edges, water and cars aren't looked at (tests)
   bailDrag = 4,               -- m/s2 the car slows down at as it rolls on
   -- ===== end of gta-boom =====
 }

@@ -496,8 +496,8 @@ end
 -- 4. bailing out
 -------------------------------------------------------------------------------
 -- how far from `from` along `dir` (up to dist) you can slide: walls, steps,
--- edges, water, cars
-local function slideRoom(from, dir, dist)
+-- edges, water, cars; ox, oz: the way out from the car, 0.7 m more on that side
+local function slideRoom(from, dir, dist, ox, oz)
   local p, done = from, 0
   while done < dist do
     local k = math.min(1, dist - done)
@@ -508,6 +508,8 @@ local function slideRoom(from, dir, dist)
     if not g then break end
     local n = v(q.x, g.Point.y, q.z)
     if D.wet(n) then break end
+    local e = PHYS:Collide(v(q.x + ox * 0.7, q.y, q.z + oz * 0.7), v(q.x + ox * 0.7, q.y - 1.6, q.z + oz * 0.7))
+    if not e or D.wet(e.Point) then break end
     p, done = n, done + k
   end
   return math.min(done, D.clearOfCars(from, dir, done)), p
@@ -538,15 +540,20 @@ function B.bailPlan(speed)
   for _, s in ipairs({ D.driverSide(), -D.driverSide() }) do
     local ox, oz = right.x / rl * s, right.z / rl * s
     local name = s < 0 and "left" or "right"
+    local tries = #why
     local base = v(c.x, under.Point.y + 0.8, c.z)
     local spot = v(c.x + ox * off, under.Point.y, c.z + oz * off)
     local g = PHYS:Collide(v(spot.x, spot.y + 0.8, spot.z), v(spot.x, spot.y - 1.2, spot.z))
-    if fx * ox + fz * oz > 0.35 then why[#why + 1] = name .. ": the car slides that way"
+    local safe = cfg.bailSafe ~= false  -- (false: tests, nothing is looked at)
+    if not safe then g = { Point = spot } end
+    if not safe then -- (go)
+    elseif fx * ox + fz * oz > 0.35 then why[#why + 1] = name .. ": the car slides that way"
     elseif PHYS:Collide(base, v(spot.x + ox * 0.5, base.y, spot.z + oz * 0.5)) then why[#why + 1] = name .. ": wall"
     elseif not g then why[#why + 1] = name .. ": no ground"
     elseif D.wet(g.Point) then why[#why + 1] = name .. ": water"
     elseif D.carAt(spot, 0.6) then why[#why + 1] = name .. ": a car"
-    else
+    end
+    if #why == tries then
       -- along with the car, bailAside m off its way
       local dist = clamp(speed * (cfg.bailSlide or 0.5), cfg.diveDistance or 4.4, cfg.bailSlideMax or 14)
       local lat = math.min(cfg.bailAside or 2.5, dist * 0.7)
@@ -555,7 +562,7 @@ function B.bailPlan(speed)
       local l = math.sqrt(dir.x * dir.x + dir.z * dir.z)
       dir = v(dir.x / l, 0, dir.z / l)
       spot = v(spot.x, g.Point.y + 0.05, spot.z)
-      local room = slideRoom(spot, dir, dist)
+      local room = safe and slideRoom(spot, dir, dist, ox, oz) or dist
       if room >= (cfg.bailRoom or 2.5) then
         local hurt = math.floor(clamp((speed - (cfg.bailHurtFrom or 5)) * (cfg.bailHurtPer or 1.5), 0, cfg.bailHurtMax or 50))
         return { spot = spot, dir = dir, dist = math.min(dist, room), hurt = hurt, side = name, speed = speed,
