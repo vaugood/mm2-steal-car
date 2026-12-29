@@ -6636,10 +6636,11 @@ Needs the hook of this branch (without it both are off). Dents are off here
   1.6 s; the game's own look-back took 3.3 s and is off meanwhile). It stays in
   front of walls and the ground.
 - Near, far and wide cameras. The dashboard and first person stay the game's:
-  the mouse does nothing there and isn't held.
+  the mouse doesn't turn them. It is held in every view while you drive
+  (since the driving round), so a click can't land beside the window.
 - With the gun out the camera goes 25 degrees to the side at most
   (`mouseCamGunYaw`): the car still shoots where it points, and the crosshair
-  stays in view. The left button doesn't shoot from the car.
+  stays in view. The left button shoots from the car as F does (`mouseClick`).
 - While busted and wasted, in the
   pause menu, on the full-screen map and with another window in front the mouse
   is let go.
@@ -6702,6 +6703,73 @@ Needs the hook of this branch, without it it is off.
 | Shooting while you go sideways, looking round without turning | easier | `footMouse = false` |
 | Gun out, running backwards at 0.55 and sideways at 0.75 of the speed; backwards was full speed, turned round | harder | `footAimBack = 1`, `footAimSide = 1` |
 | Turning round takes 0.3 s; before about 1.2 s going by `footTurnRate`, not measured | easier | `footMouse = false` |
+
+## GTA-style driving (feel branch, 2026-12-28)
+
+`drivefeel.lua` and the hook's `driveFeel` (C++); `driveFeel = false` is
+0.4.0's driving, every part has its own switch. Your car only: police, traffic
+and opponents never get it. Needs the hook of this branch.
+
+**Not driven with real keys yet.** A Windows pop-up kept the game from coming
+to the front. Everything below was measured with the same values put into the
+car by the hook (`drivefeel to=soft+...`): it shows what the car does, not how
+it feels, and not that the keys, the clicks and the held pointer work. Next:
+`drivefeel` without `soft`, then tuning by hand.
+
+- **Steering** (`feelSteer`, keyboard only): 0.35 s to full lock and 0.2 s back (stock:
+  about 0.12 s, and straight at once, from the disassembly). Less lock at speed, down to
+  0.45 of the car's own at 45 m/s, and never more than the front tyres can use.
+- **Slides** (`feelSlide`): Space and an arrow swing the tail round. With the
+  arrow and the gas held it hangs at about 42 degrees, without the arrow it
+  comes straight, against it sooner. Slides you didn't start are caught.
+- **Brakes** (`feelBrakes`): 0.35 of the tyres' grip on top.
+- **Roll and landing** (`feelRoll`, `feelLand`): pushed back from two wheels,
+  levels out in the air.
+- All worked out from the car's own grip, wheelbase, length, mass and lock. The
+  car's numbers are changed for one physics step and put back after it, so
+  getting out, another car, upgrades and damage find the stock ones (28 of them
+  compared before and after). While Space swings it or it slides, the stock
+  game's own turning help is off.
+- With a trailer everything turns half as fast and the throttle gives nothing
+  back. Not tried: no car with a trailer was driven.
+
+Off / on, sf (hook input):
+
+| | Mustang | Mini Cooper Classic | F-350 | city bus |
+| --- | --- | --- | --- | --- |
+| 0-100 km/h, s | 5.58 / 5.58 | 9.69 / 9.63 | 6.86 / 6.81 | 14.34 / 14.31 |
+| most in 24 s, m/s | 60.1 / 60.1 | 43.0 / 43.1 | 45.7 / 45.7 | 34.5 / 34.5 |
+| 30 m/s to 0, m | 28.2 / 19.0 | 31.6 / 23.8 | 40.3 / 22.3 | 51.5 / 32.4 |
+| handbrake, 150 degrees, s | 0.87 / 0.85 | 0.77 / 0.82 | 1.95 / 1.17 | 2.03 / 1.85 |
+| slide held for 2 s, degrees | 5 / 43 | 7 / 41 | 9 / 42 | 14 / 41 |
+| ...straight after letting go, s | - / 0.57 | - / 0.50 | - / 0.50 | - / 0.50 |
+| full lock at 40 m/s, most slide | 60 / 2 | 27 / 3 | 86 / 2 | 1 / 1 |
+| lands leaning (28 degrees before), degrees | 27 / 13 | 28 / 7 | 28 / 9 | 28 / 6 |
+
+(The handbrake's turning rate was changed after the Mustang's and the Mini's
+runs, for the bus, which turned slower than stock at first: those two are a few
+per cent different now.)
+
+- The roll help couldn't be shown to do anything: put on two wheels at 35, 50 and 60
+  degrees the stock cars came down on their wheels just the same.
+- Frame time as before (16.7 ms, the game's limit).
+- Small points of the mouse round: the pointer is held in every view while
+  driving, left click shoots from the car (`mouseClick`). Written, not tried
+  with a real mouse for the same reason.
+
+| Change | Easier or harder | Switch |
+| --- | --- | --- |
+| Stops in 0.55 to 0.75 of the distance | easier | `feelBrakes = false` |
+| Full lock at speed doesn't spin the car; corners at speed cost less of it | easier | `feelSteer = false` |
+| At 20 m/s it turns about half as sharply on the arrows alone (most yaw in the slalom, Mustang 2.5 rad/s, before 4.6): tight corners want the brakes or Space | harder | `feelSteer = false`, or `feelSteerFast = 1` |
+| Steering takes 0.35 s to full lock: a late dodge comes later | harder | `feelSteerBuild = 0.05` |
+| Slides are held and caught by themselves, also when a police car knocks you round | easier | `feelSlide = false` |
+| A handbrake turn ends 10 to 35 degrees further round than where you let go; stock stops at once | harder until you know it | `feelSlide = false` |
+| Jumps land flatter | easier | `feelLand = false` |
+| Left click in the car fires | neither | `mouseClick = false` |
+
+All in all chases and anything on a clock get easier, by how much nobody has
+measured. Nothing in them was changed to make up for it.
 
 ## Easier or harder: everything on gta-next against 0.3.20
 

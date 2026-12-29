@@ -350,6 +350,37 @@ Limits found in the C++ source:
   `aiVehicleInstance::GetEntity` 0x552F50. The mod reads `GetThrottleVal` on foot and, when it differs
   from `GetThrottle`, takes `GetThrottle` as the brake (`footPedals`).
   The flag itself isn't writable from Lua.
+- **How a key becomes steering** (feel branch, disassembly; the times with
+  `drivefeel to=soft+tap`): `mmInput::GetSteering` 0x52DE90 ->
+  `FilterDiscreteSteering` 0x52DAF0 (keyboard: a ramp of about 0.12 s, straight
+  to 0 on letting go) -> `mmPlayer::FilterSteering` 0x404C90 (mouse, joystick
+  and wheel; the keyboard is only clamped) -> `mmGame::UpdateSteeringBrakes`
+  0x414A00, which writes `CarSim.Steering`, `Brake`, `Handbrake` and the
+  throttle **every frame**: what Lua writes there is gone before the car sees
+  it. Changing the steering needs C++.
+- **Car numbers Lua can write but that do nothing**: a wheel's `BrakeCoef`,
+  `HandbrakeCoef` and `TireDispLimit*` only count after
+  `vehWheel::ComputeConstants` 0x4D23F0 (from `SetNormalLoad` 0x4D24C0); the
+  write reads back all the same. `StaticFric` and `SlidingFric` are read live.
+  `phInertialCS.AngVelocity = x` from Lua sets an angular momentum worked out
+  with the mass, not the inertia: use it for 0 only.
+- **`vehCar::Update` runs several times a frame** (`dgPhysManager::Update`
+  0x4688B0 oversamples): inside it the time is `datTimeManager::Seconds`
+  (0x5CE820), and forces added before the original call count in that same step.
+- **The handbrake at full lock** only brakes one rear wheel
+  (`vehCarSim::Update` weighs it by 1 - |steering|), and every car has a turning
+  help for it (`vehGyro` `Spin180` / `Reverse180`), `Drift` and, in the air,
+  `Pitch` / `Roll`.
+- **`driveFeel`** (hook of the feel branch, `modules/vehicle/drivefeel.cpp`):
+  `driveFeel.Drive(Player.Car, on)` every frame, or it stops after 30 physics
+  steps. The parts `Steer Slide Brakes Roll Land` and the values are static
+  variables (config.lua `feel*`). Every number of the car it changes is put
+  back after each physics step. Read only, also with `on = false`: `SlideNow`
+  (degrees, the nose right of the way it goes is +), `YawNow` `PathNow`
+  (rad/s, + right), `WheelNow` (degrees), `SteerNow`, `GripNow` (m/s2),
+  `PushNow`, `Ground` (wheels), `Sliding`, `Steps`. `driveFeel.TestInput(steer,
+  throttle, brake, handbrake)` replaces the player's controls for 12 steps:
+  tests without a window in front; it doesn't show that a key works.
 - New controls (enter/exit car) would use `ioKeyboard` with a configurable
   `DIK_*` key.
 - **`ioKeyboard` is a once-a-frame snapshot, and short presses can vanish

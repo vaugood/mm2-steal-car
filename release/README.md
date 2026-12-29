@@ -354,16 +354,21 @@ the car-theft line covers the race's lap timer.)
 ## Controls
 
 Keys are the defaults; the driving controls are whatever you set in the
-game's options.
+game's options. W, A, S and D did something else in the stock game; that is now
+on 6 (wide angle, was W), 1 (shift up, was A), 9 (next checkpoint, was S) and
+7 (dashboard, was D). Switches in `config.lua`: `wasd`, `mouseCam`,
+`footMouse`, `mouseClick` (left click in the car), `footClick`, `driveFeel`
+(the GTA-style driving; `false` is the stock car).
 
 | Action | On foot | In a car |
 | --- | --- | --- |
-| Get out / get in (nearest car) | E | E (when slow, about 7 mph or less) |
-| Walk forward / back | Accelerate / Brake (Up / Down) | |
-| Turn | Steer (Left / Right) | |
-| Run | hold Handbrake (Space) | |
+| Get out / get in (nearest car) | E | E (faster than about 7 mph you jump out, which hurts) |
+| Drive | | arrow keys or W A S D |
+| Walk | arrow keys or W A S D, in the direction you see | |
+| Run / slide | hold Handbrake (Space) | Space and an arrow: the tail swings round; keep the arrow and the gas and it goes on sliding, let go and it comes straight |
+| Turn the camera | mouse | mouse (not in the dashboard and first-person views) |
 | Jump | Left Shift | |
-| Shoot (first press draws the gun) | F | F |
+| Shoot (first press draws the gun) | F or left click | F or left click |
 | Look back, aim at cops behind | | hold Left Ctrl |
 | Nitro (once you've bought it) | | hold Left Shift |
 | Taxi hop (a perk, in a taxi) | | X |
