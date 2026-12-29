@@ -2350,6 +2350,34 @@ return {
   footMousePedCone = 7,      -- ...and people (footGunPedCone)
   footMouseDot = 0.005,      -- the dot in the middle while the crosshair is on a target beside it
   footCamGlide = 0.45,       -- s the picture glides from one camera to the next getting in and out; 0: a cut
+  -- the driving: drivefeel.lua and the hook (driveFeel); your car only, worked out from its own values
+  driveFeel = true,          -- GTA-style driving; false: all of it as in 0.4.0. Its parts:
+  feelSteer = true,          -- steering that builds up and comes back (keyboard), less lock at speed
+  feelSlide = true,          -- the handbrake swings the tail out, slides you hold and catch
+  feelBrakes = true,         -- stronger brakes
+  feelRoll = true,           -- pushed back down from two wheels
+  feelLand = true,           -- levels out in the air
+  feelSteerBuild = 0.35,     -- s from straight to full lock
+  feelSteerBack = 0.2,       -- s from full lock to straight
+  feelSteerFast = 0.45,      -- at feelFastSpeed the lock is this share of the car's own
+  feelFastSpeed = 45,        -- m/s
+  feelSpinRate = 2.8,        -- rad/s the handbrake swings a 4.6 m, 1.5 t car round; longer and heavier ones slower
+  feelSpinGrip = 8,          -- how quickly it gets there, 1/s
+  feelMinSpeed = 5,          -- m/s; slower there are no slides
+  feelSlideAngle = 42,       -- degrees it hangs out with the arrow and the throttle held
+  feelSlideGrip = 3,         -- 1/s; how quickly it goes there
+  feelCatchGrip = 3.5,       -- 1/s; how quickly it comes straight with the arrow let go (half as quick again against it)
+  feelCatchFrom = 14,        -- degrees; a slide you didn't start is caught from here on
+  feelCounter = 0.7,         -- the front wheels turn into the slide by themselves by this share of its angle
+  feelSlideKeep = 0.5,       -- share of the tyres' grip the throttle gives back in a slide (never faster than it began)
+  feelSlideHold = 40,        -- 1/s2; how firmly it is kept at that angle
+  feelSpinTyres = 0.5,       -- the rear tyres' grip with the handbrake pulled, a share of their own
+  feelSlideTyres = 0.75,     -- ...and in a slide without it
+  feelYawMost = 25,          -- rad/s2 at most
+  feelBrakeExtra = 0.35,     -- on top of the car's brakes: this share of its tyres' grip
+  feelRollHelp = 30,         -- 1/s2
+  feelLandHelp = 8,          -- 1/s2...
+  feelLandPitch = 0.6,       -- ...and this share of it for the nose
   -- a key that does what W A S D did: wide angle, shift up, next checkpoint, dashboard
   wasdMoved = { { DIK_6, DIK_W }, { DIK_1, DIK_A }, { DIK_9, DIK_S }, { DIK_7, DIK_D } },
 }

@@ -53,6 +53,7 @@ M.footwall = require("scripts/ModtownMadness/footwall") -- walls on foot: slidin
 M.footcop = require("scripts/ModtownMadness/footcop") -- an officer gets out and runs after you (foot-cops)
 M.gun = require("scripts/ModtownMadness/gun") -- shooting from the car (shooting)
 M.mousecam = require("scripts/ModtownMadness/mousecam") -- the mouse turns the camera in the car; W A S D (feel)
+M.drivefeel = require("scripts/ModtownMadness/drivefeel") -- GTA-style driving (feel)
 M.footcam = require("scripts/ModtownMadness/footcam") -- the mouse on foot: the camera, running by it, aiming (feel)
 M.footgun = require("scripts/ModtownMadness/footgun") -- shooting on foot, with gun.lua (foot-gun)
 M.copguns = require("scripts/ModtownMadness/copguns") -- cops shoot back at high stars (shooting)
@@ -2155,6 +2156,7 @@ local function onUpdate()
   M.driving = not onFoot and not respawn and not wasted and not jack and not M.entrycam.busy()
   -- (feel) the mouse: the car's camera, or yours on foot (held through the shots in between)
   M.mousecam.update(dt, M.driving, M.footcam.on() and (onFoot or M.entrycam.busy()) and not respawn and not wasted)
+  M.drivefeel.update(M.driving)
   M.footcam.update(dt, onFoot and not respawn and not wasted and not M.entrycam.busy(), ioMouse.Held == true)
   M.footgun.update(dt, onFoot and not respawn and not wasted and not jack and not M.entrycam.busy(),
                    action ~= nil or air ~= nil or world.waterStats().inFor > 0)
@@ -2749,6 +2751,7 @@ local function onStateBegin()
   -- at Lua's 200-local limit)
   require("scripts/ModtownMadness/citytune").apply(cfg, cityName(), log)
   require("scripts/ModtownMadness/dents").apply(cfg, log)
+  M.drivefeel.init(cfg, log)
   M.mousecam.init(cfg, log, {
     bigMap = function() return M.hudline.mapMode() == 2 end,
     gunOut = function() local g = M.gun.state(); return g ~= nil and g.out and not g.foot and not g.looking end,
@@ -2993,6 +2996,7 @@ M.api = {
   orbit = function() return M.orbitAim end,
   -- (play-fixes-5) the last getting-out spot check: { side, refused, water }
   mouseCam = function() return M.mousecam end,
+  driveFeel = function() return M.drivefeel end,
   footCam = function() return M.footcam end,  -- (footcam.lua): state()
   exitInfo = function() return { side = eStats.exitSide, refused = eStats.exitRefused, water = eStats.exitWater } end,
 }
