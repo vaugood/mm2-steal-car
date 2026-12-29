@@ -13,8 +13,9 @@
     MOUSE up LEFT       release it
     MOUSE click LEFT    press and release
     MOUSE state         report whether the pointer is kept inside the window
-    MOUSE away 1500     put the desktop in front for that many ms, then the
-                        game again; reports the pointer's freedom meanwhile
+    MOUSE away 1500 [up]  put the desktop in front for that many ms, then the
+                        game again; reports the pointer's freedom meanwhile.
+                        up: everything held is let go while the desktop is in front
 
   run.ps1 dot-sources this file and calls Invoke-GameKeyLine for each new
   log line. Keys are sent as hardware scan codes (DirectInput ignores
@@ -157,11 +158,14 @@ function Save-GameShot([string]$Label, [System.Diagnostics.Process]$Process, [st
 function Invoke-GameKeyLine([string]$Line, [System.Diagnostics.Process]$Process, [string]$GameDir = (Split-Path -Parent $PSScriptRoot)) {
   if ($Line -match 'SHOT (\w+)') { return Save-GameShot $Matches[1] $Process $GameDir }
   if ($Line -match 'MOUSE state') { return "mouse: $([ModtownKeys]::CursorState())" }
-  if ($Line -match 'MOUSE away (\d+)') {
+  if ($Line -match 'MOUSE away (\d+)( up)?') {
+    $letGo = [bool]$Matches[2]
     $ms = [Math]::Min(5000, [int]$Matches[1])
     [void][ModtownKeys]::Focus($Process.MainWindowHandle)  # (only the window in front may hand it on)
     $ok = [ModtownKeys]::FocusDesktop()
-    Start-Sleep -Milliseconds $ms
+    Start-Sleep -Milliseconds ([int]($ms / 2))
+    if ($letGo -and $ok) { Clear-GameKeys }
+    Start-Sleep -Milliseconds ([int]($ms / 2))
     $front = [ModtownKeys]::GetForegroundWindow() -eq $Process.MainWindowHandle
     $state = [ModtownKeys]::CursorState()
     [void][ModtownKeys]::Focus($Process.MainWindowHandle)

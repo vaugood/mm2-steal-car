@@ -13,6 +13,12 @@
 --   behind <m>              the car put m behind the marked car, on its way
 --   carat <x> <z>           the car put there while you're on foot
 --   stars <n>               n stars, 0: called off
+--   do <what> <what> ...    keys and the mouse at once, one after the other:
+--                           +W down, -W up, W tapped, +ML -ML ML the left button (MR the
+--                           right one), m:<dx>,<dy>[,<ms>] the mouse (goes on meanwhile),
+--                           2.5 waits, shot:<name>, away:<ms>[,up] another window in
+--                           front (up: all let go meanwhile).
+--                           Every frame goes to modtown_play_trace.csv
 --   mouse <dx> <dy> [ms]    the mouse moved that many steps (real), over 300 ms or so
 --   click <left|right> [s]  a mouse button pressed (held for s)
 -- After each command: the line-1 messages and line-2 texts since the last one.
@@ -144,6 +150,44 @@ function V.click(w)
   T.log("MOUSE up %s", b)
   while os.clock() - t < s + 0.3 do coroutine.yield() end
 end
+local BUTTON = { ML = "LEFT", MR = "RIGHT", MM = "MIDDLE" }
+local function traceRow(t0)
+  local c = Player.CamView.CurrentCamera:GetMatrix()
+  local e, z = c:GetRow(3), c:GetRow(2)
+  local foot = api().isOnFoot()
+  local m = foot and api().getPed():GetMatrix() or Player.Car:GetICS():GetMatrix()
+  local p, b = m:GetRow(3), m:GetRow(2)
+  local ics = Player.Car:GetICS()
+  local top = p + Vector3(0, 1.5, 0)
+  local hit = PHYS:Collide(top, e)
+  return string.format("%.4f,%d,%.3f,%.3f,%.3f,%.2f,%.3f,%.3f,%.3f,%.2f,%.2f,%.2f,%d,%d", os.clock() - t0, foot and 1 or 0,
+    p.x, p.y, p.z, math.deg(math.atan(-b.x, -b.z)), e.x, e.y, e.z, math.deg(math.atan(-z.x, -z.z)),
+    math.deg(math.asin(math.max(-1, math.min(1, z.y)))), ics.Velocity:Mag(), hit and 1 or 0, ioMouse.Held and 1 or 0)
+end
+V["do"] = function(w)
+  local rows, t0, i, till = { "t,foot,x,y,z,facing,camx,camy,camz,camyaw,camdown,carspeed,blocked,held" }, os.clock(), 2, 0
+  while i <= #w or os.clock() < till do
+    while i <= #w and os.clock() >= till do
+      local x = w[i]
+      i = i + 1
+      local sign, k = x:match("^([+-])(%u[%w]*)$")
+      local dx, dy, ms = x:match("^m:(-?%d+),(-?%d+),?(%d*)$")
+      if sign and BUTTON[k] then T.log("MOUSE %s %s", sign == "+" and "down" or "up", BUTTON[k])
+      elseif sign then key(k, sign == "+")
+      elseif BUTTON[x] then T.log("MOUSE click %s", BUTTON[x])
+      elseif dx then T.log("MOUSE move %s %s %s", dx, dy, ms ~= "" and ms or "100")
+      elseif x:match("^shot:") then T.log("SHOT %s", x:sub(6))
+      elseif x:match("^away:") then T.log("MOUSE away %s", (x:sub(6):gsub(",", " ")))
+      elseif tonumber(x) then till = os.clock() + tonumber(x)
+      else T.log("KEYS tap %s", x) end
+    end
+    local good, row = pcall(traceRow, t0)
+    rows[#rows + 1] = good and row or "# " .. tostring(row)
+    coroutine.yield()
+  end
+  local f = io.open("modtown_play_trace.csv", "w")
+  if f then f:write(table.concat(rows, "\n"), "\n"); f:close() end
+end
 function V.stars(w)
   local n = tonumber(w[2]) or 0
   if n == 0 then api().clearWanted() else require("scripts/ModtownMadness/wanted").setStars(n, "test", "Test stars") end
@@ -183,6 +227,8 @@ function F.state(add)
   add("MISSION %s | last %s | done %d, cash %s, err %s | quarry %s %.0f m | cases %d", m and string.format("%d %s got %s left %s", m.n, tostring(m.phase), tostring(m.got), tostring(m.left)) or "none",
       s.last and s.last.n .. " " .. tostring(s.last.why) or "-", s.done, tostring(api().persist.cash()), tostring(s.err), q.state(), q.dist() or -1,
       (function() local k = 0; for _ in pairs(api().pickups().extras().all) do k = k + 1 end return k end)())
+  local g = api().gun().state()
+  if g then add("GUN out %s, shots %s, hits %s, target %s", tostring(g.out), tostring(g.shots), tostring(g.hits), g.target and tostring(g.target.kind) or "-") end
   local p = place(m)
   if p then add("GOAL %.0f, %.0f, %.0f, %.0f m off", p.x, p.y, p.z, flat(p, here())) end
 end
