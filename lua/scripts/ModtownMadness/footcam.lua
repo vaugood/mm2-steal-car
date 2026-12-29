@@ -249,7 +249,8 @@ function C.camera(p, dt)
 end
 
 -- Shooting with the mouse: from the chest `from` to what is in the middle of
--- the picture. Returns the way (unit) and the point
+-- the picture. Returns the way (unit), the point, and the line of sight there
+-- (from, unit)
 function C.aim(from, dt, range)
   if not S.eye then return nil end
   local a = S.eye + S.dir * S.gone  -- (not what is between the camera and you)
@@ -262,8 +263,8 @@ function C.aim(from, dt, range)
   local to = a + S.dir * S.ray
   local d = to - from
   local l = math.sqrt(d.x * d.x + d.y * d.y + d.z * d.z)
-  if l < 1.5 then return S.dir, to end
-  return d * (1 / l), to
+  if l < 1.5 then return S.dir, to, a, S.dir end
+  return d * (1 / l), to, a, S.dir
 end
 
 -- tests

@@ -49,7 +49,8 @@ function F.aim()
   local p, f = D.pos(), D.fwd()
   local from = v(p.x, p.y + cfg.footGunHeight, p.z)
   local way, point = nil, nil
-  if D.mouse then way, point = D.mouse(from) end
+  F.eye, F.look = nil, nil
+  if D.mouse then way, point, F.eye, F.look = D.mouse(from) end
   F.point = point
   F.cone, F.pedCone = way and cfg.footMouseCone or nil, way and cfg.footMousePedCone or nil
   if way then F.slope = way.y; return from, way end
