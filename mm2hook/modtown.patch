@@ -1,5 +1,5 @@
 diff --git a/MM2Hook.vcxproj b/MM2Hook.vcxproj
-index 9ede3a5..7f88be4 100644
+index 9ede3a5..53dd9c4 100644
 --- a/MM2Hook.vcxproj
 +++ b/MM2Hook.vcxproj
 @@ -158,6 +158,7 @@
@@ -10,17 +10,18 @@ index 9ede3a5..7f88be4 100644
      <ClInclude Include="src\handlers\bugfix_handlers\aiVehicleInstanceHandler.h" />
      <ClInclude Include="src\handlers\bugfix_handlers\aiVehiclePhysicsHandler.h" />
      <ClInclude Include="src\handlers\bugfix_handlers\asMeshCardInfoHandler.h" />
-@@ -604,6 +605,9 @@
+@@ -604,6 +605,10 @@
      <ClInclude Include="src\modules\vehicle\caraudio.h" />
      <ClInclude Include="src\modules\vehicle\caraudiocontainer.h" />
      <ClInclude Include="src\modules\vehicle\cardamage.h" />
 +    <ClInclude Include="src\modules\input\modtowninput.h" />
 +    <ClInclude Include="src\modules\node\camorbit.h" />
 +    <ClInclude Include="src\modules\vehicle\cardents.h" />
++    <ClInclude Include="src\modules\vehicle\drivefeel.h" />
      <ClInclude Include="src\modules\vehicle\carmodel.h" />
      <ClInclude Include="src\modules\vehicle\carsim.h" />
      <ClInclude Include="src\modules\vehicle\drivetrain.h" />
-@@ -678,6 +682,7 @@
+@@ -678,6 +683,7 @@
      <ClCompile Include="src\handlers\bugfix_handlers\aiPedestrianHandler.cpp" />
      <ClCompile Include="src\handlers\bugfix_handlers\aiPoliceForceHandler.cpp" />
      <ClCompile Include="src\handlers\bugfix_handlers\aiVehicleAmbientHandler.cpp" />
@@ -28,21 +29,22 @@ index 9ede3a5..7f88be4 100644
      <ClCompile Include="src\handlers\bugfix_handlers\aiVehicleInstanceHandler.cpp" />
      <ClCompile Include="src\handlers\bugfix_handlers\aiVehiclePhysicsHandler.cpp" />
      <ClCompile Include="src\handlers\bugfix_handlers\asMeshCardInfoHandler.cpp" />
-@@ -898,6 +903,9 @@
+@@ -898,6 +904,10 @@
      <ClCompile Include="src\modules\vehicle\breakable.cpp" />
      <ClCompile Include="src\modules\vehicle\car.cpp" />
      <ClCompile Include="src\modules\vehicle\cardamage.cpp" />
 +    <ClCompile Include="src\modules\input\modtowninput.cpp" />
 +    <ClCompile Include="src\modules\node\camorbit.cpp" />
 +    <ClCompile Include="src\modules\vehicle\cardents.cpp" />
++    <ClCompile Include="src\modules\vehicle\drivefeel.cpp" />
      <ClCompile Include="src\modules\vehicle\carmodel.cpp" />
      <ClCompile Include="src\modules\vehicle\carsim.cpp" />
      <ClCompile Include="src\modules\vehicle\trailer.cpp" />
 diff --git a/MM2Hook.vcxproj.filters b/MM2Hook.vcxproj.filters
-index ccd3c75..c73ae1e 100644
+index ccd3c75..b7b30f3 100644
 --- a/MM2Hook.vcxproj.filters
 +++ b/MM2Hook.vcxproj.filters
-@@ -830,6 +830,15 @@
+@@ -830,6 +830,18 @@
      <ClInclude Include="src\modules\vehicle\cardamage.h">
        <Filter>Source Files\modules\vehicle</Filter>
      </ClInclude>
@@ -55,10 +57,13 @@ index ccd3c75..c73ae1e 100644
 +    <ClInclude Include="src\modules\vehicle\cardents.h">
 +      <Filter>Source Files\modules\vehicle</Filter>
 +    </ClInclude>
++    <ClInclude Include="src\modules\vehicle\drivefeel.h">
++      <Filter>Source Files\modules\vehicle</Filter>
++    </ClInclude>
      <ClInclude Include="src\modules\vehicle\carmodel.h">
        <Filter>Source Files\modules\vehicle</Filter>
      </ClInclude>
-@@ -1017,6 +1026,9 @@
+@@ -1017,6 +1029,9 @@
      <ClInclude Include="src\handlers\bugfix_handlers\aiVehicleAmbientHandler.h">
        <Filter>Source Files\handlers\bugfix_handlers</Filter>
      </ClInclude>
@@ -68,7 +73,7 @@ index ccd3c75..c73ae1e 100644
      <ClInclude Include="src\handlers\bugfix_handlers\mmHudMapHandler.h">
        <Filter>Source Files\handlers\bugfix_handlers</Filter>
      </ClInclude>
-@@ -2215,6 +2227,9 @@
+@@ -2215,6 +2230,9 @@
      <ClCompile Include="src\handlers\bugfix_handlers\aiVehicleAmbientHandler.cpp">
        <Filter>Source Files\handlers\bugfix_handlers</Filter>
      </ClCompile>
@@ -78,7 +83,7 @@ index ccd3c75..c73ae1e 100644
      <ClCompile Include="src\handlers\bugfix_handlers\mmHudMapHandler.cpp">
        <Filter>Source Files\handlers\bugfix_handlers</Filter>
      </ClCompile>
-@@ -2707,6 +2722,15 @@
+@@ -2707,6 +2725,18 @@
      <ClCompile Include="src\modules\gfx\pipeline.cpp">
        <Filter>Source Files\modules\gfx</Filter>
      </ClCompile>
@@ -89,6 +94,9 @@ index ccd3c75..c73ae1e 100644
 +      <Filter>Source Files\modules\node</Filter>
 +    </ClCompile>
 +    <ClCompile Include="src\modules\vehicle\cardents.cpp">
++      <Filter>Source Files\modules\vehicle</Filter>
++    </ClCompile>
++    <ClCompile Include="src\modules\vehicle\drivefeel.cpp">
 +      <Filter>Source Files\modules\vehicle</Filter>
 +    </ClCompile>
      <ClCompile Include="src\modules\vehicle\carmodel.cpp">
@@ -946,16 +954,17 @@ index 56310e3..caa08be 100644
      case WM_SYSKEYUP:
      {
 diff --git a/src/handlers/feature_handlers/vehCarHandler.cpp b/src/handlers/feature_handlers/vehCarHandler.cpp
-index e974f7d..09e789b 100644
+index e974f7d..259ce16 100644
 --- a/src/handlers/feature_handlers/vehCarHandler.cpp
 +++ b/src/handlers/feature_handlers/vehCarHandler.cpp
-@@ -1,4 +1,5 @@
+@@ -1,4 +1,6 @@
  #include "vehCarHandler.h"
 +#include <modules\vehicle\cardents.h>
++#include <modules\vehicle\drivefeel.h>
  
  using namespace MM2;
  
-@@ -96,6 +97,7 @@ void vehCarHandler::Mm1StyleTransmission() {
+@@ -96,6 +98,7 @@ void vehCarHandler::Mm1StyleTransmission() {
  
  void vehCarHandler::Update() {
      auto car = reinterpret_cast<vehCar*>(this);
@@ -963,6 +972,16 @@ index e974f7d..09e789b 100644
      auto siren = car->GetSiren();
      auto audio = car->GetCarAudioContainerPtr();
      auto model = car->GetModel();
+@@ -117,7 +120,9 @@ void vehCarHandler::Update() {
+     }
+ 
+     // call original
++    vehDriveFeel::Before(car); // modtown (feel)
+     hook::Thunk<0x42C690>::Call<void>(this);
++    vehDriveFeel::After(car);
+ }
+ 
+ void vehCarHandler::Install(void) {
 diff --git a/src/handlers/feature_handlers/vehCarModelFeatureHandler.cpp b/src/handlers/feature_handlers/vehCarModelFeatureHandler.cpp
 index 12ee1e6..2ea560e 100644
 --- a/src/handlers/feature_handlers/vehCarModelFeatureHandler.cpp
@@ -1097,14 +1116,15 @@ index 20a20b9..49c5c23 100644
          //update keyboard
          if (!io.WantCaptureKeyboard)
 diff --git a/src/mm2_vehicle.h b/src/mm2_vehicle.h
-index 65743ab..ab10c0f 100644
+index 65743ab..ab2b181 100644
 --- a/src/mm2_vehicle.h
 +++ b/src/mm2_vehicle.h
-@@ -26,6 +26,7 @@ namespace MM2
+@@ -26,6 +26,8 @@ namespace MM2
          luaBind<vehDamageImpactInfo>(L);
          luaBind<vehCarDamage>(L);
          luaBind<vehCarModel>(L);
 +        luaBind<vehCarDents>(L);
++        luaBind<vehDriveFeel>(L);
          luaBind<vehEngine>(L);
          luaBind<vehCarSim>(L);
          luaBind<vehTransmission>(L);
@@ -4053,14 +4073,15 @@ index a59eaa5..1bef8f3 100644
      public:
          static hook::Type<lvlInstance *> PlayerInst;
 diff --git a/src/modules/vehicle.h b/src/modules/vehicle.h
-index a74c937..a1eb693 100644
+index a74c937..fa7d772 100644
 --- a/src/modules/vehicle.h
 +++ b/src/modules/vehicle.h
-@@ -9,6 +9,7 @@
+@@ -9,6 +9,8 @@
  #include "vehicle\wheelptx.h"
  #include "vehicle\trailer.h"
  #include "vehicle\carmodel.h"
 +#include "vehicle\cardents.h"
++#include "vehicle\drivefeel.h"
  #include "vehicle\cardamage.h"
  #include "vehicle\carsim.h"
  #include "vehicle\caraudiocontainer.h"
@@ -4940,3 +4961,486 @@ index dc6c0c8..9144d59 100644
          modStatic* siren0 = this->GetGeomBase(SIREN0_GEOM_ID)->GetHighestLOD();
          modStatic* siren1 = this->GetGeomBase(SIREN1_GEOM_ID)->GetHighestLOD();
  
+diff --git a/src/modules/vehicle/drivefeel.cpp b/src/modules/vehicle/drivefeel.cpp
+new file mode 100644
+index 0000000..3213fae
+--- /dev/null
++++ b/src/modules/vehicle/drivefeel.cpp
+@@ -0,0 +1,390 @@
++#include "drivefeel.h"
++#include <modules\vehicle.h>
++#include <modules\phys.h>
++#include <modules\input\modtowninput.h>
++#include <cmath>
++
++#undef min
++#undef max
++
++using namespace MM2;
++
++bool vehDriveFeel::Steer = true;
++bool vehDriveFeel::Slide = true;
++bool vehDriveFeel::Brakes = true;
++bool vehDriveFeel::Roll = true;
++bool vehDriveFeel::Land = true;
++float vehDriveFeel::SteerBuild = 0.35f;
++float vehDriveFeel::SteerBack = 0.2f;
++float vehDriveFeel::SteerFast = 0.45f;
++float vehDriveFeel::FastSpeed = 45.0f;
++float vehDriveFeel::SpinRate = 2.8f;
++float vehDriveFeel::SpinGrip = 8.0f;
++float vehDriveFeel::MinSpeed = 5.0f;
++float vehDriveFeel::SlideAngle = 42.0f;
++float vehDriveFeel::SlideGrip = 3.0f;
++float vehDriveFeel::CatchGrip = 3.5f;
++float vehDriveFeel::CatchFrom = 14.0f;
++float vehDriveFeel::Counter = 0.7f;
++float vehDriveFeel::SlideKeep = 0.5f;
++float vehDriveFeel::YawMost = 25.0f;
++float vehDriveFeel::SlideHold = 40.0f;
++float vehDriveFeel::SpinTyres = 0.5f;
++float vehDriveFeel::SlideTyres = 0.75f;
++float vehDriveFeel::BrakeExtra = 0.35f;
++float vehDriveFeel::RollHelp = 30.0f;
++float vehDriveFeel::LandHelp = 8.0f;
++float vehDriveFeel::LandPitch = 0.6f;
++
++vehCar* vehDriveFeel::wanted = nullptr;
++int vehDriveFeel::left = 0;
++int vehDriveFeel::testLeft = 0;
++bool vehDriveFeel::enabled = false;
++bool vehDriveFeel::inStep = false;
++float vehDriveFeel::test[4] = {};
++vehDriveFeel::Kept vehDriveFeel::kept[16];
++int vehDriveFeel::keptCount = 0;
++float vehDriveFeel::shown = 0.0f;
++float vehDriveFeel::raw = 0.0f;
++bool vehDriveFeel::leftShown = false;
++float vehDriveFeel::steer = 0.0f;
++float vehDriveFeel::share = 0.0f;
++float vehDriveFeel::side = 0.0f;
++float vehDriveFeel::entry = 0.0f;
++float vehDriveFeel::air = 0.0f;
++float vehDriveFeel::hold = 0.0f;
++float vehDriveFeel::heading = 0.0f;
++float vehDriveFeel::path = 0.0f;
++Vector3 vehDriveFeel::lastPos;
++bool vehDriveFeel::sliding = false;
++bool vehDriveFeel::spun = false;
++bool vehDriveFeel::thrown = false;
++bool vehDriveFeel::known = false;
++float vehDriveFeel::outSlide = 0.0f;
++float vehDriveFeel::outYaw = 0.0f;
++float vehDriveFeel::outPath = 0.0f;
++float vehDriveFeel::outWheel = 0.0f;
++float vehDriveFeel::outGrip = 0.0f;
++float vehDriveFeel::outPush = 0.0f;
++int vehDriveFeel::outGround = 0;
++int vehDriveFeel::steps = 0;
++
++namespace
++{
++    const float kPi = 3.14159265f;
++    const float kRad = kPi / 180.0f;
++
++    float Clamp(float x, float lo, float hi) { return x < lo ? lo : x > hi ? hi : x; }
++    float Sign(float x)                      { return x > 0.0f ? 1.0f : x < 0.0f ? -1.0f : 0.0f; }
++    float Towards(float x, float to, float step) { return std::fabs(to - x) <= step ? to : x + Sign(to - x) * step; }
++    float Smooth(float x, float lo, float hi) { x = Clamp((x - lo) / (hi - lo), 0.0f, 1.0f); return x * x * (3.0f - 2.0f * x); }
++    float Dot(const Vector3& a, const Vector3& b) { return a.X * b.X + a.Y * b.Y + a.Z * b.Z; }
++
++    // vehCarSim (0x4CC8E0) and vehWheel (0x4D34E0), as the game's code reads them
++    const int kWheels[4] = { 0x4B8, 0x724, 0x990, 0xBFC }; // front two, rear two
++    const int kThrottle = 0x2BC, kBrake = 0x154C, kHandbrake = 0x1550, kSteering = 0x1554, kSSSValue = 0x1558, kSSSThreshold = 0x155C;
++    const int kLock = 0x6C, kCentre = 0x1B0, kMaterial = 0x1D0, kTouching = 0x226, kOptimum = 0x250, kStatic = 0x254;
++}
++
++void vehDriveFeel::Drive(vehCar* car, bool on)
++{
++    if (car != wanted) Forget();
++    if (!on && enabled) { steer = share = 0.0f; sliding = spun = false; }
++    wanted = car;
++    enabled = on;
++    left = car != nullptr ? kPatience : 0;
++}
++
++void vehDriveFeel::TestInput(float s, float throttle, float brake, float handbrake)
++{
++    const float in[4] = { s, throttle, brake, handbrake };
++    for (int i = 0; i < 4; i++) test[i] = std::isfinite(in[i]) ? Clamp(in[i], i == 0 ? -1.0f : 0.0f, 1.0f) : 0.0f;
++    testLeft = kTestSteps;
++}
++
++void vehDriveFeel::Forget()
++{
++    steer = share = side = entry = air = path = hold = 0.0f;
++    sliding = spun = thrown = known = false;
++}
++
++void vehDriveFeel::Set(float* at, float value)
++{
++    if (keptCount >= 16) return;
++    kept[keptCount].at = at;
++    kept[keptCount++].was = *at;
++    *at = value;
++}
++
++void vehDriveFeel::Before(vehCar* car)
++{
++    inStep = false;
++    if (car == nullptr || car != wanted || left <= 0) return;
++    left--;
++    auto sim = car->GetCarSim();
++    auto ics = sim->GetICS();
++    float dt = datTimeManager::Seconds;
++    if (!(dt > 0.0f) || dt > 0.2f) return;
++    inStep = true;
++    keptCount = 0;
++    steps++;
++
++    float* inSteer = getPtr<float>(sim, kSteering);
++    float* inThrottle = getPtr<float>(sim, kThrottle);
++    float* inBrake = getPtr<float>(sim, kBrake);
++    float* inHand = getPtr<float>(sim, kHandbrake);
++    if (testLeft > 0)
++    {
++        testLeft--;
++        *inSteer = test[0]; *inThrottle = test[1]; *inBrake = test[2]; *inHand = test[3];
++    }
++
++    Matrix34 m = ics->GetMatrix();
++    Vector3 right = m.GetRow(0), up = m.GetRow(1), back = m.GetRow(2), pos = m.GetRow(3);
++    Vector3 vel = ics->GetVelocity(), ang = ics->GetAngVelocity();
++    float along = -Dot(vel, back), across = Dot(vel, right);
++    float speed = std::sqrt(along * along + across * across);
++    if (!std::isfinite(speed) || !std::isfinite(Dot(ang, ang))) { inStep = false; Forget(); return; }
++    // put somewhere else: nothing of before counts
++    if (known && pos.Dist(lastPos) > speed * dt * 3.0f + 3.0f) Forget();
++    lastPos = pos;
++
++    // the car: which wheels are down, its tyres, its size
++    float grip = 0.0f, optimum = 0.0f, lock = 0.0f, zFront = 0.0f, zRear = 0.0f;
++    int ground = 0, leftDown = 0, rightDown = 0;
++    for (int i = 0; i < 4; i++)
++    {
++        float* centre = getPtr<float>(sim, kWheels[i] + kCentre);
++        if (i < 2) { zFront += centre[2] * 0.5f; lock = std::fmax(lock, std::fabs(*getPtr<float>(sim, kWheels[i] + kLock))); optimum += *getPtr<float>(sim, kWheels[i] + kOptimum) * 0.5f; }
++        else zRear += centre[2] * 0.5f;
++        if (*getPtr<byte>(sim, kWheels[i] + kTouching) == 0) continue;
++        ground++;
++        (centre[0] < 0.0f ? leftDown : rightDown)++;
++        grip += *getPtr<float>(sim, kWheels[i] + kStatic) * *getPtr<float>(sim, kWheels[i] + kMaterial);
++    }
++    float gravity = std::fabs(*(float*)0x5C6C1C);
++    grip = ground > 0 ? grip / ground * gravity : 0.0f; // m/s2
++    float wheelbase = Clamp(std::fabs(zRear - zFront), 1.5f, 9.0f);
++    float mass = std::fmax(1.0f, ics->GetMass());
++    // long and heavy cars come round slower
++    // (but never slower than the stock handbrake turns them: the bus did at first)
++    float nimble = Clamp(std::pow(4.6f / std::fmax(1.0f, sim->GetSize().Z), 0.4f) * std::pow(1500.0f / mass, 0.1f), 0.45f, 1.3f);
++    bool trailer = car->GetTrailer() != nullptr;
++    if (trailer) nimble *= 0.5f;
++
++    // how it moves; right is +
++    float yaw = -Dot(ang, up);
++    float slide = speed > 0.5f ? std::atan2(-across, along) : 0.0f; // the nose, from the way it goes
++    float way = std::atan2(vel.X, -vel.Z);
++    if (known && speed > 2.0f)
++    {
++        float turn = Clamp(std::remainder(way - heading, 2.0f * kPi) / dt, -3.0f, 3.0f);
++        path += (turn - path) * (1.0f - std::exp(-dt / 0.08f));
++    }
++    else path = 0.0f;
++    heading = way;
++    known = true;
++    air = ground == 0 ? air + dt : 0.0f;
++
++    outSlide = slide / kRad; outYaw = yaw; outPath = path; outGrip = grip; outGround = ground; outPush = 0.0f;
++    // (several steps in one frame: the second finds what After left there)
++    float driver = leftShown && *inSteer == shown ? raw : *inSteer;
++    leftShown = false;
++    raw = driver;
++    shown = driver;
++    outWheel = driver * lock / kRad;
++    if (!enabled) { steer = driver; return; }
++
++    // ---- steering: builds up and comes back, with less lock at speed
++    float fast = Clamp(speed / std::fmax(1.0f, FastSpeed), 0.0f, 1.0f);
++    bool keys = testLeft > 0 || ModtownKeys::GetDevice() == 1;
++    if (Steer && keys)
++    {
++        float quick = 1.0f + share;
++        float to = 1.0f / std::fmax(0.02f, SteerBuild), from = 1.0f / std::fmax(0.02f, SteerBack);
++        bool returning = driver * steer < 0.0f || std::fabs(driver) < std::fabs(steer);
++        float target = driver * steer < 0.0f ? 0.0f : driver;
++        steer = Towards(steer, target, (returning ? from : to) * quick * dt);
++        steer = Clamp(steer, -1.0f, 1.0f);
++    }
++    else steer = driver;
++    shown = steer;
++
++    // ---- the slide: does one begin, go on, end?
++    bool hand = *inHand > 0.1f;
++    bool forwards = along > 1.0f || std::fabs(slide) < 100.0f * kRad;
++    float a = std::fabs(slide);
++    bool can = Slide && ground >= 2 && speed > MinSpeed && up.Y > 0.5f;
++    if (!can) { sliding = spun = false; }
++    else
++    {
++        if (hand && std::fabs(driver) > 0.05f) { spun = true; if (a < 10.0f * kRad) side = Sign(driver); }
++        if (!hand) spun = false;
++        if (!sliding && (spun || a > CatchFrom * kRad) && forwards) { sliding = true; thrown = false; hold = 0.0f; entry = speed; }
++        if (sliding && spun) thrown = true;
++        if (sliding)
++        {
++            // (a car turning without a slide has its nose a few degrees to the outside)
++            if (a > 10.0f * kRad) side = Sign(slide);
++            // over once it is straight, unless you keep the arrow into it
++            if (!hand && ((a < 4.0f * kRad && steer * side < 0.3f) || !forwards)) sliding = false;
++        }
++    }
++    share = Towards(share, sliding ? 1.0f : 0.0f, dt / (sliding ? 0.08f : 0.25f));
++    entry = std::fmax(0.0f, entry - 1.0f * dt);
++
++    // ---- the front wheels
++    if (Steer && lock > 0.01f)
++    {
++        float value = *getPtr<float>(sim, kSSSValue), threshold = *getPtr<float>(sim, kSSSThreshold);
++        float own = threshold == 0.0f ? 1.0f : speed < threshold ? 1.0f + (value - 1.0f) * speed / threshold : value;
++        float most = lock * std::fmin(std::fabs(own), 1.0f + (Clamp(SteerFast, 0.05f, 1.0f) - 1.0f) * fast * (2.0f - fast));
++        // never more than the front tyres can use: past that they only scrub
++        if (speed > 5.0f && grip > 1.0f)
++            most = std::fmin(most, std::atan(wheelbase * grip / (speed * speed)) + std::atan(std::fmax(0.05f, optimum)) * 1.5f);
++        float angle = steer * most;
++        if (Slide && along > 2.0f)
++            angle -= slide * Clamp(Counter, 0.0f, 1.0f) * Smooth(a, 5.0f * kRad, 14.0f * kRad) * Smooth(100.0f * kRad - a, 0.0f, 25.0f * kRad);
++        angle = Clamp(angle, -lock, lock);
++        Set(inSteer, angle / lock);
++        Set(getPtr<float>(sim, kSSSThreshold), 0.0f); // (the share is in the angle already)
++        outWheel = angle / kRad;
++    }
++    else Set(inSteer, steer);
++
++    Vector3 inertia = ics->GetAngInertia();
++    Vector3 torque(0.0f, 0.0f, 0.0f), force(0.0f, 0.0f, 0.0f);
++
++    // ---- turning round its middle: the handbrake's swing, holding and catching
++    float push = 0.0f;
++    float most = YawMost * nimble;
++    if (share > 0.0f && can)
++    {
++        auto gyro = car->GetGyro();
++        if (gyro != nullptr) for (int at = 0x1C; at <= 0x24; at += 4) Set(getPtr<float>(gyro, at), 0.0f);
++        auto aero = sim->GetAero();
++        for (int at = 0x24; at <= 0x3C; at += 12) { float* p = getPtr<float>(aero, at); Set(p, *p * (1.0f - share)); }
++
++        // the rear tyres let go
++        float loose = 1.0f - (1.0f - Clamp(hand ? SpinTyres : SlideTyres, 0.1f, 1.0f)) * share;
++        for (int i = 2; i < 4; i++) for (int at = kStatic; at <= kStatic + 4; at += 4) { float* p = getPtr<float>(sim, kWheels[i] + at); Set(p, *p * loose); }
++
++        float want = yaw, gain = 0.0f;
++        if (sliding && hand)
++        {
++            // all the way round if you hold it, but not past a half turn
++            // (at once: the arrow, not the wheels that still turn)
++            float room = side == 0.0f || Sign(driver) == side ? Smooth(175.0f * kRad - a, 0.0f, 50.0f * kRad) : 1.0f;
++            want = driver * SpinRate * nimble * Smooth(speed, MinSpeed * 0.6f, MinSpeed * 2.0f) * room;
++            if (std::fabs(driver) < 0.05f) want = yaw * 0.5f;
++            gain = SpinGrip;
++        }
++        else if (sliding)
++        {
++            float power = Clamp(*inThrottle, 0.0f, 1.0f);
++            float into = steer * side;
++            // (one you didn't start with the handbrake is only caught)
++            float to = into > 0.0f ? side * into * SlideAngle * kRad * (thrown ? 0.45f + 0.55f * power : 0.2f) : 0.0f;
++            float rate = into > 0.05f ? SlideGrip : CatchGrip * (1.0f - 0.5f * std::fmin(into, 0.0f));
++            want = path + Clamp(rate * (to - slide), -SpinRate * nimble, SpinRate * nimble);
++            gain = SpinGrip;
++        }
++        // what the tyres do against it steadily is learned, or it would hang too far round
++        if (sliding && !hand) hold = Clamp(hold + (want - yaw) * SlideHold * dt, -0.8f * most, 0.8f * most);
++        else hold = 0.0f;
++        push = Clamp(((want - yaw) * gain + hold) * share, -most, most);
++    }
++    else if (Slide && ground >= 2 && speed > 12.0f && grip > 1.0f)
++    {
++        // no slide: only what is more than the tyres can follow is taken out
++        float limit = grip / speed * 1.1f + 0.1f;
++        if (std::fabs(yaw) > limit) push = Clamp((Sign(yaw) * limit - yaw) * 6.0f, -most, most);
++    }
++    torque += up * (-push * inertia.Y);
++    outPush = push;
++
++    if (ground >= 2 && speed > 2.0f && up.Y > 0.5f)
++    {
++        Vector3 go = (right * across - back * along) / speed;
++        // ---- power out of it: never faster than it came in
++        if (share > 0.0f && !hand && forwards && speed < entry && !trailer)
++            force += go * (mass * share * SlideKeep * grip * std::fabs(std::sin(slide)) * Clamp(*inThrottle, 0.0f, 1.0f));
++        // ---- brakes
++        if (Brakes && *inBrake > 0.05f)
++        {
++            float slower = std::fmin(BrakeExtra * grip * Clamp(*inBrake, 0.0f, 1.0f) * ground * 0.25f, 0.3f * speed / dt);
++            force -= go * (mass * slower * Smooth(speed, 1.0f, 4.0f));
++        }
++    }
++
++    // ---- up on two wheels: down again; in the air: level
++    Vector3 lean(-up.Z, 0.0f, up.X); // up x the sky: the way round that rights it
++    float leanRoll = Dot(lean, back), leanPitch = Dot(lean, right);
++    if (Roll && ground > 0 && (leftDown == 0 || rightDown == 0) && up.Y > 0.15f)
++        torque += back * (inertia.Z * Clamp(RollHelp * leanRoll - 5.0f * Dot(ang, back), -30.0f, 30.0f));
++    if (Land && air > 0.12f && up.Y > 0.0f && speed > 4.0f)
++    {
++        float in = Smooth(air, 0.12f, 0.4f);
++        torque += back * (inertia.Z * in * Clamp(LandHelp * leanRoll - 3.0f * Dot(ang, back), -12.0f, 12.0f));
++        torque += right * (inertia.X * in * LandPitch * Clamp(LandHelp * leanPitch - 3.0f * Dot(ang, right), -12.0f, 12.0f));
++    }
++
++    if (std::isfinite(Dot(torque, torque)) && std::isfinite(Dot(force, force)))
++    {
++        ics->AddTorque(torque);
++        ics->AddForce(force);
++    }
++}
++
++void vehDriveFeel::After(vehCar* car)
++{
++    if (!inStep || car != wanted) return;
++    inStep = false;
++    while (keptCount > 0) { keptCount--; *kept[keptCount].at = kept[keptCount].was; }
++    // (the steering wheel in the car and who else looks see what the car did)
++    if (enabled) { *getPtr<float>(car->GetCarSim(), kSteering) = shown; leftShown = true; }
++}
++
++void vehDriveFeel::BindLua(LuaState L)
++{
++    LuaBinding(L).beginClass<vehDriveFeel>("driveFeel")
++        .addStaticFunction("Drive", &Drive)
++        .addStaticFunction("TestInput", &TestInput)
++        .addStaticVariable("Steer", &Steer)
++        .addStaticVariable("Slide", &Slide)
++        .addStaticVariable("Brakes", &Brakes)
++        .addStaticVariable("Roll", &Roll)
++        .addStaticVariable("Land", &Land)
++        .addStaticVariable("SteerBuild", &SteerBuild)
++        .addStaticVariable("SteerBack", &SteerBack)
++        .addStaticVariable("SteerFast", &SteerFast)
++        .addStaticVariable("FastSpeed", &FastSpeed)
++        .addStaticVariable("SpinRate", &SpinRate)
++        .addStaticVariable("SpinGrip", &SpinGrip)
++        .addStaticVariable("MinSpeed", &MinSpeed)
++        .addStaticVariable("SlideAngle", &SlideAngle)
++        .addStaticVariable("SlideGrip", &SlideGrip)
++        .addStaticVariable("CatchGrip", &CatchGrip)
++        .addStaticVariable("CatchFrom", &CatchFrom)
++        .addStaticVariable("Counter", &Counter)
++        .addStaticVariable("SlideKeep", &SlideKeep)
++        .addStaticVariable("YawMost", &YawMost)
++        .addStaticVariable("SlideHold", &SlideHold)
++        .addStaticVariable("SpinTyres", &SpinTyres)
++        .addStaticVariable("SlideTyres", &SlideTyres)
++        .addStaticVariable("BrakeExtra", &BrakeExtra)
++        .addStaticVariable("RollHelp", &RollHelp)
++        .addStaticVariable("LandHelp", &LandHelp)
++        .addStaticVariable("LandPitch", &LandPitch)
++        .addStaticVariable("SlideNow", &outSlide, false)
++        .addStaticVariable("YawNow", &outYaw, false)
++        .addStaticVariable("PathNow", &outPath, false)
++        .addStaticVariable("WheelNow", &outWheel, false)
++        .addStaticVariable("SteerNow", &shown, false)
++        .addStaticVariable("GripNow", &outGrip, false)
++        .addStaticVariable("PushNow", &outPush, false)
++        .addStaticVariable("Ground", &outGround, false)
++        .addStaticVariable("Sliding", &sliding, false)
++        .addStaticVariable("Steps", &steps, false)
++        .endClass();
++}
+diff --git a/src/modules/vehicle/drivefeel.h b/src/modules/vehicle/drivefeel.h
+new file mode 100644
+index 0000000..d63283f
+--- /dev/null
++++ b/src/modules/vehicle/drivefeel.h
+@@ -0,0 +1,81 @@
++#pragma once
++#include <mm2_common.h>
++#include <modules\vector.h>
++
++namespace MM2
++{
++    class vehCar;
++    class vehCarSim;
++
++    /*
++        modtown (feel): GTA-style driving for the player's car, worked in round
++        the game's own car physics (vehCar::Update), once per physics step.
++
++        - Before the step the car's own numbers (steering, a few of the gyro's
++          and the aero's) are changed and forces are added; after it every one
++          of those numbers is put back. So nobody else ever sees a changed car,
++          and there is nothing to undo when you get out, change cars or switch
++          it off.
++        - Everything is worked out from the car's own values: its steering
++          lock, wheelbase, tyres' grip, length and mass.
++        - Drive(car, on) every frame: not asked for kPatience steps, it is the
++          stock car again. With on = false it only measures.
++    */
++    class vehDriveFeel
++    {
++    public:
++        // Lua sets these (config.lua feel*); angles in degrees, times in s
++        static bool Steer, Slide, Brakes, Roll, Land;   // the parts
++        static float SteerBuild;     // from straight to full lock
++        static float SteerBack;      // from full lock to straight
++        static float SteerFast;      // full lock at FastSpeed, a share of the car's own
++        static float FastSpeed;      // m/s
++        static float SpinRate;       // rad/s the handbrake swings a 4.6 m, 1.5 t car round at full lock
++        static float SpinGrip;       // how hard it goes for it, 1/s
++        static float MinSpeed;       // m/s; slower there are no slides
++        static float SlideAngle;     // how far round it hangs in a slide with the arrow held
++        static float SlideGrip;      // 1/s; how quickly it goes there
++        static float CatchGrip;      // 1/s; how quickly it comes straight with the arrow let go
++        static float CatchFrom;      // a slide you didn't start is caught from this angle on
++        static float Counter;        // the front wheels turn into the slide by themselves, a share of its angle
++        static float SlideKeep;      // the speed a slide costs given back on the throttle, a share
++        static float SlideHold;      // 1/s2; how firmly it is kept at that angle
++        static float SpinTyres;      // the rear tyres' grip with the handbrake, a share of their own
++        static float SlideTyres;     // ...and in a slide without it
++        static float YawMost;        // rad/s2 at most, for the 4.6 m car
++        static float BrakeExtra;     // stronger brakes, a share of the tyres' grip
++        static float RollHelp;       // 1/s2; two wheels off the ground: back down
++        static float LandHelp;       // 1/s2; in the air: level
++        static float LandPitch;      // ...of it for the nose
++    public:
++        static void Drive(vehCar* car, bool on);
++        // tests: these instead of the player's controls for the next few steps
++        static void TestInput(float steer, float throttle, float brake, float handbrake);
++        static void Before(vehCar* car);
++        static void After(vehCar* car);
++        static void BindLua(LuaState L);
++    private:
++        static const int kPatience = 30;
++        static const int kTestSteps = 12;
++        static vehCar* wanted;
++        static int left, testLeft;
++        static bool enabled, inStep;
++        static float test[4];
++        // the step's own values, to put back
++        struct Kept { float* at; float was; };
++        static Kept kept[16];
++        static int keptCount;
++        static float shown, raw; // the steering as it builds up, and as the player has it
++        static bool leftShown;
++        static void Set(float* at, float value);
++        // what goes on from step to step
++        static float steer, share, side, entry, air, heading, path, hold;
++        static Vector3 lastPos;
++        static bool sliding, spun, thrown, known;
++        static void Forget();
++        // what came of it (Lua reads these)
++        static float outSlide, outYaw, outPath, outWheel, outGrip, outPush;
++        static int outGround;
++        static int steps;
++    };
++}
