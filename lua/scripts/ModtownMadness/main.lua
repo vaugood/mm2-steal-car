@@ -2158,8 +2158,8 @@ local function onUpdate()
   M.footcam.update(dt, onFoot and not respawn and not wasted and not M.entrycam.busy(), ioMouse.Held == true)
   M.footgun.update(dt, onFoot and not respawn and not wasted and not jack and not M.entrycam.busy(),
                    action ~= nil or air ~= nil or world.waterStats().inFor > 0)
-  M.gun.update(dt, not onFoot and not respawn and not jack and not M.entrycam.busy(), keyPressed("gunKey") or M.footcam.state().clicked,
-               cfg.gunKey ~= nil and keyHeld[cfg.gunKey] == true or M.footcam.state().firing, cfg.gunBackKey ~= nil and keyHeld[cfg.gunBackKey] == true, M.footgun)
+  M.gun.update(dt, not onFoot and not respawn and not jack and not M.entrycam.busy(), keyPressed("gunKey") or M.footcam.state().clicked or M.mousecam.clicked(),
+               cfg.gunKey ~= nil and keyHeld[cfg.gunKey] == true or M.footcam.state().firing or M.mousecam.firing(), cfg.gunBackKey ~= nil and keyHeld[cfg.gunBackKey] == true, M.footgun)
   -- (before anything reads the car's damage: part of it is given back)
   M.upgrades.update(dt, M.driving, respawn and respawn.kind, keyPressed("nitroKey"), cfg.nitroKey ~= nil and keyHeld[cfg.nitroKey] == true)
   M.perks.update(dt, M.driving, keyPressed("hopKey"))
@@ -2422,7 +2422,7 @@ local function onStateBegin()
   M.citylife.init(cfg, log)
   M.gun.init(cfg, log, {
     hud = hudMessage, live = reactions.live, lineClear = copsight.lineClear, playerPos = playerPosition,
-    click = function() return M.footcam.on() and cfg.footClick ~= false end,
+    click = function() return M.footcam.on() and cfg.footClick ~= false end, carClick = M.mousecam.clicks,
     stolen = function() return copStolen end, crime = function(kind, pos) return W.crime(kind, pos) end,
     pedsOk = peddodge.ready, pedDown = peddodge.isActive,
     -- a pedestrian shot: down it goes; those near it dive or cower

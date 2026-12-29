@@ -479,7 +479,7 @@ function G.update(dt, can, pressed, held, back, foot)
     S.cool = cfg.gunDraw or 0.25
     if foot then
       if not S.toldFoot then S.toldFoot = true; D.hud(D.click() and "F or click: shoot. Ctrl: dive" or "F: shoot. Left Ctrl: dive", 3.0, "info", "gun") end
-    elseif not S.told then S.told = true; D.hud("F: shoot. Hold Left Ctrl: aim behind", 3.0, "info", "gun") end
+    elseif not S.told then S.told = true; D.hud(D.carClick and D.carClick() and "F or click: shoot. Ctrl: aim behind" or "F: shoot. Hold Left Ctrl: aim behind", 3.0, "info", "gun") end
     log("gun: out%s", foot and " (on foot)" or "")
   end
   S.idle = S.idle + dt

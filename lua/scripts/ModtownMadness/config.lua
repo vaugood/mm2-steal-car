@@ -2324,6 +2324,7 @@ return {
   mouseCamRevAfter = 0.4,    -- ...for this many s
   mouseCamGunYaw = 25,       -- degrees off straight ahead at most with the gun out (it shoots where the car points)
   mouseCamWalls = true,      -- in front of walls and hills, not behind them
+  mouseClick = true,         -- left click shoots from the car, as F does
   wasd = true,               -- W A S D drive and walk, as the arrow keys (which stay); false: they do what they do in the stock game
   -- on foot: footcam.lua (the mouse's speed and invert Y are mouseCamSpeed, mouseCamInvertY)
   footMouse = true,          -- the mouse turns the camera round you, the keys are directions in the picture; false: as in 0.4.0

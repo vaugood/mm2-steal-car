@@ -6,13 +6,14 @@
 -- car. Parked it never does: only time on the move counts. Driving
 -- backwards, "behind" is in front of the car, so it swings round.
 --
---   * Dashboard and first person: untouched, the mouse does nothing there.
+--   * Dashboard and first person: untouched, the mouse doesn't turn them.
+--   * Left click shoots from the car, as F does (mouseClick), in every view.
 --   * The gun in the car still shoots the way the car points; with it out the
 --     camera keeps within mouseCamGunYaw of that, so the crosshair is in view.
 --   * Camera shots (in and out, busted, wasted), looking back with Left Ctrl:
 --     other cameras; the angle starts from 0 after them.
---   * The mouse is only held (kept inside the window, counted) while this
---     camera is up: not when paused, in menus, on the full-screen map, with
+--   * The mouse is held (kept inside the window, counted) while you drive,
+--     whatever the view, so no click lands beside it: not when paused, in menus, on the full-screen map, with
 --     the game steered by mouse, or with another window in front.
 --
 -- The work is in our hook (mm2hook/modtown.patch): ioMouse.Hold / TotalX /
@@ -33,7 +34,7 @@ function C.available() return type(camOrbit) == "table" and type(ioMouse.Hold) =
 
 function C.reset()
   -- idle: s on the move since the mouse last did something (at first: long ago)
-  S = { modes = S and S.modes or {}, yaw = 0, pitch = 0, idle = 1e6, jitter = 0, ease = 0, back = false, reverse = false, revFor = 0, returns = 0, inputs = 0 }
+  S = { modes = S and S.modes or {}, yaw = 0, pitch = 0, idle = 1e6, jitter = 0, ease = 0, clicked = false, firing = false, back = false, reverse = false, revFor = 0, returns = 0, inputs = 0 }
   if C.available() then camOrbit.Set(0, 0) end
 end
 
@@ -83,14 +84,26 @@ end
 -- foot: the mouse is wanted on foot (footcam.lua)
 function C.update(dt, driving, foot)
   if not S then return end
+  S.clicked, S.firing = false, false
   driveKeys()
   if not C.available() then return end
   local mine = cfg.mouseCam == true and ioKeyboard.Device ~= 0
   stockReverse(not mine or cfg.mouseCamReverse == false)
-  if not mine then S.yaw, S.pitch, S.x = 0, 0, nil; camOrbit.Set(0, 0); ioMouse.Hold(foot == true); return end
+  if not mine then S.yaw, S.pitch, S.x, S.n = 0, 0, nil, nil; camOrbit.Set(0, 0); ioMouse.Hold(foot == true); return end
   local up = camOrbit.Active
-  local on = driving and up and not D.bigMap()
-  ioMouse.Hold(on or foot == true)
+  local held = driving and not D.bigMap()
+  local on = held and up
+  ioMouse.Hold(held or foot == true)
+  -- (held already when you got in: only a new press counts)
+  if held and ioMouse.Held then
+    local n = ioMouse.GetButtonPressCount(0)
+    if S.n and n ~= S.n then S.clicked, S.press = C.clicks(), true end
+    S.press = S.press and ioMouse.GetHeldButton(0)
+    S.firing = S.press and C.clicks()
+    S.n = n
+  else
+    S.n, S.press = nil, false
+  end
 
   local dx, dy = 0, 0
   if on then
@@ -172,6 +185,11 @@ function C.update(dt, driving, foot)
   end
   camOrbit.Set(S.yaw, S.pitch)
 end
+
+-- left click in the car: pressed just now, held (gun.lua takes them as F)
+function C.clicks() return C.available() and cfg.mouseCam == true and cfg.mouseClick ~= false end
+function C.clicked() return S ~= nil and S.clicked end
+function C.firing() return S ~= nil and S.firing == true end
 
 -- tests
 function C.state() return S end
