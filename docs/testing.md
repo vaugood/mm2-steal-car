@@ -217,7 +217,7 @@ logged as `config override:` when Cruise starts), e.g.
 | `respawn_busted` | get out (E), steal a car, sit still until busted; then the respawn (on foot, health, wanted 0, own car at the kerb), walk to the car, get in (E) and drive (UP); shots `busted`, `respawned`, `driving` |
 | `respawn_wasted` | get out (E), stand in front of traffic with one-hit damage while wanted; same respawn checks and shots (`wasted`, ...) |
 | `respawn_probe` | logs the AI map (intersections, paths, sidewalks) for picking respawn spots |
-| `chaos [city=..] to=<minutes>` | soak test: random play with real keys (drive, get out, walk, jump, dive, steal, stand in traffic, wanted); logs `CHECK FAIL <rule>` when an always-true rule breaks; give run-batch a `-TimeoutSec` above the length |
+| `chaos [city=..] to=<minutes>` | soak test: random play with real keys and, half of the time, the mouse and W A S D (drive, get out, walk, jump, dive, steal, stand in traffic, wanted); logs `CHECK FAIL <rule>` when an always-true rule breaks; give run-batch a `-TimeoutSec` above the length |
 | `walk_into_car [to=own\|slide\|parked\|traffic][_off]` | real keys: get out (E), walk (UP) into your own car (`slide`: at 25 degrees), a stand-in left behind, or a traffic car stopped for you; RESULT lines: never inside its box, stopped against it (or slid along), E gets in from there. `_off` is the control (cars not solid: you walk through). Shots `before_walk`, `mid_walk`, `against_car`, `behind_ped`, `got_in` |
 | `carjack_light [to=fall\|run\|held\|nodriver]` | real keys: get out (E), find a traffic car its own AI has stopped for 1 s+ (lights, a jam) with a clear walk to its driver's door (after 25 s, or `to=held`: one held with `SetSpeedCap(0)` by the test), stand 3.5 m out from the door, walk to it (UP), tap E. FAILs unless you drive THAT car (where it stood), a driver ped is within 1.5 m of the door in the first 1 s of the carjack, and it gets 5 m+ from the door within 8 s. `fall`/`run` force the driver's fall. `to=nodriver` (`carjackDriver` off) is the control for the driver check: must FAIL. Then drives off 1.5 s (UP). Shots `cj_before`, `cj_jack`, `cj_driver_out`, `cj_in_car`, `cj_after`, `cj_after2` (from above), `cj_drive` |
 | `carjack_cop` / `carjack_nocop` | the same with a car within 50 m of a cop (held there by the test with `SetSpeedCap(0)`; the car too after 6 s without an AI-stopped one) / with no cop within 150 m. FAIL unless wanted (the highest level seen after the carjack: the held cop busts you ~2 s later) / not wanted. They're each other's control. The crime check is the real `crime()` (a cop within `crimeWitnessRange` 80 m with a clear line, or within `crimeWitnessAlways` 15 m) |
@@ -349,7 +349,8 @@ scenario asks `run.ps1` for real input by logging a line:
   `MOUSE up LEFT`, `MOUSE click LEFT` (`RIGHT`, `MIDDLE`): real relative mouse
   input, only while the game is in front. `KEYS release` lets buttons go too.
   `MOUSE state` notes in `run-info.txt` how far the pointer may move (2 x 2:
-  held by the game); `MOUSE away 1500` puts the desktop in front for that long.
+  held by the game); `MOUSE away 1500` puts the desktop in front for that long,
+  `MOUSE away 1500 up` also lets go of every key and button meanwhile.
   After the game the runner lets go of everything and frees the pointer.
 - While the game is paused (Esc, the full-screen map) no scenario runs: log
   all the lines beforehand, with a `MOUSE move` as the wait between them.
@@ -396,6 +397,7 @@ tools\play.ps1 step 2 UP          # hold UP for 2 s
 tools\play.ps1 tap E              # get out
 tools\play.ps1 mouse 750 0 500    # 750 mouse steps to the right over 500 ms
 tools\play.ps1 click left 1       # hold the left button for 1 s
+tools\play.ps1 'do +W 1 m:400,0,300 0.5 +ML 1 -ML -W shot:a'  # keys and mouse at once (quote it)
 tools\play.ps1 look               # describe + screenshot, no time passes
 tools\play.ps1 quit
 ```

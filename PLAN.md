@@ -6663,8 +6663,11 @@ the mouse (Left Ctrl still does). `mouseCam = false` puts it back.
 Needs the hook of this branch, without it it is off.
 
 - **Camera**: the mouse turns it round you, -35 to 65 degrees, and it stays
-  there. It stays in front of walls, the ground, props and cars. With a wall
-  or a car right behind you it is over your head and you don't see yourself.
+  there. It stays in front of walls and the ground; a post, a tree or a car
+  between it and you counts after 0.35 s (`footMouseHidden`), so what only
+  passes doesn't yank it. It keeps 0.65 m from a wall beside it, and goes over
+  the left shoulder when the wall is on the right. With a wall or a car right
+  behind you it is over your head and you don't see yourself.
 - **Running**: W A S D and the arrows are directions in the picture, eight of
   them. You turn that way (180 degrees in 0.3 s) and go. Jumps go the way you
   went, dives to the picture's left, or right with a right key held.
@@ -6675,8 +6678,8 @@ Needs the hook of this branch, without it it is off.
   still no pistol to see.
 - **Shooting**: left click or F: the first one draws, held it repeats. With the
   mouse the shots go to the middle of the picture (white cross); a target
-  within 12 degrees of it (people 7) is taken by itself (red cross, a dot stays
-  in the middle). Before, and still without the mouse: 25 and 14 degrees off
+  within 12 degrees of it (people 7), or with any part of it in the middle of
+  the picture, is taken by itself (red cross, a dot stays in the middle). Before, and still without the mouse: 25 and 14 degrees off
   the way you face, level. Range, rate and damage are the same.
 - **Nobody touches the mouse**: the same directions, but the camera comes round
   as you run to the side and behind you 0.6 s after you stop. DOWN runs at the
@@ -6695,6 +6698,7 @@ Needs the hook of this branch, without it it is off.
 | --- | --- | --- |
 | Turning to a target: hit after 0.4 s against 0.8 (a car), 0.6 against 1.7 (a person), by a test that knows where it is; as many hits (10 of 16, 11 of 16) | easier | `footMouse = false` |
 | The narrower cone: you must follow somebody who walks across (aimed once and shot 0.7 s later: 2 of 5 missed, with 14 degrees 0 of 4) | harder | `footMouseCone = 25`, `footMousePedCone = 14` |
+| Anything of a car or person in the middle of the picture counts, however far off its centre is: six shots at a car 5 m off all missed before | easier | `footMouse = false` |
 | Shooting while you go sideways, looking round without turning | easier | `footMouse = false` |
 | Gun out, running backwards at 0.55 and sideways at 0.75 of the speed; backwards was full speed, turned round | harder | `footAimBack = 1`, `footAimSide = 1` |
 | Turning round takes 0.3 s; before about 1.2 s going by `footTurnRate`, not measured | easier | `footMouse = false` |

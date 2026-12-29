@@ -408,7 +408,10 @@ Limits found in the C++ source:
   counted and the pointer is free as soon as another window is in front, the
   F10 overlay wants the mouse, or nobody has called `Hold` for 3 frames (the
   game paused, the Esc menu, the full-screen map, a script error, the level's
-  end): there is nothing to remember to undo.
+  end): there is nothing to remember to undo. `GetHeldButton` notes the button
+  itself: `ioMouse.GetButton` says no to the first press of a game while it is
+  still held (the overlay and the game both capture the mouse, and the game
+  clears its buttons at `WM_CAPTURECHANGED`).
 - **`onUpdate` stands still on the full-screen map** (Q), as in the Esc menu:
   a scenario that waits there is killed as frozen.
 - **What the stock keys are bound to**: `ioKeyboard.GetBoundKey(id)` (modtown
