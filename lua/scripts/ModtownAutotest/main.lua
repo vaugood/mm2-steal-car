@@ -4094,6 +4094,8 @@ require("scripts/ModtownAutotest/rampage").register(scenarios, T, { onfootApi = 
 require("scripts/ModtownAutotest/dents").register(scenarios, T, { onfootApi = onfootApi, modCfg = modCfg, placeOnOpenRoad = placeOnOpenRoad, aimFreecam = aimFreecam })
 -- the mouse camera and W A S D (mousecam.lua): mousecam to=<mode>+... car=<name> [cfg=mouseCam:false]
 require("scripts/ModtownAutotest/mousecam").register(scenarios, T, { onfootApi = onfootApi, modCfg = modCfg, placeOnOpenRoad = placeOnOpenRoad })
+-- GTA-style driving (drivefeel.lua): drivefeel to=[soft+]<mode>+... car=<name>
+require("scripts/ModtownAutotest/drivefeel").register(scenarios, T, { onfootApi = onfootApi, modCfg = modCfg, placeOnOpenRoad = placeOnOpenRoad })
 -- the mouse on foot (footmouse.lua): footmouse to=<mode>+... [cfg=footMouse:false]
 require("scripts/ModtownAutotest/footmouse").register(scenarios, T, { onfootApi = onfootApi, modCfg = modCfg, placeOnOpenRoad = placeOnOpenRoad })
 -- hitch (hitch.lua): hitch [to=nomod_nogc_foot_...]
