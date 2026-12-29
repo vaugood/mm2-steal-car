@@ -472,6 +472,7 @@ end
 
 local function placePed(pos, h, keepCamera)
   heading = h
+  M.bodyTo = nil
   if not keepCamera then M.footcam.place(h) end
   pedPos = pos
   setPedPos(pos)
@@ -719,6 +720,22 @@ local function updateWalking(dt)
     ped:Stop()
     moving = nil
   end
+  -- (feel) the body turns to the way it goes, never in one frame: slid along
+  -- a car or a wall that way jumps about, and the body did with it
+  local face = nil
+  if mouse and not M.footcam.aiming() then
+    if dir then face, M.bodyTo = headingFromVector(dir), nil
+    else
+      if turned ~= 0 or way then M.bodyTo = heading end
+      face = M.bodyTo
+    end
+    turned = 0  -- (done below)
+    if face then
+      local b = headingFromVector(ped:GetMatrix():GetRow(2) * -1.0)
+      local d, most = (face - b + math.pi) % (2 * math.pi) - math.pi, (cfg.footTurnTo or 12) * 1.25 * dt
+      if math.abs(d) <= most then M.bodyTo = nil else face = b + (d > 0 and most or -most) end
+    end
+  end
   if not (mouse and M.footcam.aiming()) then M.footStep = nil end
   -- standing and steering: the body turns with the heading (only TravelTo
   -- turns it otherwise, so it stood still while the camera swung round)
@@ -728,6 +745,11 @@ local function updateWalking(dt)
   end
 
   ped:Update()
+  if face then
+    local at = ped:GetMatrix():GetRow(3)
+    ped:SetMatrix(lookAtMatrix(at, at + forwardFromHeading(face)))
+    if not dir then setPedPos(at) end
+  end
   -- the walk moved the body; put its feet on the ground
   if moving and ownSnap() then setPedPos(ped:GetMatrix():GetRow(3)) end
   -- GetPosition is the unsnapped position; keep our copy for the camera
@@ -799,7 +821,7 @@ local function updateAction(dt)
   if action.t >= DIVE_TOTAL_TIME then
     action = nil
     -- (feel: you face the way you lie; the next step turns you from there)
-    if M.footcam.on() then heading = headingFromVector(ped:GetMatrix():GetRow(2) * -1.0) end
+    if M.footcam.on() then heading, M.bodyTo = headingFromVector(ped:GetMatrix():GetRow(2) * -1.0), nil end
     ped:Stop()  -- (wasted: the respawn refills health)
   end
 end
