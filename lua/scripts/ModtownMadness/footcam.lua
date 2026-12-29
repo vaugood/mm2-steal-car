@@ -58,7 +58,7 @@ end
 function C.place(h)
   if not S then return end
   S.yaw, S.pitch = h, math.rad(cfg.footMouseRest or 8)
-  S.dist, S.lookY, S.legs, S.feet, S.still = nil, nil, 0, nil, 0
+  S.dist, S.lookY, S.legs, S.feet, S.still, S.off = nil, nil, 0, nil, 0, 0
 end
 
 -- facing the camera's way (else: the way you go)
@@ -211,7 +211,8 @@ function C.camera(p, dt)
   local side = D.out() and cfg.footGunShoulder or 0
   local right = v(-cy, 0, sy)
   if side > 0 then
-    local function room(way) return math.max(0, D.footwall.clear(head, head + right * (way * (side + 0.4))) * (side + 0.4) - 0.4) end
+    local gap = cfg.footMouseBeside or 0.65
+    local function room(way) return math.max(0, D.footwall.clear(head, head + right * (way * (side + gap))) * (side + gap) - gap) end
     -- (a wall there: over the other shoulder, or you stand in your own aim)
     local was = S.left and -1 or 1
     local here = room(was)
@@ -244,6 +245,17 @@ function C.camera(p, dt)
     up = math.max(0, D.footwall.clear(cam, cam + v(0, up + 0.3, 0)) * (up + 0.3) - 0.3)
     cam = cam + v(0, up, 0)
   end
+  -- off a wall beside it: nearer than this the edge of the picture sees
+  -- through the wall into the building
+  local need, off = cfg.footMouseBeside or 0.65, 0
+  local function wallAt(way)
+    local hit = PHYS:Collide(cam, cam + right * (way * need))
+    return hit and hit.NormalizedDistance * need or need
+  end
+  local r, l = wallAt(1), wallAt(-1)
+  if r < need or l < need then off = r < need and l < need and (r - l) / 2 or r < need and r - need or need - l end
+  S.off = (S.off or 0) + (off - (S.off or 0)) * (1 - math.exp(-20 * dt))
+  cam = cam + right * S.off
   S.eye, S.dir, S.gone = cam, dir, S.dist
   return cam, look, S.yaw, S.pitch
 end
