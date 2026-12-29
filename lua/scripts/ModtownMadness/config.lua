@@ -2335,6 +2335,7 @@ return {
   footMouseLook = 1.55,      -- m over your feet the point it turns round is
   footMouseNear = 1.3,       -- m; nearer to you than this it rises to look over your head
   footMouseCars = true,      -- it stays in front of cars too, not only of walls and props
+  footMouseHidden = 0.35,    -- s a post or a car may be between the camera and you before it comes in front of it
   footTurnTo = 12,           -- rad/s at most you turn towards the way you push
   footFollow = 2.6,          -- as long as nobody has touched the mouse the camera comes round as you run to the
                              -- side (rad/s at most) and when you stop; false: it stays

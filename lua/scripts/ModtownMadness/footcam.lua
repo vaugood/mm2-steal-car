@@ -210,11 +210,31 @@ function C.camera(p, dt)
   -- the gun out: over the shoulder, off a wall beside you
   local side = D.out() and cfg.footGunShoulder or 0
   local right = v(-cy, 0, sy)
-  if side > 0 then side = math.max(0, D.footwall.clear(head, head + right * (side + 0.4)) * (side + 0.4) - 0.4) end
+  if side > 0 then
+    local function room(way) return math.max(0, D.footwall.clear(head, head + right * (way * (side + 0.4))) * (side + 0.4) - 0.4) end
+    -- (a wall there: over the other shoulder, or you stand in your own aim)
+    local was = S.left and -1 or 1
+    local here = room(was)
+    if here < side * 0.6 then
+      local there = room(-was)
+      if there > here + 0.15 then S.left, here = not S.left, there end
+    elseif S.left and room(1) >= side * 0.95 then S.left, here = false, side end
+    side = S.left and -here or here
+  end
   S.side = S.side + (side - S.side) * math.min(1, dt * 8)
   local look = head + right * S.side
   local far = cfg.camDistance
-  local free = D.footwall.reach(look, dir * -1.0, far, right)
+  local free, seen, inIt = D.footwall.reach(look, dir * -1.0, far, right)
+  -- A post or a car between it and you: only when it stays there, and then not
+  -- with a jump. (Running past a lamp post or beside traffic the picture
+  -- jumped into your head and back.) At once if the camera would be in it.
+  if seen < free then
+    S.hidden = (S.hidden or 0) + dt
+    if inIt then free = seen
+    elseif S.hidden > (cfg.footMouseHidden or 0.35) then
+      free = S.dist and math.max(seen, math.min(free, S.dist - 12 * dt)) or seen
+    end
+  else S.hidden = 0 end
   S.dist = S.dist and free > S.dist and math.min(free, S.dist + (cfg.camGrowRate or 4) * dt) or free
   local cam = look - dir * S.dist
   -- so near that your head fills the picture: over it
