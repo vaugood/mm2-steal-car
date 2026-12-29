@@ -2897,10 +2897,10 @@ index 634e42e..d49f918 100644
      };
 diff --git a/src/modules/input/modtowninput.cpp b/src/modules/input/modtowninput.cpp
 new file mode 100644
-index 0000000..85d8911
+index 0000000..33e24f2
 --- /dev/null
 +++ b/src/modules/input/modtowninput.cpp
-@@ -0,0 +1,218 @@
+@@ -0,0 +1,226 @@
 +#include "modtowninput.h"
 +#include <modules\input.h>
 +#include <modules\gfx\pipeline.h>
@@ -2924,6 +2924,7 @@ index 0000000..85d8911
 +int ModtownMouse::totalY = 0;
 +int ModtownMouse::totalZ = 0;
 +unsigned int ModtownMouse::presses[3] = {};
++unsigned int ModtownMouse::down = 0;
 +
 +void ModtownMouse::Hold(bool on)
 +{
@@ -2935,6 +2936,7 @@ index 0000000..85d8911
 +void ModtownMouse::Release()
 +{
 +    held = false;
++    down = 0;
 +    lastX = -1;
 +    if (clipped)
 +    {
@@ -3011,9 +3013,12 @@ index 0000000..85d8911
 +    switch (msg)
 +    {
 +    case WM_INPUT: if (held) Movement(reinterpret_cast<HRAWINPUT>(lParam)); break;
-+    case WM_LBUTTONDOWN: if (held) presses[0]++; break;
-+    case WM_RBUTTONDOWN: if (held) presses[1]++; break;
-+    case WM_MBUTTONDOWN: if (held) presses[2]++; break;
++    case WM_LBUTTONDOWN: if (held) { presses[0]++; down |= 1; } break;
++    case WM_RBUTTONDOWN: if (held) { presses[1]++; down |= 2; } break;
++    case WM_MBUTTONDOWN: if (held) { presses[2]++; down |= 4; } break;
++    case WM_LBUTTONUP: down &= ~1u; break;
++    case WM_RBUTTONUP: down &= ~2u; break;
++    case WM_MBUTTONUP: down &= ~4u; break;
 +    case WM_ACTIVATEAPP: if (!wParam) Release(); break;
 +    case WM_KILLFOCUS:
 +    case WM_CLOSE:
@@ -3021,9 +3026,12 @@ index 0000000..85d8911
 +    }
 +}
 +
++// (not ioMouse::GetButton: the overlay and the game both take the mouse at the
++// first press, and at the WM_CAPTURECHANGED that follows the game forgets the
++// button it has just noted: a trigger held down fired once)
 +bool ModtownMouse::GetHeldButton(int button)
 +{
-+    return held && ioMouse::GetButton(button);
++    return held && button >= 0 && button < 3 && (down & (1u << button)) != 0;
 +}
 +
 +int ModtownMouse::GetButtonPressCount(int button)
@@ -3121,10 +3129,10 @@ index 0000000..85d8911
 +}
 diff --git a/src/modules/input/modtowninput.h b/src/modules/input/modtowninput.h
 new file mode 100644
-index 0000000..a0022f1
+index 0000000..3e67d11
 --- /dev/null
 +++ b/src/modules/input/modtowninput.h
-@@ -0,0 +1,75 @@
+@@ -0,0 +1,76 @@
 +#pragma once
 +#include <mm2_common.h>
 +
@@ -3156,6 +3164,7 @@ index 0000000..a0022f1
 +        static int unasked;
 +        static int totalX, totalY, totalZ;
 +        static unsigned int presses[3];
++        static unsigned int down; // bits: 1 left, 2 right, 4 middle
 +        static void Clip();
 +        static void Register();
 +        static void Movement(HRAWINPUT input);
