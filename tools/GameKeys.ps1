@@ -44,6 +44,18 @@ public static class ModtownKeys {
   [DllImport("user32.dll")] static extern IntPtr GetShellWindow();
   public static string CursorState() { CLIP c; GetClipCursor(out c); return "pointer may move in " + (c.r - c.l) + " x " + (c.b - c.t); }
   public static bool FocusDesktop() { return SetForegroundWindow(GetShellWindow()); }
+  [StructLayout(LayoutKind.Sequential)] public struct SPOT { public int x, y; }
+  [DllImport("user32.dll")] static extern bool GetCursorPos(out SPOT p);
+  [DllImport("user32.dll")] static extern bool ScreenToClient(IntPtr hWnd, ref SPOT p);
+  [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hWnd, out CLIP c);
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(SPOT p);
+  // is the pointer on the game's picture (not on its frame, nor on anything else)?
+  public static bool PointerOnGame(IntPtr hWnd) {
+    SPOT p; CLIP c;
+    if (!GetCursorPos(out p) || WindowFromPoint(p) != hWnd) return false;
+    if (!ScreenToClient(hWnd, ref p) || !GetClientRect(hWnd, out c)) return false;
+    return p.x >= 0 && p.y >= 0 && p.x < c.r && p.y < c.b;
+  }
   // relative mouse movement and buttons (MOUSEEVENTF_*: 1 move, 2/4 left
   // down/up, 8/16 right, 32/64 middle)
   public static uint Mouse(int dx, int dy, uint flags) {
@@ -205,6 +217,9 @@ function Invoke-GameMouse([string]$Action, [string]$What, [string]$Dy, [string]$
     $time = if ($Ms) { [Math]::Min(3000, [int]$Ms) } else { 0 }
     return "mouse: move $What $Dy - $([ModtownKeys]::MouseMove($hwnd, [int]$What, [int]('0' + $Dy -replace '^0-', '-'), $time))"
   }
+  # a press goes to whatever is under the pointer: never outside the game
+  # (the game lets go of the pointer in menus and in some views)
+  if (-not [ModtownKeys]::PointerOnGame($hwnd)) { return "mouse: $Action $What SKIPPED (pointer not on the game's picture)" }
   $err = Send-GameButton $What $false
   if ($Action -eq 'click') { Start-Sleep -Milliseconds 60; [void](Send-GameButton $What $true) }
   "mouse: $Action $What$(if ($err) { " - $err" })"

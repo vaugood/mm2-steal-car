@@ -351,6 +351,10 @@ scenario asks `run.ps1` for real input by logging a line:
   `MOUSE state` notes in `run-info.txt` how far the pointer may move (2 x 2:
   held by the game); `MOUSE away 1500` puts the desktop in front for that long,
   `MOUSE away 1500 up` also lets go of every key and button meanwhile.
+  A press is SKIPPED unless the pointer is on the game's picture: the game
+  lets go of it in menus and the car's inside views, and a random click then
+  went to the desktop (`chaos`). After such a loss of focus keys are SKIPPED
+  too: grep `run-info.txt` before believing a PASS.
   After the game the runner lets go of everything and frees the pointer.
 - While the game is paused (Esc, the full-screen map) no scenario runs: log
   all the lines beforehand, with a `MOUSE move` as the wait between them.
