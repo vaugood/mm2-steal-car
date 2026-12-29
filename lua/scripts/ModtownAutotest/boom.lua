@@ -36,6 +36,7 @@
 --     jumping out
 --         bail       E at 4, 8, 15, 25 and 40 m/s
 --         bailfly    the flight out of the door in pictures, then the old start
+--         bailreset  a reset in mid-air
 --         bailmany   25 places in the city: never in a wall, the water or the car
 --                    (control: cfg=bailSafe:false, here and for bailwater)
 --         bailwall   walls both sides: refused
@@ -770,6 +771,26 @@ function MODE.bailfly()
   local p = api().getPosition(); local g = groundY(p)
   ok(g and math.abs(p.y - g) < 0.15, "walked and jumped after it: feet on the road")
 end
+-- a reset with you in the air: out of sight, and your feet follow the ground
+-- again the next time you get out
+function MODE.bailreset()
+  for i = 1, 3 do
+    H.placeOnOpenRoad(T); wait(0.4)
+    push(15); wait(0.05); key("tap", "E")
+    ok(untilTrue(1.5, function() push(15) return api().isOnFoot() and (api().lastFly() or {}).t0 ~= nil end), "in the air")
+    wait(0.05 * i)
+    ok((api().lastFly().h or 0) > 0.05, "reset at %.2f m", api().lastFly().h or 0)
+    modsystem.getMod("modtownmadness").onReset(); wait(0.3)
+    local at = api().getPed():GetMatrix():GetRow(3)
+    T.log("INFO after the reset: %s", T.vecStr(at))
+    local bails = S().stats.bails; push(0); key("tap", "E")
+    ok(untilTrue(6, function() if not api().isOnFoot() then push(0) end; return api().isOnFoot() and not api().entryCam().busy() end), "out"); wait(0.3)
+    ok(S().stats.bails == bails, "the usual way, not a jump")
+    ok(api().getPed().SnapToGround == true, "the feet follow the ground: %s", tostring(api().getPed().SnapToGround))
+    ok(at.x > 8000, "out of sight (%s)", T.vecStr(at))
+    modsystem.getMod("modtownmadness").onReset(); wait(0.3)
+  end
+end
 function MODE.keys()
   key("down", "UP"); wait(4); local s = T.carSpeed(); key("tap", "E")
   ok(untilTrue(2, function() return api().isOnFoot() end), "driven to %.1f m/s, E: out", s); key("up", "UP")
@@ -808,7 +829,7 @@ function MODE.bailmany()
         worst = math.min(worst, r.gap)
         T.log("INFO jump %d at %.0f m/s: %.1f m, gap %.2f, walls %d, step down %.2f, %s%s", k, s, r.slid, r.gap, r.wall, r.drop, tostring(r.wasted), good and "" or " BAD")
         local f = api().lastFly()
-        T.log("INFO   nearest at %.2f s, frame %s, %s tries; %s", r.gapAt or -1, tostring(f and f.frame), tostring(f and f.waits), table.concat(r.trace, "  "))
+        T.log("INFO   nearest at %.2f s, pushed %s, frame %s, %s tries; %s", r.gapAt or -1, tostring(f and f.pushed), tostring(f and f.frame), tostring(f and f.waits), table.concat(r.trace, "  "))
         if not good then bad = bad + 1; shot("many" .. k) end
       else
         no[#no + 1] = S().lastRefused or "nothing"
