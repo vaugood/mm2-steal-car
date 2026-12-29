@@ -35,6 +35,7 @@
 --         level      a fire at the level's end, and a new level
 --     jumping out
 --         bail       E at 4, 8, 15, 25 and 40 m/s
+--         bailfly    the flight out of the door in pictures, then the old start
 --         bailmany   25 places in the city: never in a wall, the water or the car
 --                    (control: cfg=bailSafe:false, here and for bailwater)
 --         bailwall   walls both sides: refused
@@ -710,6 +711,38 @@ function MODE.bail()
     c = Player.Car.Instance:GetMatrix(); api().placePed(c:GetRow(3) - c:GetRow(0) * 2.2, 0); wait(0.3); key("tap", "E")
     ok(untilTrue(6, function() return not api().isOnFoot() and not api().entryCam().busy() end), "back in after the car had stopped (%.1f s)", w or -1)
   end
+end
+-- (bail-fly) one jump per picture, later each time; then the same with the old
+-- start. Every frame of the first half second goes into the log.
+local function flyOnce(name, delay, s)
+  H.placeOnOpenRoad(T); wait(0.4); api().setHealth(100)
+  push(s); wait(0.05); key("tap", "E")
+  local out = untilTrue(1.5, function() push(s) return api().isOnFoot() end)
+  local t0, asked, least = os.clock(), false, math.huge
+  while os.clock() - t0 < 1.0 do
+    local f, p = api().lastFly(), api().getPosition()
+    if not asked and os.clock() - t0 >= delay then asked = true; T.log("SHOT fly_%s", name) end
+    if os.clock() - t0 < 0.6 then T.log("INFO %s %.3f: h %.2f, at %s", name, os.clock() - t0, f and f.h or 0, T.vecStr(p)) end
+    coroutine.yield()
+  end
+  local f = api().lastFly()
+  wait(2.2)
+  return out and api().isOnFoot() and not api().isDown() and not api().respawnPending(), f
+end
+function MODE.bailfly()
+  local delays = { 0, 0.1, 0.2, 0.3, 0.45, 0.7 }
+  for i, d in ipairs(delays) do
+    local good, f = flyOnce("new" .. i, d, 15)
+    ok(good and f and f.frame and f.frame >= H.modCfg.bailFlyFrame, "jump %d: starts at frame %s after %s tries, up to %.2f m, back on your feet", i, tostring(f and f.frame), tostring(f and f.waits), f and f.top or -1)
+    local p = api().getPosition(); local g = groundY(p)
+    ok(g and math.abs(p.y - g) < 0.15, "feet on the road (%.2f m)", g and p.y - g or -1)
+  end
+  H.modCfg.bailFly = false
+  for i, d in ipairs(delays) do ok((flyOnce("old" .. i, d, 15)), "old start, jump %d", i) end
+  H.modCfg.bailFly = true
+  key("down", "UP"); wait(0.8); key("up", "UP"); wait(0.2); key("tap", "LSHIFT"); wait(1.5)
+  local p = api().getPosition(); local g = groundY(p)
+  ok(g and math.abs(p.y - g) < 0.15, "walked and jumped after it: feet on the road")
 end
 function MODE.keys()
   key("down", "UP"); wait(4); local s = T.carSpeed(); key("tap", "E")
