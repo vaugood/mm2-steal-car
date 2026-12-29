@@ -2274,6 +2274,15 @@ local function chaosTick(T, f)
     chaos.wantExit = false
     T.log("KEYS tap E")
   end
+  -- the mouse all the while: small and wild turns, clicks (feel; not with a hook without it)
+  if type(ioMouse.Hold) == "function" and now >= (chaos.nextMouse or 0) and now < chaos.stopAt then
+    chaos.nextMouse = now + 0.3 + math.random() * 1.2
+    chaos.mouse = (chaos.mouse or 0) + 1
+    local far = math.random() < 0.2 and 2500 or 300
+    T.log("MOUSE move %d %d %d", math.random(-far, far), math.random(-far // 3, far // 3), math.random(20, 200))
+    if math.random() < 0.15 then T.log("MOUSE click %s", math.random() < 0.8 and "LEFT" or "RIGHT") end
+    if math.random() < 0.04 then T.log("MOUSE down LEFT") end  -- (up with the action's keys)
+  end
   if now < chaos.actionEnds then return end
   T.log("KEYS release")
   chaos.wantExit = false
@@ -2283,8 +2292,8 @@ local function chaosTick(T, f)
     table.sort(parts)
     local failParts, failTotal = {}, 0
     for rule, n in pairs(chaos.fails) do table.insert(failParts, rule .. "=" .. n); failTotal = failTotal + n end
-    T.log("RESULT chaos %.1f min: actions %s; check fails %d %s", (now - chaos.t0) / 60,
-          table.concat(parts, " "), failTotal, table.concat(failParts, " "))
+    T.log("RESULT chaos %.1f min: actions %s; mouse %d, check fails %d %s", (now - chaos.t0) / 60,
+          table.concat(parts, " "), chaos.mouse or 0, failTotal, table.concat(failParts, " "))
     chaos.actionEnds = math.huge
     chaos.quitAt = f + 90 -- let the last screenshot/keys finish
     return
@@ -2292,7 +2301,14 @@ local function chaosTick(T, f)
   if api.isDown() or api.isInAir() then chaos.actionEnds = now + 0.5; return end
   local a = pickChaosAction(api.isOnFoot())
   chaos.counts[a.name] = (chaos.counts[a.name] or 0) + 1
-  local ok, dur = pcall(a.start, T)
+  -- (half the time W A S D instead of the arrows)
+  local real, wasd = T.log, modCfg.wasd == true and math.random() < 0.5
+  local t = wasd and setmetatable({ log = function(fmt, ...)
+    local k = tostring(fmt):match("^KEYS down (%u+)$")
+    local to = ({ UP = "W", LEFT = "A", DOWN = "S", RIGHT = "D" })[k]
+    if to then real("KEYS down " .. to) else real(fmt, ...) end
+  end }, { __index = T }) or T
+  local ok, dur = pcall(a.start, t)
   if not ok then chaosFail("action_error", "%s: %s", a.name, tostring(dur)); dur = 1 end
   chaos.actionEnds = now + (dur or 1)
 end
