@@ -137,11 +137,12 @@ local function steps()
         K.speed = T.carSpeed()
         key("tap E")
       end },
-    { "E fast", 0.8, nil, function()
+    -- (boomBail: at speed E is a jump out, for health; it was refused before)
+    { "E fast", 2.5, nil, function()
         key("up UP")
-        verdict(not a().isOnFoot() and K.speed > 4, "E at %.1f m/s: stays in the car (on foot %s)", K.speed, tostring(a().isOnFoot()))
+        verdict(a().isOnFoot() and K.speed > H.modCfg.maxExitSpeed, "E at %.1f m/s: jumped out (on foot %s)", K.speed, tostring(a().isOnFoot()))
+        T.log("SHOT rk_jumped_out")
       end },
-    { "brake", 2.5, function() key("down DOWN") end, function() key("up DOWN") end },
     { "end", 0.5, nil, function()
         a().watchHud(nil)
         T.log("RESULT readme_keys: %d check(s), %d failed", K.n, K.failed)
