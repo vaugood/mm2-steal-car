@@ -2178,7 +2178,7 @@ return {
   bailDrag = 4,               -- m/s2 the car slows down at as it rolls on
   -- (bail-fly) you fly out of the door: the dive starts in mid-air
   bailFly = true,             -- false: as before, it starts with a crouch on the road
-  bailFlyFrame = 10,          -- frame of the dive's 24 (30 a second) it starts at
+  bailFlyFrame = 14,          -- frame of the dive's 24 (30 a second) it starts at
   bailFlyUp = 0.7,            -- m above the road you come out at
   bailFlyOut = 0.3,           -- m from the car's side you come out at
   -- ===== end of gta-boom =====
