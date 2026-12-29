@@ -2180,7 +2180,7 @@ return {
   bailFly = true,             -- false: as before, it starts with a crouch on the road
   bailFlyFrame = 14,          -- frame of the dive's 24 (30 a second) it starts at
   bailFlyUp = 0.7,            -- m above the road you come out at
-  bailFlyOut = 0.3,           -- m from the car's side you come out at
+  bailFlyOut = 0.6,           -- m from the car's side you come out at
   -- ===== end of gta-boom =====
 
   -- ==== gta-home (places.lua, home.lua): markers, home, your car, who you are ====

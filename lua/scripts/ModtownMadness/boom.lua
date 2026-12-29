@@ -579,7 +579,7 @@ function B.bailPlan(speed)
       local room = safe and slideRoom(spot, dir, dist, ox, oz) or dist
       if room >= (cfg.bailRoom or 2.5) then
         local hurt = math.floor(clamp((speed - (cfg.bailHurtFrom or 5)) * (cfg.bailHurtPer or 1.5), 0, cfg.bailHurtMax or 50))
-        local door = half + (cfg.bailFlyOut or 0.3)
+        local door = half + (cfg.bailFlyOut or 0.6)
         return { spot = spot, door = v(c.x + ox * door, spot.y, c.z + oz * door), dir = dir, dist = math.min(dist, room), hurt = hurt, side = name, speed = speed,
                  heading = math.atan(fx, fz) }
       end

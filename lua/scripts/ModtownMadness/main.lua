@@ -630,6 +630,8 @@ local function pushOutOfCars(pos)
   return pos, pushed
 end
 
+M.pushOutOfCars = pushOutOfCars  -- (flyMove)
+
 -- How far (up to `dist`) the ped can go from `from` along `dir` before it
 -- runs into a car body (for dives and knock-downs).
 local function clearOfCars(from, dir, dist)
@@ -755,19 +757,22 @@ end
 function M.flyReady()
   local f = action.fly
   if f.t0 then return true end
-  local want = cfg.bailFlyFrame or 10
+  local want = math.min(cfg.bailFlyFrame or 14, 20)
   for _ = 1, 40 do
     if ped.Frame >= want then break end
     ped:Update()
   end
   f.waits = f.waits + 1
-  if ped.Frame < want and f.waits < 10 then
+  f.since = f.since or os.clock()
+  if ped.Frame < want and os.clock() - f.since < 0.15 then
     ped:SetPosition(hiddenSpot)
     return false
   end
   f.frame = ped.Frame
   f.t0 = math.min(f.frame, 20) / 30
   action.t = f.t0
+  -- (less time than the whole dive: less far, or you'd shoot ahead of the car)
+  action.dist = action.dist * (DIVE_MOVE_TIME - f.t0) / DIVE_MOVE_TIME
   return true
 end
 
@@ -785,6 +790,14 @@ function M.flyMove(pos)
   local t = math.min(action.t - f.t0, all)
   local left = 1 - t / all
   pos = v(pos.x + (f.door.x - action.from.x) * left, pos.y, pos.z + (f.door.z - action.from.z) * left)
+  -- (the car goes on beside you, and off a wall it can come your way)
+  local clear, pushed = M.pushOutOfCars(pos)
+  if pushed then
+    action.from = action.from + v(clear.x - pos.x, 0, clear.z - pos.z)
+    f.door = f.door + v(clear.x - pos.x, 0, clear.z - pos.z)
+    pos = v(clear.x, pos.y, clear.z)
+    f.pushed = (f.pushed or 0) + 1
+  end
   -- (from the ground of the frame before: up and down hills, never on to a car's roof)
   local y = f.y or action.from.y
   local hit = PHYS:Collide(v(pos.x, y + 0.8, pos.z), v(pos.x, y - 2, pos.z))
@@ -2750,7 +2763,10 @@ local function onReset()
   jack = nil
   -- (reset in the middle of a jump, a dive or WASTED: left on, E did
   -- nothing from then on, "in the air" in the car)
+  -- (nor did your feet follow the ground, and the body hung where it was)
+  if air or (action and action.fly) then hookSnap(true) end
   action, air = nil, nil
+  if onFoot and ped then ped:Stop(); ped:SetPosition(hiddenSpot); ped:Update() end
   if wasted then health, wasted = cfg.maxHealth, false end
   M.entrycam.cancel("reset")
   if onFoot then
