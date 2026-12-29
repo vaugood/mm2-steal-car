@@ -142,9 +142,13 @@ function C.update(dt, driving, foot)
   local fast = clamp(speed / (cfg.mouseCamFast or 30), 0, 1)
   local slow, quick = cfg.mouseCamBack or 2.0, cfg.mouseCamBackFast or 1.0
   S.delay = slow + (quick - slow) * fast
+  -- (stopped with it on its way: it ends behind or in front, whichever is
+  -- nearer, and isn't left standing askew)
+  local ending = S.back and not moving
+  if ending and not gun then home = math.abs(S.yaw) > PI / 2 and PI or 0 end
   local off = wrap(S.yaw - home)
   local away = math.abs(off) > 0.002 or math.abs(S.pitch) > 0.002
-  local go = moving and S.idle >= S.delay or not driving
+  local go = moving and S.idle >= S.delay or not driving or ending
   if go and away then
     if not S.back then S.back, S.ease = true, 0; S.returns = S.returns + 1 end
     -- starts gently, slows down towards the end
