@@ -785,8 +785,11 @@ function M.flyMove(pos)
   local t = math.min(action.t - f.t0, all)
   local left = 1 - t / all
   pos = v(pos.x + (f.door.x - action.from.x) * left, pos.y, pos.z + (f.door.z - action.from.z) * left)
-  local hit = PHYS:Collide(pos + v(0, 1.5, 0), pos - v(0, 3, 0))
-  local ground = v(pos.x, hit and hit.Point.y or pos.y, pos.z)
+  -- (from the ground of the frame before: up and down hills, never on to a car's roof)
+  local y = f.y or action.from.y
+  local hit = PHYS:Collide(v(pos.x, y + 0.8, pos.z), v(pos.x, y - 2, pos.z))
+  local ground = v(pos.x, hit and hit.Point.y or y, pos.z)
+  f.y = ground.y
   local up, g = cfg.bailFlyUp or 0.7, cfg.gravity or 9.8
   local h = math.max(0, up + (g * all / 2 - up / all) * t - g * t * t / 2)
   f.h, f.top = h, math.max(f.top, h)
