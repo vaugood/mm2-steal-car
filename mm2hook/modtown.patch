@@ -2917,10 +2917,10 @@ index 634e42e..d49f918 100644
      };
 diff --git a/src/modules/input/modtowninput.cpp b/src/modules/input/modtowninput.cpp
 new file mode 100644
-index 0000000..33e24f2
+index 0000000..a3007b1
 --- /dev/null
 +++ b/src/modules/input/modtowninput.cpp
-@@ -0,0 +1,226 @@
+@@ -0,0 +1,233 @@
 +#include "modtowninput.h"
 +#include <modules\input.h>
 +#include <modules\gfx\pipeline.h>
@@ -2936,7 +2936,7 @@ index 0000000..33e24f2
 +bool ModtownMouse::wanted = false;
 +bool ModtownMouse::held = false;
 +bool ModtownMouse::clipped = false;
-+bool ModtownMouse::registered = false;
++HWND ModtownMouse::registered = NULL;
 +LONG ModtownMouse::lastX = -1;
 +LONG ModtownMouse::lastY = -1;
 +int ModtownMouse::unasked = 0;
@@ -2993,15 +2993,18 @@ index 0000000..33e24f2
 +    held = true;
 +}
 +
-+// (once, at the first hold; buttons keep coming as ordinary messages too)
++// (once for each window: Done in the graphics options, for one, makes a new
++// one; buttons keep coming as ordinary messages too)
 +void ModtownMouse::Register()
 +{
-+    if (registered) return;
-+    RAWINPUTDEVICE mouse = { 1, 2, 0, hWndMain.get() }; // generic desktop, mouse
-+    registered = RegisterRawInputDevices(&mouse, 1, sizeof(mouse)) != FALSE;
-+    static bool said = false;
-+    if (!said) Displayf("[modtown] raw mouse input: %s", registered ? "on" : "not available");
-+    said = true;
++    HWND wnd = hWndMain.get();
++    if (registered == wnd) return;
++    RAWINPUTDEVICE mouse = { 1, 2, 0, wnd }; // generic desktop, mouse
++    bool ok = RegisterRawInputDevices(&mouse, 1, sizeof(mouse)) != FALSE;
++    registered = ok ? wnd : NULL;
++    static bool failed = false;
++    if (ok || !failed) Displayf("[modtown] raw mouse input: %s", ok ? "on, for this window" : "not available");
++    failed = !ok;
 +}
 +
 +void ModtownMouse::Movement(HRAWINPUT handle)
@@ -3040,9 +3043,9 @@ index 0000000..33e24f2
 +    case WM_RBUTTONUP: down &= ~2u; break;
 +    case WM_MBUTTONUP: down &= ~4u; break;
 +    case WM_ACTIVATEAPP: if (!wParam) Release(); break;
++    case WM_DESTROY: registered = NULL; Release(); break; // (its number can come back)
 +    case WM_KILLFOCUS:
-+    case WM_CLOSE:
-+    case WM_DESTROY: Release(); break;
++    case WM_CLOSE: Release(); break;
 +    }
 +}
 +
@@ -3107,13 +3110,17 @@ index 0000000..33e24f2
 +    if (!on) return hook::Thunk<0x52CD50>::Call<__int64>(this);
 +
 +    byte* keys = Keys();
-+    byte down[4];
++    byte down[4], other[4] = {};
++    // (what is held down, a handbrake on A, goes to the key standing in too)
++    for (int key = 1; key < 256; key++)
++        for (int i = 0; i < 4; i++)
++            if (alias[key] == kDrive[i]) other[i] |= keys[key];
 +    __int64 flags = 0;
 +    for (int i = 0; i < 4; i++)
 +    {
 +        down[i] = keys[kDrive[i]];
 +        if (down[i]) flags |= kFlags[i];
-+        keys[kDrive[i]] = 0;
++        keys[kDrive[i]] = other[i];
 +    }
 +    flags |= hook::Thunk<0x52CD50>::Call<__int64>(this);
 +    for (int i = 0; i < 4; i++) keys[kDrive[i]] = down[i];
@@ -3149,10 +3156,10 @@ index 0000000..33e24f2
 +}
 diff --git a/src/modules/input/modtowninput.h b/src/modules/input/modtowninput.h
 new file mode 100644
-index 0000000..3e67d11
+index 0000000..cd78656
 --- /dev/null
 +++ b/src/modules/input/modtowninput.h
-@@ -0,0 +1,76 @@
+@@ -0,0 +1,77 @@
 +#pragma once
 +#include <mm2_common.h>
 +
@@ -3179,7 +3186,8 @@ index 0000000..3e67d11
 +    {
 +    private:
 +        static const int kPatience = 3;
-+        static bool wanted, held, clipped, registered;
++        static bool wanted, held, clipped;
++        static HWND registered; // the window that gets the raw input
 +        static LONG lastX, lastY; // (devices that report a position)
 +        static int unasked;
 +        static int totalX, totalY, totalZ;
