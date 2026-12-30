@@ -6627,8 +6627,7 @@ Beetle.
 
 ### Second round (dents-2 branch, 2026-12-30): sides, tail, no hitch
 
-Still off by default (`dents = false`): the player decides. Needs this
-branch's hook.
+On since 0.6.0 (`dents = true`, the player's yes). Needs 0.6.0's hook.
 
 - **The drawn copies' big panels are cut up** (`dentPiece`, 0.24 m; more on
   long cars): the Mustang's body goes from 297 to 2944 vertices, so doors cave
