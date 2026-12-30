@@ -373,7 +373,7 @@ Limits found in the C++ source:
   `Pitch` / `Roll`.
 - **`driveFeel`** (hook of the feel branch, `modules/vehicle/drivefeel.cpp`):
   `driveFeel.Drive(Player.Car, on)` every frame, or it stops after 30 physics
-  steps. The parts `Steer Slide Brakes Roll Land` and the values are static
+  steps. The parts `Steer Slide Brakes Land` and the values are static
   variables (config.lua `feel*`). Every number of the car it changes is put
   back after each physics step. Read only, also with `on = false`: `SlideNow`
   (degrees, the nose right of the way it goes is +), `YawNow` `PathNow`

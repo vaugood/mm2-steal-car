@@ -6704,27 +6704,28 @@ Needs the hook of this branch, without it it is off.
 | Gun out, running backwards at 0.55 and sideways at 0.75 of the speed; backwards was full speed, turned round | harder | `footAimBack = 1`, `footAimSide = 1` |
 | Turning round takes 0.3 s; before about 1.2 s going by `footTurnRate`, not measured | easier | `footMouse = false` |
 
-## GTA-style driving (feel branch, 2026-12-28)
+## GTA-style driving (feel branch, 2026-12-28, tuned with real keys 2026-12-30)
 
 `drivefeel.lua` and the hook's `driveFeel` (C++); `driveFeel = false` is
 0.4.0's driving, every part has its own switch. Your car only: police, traffic
 and opponents never get it. Needs the hook of this branch.
 
-**Not driven with real keys yet.** A Windows pop-up kept the game from coming
-to the front. Everything below was measured with the same values put into the
-car by the hook (`drivefeel to=soft+...`): it shows what the car does, not how
-it feels, and not that the keys, the clicks and the held pointer work. Next:
-`drivefeel` without `soft`, then tuning by hand.
+Driven with real keys by the test tools (`drivefeel` without `soft`, the chase
+autopilot, short drives by hand with `play.ps1` in both cities). No person has
+played it yet: how it feels is still open.
 
-- **Steering** (`feelSteer`, keyboard only): 0.35 s to full lock and 0.2 s back (stock:
-  about 0.12 s, and straight at once, from the disassembly). Less lock at speed, down to
-  0.45 of the car's own at 45 m/s, and never more than the front tyres can use.
+- **Steering** (`feelSteer`, keyboard only): 0.28 s to full lock and 0.12 s
+  back; stock measures about 0.25 and 0.12 s. Less lock only near top speed
+  (0.45 of the car's own at 45 m/s, but still 0.9 of it at 20).
 - **Slides** (`feelSlide`): Space and an arrow swing the tail round. With the
   arrow and the gas held it hangs at about 42 degrees, without the arrow it
-  comes straight, against it sooner. Slides you didn't start are caught.
+  comes straight, against it sooner, and it doesn't swing out the other way.
+  In a slide the car is pulled round towards its nose (`feelTurnGrip`).
+  Slides you didn't start are caught.
 - **Brakes** (`feelBrakes`): 0.35 of the tyres' grip on top.
-- **Roll and landing** (`feelRoll`, `feelLand`): pushed back from two wheels,
-  levels out in the air.
+- **Landing** (`feelLand`): levels out in the air.
+- **No roll help.** `feelRoll` was there and is gone: put on two wheels at 35 to
+  84 degrees, the cars came down on their wheels just the same without it.
 - All worked out from the car's own grip, wheelbase, length, mass and lock. The
   car's numbers are changed for one physics step and put back after it, so
   getting out, another car, upgrades and damage find the stock ones (28 of them
@@ -6733,43 +6734,85 @@ it feels, and not that the keys, the clicks and the held pointer work. Next:
 - With a trailer everything turns half as fast and the throttle gives nothing
   back. Not tried: no car with a trailer was driven.
 
-Off / on, sf (hook input):
+What real keys changed: at 20 m/s it had turned only two thirds as far on the
+arrows alone as stock (now the same); a swerve ended 3 to 4 m wider than
+stock, because the steering came back slowly (0.35 / 0.2 s then).
 
-| | Mustang | Mini Cooper Classic | F-350 | city bus |
-| --- | --- | --- | --- | --- |
-| 0-100 km/h, s | 5.58 / 5.58 | 9.69 / 9.63 | 6.86 / 6.81 | 14.34 / 14.31 |
-| most in 24 s, m/s | 60.1 / 60.1 | 43.0 / 43.1 | 45.7 / 45.7 | 34.5 / 34.5 |
-| 30 m/s to 0, m | 28.2 / 19.0 | 31.6 / 23.8 | 40.3 / 22.3 | 51.5 / 32.4 |
-| handbrake, 150 degrees, s | 0.87 / 0.85 | 0.77 / 0.82 | 1.95 / 1.17 | 2.03 / 1.85 |
-| slide held for 2 s, degrees | 5 / 43 | 7 / 41 | 9 / 42 | 14 / 41 |
-| ...straight after letting go, s | - / 0.57 | - / 0.50 | - / 0.50 | - / 0.50 |
-| full lock at 40 m/s, most slide | 60 / 2 | 27 / 3 | 86 / 2 | 1 / 1 |
-| lands leaning (28 degrees before), degrees | 27 / 13 | 28 / 7 | 28 / 9 | 28 / 6 |
+Off / on, sf, real keys:
 
-(The handbrake's turning rate was changed after the Mustang's and the Mini's
-runs, for the bus, which turned slower than stock at first: those two are a few
-per cent different now.)
+| | Mustang (`vpbullet`) | Mini Cooper Classic | F-350 | city bus | police car |
+| --- | --- | --- | --- | --- | --- |
+| 0-100 km/h, s | 4.40 / 4.40 | 9.70 / 9.65 | 6.88 / 6.90 | 14.36 / 14.36 | 5.61 / 5.61 |
+| most in 24 s, m/s | 59.6 / 59.6 | 43.0 / 43.1 | 45.7 / 45.7 | 34.4 / 34.4 | 60.1 / 60.1 |
+| 30 m/s to 0, m | 36.0 / 22.6 | 32.8 / 25.3 | 41.7 / 24.3 | 53.9 / 35.9 | 30.3 / 20.6 |
+| arrow held 1.5 s at 20 m/s, turned, degrees | 111 / 108 | 150 / 144 | 128 / 124 | 61 / 69 | 152 / 152 |
+| handbrake, 150 degrees, s | 1.30 / 0.92 | 1.05 / 0.97 | 2.43 / 1.20 | 1.60 / 2.05 | 0.77 / 0.83 |
+| ...turned on after letting go, degrees | -2 / 28 | 8 / 30 | 0 / 7 | 5 / 2 | 5 / 20 |
+| slide held for 2 s, degrees | 3 / 42 | 6 / 37 | 22 / 30 | 15 / 41 | 8 / 35 |
+| ...straight after letting go, s | - / 0.78 | - / 0.70 | 0.15 / 0.70 | 0.40 / 0.87 | 0.28 / 0.70 |
+| full lock near 40 m/s, most slide | 29 / 1 | 10 / 4 | 74 / 8 | 2 / 1 | 32 / 3 |
+| swerve at 25 m/s, most to the side, m | 5.1 / 5.8 | 5.7 / 6.5 | 6.7 / 5.9 | 3.7 / 4.7 | 6.5 / 5.9 |
+| lands leaning (28 degrees before), degrees | 28 / 12 | 28 / 7 | 28 / 9 | 28 / 6 | 27 / 13 |
 
-- The roll help couldn't be shown to do anything: put on two wheels at 35, 50 and 60
-  degrees the stock cars came down on their wheels just the same.
+(The Mustang column of 2026-12-28 was another car, `vpmustang99`.)
+
+**Corners with a flick of the handbrake** (`drivefeel to=corner`): 90-degree
+turns into side streets 14 to 21 m wide, Space for up to 0.45 s, six corners
+or more a run. Made = in the street, nothing hit at 6 m/s or more.
+
+| | off | on |
+| --- | --- | --- |
+| 14 to 19 m/s, Mustang (sf, London), Mini, F-350, bus | 31 of 35 | 36 of 36 |
+| 24 m/s, Mustang, turning in 19 m before the middle | 11 of 12 | 11 of 12 |
+| ...24 m before | 10 of 12 | 9 of 12 |
+| ...28 m before | 6 of 12 | 9 of 12 |
+| arrows alone, 20 m/s, Mustang | 4 of 6 | 6 of 6 |
+
+So with good timing stock makes nearly all of them too. What the new driving
+forgives is turning in too early. The time through the corner is the same
+(within 0.1 s, the bus 0.3 s slower). At 24 m/s (86 km/h) it is not "nearly
+always". A flick slides only 8 to 22 degrees; the big slides come from holding
+Space and the arrow.
+
+The camera in a slide: about 30 degrees behind the way the car goes, on one
+side, and it comes across smoothly when the slide changes sides; stock's does
+the same. The new street is in view before the car is straight.
+
+**Chases** (`stars_run`, 3 stars, same seeds, the time to lose them): no
+easier or harder that can be measured.
+
+| | off | on |
+| --- | --- | --- |
+| sf, `_hard` pilot, 5 runs, s | 35.2 | 36.7 |
+| London, `_hard`, 4 runs, s | 52.4 | 65.4 |
+| ...walls hit in the 4 | 6 | 5 |
+| ...average speed, m/s | 22.8 | 24.4 |
+| sf, careful pilot, 3 runs, s | 40.8 | 40.2 |
+
+All were got away from. The times hang on the route taken, which differs from
+run to run, so four or five runs don't separate them. The autopilot had to
+learn the new steering first: tapping the arrows in stock's short pulses it
+hit 16 walls in London instead of 6. A player used to stock may do the same at
+first. A person who uses the brakes and slides may well find chases easier.
+
+**Timed drives** (`job_route`, sf, off / on, one run each): to the downtown garage
+77 / 78 s, to the docks 40 / 35 s. The same autopilot: no difference to speak of.
+
 - Frame time as before (16.7 ms, the game's limit).
-- Small points of the mouse round: the pointer is held in every view while
-  driving, left click shoots from the car (`mouseClick`). Written, not tried
-  with a real mouse for the same reason.
 
 | Change | Easier or harder | Switch |
 | --- | --- | --- |
-| Stops in 0.55 to 0.75 of the distance | easier | `feelBrakes = false` |
-| Full lock at speed doesn't spin the car; corners at speed cost less of it | easier | `feelSteer = false` |
-| At 20 m/s it turns about half as sharply on the arrows alone (most yaw in the slalom, Mustang 2.5 rad/s, before 4.6): tight corners want the brakes or Space | harder | `feelSteer = false`, or `feelSteerFast = 1` |
-| Steering takes 0.35 s to full lock: a late dodge comes later | harder | `feelSteerBuild = 0.05` |
+| Stops in 0.6 to 0.8 of the distance | easier | `feelBrakes = false` |
+| Full lock at speed doesn't spin the car | easier | `feelSteer = false` |
+| Turning into a side street too early with the handbrake still works out | easier | `feelSlide = false` |
+| Steering builds up a little slower: a swerve at 25 m/s and more ends up to 3 m wider in the Mustang | harder | `feelSteerBuild = 0.05`, `feelSteerBack = 0.05` |
 | Slides are held and caught by themselves, also when a police car knocks you round | easier | `feelSlide = false` |
-| A handbrake turn ends 10 to 35 degrees further round than where you let go; stock stops at once | harder until you know it | `feelSlide = false` |
+| A half turn with the handbrake runs on 20 to 30 degrees after you let go (truck and bus 2 to 18); stock mostly stops within 10 | harder until you know it | `feelSlide = false` |
+| The bus takes 2.0 instead of 1.6 s for a half turn, the truck 1.2 instead of 2.4 | harder, easier | `feelSlide = false` |
 | Jumps land flatter | easier | `feelLand = false` |
 | Left click in the car fires | neither | `mouseClick = false` |
 
-All in all chases and anything on a clock get easier, by how much nobody has
-measured. Nothing in them was changed to make up for it.
+Nothing in chases or clocks was changed to make up for it.
 
 ## Easier or harder: everything on gta-next against 0.3.20
 
