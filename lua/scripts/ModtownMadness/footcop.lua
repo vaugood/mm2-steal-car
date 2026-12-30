@@ -662,6 +662,7 @@ function F.isOut(i) return o ~= nil and o.i == i end
 
 -- tests
 function F.state() return o end
+function F.ped() return o and entry and entry.p end
 function F.stats() return stats end
 
 return F

@@ -523,6 +523,8 @@ This is an early release, tested by automated runs more than by people.
 - mm2hook includes Lua, Dear ImGui, ImPlot, ImGuizmo, imgui-node-editor,
   LuaIntf and LuaFileSystem. Their copyright and licence notices are in
   `THIRD-PARTY-NOTICES.txt`.
+- The pistol is from the **Low Poly Guns Pack** by Quaternius, CC0 (public
+  domain): <https://opengameart.org/content/low-poly-guns-pack>.
 - Midtown Madness 2 is (c) Microsoft Corporation, developed by Angel Studios.
   This package contains no game files: the mod uses the pedestrians, cars,
   animations and sounds of your own copy.
