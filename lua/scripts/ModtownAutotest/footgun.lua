@@ -4,6 +4,7 @@
 --   footgun_poses   the stock ped sequences side by side, from the front and
 --                   the side (which one suits a gun in the hand?), and a dive
 --                   held on the ground by leaving Update out
+--   aimarm_poses    the arm held out and the pistol, from four sides (to=N: N pistols; to=night)
 
 --
 --   footgun to=<mode> [city=london]      real keys, on foot
@@ -14,6 +15,8 @@
 --         ped      a pedestrian: one hit, down, up again
 --         officer  the officer who gets out after you: hit, down, up, after
 --                  you again; footGunOfficerQuit hits: back to his car
+--         arm      (aim-arm) the arm up, down while running and in a dive, away
+--         armcop   (aim-arm) the officer points his pistol at you
 --         officer2 the same, BUSTED while he's down, then respawned
 --         bustmsg  shooting till a real bust: BUSTED! shows at once
 --         mark     G.prefer: the marked traffic car, not the police car nearer
@@ -97,6 +100,70 @@ local function poses()
           if t > s and (PO.n or 0) < i then PO.n = i; T.log("SHOT fgp_%02d", i) end
         end
         if t > 13 then PO = nil; T.quit() end
+      end },
+    { at = 1e9, done = true },
+  }
+end
+
+-------------------------------------------------------------------------------
+-- aimarm_poses: the arm and the pistol (the hook's Aim and Gun), seen from the
+-- front, the side, behind and close to
+-------------------------------------------------------------------------------
+-- name, model, share, degrees to the right, degrees up, kick, animation
+local ARMS = {
+  { "down", "pedmodel_man", 0, 0, 0, 0, "STAND" },
+  { "ahead", "pedmodel_man", 1, 0, 0, 0, "STAND" },
+  { "up30", "pedmodel_man", 1, 0, 30, 0, "STAND" },
+  { "down30", "pedmodel_man", 1, 0, -30, 0, "STAND" },
+  { "right80", "pedmodel_man", 1, 80, 0, 0, "STAND" },
+  { "left45", "pedmodel_woman", 1, -45, 0, 0, "STAND" },
+  { "kick, walking", "pedmodel_woman", 1, 0, 0, 0.45, "WALK" },
+  { "running, half way", "pedmodel_man", 0.5, 0, 0, 0, "RUN" },
+}
+local function armPoses()
+  return {
+    { at = 30, run = function() H.placeOnOpenRoad(T) end },
+    { at = 60, run = function()
+        local m = Player.Car.Instance:GetMatrix()
+        local c, r, b = m:GetRow(3), m:GetRow(0), m:GetRow(2)
+        local f = v(-b.x, 0, -b.z)
+        PO = { peds = {}, at = {}, mid = c + f * 12, f = f, r = v(r.x, 0, r.z), t0 = os.clock() }
+        H.modCfg.carJobs = false
+        local hit = PHYS:Collide(v(PO.mid.x, c.y + 3, PO.mid.z), v(PO.mid.x, c.y - 12, PO.mid.z))
+        PO.y = hit and hit.Point.y or c.y
+        for k, a in ipairs(ARMS) do
+          local p = pedScriptedPed()
+          p:Init(a[2])
+          pcall(function() p.SnapToGround = false end)
+          p.Gun = k <= (tonumber(os.getenv("MODTOWN_TEST_TO") or "") or 8)  -- (to=N: N pistols)
+          PO.peds[k] = p
+          local q = PO.mid + PO.r * ((k - 4.5) * 1.3)
+          PO.at[k] = v(q.x, PO.y, q.z)
+          p:PlayAnimation(a[7], true)
+          T.log("%d: %s", k, a[1])
+        end
+      end },
+    { from = 61, to = 1e9, each = function()
+        if not PO then return end
+        local t = os.clock() - PO.t0
+        -- from the front, the right, behind; then the second one close to
+        local view = t < 2 and 1 or t < 4 and 2 or t < 6 and 3 or 4
+        local f = view == 1 and PO.f * -1.0 or view == 2 and PO.r * 0.97 + PO.f * -0.24 or view == 3 and PO.f or PO.r
+        for k, p in ipairs(PO.peds) do
+          local a = ARMS[k]
+          face(p, PO.at[k], f)
+          local h, e = math.rad(a[4]), math.rad(a[5])
+          local rx, rz = -f.z, f.x
+          p:Aim(v((f.x * math.cos(h) + rx * math.sin(h)) * math.cos(e), math.sin(e), (f.z * math.cos(h) + rz * math.sin(h)) * math.cos(e)), a[3], a[6])
+          p:Update()
+        end
+        local n = view == 4 and (t < 8 and 2 or 7) or nil
+        local at = n and v(PO.at[n].x, PO.y + 1.4, PO.at[n].z) or v(PO.mid.x, PO.y + 1.0, PO.mid.z)
+        closeCam(at - PO.f * (n and 1.7 or 6), at)
+        for i, s in ipairs({ 1.2, 3.2, 5.2, 7.2, 9.2 }) do
+          if t > s and (PO.n or 0) < i then PO.n = i; T.log("SHOT arm_%02d", i) end
+        end
+        if t > 10 then PO = nil; T.quit() end
       end },
     { at = 1e9, done = true },
   }
@@ -300,6 +367,51 @@ function MODE.officer()
   shot("off_back")
   local e = untilTrue(30, function() return O() == nil end)
   ok(e, "%s %.0f s later, wanted %d", tostring(api().footCop().stats().lastEnd), e or -1, api().getWanted())
+end
+-- (aim-arm) the pistol lowered while you run, raised again, in a dive; the
+-- officer pointing his at you, seen in first person; none at 1 star
+local function armOf(who) local ar = api().aimArm().arms()[who]; return ar and ar.share or nil end
+function MODE.arm()
+  getOut(); behindTraffic(35)
+  key("tap", "F")
+  ok(untilTrue(2, function() return armOf("you") == 1 end), "the arm is up"); shot("arm1_up")
+  key("down", "SPACE"); key("down", "UP")
+  ok(untilTrue(3, function() return armOf("you") == 0 end), "it hangs while you run"); shot("arm2_run")
+  key("release", "")
+  ok(untilTrue(3, function() return armOf("you") == 1 end), "up again when you stop")
+  key("tap", "LCTRL"); wait(0.35); T.log("SHOT fg_arm3_dive")
+  ok(untilTrue(2, function() return armOf("you") ~= nil and armOf("you") < 0.2 end), "down in a dive")
+  ok(untilTrue(6, function() return armOf("you") == 1 end), "up after it")
+  ok(untilTrue(12, function() return armOf("you") == nil end), "gone with the gun"); shot("arm4_away")
+end
+function MODE.armcop()
+  officerOut()
+  H.modCfg.footCopStop = 3.5  -- (not right in your face)
+  key("tap", "C"); wait(1.5)  -- (the view goes by way of the car's camera first: armfp)
+  local up = untilTrue(10, function() faceHim() return armOf("officer") == 1 end)
+  ok(up, "the officer points his pistol at you, %.1f m off", O() and flat(O().pos, api().getPosition()) or -1)
+  T.log("SHOT fg_cop1"); untilTrue(1.2, function() faceHim() end)
+  T.log("SHOT fg_cop2"); untilTrue(1.2, function() faceHim() end)
+  T.log("SHOT fg_cop3"); untilTrue(0.5, function() faceHim() end)
+  H.modCfg.aimCopStars = 9
+  ok(untilTrue(1, function() faceHim() return armOf("officer") == nil end), "no pistol below aimCopStars")
+  T.log("SHOT fg_cop4"); untilTrue(0.5, function() faceHim() end)
+end
+-- the switch to first person with the officer out, a picture every 0.35 s
+-- (cfg=aimArm:false is the control)
+function MODE.armfp()
+  officerOut()
+  H.modCfg.footCopStop = 3.5
+  for n = 1, 2 do
+    key("tap", "C")
+    for i = 1, 5 do
+      untilTrue(0.35, function() faceHim() end)
+      local c, p = Player.CamView.CurrentCamera:GetMatrix():GetRow(3), api().getPosition()
+      T.log("SHOT fg_fp%d%d", n, i)
+      T.log("INFO first %s, camera %.2f %.2f %.2f, you %.2f %.2f %.2f, officer's arm %s", tostring(api().isFirstPerson()), c.x, c.y, c.z, p.x, p.y, p.z, tostring(armOf("officer")))
+    end
+    key("tap", "C"); wait(0.6)
+  end
 end
 function MODE.officer2()
   officerOut()
@@ -558,6 +670,8 @@ end
 function F.register(scenarios, t, h)
   T, H = t, h
   scenarios.footgun_poses = poses()
+  scenarios.aimarm_poses = armPoses()
+  scenarios.aimarm_poses.menuLoaded = function() if os.getenv("MODTOWN_TEST_TO") == "night" then MMSTATE.TimeOfDay = 3 end end
   scenarios.footgun = {
     { at = 30, run = function()
         local c = H.modCfg

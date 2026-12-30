@@ -107,6 +107,21 @@ animations, as the plan wants.
   `Stop()` ends it. `ped.Legs` (rad, + left) turns the hips and legs from the
   body, half at the pelvis and half at the hips, in whatever sequence plays.
   Up to 90 degrees looks right in pictures (`footmouse to=aim`).
+- **An arm held out, a pistol** (our hook, aim-arm): `ped:Aim(dir, share,
+  kick)` points the right arm along world `dir` over whatever sequence plays,
+  `share` 0-1 of the way from the animation, the hand thrown up by `kick` rad;
+  it stays until the next call. It stops at 50 degrees to the left and 97 to
+  the right of the body. `ped.Gun = true` draws a pistol in the right hand
+  (1040 triangles drawn directly, lit by the time of day); `ped.Muzzle` is the
+  end of its barrel when it was last drawn. How: after `crSkeleton::Update`
+  the placed bone matrices are at `crSkeleton+8` (model space, in .skel
+  order) and `Attach` copies them, so the arm is bent in between. The models
+  rest with their arms straight out: a right arm bone's length is its row 0,
+  the thumb's side -row 2. Pictures: `aimarm_poses`, `footgun to=arm`,
+  `to=armcop`. The ped is drawn in first person too, arm and pistol with it.
+- On foot the change-view key starts the game's blend to the car's camera; the
+  mod takes the camera back only when that has ended, up to about 1 s later
+  (`footgun to=armfp`; not new, seen with aimArm = false too).
 - `ped:Stop()` returns to the STAND animation.
 - `ped:PlayAnimation(name, loop)`.
 - **Never call `ped:DiveLeft()` / `ped:DiveRight()`.** They request sequences
