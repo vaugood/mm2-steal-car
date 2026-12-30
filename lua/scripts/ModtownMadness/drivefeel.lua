@@ -6,8 +6,7 @@
 --     wheels that turn into a slide by themselves (feelSteer);
 --   * the handbrake swings the tail round, the arrows hold the slide or let
 --     it go, the throttle keeps its speed, a spin is caught (feelSlide);
---   * stronger brakes (feelBrakes); on two wheels it is pushed down again
---     (feelRoll); in the air it levels out (feelLand).
+--   * stronger brakes (feelBrakes); in the air it levels out (feelLand).
 -- All of it is worked out from the car's own values, and those are put back
 -- after every step: nothing to undo here, whoever changes the car next
 -- (upgrades, damage, another car) finds and changes the stock ones.
@@ -24,13 +23,13 @@ local F = {}
 local cfg, log = nil, function() end
 
 local VALUES = {
-  { "Steer", "feelSteer" }, { "Slide", "feelSlide" }, { "Brakes", "feelBrakes" }, { "Roll", "feelRoll" }, { "Land", "feelLand" },
-  { "SteerBuild", "feelSteerBuild" }, { "SteerBack", "feelSteerBack" }, { "SteerFast", "feelSteerFast" }, { "FastSpeed", "feelFastSpeed" },
+  { "Steer", "feelSteer" }, { "Slide", "feelSlide" }, { "Brakes", "feelBrakes" }, { "Land", "feelLand" },
+  { "SteerBuild", "feelSteerBuild" }, { "SteerBack", "feelSteerBack" }, { "SteerFast", "feelSteerFast" }, { "FastSpeed", "feelFastSpeed" }, { "TurnGrip", "feelTurnGrip" },
   { "SpinRate", "feelSpinRate" }, { "SpinGrip", "feelSpinGrip" }, { "MinSpeed", "feelMinSpeed" },
   { "SlideAngle", "feelSlideAngle" }, { "SlideGrip", "feelSlideGrip" }, { "CatchGrip", "feelCatchGrip" }, { "CatchFrom", "feelCatchFrom" },
   { "Counter", "feelCounter" }, { "SlideKeep", "feelSlideKeep" }, { "YawMost", "feelYawMost" },
   { "SlideHold", "feelSlideHold" }, { "SpinTyres", "feelSpinTyres" }, { "SlideTyres", "feelSlideTyres" },
-  { "BrakeExtra", "feelBrakeExtra" }, { "RollHelp", "feelRollHelp" }, { "LandHelp", "feelLandHelp" }, { "LandPitch", "feelLandPitch" },
+  { "BrakeExtra", "feelBrakeExtra" }, { "LandHelp", "feelLandHelp" }, { "LandPitch", "feelLandPitch" },
 }
 
 function F.available() return type(driveFeel) == "table" and type(driveFeel.Drive) == "function" end

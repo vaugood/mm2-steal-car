@@ -4963,10 +4963,10 @@ index dc6c0c8..9144d59 100644
  
 diff --git a/src/modules/vehicle/drivefeel.cpp b/src/modules/vehicle/drivefeel.cpp
 new file mode 100644
-index 0000000..3213fae
+index 0000000..8403ac2
 --- /dev/null
 +++ b/src/modules/vehicle/drivefeel.cpp
-@@ -0,0 +1,390 @@
+@@ -0,0 +1,398 @@
 +#include "drivefeel.h"
 +#include <modules\vehicle.h>
 +#include <modules\phys.h>
@@ -4981,12 +4981,12 @@ index 0000000..3213fae
 +bool vehDriveFeel::Steer = true;
 +bool vehDriveFeel::Slide = true;
 +bool vehDriveFeel::Brakes = true;
-+bool vehDriveFeel::Roll = true;
 +bool vehDriveFeel::Land = true;
 +float vehDriveFeel::SteerBuild = 0.35f;
 +float vehDriveFeel::SteerBack = 0.2f;
 +float vehDriveFeel::SteerFast = 0.45f;
 +float vehDriveFeel::FastSpeed = 45.0f;
++float vehDriveFeel::TurnGrip = 0.4f;
 +float vehDriveFeel::SpinRate = 2.8f;
 +float vehDriveFeel::SpinGrip = 8.0f;
 +float vehDriveFeel::MinSpeed = 5.0f;
@@ -5001,7 +5001,6 @@ index 0000000..3213fae
 +float vehDriveFeel::SpinTyres = 0.5f;
 +float vehDriveFeel::SlideTyres = 0.75f;
 +float vehDriveFeel::BrakeExtra = 0.35f;
-+float vehDriveFeel::RollHelp = 30.0f;
 +float vehDriveFeel::LandHelp = 8.0f;
 +float vehDriveFeel::LandPitch = 0.6f;
 +
@@ -5120,7 +5119,7 @@ index 0000000..3213fae
 +
 +    // the car: which wheels are down, its tyres, its size
 +    float grip = 0.0f, optimum = 0.0f, lock = 0.0f, zFront = 0.0f, zRear = 0.0f;
-+    int ground = 0, leftDown = 0, rightDown = 0;
++    int ground = 0;
 +    for (int i = 0; i < 4; i++)
 +    {
 +        float* centre = getPtr<float>(sim, kWheels[i] + kCentre);
@@ -5128,7 +5127,6 @@ index 0000000..3213fae
 +        else zRear += centre[2] * 0.5f;
 +        if (*getPtr<byte>(sim, kWheels[i] + kTouching) == 0) continue;
 +        ground++;
-+        (centre[0] < 0.0f ? leftDown : rightDown)++;
 +        grip += *getPtr<float>(sim, kWheels[i] + kStatic) * *getPtr<float>(sim, kWheels[i] + kMaterial);
 +    }
 +    float gravity = std::fabs(*(float*)0x5C6C1C);
@@ -5207,7 +5205,7 @@ index 0000000..3213fae
 +    {
 +        float value = *getPtr<float>(sim, kSSSValue), threshold = *getPtr<float>(sim, kSSSThreshold);
 +        float own = threshold == 0.0f ? 1.0f : speed < threshold ? 1.0f + (value - 1.0f) * speed / threshold : value;
-+        float most = lock * std::fmin(std::fabs(own), 1.0f + (Clamp(SteerFast, 0.05f, 1.0f) - 1.0f) * fast * (2.0f - fast));
++        float most = lock * std::fmin(std::fabs(own), 1.0f + (Clamp(SteerFast, 0.05f, 1.0f) - 1.0f) * fast * fast); // (little less in town)
 +        // never more than the front tyres can use: past that they only scrub
 +        if (speed > 5.0f && grip > 1.0f)
 +            most = std::fmin(most, std::atan(wheelbase * grip / (speed * speed)) + std::atan(std::fmax(0.05f, optimum)) * 1.5f);
@@ -5256,6 +5254,13 @@ index 0000000..3213fae
 +            float to = into > 0.0f ? side * into * SlideAngle * kRad * (thrown ? 0.45f + 0.55f * power : 0.2f) : 0.0f;
 +            float rate = into > 0.05f ? SlideGrip : CatchGrip * (1.0f - 0.5f * std::fmin(into, 0.0f));
 +            want = path + Clamp(rate * (to - slide), -SpinRate * nimble, SpinRate * nimble);
++            // (let go, it stops turning at once: you point it with the arrow)
++            gain = into > 0.05f ? SpinGrip : SpinGrip * 1.75f;
++        }
++        else if (std::fabs(yaw - path) > 0.5f)
++        {
++            // just caught: the tail doesn't swing through to the other side
++            want = path + Sign(yaw - path) * 0.5f;
 +            gain = SpinGrip;
 +        }
 +        // what the tyres do against it steadily is learned, or it would hang too far round
@@ -5278,6 +5283,12 @@ index 0000000..3213fae
 +        // ---- power out of it: never faster than it came in
 +        if (share > 0.0f && !hand && forwards && speed < entry && !trailer)
 +            force += go * (mass * share * SlideKeep * grip * std::fabs(std::sin(slide)) * Clamp(*inThrottle, 0.0f, 1.0f));
++        // ---- the car goes where its nose points: across the way it goes, so it costs and gives no speed
++        if (share > 0.0f && forwards && !trailer)
++        {
++            float pull = mass * share * TurnGrip * grip * ground * 0.25f * Sign(slide) * Smooth(a, 0.0f, 25.0f * kRad) * Smooth(speed, 2.0f, 6.0f);
++            force += Vector3(-go.Z, 0.0f, go.X) * pull;
++        }
 +        // ---- brakes
 +        if (Brakes && *inBrake > 0.05f)
 +        {
@@ -5286,11 +5297,9 @@ index 0000000..3213fae
 +        }
 +    }
 +
-+    // ---- up on two wheels: down again; in the air: level
++    // ---- in the air: level
 +    Vector3 lean(-up.Z, 0.0f, up.X); // up x the sky: the way round that rights it
 +    float leanRoll = Dot(lean, back), leanPitch = Dot(lean, right);
-+    if (Roll && ground > 0 && (leftDown == 0 || rightDown == 0) && up.Y > 0.15f)
-+        torque += back * (inertia.Z * Clamp(RollHelp * leanRoll - 5.0f * Dot(ang, back), -30.0f, 30.0f));
 +    if (Land && air > 0.12f && up.Y > 0.0f && speed > 4.0f)
 +    {
 +        float in = Smooth(air, 0.12f, 0.4f);
@@ -5322,12 +5331,12 @@ index 0000000..3213fae
 +        .addStaticVariable("Steer", &Steer)
 +        .addStaticVariable("Slide", &Slide)
 +        .addStaticVariable("Brakes", &Brakes)
-+        .addStaticVariable("Roll", &Roll)
 +        .addStaticVariable("Land", &Land)
 +        .addStaticVariable("SteerBuild", &SteerBuild)
 +        .addStaticVariable("SteerBack", &SteerBack)
 +        .addStaticVariable("SteerFast", &SteerFast)
 +        .addStaticVariable("FastSpeed", &FastSpeed)
++        .addStaticVariable("TurnGrip", &TurnGrip)
 +        .addStaticVariable("SpinRate", &SpinRate)
 +        .addStaticVariable("SpinGrip", &SpinGrip)
 +        .addStaticVariable("MinSpeed", &MinSpeed)
@@ -5342,7 +5351,6 @@ index 0000000..3213fae
 +        .addStaticVariable("SpinTyres", &SpinTyres)
 +        .addStaticVariable("SlideTyres", &SlideTyres)
 +        .addStaticVariable("BrakeExtra", &BrakeExtra)
-+        .addStaticVariable("RollHelp", &RollHelp)
 +        .addStaticVariable("LandHelp", &LandHelp)
 +        .addStaticVariable("LandPitch", &LandPitch)
 +        .addStaticVariable("SlideNow", &outSlide, false)
@@ -5359,7 +5367,7 @@ index 0000000..3213fae
 +}
 diff --git a/src/modules/vehicle/drivefeel.h b/src/modules/vehicle/drivefeel.h
 new file mode 100644
-index 0000000..d63283f
+index 0000000..95faaf5
 --- /dev/null
 +++ b/src/modules/vehicle/drivefeel.h
 @@ -0,0 +1,81 @@
@@ -5390,11 +5398,12 @@ index 0000000..d63283f
 +    {
 +    public:
 +        // Lua sets these (config.lua feel*); angles in degrees, times in s
-+        static bool Steer, Slide, Brakes, Roll, Land;   // the parts
++        static bool Steer, Slide, Brakes, Land;   // the parts
 +        static float SteerBuild;     // from straight to full lock
 +        static float SteerBack;      // from full lock to straight
 +        static float SteerFast;      // full lock at FastSpeed, a share of the car's own
 +        static float FastSpeed;      // m/s
++        static float TurnGrip;       // extra pull the way the nose points in a slide, a share of the tyres' grip
 +        static float SpinRate;       // rad/s the handbrake swings a 4.6 m, 1.5 t car round at full lock
 +        static float SpinGrip;       // how hard it goes for it, 1/s
 +        static float MinSpeed;       // m/s; slower there are no slides
@@ -5409,7 +5418,6 @@ index 0000000..d63283f
 +        static float SlideTyres;     // ...and in a slide without it
 +        static float YawMost;        // rad/s2 at most, for the 4.6 m car
 +        static float BrakeExtra;     // stronger brakes, a share of the tyres' grip
-+        static float RollHelp;       // 1/s2; two wheels off the ground: back down
 +        static float LandHelp;       // 1/s2; in the air: level
 +        static float LandPitch;      // ...of it for the nose
 +    public:
