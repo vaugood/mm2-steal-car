@@ -2280,6 +2280,7 @@ local function onUpdate()
     M.entrycam.cancel("respawn")
     if ePressed then eIgnored("respawning") end
     updateRespawn(dt)
+    M.footcam.done(ped)  -- (the hips straight again: they stay as they were otherwise; so in the shots below)
     -- (play-fixes-8) the camera kept out of the car bodies round you: the
     -- cop car that busted you (footwall.lua's carBodies; camCarBodies)
     if onFoot and not cameraOverride then
@@ -2299,6 +2300,7 @@ local function onUpdate()
       if ePressed then eStats.handled = eStats.handled + 1 end
     elseif ePressed then eIgnored("busy (carjack)") end
     updateJack(dt)
+    M.footcam.done(ped)
     W.update(dt)
     if #parked > 0 then updateParkedCars(playerPosition()) end
     reactions.setPlayer(onFoot and pedPos or nil)
@@ -2311,6 +2313,7 @@ local function onUpdate()
     -- can't be hit; E (or the accelerator) ends it
     if ePressed then eStats.handled = eStats.handled + 1 end
     M.entrycam.update(dt, ePressed)
+    M.footcam.done(ped)
     -- (play-fixes-6) the water checks and the HUD fix's wait don't stop for the shot
     if cfg.waterHudInShot ~= false and M.carWaterHooks then world.updateCar(dt, Player.Car, M.carWaterHooks) end
     W.update(dt)
