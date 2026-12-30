@@ -257,7 +257,7 @@ function MODE.off()
   put(0, flat); wait(2)
   mouse(750, 400, 400)
   local b, f = seen()
-  ok(math.abs(wrap(a - b)) < 2 and math.abs(e - f) < 2 and ioMouse.Held == true, "mouseCam off: camera %.1f/%.1f without the mouse, %.1f/%.1f with it; still held: %s", a, e, b, f, tostring(ioMouse.Held))
+  ok(math.abs(wrap(a - b)) < 2 and math.abs(e - f) < 2 and not ioMouse.Held, "mouseCam off: camera %.1f/%.1f without the mouse, %.1f/%.1f with it; held: %s", a, e, b, f, tostring(ioMouse.Held))
   -- the game's own look backwards in reverse is back
   ok(Player.NearCam.ReverseMode == 1, "the game's ReverseMode: %s", tostring(Player.NearCam.ReverseMode))
   shot("off")

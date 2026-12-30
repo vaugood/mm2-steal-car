@@ -604,14 +604,19 @@ function MODE.pause()
   fresh()
   look(30, 200)
   local x, a, t = ioMouse.TotalX, view(), os.clock()
-  T.log("KEYS tap ESC"); T.log("MOUSE move 5 0 900"); T.log("MOUSE state"); T.log("MOUSE move 700 0 500"); T.log("MOUSE click LEFT"); T.log("KEYS tap ESC")
+  -- (no click here: the pointer is free, and the pause menu's Exit is in the middle)
+  T.log("KEYS tap ESC"); T.log("MOUSE move 5 0 900"); T.log("MOUSE state"); T.log("MOUSE move 700 0 500"); T.log("KEYS tap ESC")
   while os.clock() - t < 4.5 do coroutine.yield() end
   ok(math.abs(ioMouse.TotalX - x) < 10 and math.abs(wrap(view() - a)) < 2 and not gun().out, "paused, mouse 705: counted %d, the view %.1f, gun out %s", ioMouse.TotalX - x, wrap(view() - a), tostring(gun().out))
 end
 
 function MODE.off()
+  fresh()
   H.modCfg.footMouse = false
-  wait(0.2)
+  wait(0.3)
+  -- (first: the pointer, free now, is still on the picture)
+  T.log("MOUSE click LEFT"); wait(0.5)
+  ok(not gun().out, "a click does nothing")
   fresh()
   local a = view()
   look(90, 300)
@@ -621,9 +626,6 @@ function MODE.off()
   local q = api().getPosition()
   ok(q:Dist(p) < 0.1 and wrap(face() - f) > 40 and math.abs(wrap(view() - face())) < 3, "LEFT: turned %.0f degrees on the spot (%.2f m), the camera behind you", wrap(face() - f), q:Dist(p))
   shot("off")
-  local n = gun().shots
-  T.log("MOUSE click LEFT"); wait(0.5)
-  ok(not gun().out, "a click does nothing")
   H.modCfg.footMouse = true
   wait(0.2)
 end
