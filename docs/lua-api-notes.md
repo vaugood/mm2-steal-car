@@ -1096,6 +1096,9 @@ C++ source and disassembly (`objdump -d` on `midtown2.exe`; names from
   `AngVelocity` on a parked `vehCar`'s ICS: it flies, turns over and lands.
   `EjectAll` / `EjectOneshot` run without an error but no part was seen to
   come off.
+- **`Velocity` of a wedged car lies**: parked against a wall it shakes on the
+  spot and reads 2 to 9 m/s for seconds, 0.0 to 0.3 m gone (`chaos`). Go by
+  its place.
 - **A parked player car rolls on** if its `Velocity` is written back up every
   frame (`probe_roll`: 57 m in 3.5 s from 20 m/s, against 6.5 m left alone).
 - **Pedestrians (`aiPedestrian`)** expose `Instance`, `Audio` and

@@ -6830,6 +6830,12 @@ Five faults, each seen with real input before and gone after (`feelfix`,
 - A handbrake put on W, A, S or D did nothing while held (hook): the key that
   stands in for it (A: 1) works it now.
 
+"Parked car moving" in the random runs isn't from this branch: with master's
+scripts, 9 minutes in each city, it comes too. The car is wedged against
+something and shakes on the spot: `Velocity` says 2 to 9 m/s for up to 13 s,
+its place changes by 0.0 to 0.3 m (once, in London, it then came free and went
+7 m). `chaos` fails now only when it has gone more than 3 m.
+
 None of it changes the difficulty. Left as it is: getting out with the camera
 shot is a cut, with one frame from the wrong place in it (updating the camera
 at once didn't help); with a wall right behind you the camera is over your
