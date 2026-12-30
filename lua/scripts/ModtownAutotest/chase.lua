@@ -27,6 +27,8 @@
 --       rubber band and all, while you drive away); _old: the chase tuning
 --       before escape-tuning (no car sight, calm count reset, old alert
 --       ranges / caps / bust and escape scales); _nosight: carSight off.
+--       _hard: brakes late, faster into corners, the handbrake into sharp
+--       ones (feel: compare cfg=driveFeel:true with false).
 --       _seed<n>: the autopilot's random seed (default: the clock; logged).
 --       _close: a chase already under way: the car is put on its road
 --       facing the longer way along it, and the two nearest chasing cops
@@ -537,10 +539,14 @@ end
 -- (a bend of phi over 20 m of route has a radius of about 20 / phi; the
 -- car holds ALAT m/s^2 sideways)
 local ALAT = 7.0
-local function vTurn(phi) return math.max(8, math.sqrt(ALAT * 20 / phi)) end
+-- _hard: brakes late, takes corners half as fast again and pulls the
+-- handbrake into the sharp ones, with the same rules whatever the car does
+-- (feel branch: driveFeel on against off)
+local hard = false
+local function vTurn(phi) return math.max(hard and 13 or 8, math.sqrt((hard and 16 or ALAT) * 20 / phi)) end
 local function speedPlan(speed, vmax)
   local lim, at = vmax, nil
-  local horizon = speed * speed / (2 * BRAKE) + 30
+  local horizon = speed * speed / (2 * (hard and 11 or BRAKE)) + 30
   local s0 = ap.s
   for d = 4, horizon, 3 do
     local _, d1 = polyAt(s0 + d - 10)
@@ -551,7 +557,7 @@ local function speedPlan(speed, vmax)
       local k = 1
       while k < #ap.cum and ap.cum[k] < s0 + d do k = k + 1 end
       local vt = vTurn(phi) * math.max(0.7, math.min(1, ((ap.hws[k] or 6) + 3) / 9))
-      local allow = math.sqrt(vt * vt + 2 * BRAKE * math.max(0, d - 8))
+      local allow = math.sqrt(vt * vt + 2 * (hard and 11 or BRAKE) * math.max(0, d - 8))
       if allow < lim then lim, at = allow, d end
     end
   end
@@ -921,6 +927,12 @@ local function apTick(T, dt, vmax, cops)
           keySeen("RIGHT") and "R" or "")
   end
   inFlight("LEFT"); inFlight("RIGHT")  -- (key lag stats)
+  if hard then
+    -- (0.3 s of handbrake at most, then not again for 1.5 s)
+    local pull = ap.pullAt and now - ap.pullAt < 0.3
+    if not pull and speed > 11 and math.abs(ang) > 0.5 and now - (ap.pullAt or 0) > 1.8 then ap.pullAt, ap.pulls, pull = now, (ap.pulls or 0) + 1, true end
+    apKey("SPACE", pull and math.abs(ang) > 0.25 or false)
+  end
   -- Keyboard steering takes the wheel from 0 to full lock in ~0.12 s
   -- (vehCarSim.Steering, +0.15 a frame) and the opposite key snaps it back,
   -- so with 50 ms of key lag it can't be held at a part value by watching
@@ -1196,6 +1208,7 @@ local function srEnd(T, how)
     T.log("RESULT stars_run roadblocks: %d put out, %d warned of, %d passed, %d turned off, %d cars hit, %d traffic held; %.3f ms a frame (%.1f worst); none: %s; frames %d in %.1f s",
           h.blocks, h.warned, h.passed, h.dropped, h.hits, h.held, h.ms / math.max(1, h.frames), h.msMax, table.concat(no, ", "), h.frames, now - (sr.w0 or now))
   end
+  if hard then T.log("RESULT stars_run handbrake turns: %d", ap and ap.pulls or 0) end
   T.log("SHOT run_end")
 end
 
@@ -1475,6 +1488,7 @@ local function starsRun()
         if mode:find("nospot") then c.carSpotRange = nil; T.log("carSpotRange off (comparison)") end
         turnMode = mode:find("turn") ~= nil
         probeOff = mode:find("noprobe") ~= nil
+        hard = mode:find("hard") ~= nil
         sr.noProbe = probeOff
         if probeOff then T.log("autopilot: no rays for fixed objects (_noprobe, comparison)") end
         if turnMode then T.log("autopilot: turns off the road at junctions (_turn)") end
