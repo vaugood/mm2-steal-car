@@ -2228,10 +2228,18 @@ local function chaosChecks(T)
     if g and not api.isInAir() and math.abs(p.y - g) > 1.5 then
       chaosFail("ped_ground", "ped %.2f m off the ground at %s", p.y - g, vecStr(p))
     end
-    -- the parked car must stay put (a knock from traffic is allowed briefly)
+    -- the parked car must stay put (a knock from traffic is allowed briefly).
+    -- By its place too: wedged against a wall it shakes, metres a second and no way
     if carSpeed > 2 then
+      local m = Player.Car:GetICS():GetMatrix()
+      local at = m:GetRow(3)
+      if chaos.carMovingFor == 0 then chaos.carFrom = at end
       chaos.carMovingFor = chaos.carMovingFor + 1
-      if chaos.carMovingFor >= 3 then chaosFail("parked_car", "parked car moving %.1f m/s for %d s", carSpeed, chaos.carMovingFor) end
+      if chaos.carMovingFor >= 3 then
+        local gone = at:Dist(chaos.carFrom)
+        local what = gone > 3 and chaosFail or function(_, ...) chaosLog("parked car shakes: " .. string.format(...)) end
+        what("parked_car", "parked car moving %.1f m/s for %d s, %.1f m gone, upright %.2f, at %s", carSpeed, chaos.carMovingFor, gone, m:GetRow(1).y, vecStr(at))
+      end
     else chaos.carMovingFor = 0 end
   else
     chaos.carMovingFor = 0
