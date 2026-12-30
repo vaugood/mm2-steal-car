@@ -6625,6 +6625,29 @@ Beetle.
 - Open: bumpers and mirrors that can break off don't move with the body; a car
   you leave behind stands there undented; cops' and traffic cars have none.
 
+### Second round (dents-2 branch, 2026-12-30): sides, tail, no hitch
+
+Still off by default (`dents = false`): the player decides. Needs this
+branch's hook.
+
+- **The drawn copies' big panels are cut up** (`dentPiece`, 0.24 m; more on
+  long cars): the Mustang's body goes from 297 to 2944 vertices, so doors cave
+  in instead of not moving. Neighbouring points move alike (smooth noise), so
+  corners no longer tear into spikes. A flat hit takes the whole end or side in.
+- Stronger: `dentPer` 0.03, `dentMaxHit` 0.45, `dentMaxDepth` 0.60,
+  `dentMaxSide` 0.32, `dentMinHit` 3.5.
+- **Scratches come over several frames**, about 1 ms each at most (was 5 to 12 ms
+  in one frame). A dent takes under 1 ms (one of about 100 took 14 ms, not
+  explained), the car's first one 3 to 4 ms more. 60 fps dented and repaired.
+- Checked: Mustang (all angles, 25 hits), Beetle, F-350, police car, bus;
+  repair, reset, swapping cars, four cameras, traffic, both cities, `dents =
+  false`; the regression set with dents on, 10 of 10.
+- The old "side" test never hit the wall: a parked car was in the way, and
+  the angled hits were photographed from the wrong side. Both mended.
+- Open: now and then (1 of 4 `swap` runs; the first round had it too) a crash
+  that wedges the car against a parked one is reported as a light scrape and
+  leaves nothing. Bumpers and mirrors that can break off still don't bend; other cars don't dent.
+
 ## Mouse camera in cars, W A S D (feel branch, 2026-12-28)
 
 Needs the hook of this branch (without it both are off). Dents are off here
