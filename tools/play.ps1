@@ -9,6 +9,9 @@
     tools\play.ps1 step 1.5 UP SPACE LEFT  run and turn left
     tools\play.ps1 tap E                   get out / get in
     tools\play.ps1 tap LSHIFT 1            jump, then watch 1 s
+    tools\play.ps1 mouse 750 0 [500]       move the mouse: 750 steps right (over 500 ms)
+    tools\play.ps1 click left [1]          press a mouse button (held for 1 s)
+    tools\play.ps1 'do +W 1 m:400,0,300 1 -W'  keys and mouse at once (playmore.lua)
     tools\play.ps1 look                    describe + screenshot, no time passes
     tools\play.ps1 api raiseWanted
     tools\play.ps1 goto -406 -652 90       put the car (or the ped) there, heading in degrees

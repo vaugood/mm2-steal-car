@@ -35,7 +35,9 @@ function F.reset()
   F.slope, F.slopeIn, F.side = 0, 0, 0
 end
 
--- deps: face() (the body turned to the heading), moving(), pos(), fwd() (flat unit), firstPerson(), out() (gun.lua's: drawn?),
+-- (feel) with the mouse (footcam.lua) the shots go to the middle of the picture,
+-- and targets are taken closer to it: F.point, F.cone, F.pedCone.
+-- deps: mouse(from) (footcam.lua's aim(), nil without the mouse), face() (the body turned to the heading), moving(), pos(), fwd() (flat unit), firstPerson(), out() (gun.lua's: drawn?),
 -- officer() (footcop.lua's target()), shootOfficer(dirX, dirZ)
 function F.init(config, logger, deps)
   cfg, log, D = config, logger or log, deps or {}
@@ -45,7 +47,14 @@ end
 -- where the shots leave from (the chest) and the way they go
 function F.aim()
   local p, f = D.pos(), D.fwd()
-  return v(p.x, p.y + cfg.footGunHeight, p.z), v(f.x, F.slope, f.z)
+  local from = v(p.x, p.y + cfg.footGunHeight, p.z)
+  local way, point = nil, nil
+  F.eye, F.look = nil, nil
+  if D.mouse then way, point, F.eye, F.look = D.mouse(from) end
+  F.point = point
+  F.cone, F.pedCone = way and cfg.footMouseCone or nil, way and cfg.footMousePedCone or nil
+  if way then F.slope = way.y; return from, way end
+  return from, v(f.x, F.slope, f.z)
 end
 
 -- where they're seen to: the right hand, held out
@@ -125,7 +134,7 @@ function F.update(dt, on, hold)
   if out and not hold then
     lists()
     F.slopeIn = F.slopeIn - dt
-    if F.slopeIn <= 0 then F.slopeIn = 0.1; F.slope = slope() end
+    if F.slopeIn <= 0 and not F.point then F.slopeIn = 0.1; F.slope = slope() end
   end
 end
 

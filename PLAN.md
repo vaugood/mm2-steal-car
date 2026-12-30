@@ -6607,6 +6607,250 @@ logged the known `cityLevel::GetNeighborCount` exception (a cop's route search
 in the hook, needs C++); the game went on. "parked car moving" comes up with
 0.3.20's Lua too, more often.
 
+## Crash dents (dents branch, 2026-12-28): a prototype
+
+Your car's bodywork gives way where it is hit, builds up over several hits and is
+whole again after a repair or a reset (`dents = false` turns it off; needs the
+hook of this branch). Checked with `dents` on the Mustang, the Ford truck and the
+Beetle.
+
+- Good: three or more hits on the nose look like a crashed car; no cracks between
+  panels, glass and lamps go along, no wheel through the metal.
+- After 10 to 25 hits some corners are torn into spikes and the wheel arches gape.
+- Weak: one hit, even at 30 m/s, is a bent grille or bumper; a hit on the side
+  or a corner hardly shows (the doors have almost no points to move). The front corners stay
+  out like wings, because the tyres are behind them.
+- A dent takes 0.05 ms, the scratched paint with it 5 to 25 ms in that one frame
+  (`dentPaint = 0` saves it). No change in the frame rate.
+- Open: bumpers and mirrors that can break off don't move with the body; a car
+  you leave behind stands there undented; cops' and traffic cars have none.
+
+## Mouse camera in cars, W A S D (feel branch, 2026-12-28)
+
+Needs the hook of this branch (without it both are off). Dents are off here
+(`dents = false`): not decided yet.
+
+- **The mouse turns the camera round the car** (`mousecam.lua`, `mouseCam*` in
+  config.lua): sensitivity, invert Y, elevation -3 to 65 degrees. Without the
+  mouse it goes back behind the car: starts after 1.8 s at 8 m/s, 1.4 s at
+  21 m/s; never while parked. Driving backwards it looks backwards (there after
+  1.6 s; the game's own look-back took 3.3 s and is off meanwhile). It stays in
+  front of walls and the ground.
+- Near, far and wide cameras. The dashboard and first person stay the game's:
+  the mouse doesn't turn them. It is held in every view while you drive
+  (since the driving round), so a click can't land beside the window.
+- With the gun out the camera goes 25 degrees to the side at most
+  (`mouseCamGunYaw`): the car still shoots where it points, and the crosshair
+  stays in view. The left button shoots from the car as F does (`mouseClick`).
+- While busted and wasted, in the
+  pause menu, on the full-screen map and with another window in front the mouse
+  is let go.
+- **W A S D** drive and walk next to the arrow keys (`wasd`). What the game had
+  on them moved (`wasdMoved`): wide angle W to 6, shift up A to 1, next
+  checkpoint S to 9, dashboard D to 7. No key of the mod is on W A S D.
+- Checked with real keys and mouse (`mousecam`), sf, some of it in London in a
+  bus. 60 frames a second with and without (the game's limit); the Lua part
+  takes 0.007 ms a frame, the five rays while turned 0.05 ms.
+- Not tried: full screen, a person's own mouse, races, wheels and joysticks,
+  mouse steering, 9 for the next checkpoint.
+
+Easier or harder: how the car drives, aims and shoots is the same. A little
+easier: you can look round for police while driving, and you see behind you
+sooner in reverse. A little harder: with the gun out you can't look behind with
+the mouse (Left Ctrl still does). `mouseCam = false` puts it back.
+
+## Mouse camera, running and aiming on foot (feel branch, 2026-12-28)
+
+`footcam.lua`, `foot*` at the end of config.lua; `footMouse = false` is 0.4.0.
+Needs the hook of this branch, without it it is off.
+
+- **Camera**: the mouse turns it round you, -35 to 65 degrees, and it stays
+  there. It stays in front of walls and the ground; a post, a tree or a car
+  between it and you counts after 0.35 s (`footMouseHidden`), so what only
+  passes doesn't yank it. It keeps 0.65 m from a wall beside it, and goes over
+  the left shoulder when the wall is on the right. With a wall or a car right
+  behind you it is over your head and you don't see yourself.
+- **Running**: W A S D and the arrows are directions in the picture, eight of
+  them. You turn that way (180 degrees in 0.3 s) and go. Jumps go the way you
+  went, dives to the picture's left, or right with a right key held.
+- **Gun out, and in first person**: you face the middle of the picture, step
+  sideways and backwards. The stock people have no sidestep: shown is the walk
+  or run with the hips and legs turned the way you go, played backwards when
+  that is behind you. Standing, the feet follow after 50 degrees. There is
+  still no pistol to see.
+- **Shooting**: left click or F: the first one draws, held it repeats. With the
+  mouse the shots go to the middle of the picture (white cross); a target
+  within 12 degrees of it (people 7), or with any part of it in the middle of
+  the picture, is taken by itself (red cross, a dot stays in the middle). Before, and still without the mouse: 25 and 14 degrees off
+  the way you face, level. Range, rate and damage are the same.
+- **Nobody touches the mouse**: the same directions, but the camera comes round
+  as you run to the side and behind you 0.6 s after you stop. DOWN runs at the
+  camera. LEFT alone runs a circle; before, it turned you on the spot. With the
+  gun out LEFT / RIGHT turn you as before. The first real mouse movement ends
+  this until the level is left (`footMouseUsed = true`: from the start;
+  `footFollow = false`: it never comes round by itself).
+- **In and out**: the shot across the car is as before; without it (stars,
+  jumping out) and getting in, the picture glides over 0.45 s.
+- Cost: the camera 0.55 ms a frame (before: 0.13), a frame 19.6 ms against
+  19.2 walking, 20.0 with the gun out.
+- Not tried: a person's own mouse, full screen, joysticks, buses and lorries
+  behind you, races.
+
+| Change | Easier or harder | Switch |
+| --- | --- | --- |
+| Turning to a target: hit after 0.4 s against 0.8 (a car), 0.6 against 1.7 (a person), by a test that knows where it is; as many hits (10 of 16, 11 of 16) | easier | `footMouse = false` |
+| The narrower cone: you must follow somebody who walks across (aimed once and shot 0.7 s later: 2 of 5 missed, with 14 degrees 0 of 4) | harder | `footMouseCone = 25`, `footMousePedCone = 14` |
+| Anything of a car or person in the middle of the picture counts, however far off its centre is: six shots at a car 5 m off all missed before | easier | `footMouse = false` |
+| Shooting while you go sideways, looking round without turning | easier | `footMouse = false` |
+| Gun out, running backwards at 0.55 and sideways at 0.75 of the speed; backwards was full speed, turned round | harder | `footAimBack = 1`, `footAimSide = 1` |
+| Turning round takes 0.3 s; before about 1.2 s going by `footTurnRate`, not measured | easier | `footMouse = false` |
+
+## GTA-style driving (feel branch, 2026-12-28, tuned with real keys 2026-12-30)
+
+`drivefeel.lua` and the hook's `driveFeel` (C++); `driveFeel = false` is
+0.4.0's driving, every part has its own switch. Your car only: police, traffic
+and opponents never get it. Needs the hook of this branch.
+
+Driven with real keys by the test tools (`drivefeel` without `soft`, the chase
+autopilot, short drives by hand with `play.ps1` in both cities). No person has
+played it yet: how it feels is still open.
+
+- **Steering** (`feelSteer`, keyboard only): 0.28 s to full lock and 0.12 s
+  back; stock measures about 0.25 and 0.12 s. Less lock only near top speed
+  (0.45 of the car's own at 45 m/s, but still 0.9 of it at 20).
+- **Slides** (`feelSlide`): Space and an arrow swing the tail round. With the
+  arrow and the gas held it hangs at about 42 degrees, without the arrow it
+  comes straight, against it sooner, and it doesn't swing out the other way.
+  In a slide the car is pulled round towards its nose (`feelTurnGrip`).
+  Slides you didn't start are caught.
+- **Brakes** (`feelBrakes`): 0.35 of the tyres' grip on top.
+- **Landing** (`feelLand`): levels out in the air.
+- **Roll help** (`feelRoll`, `feelRollHelp`, `feelRollFrom`): was taken out
+  because a car put on two wheels came down without it, and is back because of
+  house fronts: driven into a wall at 12 to 45 degrees the Mustang climbed it
+  past 70 degrees in 17 of 45 tries and stayed on its side in 10 (stock: 15
+  and 6). With it: none, 59 degrees at most (`feelcheck to=wall`).
+- All worked out from the car's own grip, wheelbase, length, mass and lock. The
+  car's numbers are changed for one physics step and put back after it, so
+  getting out, another car, upgrades and damage find the stock ones (28 of them
+  compared before and after). While Space swings it or it slides, the stock
+  game's own turning help is off.
+- With a trailer everything turns half as fast and the throttle gives nothing
+  back. Not tried: no car with a trailer was driven.
+
+What real keys changed: at 20 m/s it had turned only two thirds as far on the
+arrows alone as stock (now the same); a swerve ended 3 to 4 m wider than
+stock, because the steering came back slowly (0.35 / 0.2 s then).
+
+Off / on, sf, real keys:
+
+| | Mustang (`vpbullet`) | Mini Cooper Classic | F-350 | city bus | police car |
+| --- | --- | --- | --- | --- | --- |
+| 0-100 km/h, s | 4.40 / 4.40 | 9.70 / 9.65 | 6.88 / 6.90 | 14.36 / 14.36 | 5.61 / 5.61 |
+| most in 24 s, m/s | 59.6 / 59.6 | 43.0 / 43.1 | 45.7 / 45.7 | 34.4 / 34.4 | 60.1 / 60.1 |
+| 30 m/s to 0, m | 36.0 / 22.6 | 32.8 / 25.3 | 41.7 / 24.3 | 53.9 / 35.9 | 30.3 / 20.6 |
+| arrow held 1.5 s at 20 m/s, turned, degrees | 111 / 108 | 150 / 144 | 128 / 124 | 61 / 69 | 152 / 152 |
+| handbrake, 150 degrees, s | 1.30 / 0.92 | 1.05 / 0.97 | 2.43 / 1.20 | 1.60 / 2.05 | 0.77 / 0.83 |
+| ...turned on after letting go, degrees | -2 / 28 | 8 / 30 | 0 / 7 | 5 / 2 | 5 / 20 |
+| slide held for 2 s, degrees | 3 / 42 | 6 / 37 | 22 / 30 | 15 / 41 | 8 / 35 |
+| ...straight after letting go, s | - / 0.78 | - / 0.70 | 0.15 / 0.70 | 0.40 / 0.87 | 0.28 / 0.70 |
+| full lock near 40 m/s, most slide | 29 / 1 | 10 / 4 | 74 / 8 | 2 / 1 | 32 / 3 |
+| swerve at 25 m/s, most to the side, m | 5.1 / 5.8 | 5.7 / 6.5 | 6.7 / 5.9 | 3.7 / 4.7 | 6.5 / 5.9 |
+| lands leaning (28 degrees before), degrees | 28 / 12 | 28 / 7 | 28 / 9 | 28 / 6 | 27 / 13 |
+
+(The Mustang column of 2026-12-28 was another car, `vpmustang99`.)
+
+**Corners with a flick of the handbrake** (`drivefeel to=corner`): 90-degree
+turns into side streets 14 to 21 m wide, Space for up to 0.45 s, six corners
+or more a run. Made = in the street, nothing hit at 6 m/s or more.
+
+| | off | on |
+| --- | --- | --- |
+| 14 to 19 m/s, Mustang (sf, London), Mini, F-350, bus | 31 of 35 | 36 of 36 |
+| 24 m/s, Mustang, turning in 19 m before the middle | 11 of 12 | 11 of 12 |
+| ...24 m before | 10 of 12 | 9 of 12 |
+| ...28 m before | 6 of 12 | 9 of 12 |
+| arrows alone, 20 m/s, Mustang | 4 of 6 | 6 of 6 |
+
+So with good timing stock makes nearly all of them too. What the new driving
+forgives is turning in too early. The time through the corner is the same
+(within 0.1 s, the bus 0.3 s slower). At 24 m/s (86 km/h) it is not "nearly
+always". A flick slides only 8 to 22 degrees; the big slides come from holding
+Space and the arrow.
+
+The camera in a slide: about 30 degrees behind the way the car goes, on one
+side, and it comes across smoothly when the slide changes sides; stock's does
+the same. The new street is in view before the car is straight.
+
+**Chases** (`stars_run`, 3 stars, same seeds, the time to lose them): no
+easier or harder that can be measured. **At 5 stars** (`_close_pin_hard`, seeds 1
+to 6 in both cities) the pilot got away 12 times of 12 within 150 s with
+`driveFeel`, 9 of 12 without. The times of those that got away are alike (82 and
+89 s on average), so it may be easier; twelve runs don't prove it.
+
+| | off | on |
+| --- | --- | --- |
+| sf, `_hard` pilot, 5 runs, s | 35.2 | 36.7 |
+| London, `_hard`, 4 runs, s | 52.4 | 65.4 |
+| ...walls hit in the 4 | 6 | 5 |
+| ...average speed, m/s | 22.8 | 24.4 |
+| sf, careful pilot, 3 runs, s | 40.8 | 40.2 |
+
+All were got away from. The times hang on the route taken, which differs from
+run to run, so four or five runs don't separate them. The autopilot had to
+learn the new steering first: tapping the arrows in stock's short pulses it
+hit 16 walls in London instead of 6. A player used to stock may do the same at
+first. A person who uses the brakes and slides may well find chases easier.
+
+**Timed drives** (`job_route`, sf, off / on, one run each): to the downtown garage
+77 / 78 s, to the docks 40 / 35 s. The same autopilot: no difference to speak of.
+
+- Frame time as before (16.7 ms, the game's limit).
+
+| Change | Easier or harder | Switch |
+| --- | --- | --- |
+| Stops in 0.6 to 0.8 of the distance | easier | `feelBrakes = false` |
+| Full lock at speed doesn't spin the car | easier | `feelSteer = false` |
+| Turning into a side street too early with the handbrake still works out | easier | `feelSlide = false` |
+| Steering builds up a little slower: a swerve at 25 m/s and more ends up to 3 m wider in the Mustang | harder | `feelSteerBuild = 0.05`, `feelSteerBack = 0.05` |
+| Slides are held and caught by themselves, also when a police car knocks you round | easier | `feelSlide = false` |
+| A half turn with the handbrake runs on 20 to 30 degrees after you let go (truck and bus 2 to 18); stock mostly stops within 10 | harder until you know it | `feelSlide = false` |
+| The bus takes 2.0 instead of 1.6 s for a half turn, the truck 1.2 instead of 2.4 | harder, easier | `feelSlide = false` |
+| Slides cost hardly any speed: after 1.6 s from 22 m/s 21 m/s are left, stock 11 | easier | `feelSlide = false` |
+| Cars no longer climb walls and lie on their side there | easier | `feelRoll = false` |
+| Getting away at 5 stars: 12 of 12 instead of 9 of 12 | maybe easier | `driveFeel = false` |
+| Jumps land flatter | easier | `feelLand = false` |
+| Left click in the car fires | neither | `mouseClick = false` |
+
+Nothing in chases or clocks was changed to make up for it.
+
+## Review of the feel branch (2026-12-30)
+
+Five faults, each seen with real input before and gone after (`feelfix`,
+`raw_window`):
+
+- After Options > Graphics > Done the mouse no longer turned the camera (hook:
+  raw input is now asked for again in the new window).
+- E, an arrest or a carjack while sidestepping left the hips turned (up to 90
+  degrees) through the whole shot.
+- With the mouse as the game's control device its left button walked and shot.
+  Now it only walks; F shoots.
+- E at a car while running with the gun out: you slid up to 4 m through the
+  car while reaching for the door. Now you stay where you are.
+- A handbrake put on W, A, S or D did nothing while held (hook): the key that
+  stands in for it (A: 1) works it now.
+
+"Parked car moving" in the random runs isn't from this branch: with master's
+scripts, 9 minutes in each city, it comes too. The car is wedged against
+something and shakes on the spot: `Velocity` says 2 to 9 m/s for up to 13 s,
+its place changes by 0.0 to 0.3 m (once, in London, it then came free and went
+7 m). `chaos` fails now only when it has gone more than 3 m.
+
+None of it changes the difficulty. Left as it is: getting out with the camera
+shot is a cut, with one frame from the wrong place in it (updating the camera
+at once didn't help); with a wall right behind you the camera is over your
+head.
+
 ## Easier or harder: everything on gta-next against 0.3.20
 
 The whole list, with the switch that puts each one back. Where the branches'

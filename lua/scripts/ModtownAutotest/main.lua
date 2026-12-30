@@ -26,6 +26,11 @@ M.info = {
 
 local scenarioName = os.getenv("MODTOWN_TEST")
 local CITY = os.getenv("MODTOWN_TEST_CITY") or "sf"
+-- dents to=level (dents.lua): its second level is the other city
+if os.getenv("MODTOWN_TEST") == "dents" then
+  local f = io.open("modtown_dents_level.txt")
+  if f then if f:read("*l") == "1" then CITY = CITY == "sf" and "london" or "sf" end; f:close() end
+end
 local CAR = os.getenv("MODTOWN_TEST_CAR") or "vpbullet"
 -- the game mode to start (one table: this file is near Lua's 200-local limit)
 local GM = {
@@ -2223,10 +2228,18 @@ local function chaosChecks(T)
     if g and not api.isInAir() and math.abs(p.y - g) > 1.5 then
       chaosFail("ped_ground", "ped %.2f m off the ground at %s", p.y - g, vecStr(p))
     end
-    -- the parked car must stay put (a knock from traffic is allowed briefly)
+    -- the parked car must stay put (a knock from traffic is allowed briefly).
+    -- By its place too: wedged against a wall it shakes, metres a second and no way
     if carSpeed > 2 then
+      local m = Player.Car:GetICS():GetMatrix()
+      local at = m:GetRow(3)
+      if chaos.carMovingFor == 0 then chaos.carFrom = at end
       chaos.carMovingFor = chaos.carMovingFor + 1
-      if chaos.carMovingFor >= 3 then chaosFail("parked_car", "parked car moving %.1f m/s for %d s", carSpeed, chaos.carMovingFor) end
+      if chaos.carMovingFor >= 3 then
+        local gone = at:Dist(chaos.carFrom)
+        local what = gone > 3 and chaosFail or function(_, ...) chaosLog("parked car shakes: " .. string.format(...)) end
+        what("parked_car", "parked car moving %.1f m/s for %d s, %.1f m gone, upright %.2f, at %s", carSpeed, chaos.carMovingFor, gone, m:GetRow(1).y, vecStr(at))
+      end
     else chaos.carMovingFor = 0 end
   else
     chaos.carMovingFor = 0
@@ -2269,6 +2282,15 @@ local function chaosTick(T, f)
     chaos.wantExit = false
     T.log("KEYS tap E")
   end
+  -- the mouse all the while: small and wild turns, clicks (feel; not with a hook without it)
+  if type(ioMouse.Hold) == "function" and now >= (chaos.nextMouse or 0) and now < chaos.stopAt then
+    chaos.nextMouse = now + 0.3 + math.random() * 1.2
+    chaos.mouse = (chaos.mouse or 0) + 1
+    local far = math.random() < 0.2 and 2500 or 300
+    T.log("MOUSE move %d %d %d", math.random(-far, far), math.random(-far // 3, far // 3), math.random(20, 200))
+    if math.random() < 0.15 then T.log("MOUSE click %s", math.random() < 0.8 and "LEFT" or "RIGHT") end
+    if math.random() < 0.04 then T.log("MOUSE down LEFT") end  -- (up with the action's keys)
+  end
   if now < chaos.actionEnds then return end
   T.log("KEYS release")
   chaos.wantExit = false
@@ -2278,8 +2300,8 @@ local function chaosTick(T, f)
     table.sort(parts)
     local failParts, failTotal = {}, 0
     for rule, n in pairs(chaos.fails) do table.insert(failParts, rule .. "=" .. n); failTotal = failTotal + n end
-    T.log("RESULT chaos %.1f min: actions %s; check fails %d %s", (now - chaos.t0) / 60,
-          table.concat(parts, " "), failTotal, table.concat(failParts, " "))
+    T.log("RESULT chaos %.1f min: actions %s; mouse %d, check fails %d %s", (now - chaos.t0) / 60,
+          table.concat(parts, " "), chaos.mouse or 0, failTotal, table.concat(failParts, " "))
     chaos.actionEnds = math.huge
     chaos.quitAt = f + 90 -- let the last screenshot/keys finish
     return
@@ -2287,7 +2309,14 @@ local function chaosTick(T, f)
   if api.isDown() or api.isInAir() then chaos.actionEnds = now + 0.5; return end
   local a = pickChaosAction(api.isOnFoot())
   chaos.counts[a.name] = (chaos.counts[a.name] or 0) + 1
-  local ok, dur = pcall(a.start, T)
+  -- (half the time W A S D instead of the arrows)
+  local real, wasd = T.log, modCfg.wasd == true and math.random() < 0.5
+  local t = wasd and setmetatable({ log = function(fmt, ...)
+    local k = tostring(fmt):match("^KEYS down (%u+)$")
+    local to = ({ UP = "W", LEFT = "A", DOWN = "S", RIGHT = "D" })[k]
+    if to then real("KEYS down " .. to) else real(fmt, ...) end
+  end }, { __index = T }) or T
+  local ok, dur = pcall(a.start, t)
   if not ok then chaosFail("action_error", "%s: %s", a.name, tostring(dur)); dur = 1 end
   chaos.actionEnds = now + (dur or 1)
 end
@@ -4069,6 +4098,17 @@ require("scripts/ModtownAutotest/gtanext").register(scenarios, T, { onfootApi = 
 require("scripts/ModtownAutotest/playtest31").register(require("scripts/ModtownAutotest/gtanext"))
 -- rampages (rampage.lua): rampage to=<mode>
 require("scripts/ModtownAutotest/rampage").register(scenarios, T, { onfootApi = onfootApi, modCfg = modCfg, placeOnOpenRoad = placeOnOpenRoad, CJ = require("scripts/ModtownAutotest/carjobs").h })
+-- crash dents (dents.lua): dents to=<mode>+... car=<name> [cfg=dents:false]
+require("scripts/ModtownAutotest/dents").register(scenarios, T, { onfootApi = onfootApi, modCfg = modCfg, placeOnOpenRoad = placeOnOpenRoad, aimFreecam = aimFreecam })
+-- the mouse camera and W A S D (mousecam.lua): mousecam to=<mode>+... car=<name> [cfg=mouseCam:false]
+require("scripts/ModtownAutotest/mousecam").register(scenarios, T, { onfootApi = onfootApi, modCfg = modCfg, placeOnOpenRoad = placeOnOpenRoad })
+-- GTA-style driving (drivefeel.lua): drivefeel to=[soft+]<mode>+... car=<name>
+require("scripts/ModtownAutotest/drivefeel").register(scenarios, T, { onfootApi = onfootApi, modCfg = modCfg, placeOnOpenRoad = placeOnOpenRoad })
+-- the mouse on foot (footmouse.lua): footmouse to=<mode>+... [cfg=footMouse:false]
+require("scripts/ModtownAutotest/footmouse").register(scenarios, T, { onfootApi = onfootApi, modCfg = modCfg, placeOnOpenRoad = placeOnOpenRoad })
+require("scripts/ModtownAutotest/feelfix").register(scenarios, T, { onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg })  -- feelfix, raw_window
+-- the driving pushed to its limits, and traces to compare with master (feelcheck.lua)
+require("scripts/ModtownAutotest/feelcheck").register(scenarios, T, { modCfg = modCfg, placeOnOpenRoad = placeOnOpenRoad })
 -- hitch (hitch.lua): hitch [to=nomod_nogc_foot_...]
 require("scripts/ModtownAutotest/hitch").register(scenarios, T, { onfootApi = onfootApi, modCfg = modCfg, placeOnOpenRoad = placeOnOpenRoad })
 -- gta-hud (gtahud.lua): gta_hud to=<mode>
@@ -6715,6 +6755,8 @@ local function applyGameSettings()
   -- MODTOWN_TEST_SKILL=1: the Professional skill level (play-test 23: Cruise
   -- traffic then comes from race/<city>/roam.aimap_p)
   if tonumber(os.getenv("MODTOWN_TEST_SKILL") or "") then MMSTATE.SkillLevel = tonumber(os.getenv("MODTOWN_TEST_SKILL")) end
+  -- a scenario that needs an empty road: scenarios.<name>.noTraffic
+  if scenarios[scenarioName] and scenarios[scenarioName].noTraffic then MMSTATE.TrafficDensity = 0; log("no traffic") end
   MMSTATE.NextState = STATE_GAME
 end
 
@@ -6730,6 +6772,8 @@ local function onUpdateMenu()
     applyGameSettings()
     return
   end
+  -- (raw_window: the menu stays up for a while)
+  if frame >= 29 and scenarios[scenarioName] and scenarios[scenarioName].menuHold and scenarios[scenarioName].menuHold() then return end
   frame = frame + 1
   if frame < 30 or Interface == nil then return end
   started = true
@@ -6811,7 +6855,7 @@ local function onModLoaded()
     local ok, err = pcall(scenarios[scenarioName].menuLoaded, T)
     if not ok then log("menuLoaded error: %s", tostring(err)) end
   end
-  if Game == nil then
+  if Game == nil and not (scenarios[scenarioName] and scenarios[scenarioName].menuStays and scenarios[scenarioName].menuStays()) then
     applyGameSettings()
     log("mod loaded in menu: set city %s, car %s early", CITY, CAR)
     cityDiag("mod loaded")
@@ -6825,6 +6869,7 @@ local function active() return scenarioName ~= nil and scenarioName ~= "" end
 
 local function onStartup()
   if not active() then return end
+  if scenarios[scenarioName] and scenarios[scenarioName].menuStays and scenarios[scenarioName].menuStays() then return end
   if Game == nil then applyGameSettings() end
 end
 

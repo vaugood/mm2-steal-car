@@ -119,16 +119,40 @@ local function aimAt(t)
   return v(p.x, p.y + (cfg.gunAimHeight or 0.6), p.z)
 end
 
+-- (feel) the middle of the picture is on it: `m` a car's matrix, nil: somebody
+-- standing at `p`. (The cones go by its middle: near a car you could aim at its
+-- door or its wing and shoot through it.)
+local function inSight(p, m)
+  local f = S.foot
+  if not (f and f.eye) then return false end
+  local b, r = m and m:GetRow(2), m and 0.75 or 0.3
+  for k = -2, 2 do
+    local x, y, z
+    if m then x, y, z = p.x + b.x * k * 0.8, p.y + b.y * k * 0.8 + 0.2, p.z + b.z * k * 0.8
+    else x, y, z = p.x, p.y + 0.9 + k * 0.35, p.z end
+    x, y, z = x - f.eye.x, y - f.eye.y, z - f.eye.z
+    local t = x * f.look.x + y * f.look.y + z * f.look.z
+    if t > 0 and x * x + y * y + z * z - t * t < r * r then return true end
+  end
+  return false
+end
+
 -- how good a target `p` is from `from` facing `fwd` (nil: out of the cone);
 -- the angle is taken level, so hills don't matter
-local function score(p, from, fwd, range, cone)
+local function score(p, from, fwd, range, cone, seen, m)
   local dx, dz = p.x - from.x, p.z - from.z
   local d = math.sqrt(dx * dx + dz * dz)
   range, cone = range or cfg.gunRange, cone or cfg.gunCone
   if d < (S.foot and 0.6 or 2) or d > range then return nil end
   local l = math.sqrt(fwd.x * fwd.x + fwd.z * fwd.z)
   if l < 0.1 then return nil end
-  local off = math.deg(math.acos(math.max(-1, math.min(1, (dx * fwd.x + dz * fwd.z) / (d * l)))))
+  local c = (dx * fwd.x + dz * fwd.z) / (d * l)
+  if S.foot and S.foot.point then  -- (feel: aimed with the mouse, up and down count too)
+    local dy = p.y + 0.9 - from.y
+    c = (dx * fwd.x + dy * fwd.y + dz * fwd.z) / math.sqrt(d * d + dy * dy)
+  end
+  local off = math.deg(math.acos(math.max(-1, math.min(1, c))))
+  if seen and inSight(p, m) then off = 0 end
   if off > cone then return nil end
   return d / range + off / cone, d
 end
@@ -151,9 +175,10 @@ end
 local function scan(from, fwd, back)
   local cands, foot = {}, S.foot
   local range, cone = nil, nil  -- (nil: the car's)
-  if foot then range, cone = cfg.footGunRange, cfg.footGunCone end
-  local function add(kind, i, p, range, cone, more)
-    local s, d = score(p, from, fwd, range, cone)
+  if foot then range, cone = cfg.footGunRange, foot.cone or cfg.footGunCone end
+  local pedCone = foot and (foot.pedCone or cfg.footGunPedCone) or cfg.gunPedCone
+  local function add(kind, i, p, range, cone, more, m)
+    local s, d = score(p, from, fwd, range, cone, true, m)
     if not s then return end
     s = s + (more or 0)
     local cur = S.target
@@ -167,14 +192,18 @@ local function scan(from, fwd, back)
     local done = h and h.stop  -- (one you've stopped comes last, till it burns: boom.lua)
     if not (done and not more("traffic", i)) and not (D.quarry and D.quarry.isTraffic(i)) then
       local amb = AIMAP:Vehicle(i)
-      if amb and D.live(amb) then add("traffic", i, amb:GetMatrix():GetRow(3), range, cone, done and cfg.boomAimLast) end
+      if amb and D.live(amb) then
+        local m = amb:GetMatrix()
+        add("traffic", i, m:GetRow(3), range, cone, done and cfg.boomAimLast, m)
+      end
     end
   end)
   for i = 0, only and -1 or AIMAP.NumPolice - 1 do
     local cop = AIMAP:Police(i)
     local out = cop and cop.Car and cop.IsDamagedOut
     if cop and cop.Car and not D.stolen()[i] and (not out or more("cop", i)) then
-      add("cop", i, cop.Car.Instance:GetMatrix():GetRow(3), range, back and cfg.gunBackCone or cone, out and cfg.boomAimLast or -(cfg.gunCopFirst or 0.3))
+      local m = cop.Car.Instance:GetMatrix()
+      add("cop", i, m:GetRow(3), range, back and cfg.gunBackCone or cone, out and cfg.boomAimLast or -(cfg.gunCopFirst or 0.3), m)
     end
   end
   if foot and not only then
@@ -182,13 +211,13 @@ local function scan(from, fwd, back)
     if p then add("officer", i, p, range, cone, -cfg.footGunOfficerFirst) end
   end
   local e = not only and not back and G.extra and G.extra.pos()  -- (somebody of streetlife.lua's: { pos(), hit(from) })
-  if e then add("extra", 0, e, foot and cfg.footGunPedRange or cfg.gunPedRange, foot and cfg.footGunPedCone or cfg.gunPedCone, -0.3) end
-  if qm then add("quarry", 0, qm:GetRow(3), cfg.quarryAimRange, back and cfg.gunBackCone or cone, -(cfg.quarryAimFirst or 0.8)) end
+  if e then add("extra", 0, e, foot and cfg.footGunPedRange or cfg.gunPedRange, pedCone, -0.3) end
+  if qm then add("quarry", 0, qm:GetRow(3), cfg.quarryAimRange, back and cfg.gunBackCone or cone, -(cfg.quarryAimFirst or 0.8), qm) end
   if cfg.gunPeds and not back and not only and D.pedsOk() then
     each(foot and foot.peds, AIMAP.NumPedestrians, function(i)
       local ped = AIMAP:Pedestrian(i)
       if ped and ped.State == 0 and not D.pedDown(i) then
-        add("ped", i, ped.Position, foot and cfg.footGunPedRange or cfg.gunPedRange, foot and cfg.footGunPedCone or cfg.gunPedCone, cfg.gunPedLast)
+        add("ped", i, ped.Position, foot and cfg.footGunPedRange or cfg.gunPedRange, pedCone, cfg.gunPedLast)
       end
     end)
   end
@@ -449,8 +478,8 @@ function G.update(dt, can, pressed, held, back, foot)
     S.out, S.idle, S.scanIn = true, 0, 0
     S.cool = cfg.gunDraw or 0.25
     if foot then
-      if not S.toldFoot then S.toldFoot = true; D.hud("F: shoot. Left Ctrl: dive", 3.0, "info", "gun") end
-    elseif not S.told then S.told = true; D.hud("F: shoot. Hold Left Ctrl: aim behind", 3.0, "info", "gun") end
+      if not S.toldFoot then S.toldFoot = true; D.hud(D.click() and "F or click: shoot. Ctrl: dive" or "F: shoot. Left Ctrl: dive", 3.0, "info", "gun") end
+    elseif not S.told then S.told = true; D.hud(D.carClick and D.carClick() and "F or click: shoot. Ctrl: aim behind" or "F: shoot. Hold Left Ctrl: aim behind", 3.0, "info", "gun") end
     log("gun: out%s", foot and " (on foot)" or "")
   end
   S.idle = S.idle + dt
@@ -472,7 +501,8 @@ function G.update(dt, can, pressed, held, back, foot)
   if S.target and S.target.kind ~= "quarry" and after(from, fwd) then S.target = nil end  -- (between scans)
   local p = S.target and aimAt(S.target)
   if S.target and not p then S.target = nil end
-  S.aim = p or along(from, fwd, S.aimD or reach())
+  S.aim = p or (foot and foot.point and not S.aimWall and foot.point) or along(from, fwd, S.aimD or reach())
+  S.dot = foot and foot.point or nil
   if (pressed or held) and S.cool <= 0 then fire(from, fwd) end
 end
 
@@ -533,6 +563,13 @@ local function draw()
     rglEnableDisable(RGL_DEPTH_TEST, false)
     vglBegin(DRAWMODE_TRIANGLELIST, 0)
     local on = S.target ~= nil
+    -- (feel) the middle of the picture, when the crosshair sits on a target beside it
+    if on and S.dot and S.foot and S.foot.point then
+      local b = cam:GetRow(2)
+      local at, w = v(eye.x - b.x * 3, eye.y - b.y * 3, eye.z - b.z * 3), 3 * (cfg.footMouseDot or 0.005)
+      rglSetColor(Vector4(0, 0, 0, 1)); bar(at, r, u, -w * 1.7, -w * 1.7, w * 1.7, w * 1.7)
+      rglSetColor(Vector4(1, 1, 1, 1)); bar(at, r, u, -w, -w, w, w)
+    end
     for pass = 1, 2 do  -- a dark edge, then the colour
       local e = pass == 1 and 0.05 or 0
       rglSetColor(pass == 1 and Vector4(0, 0, 0, 1) or (on and Vector4(1, 0.1, 0.1, 1) or Vector4(1, 1, 1, 1)))

@@ -193,7 +193,8 @@ if ($CaptureOnly) {
       }
     }
   }
-  Clear-GameKeys  # never leave a key held down after the game is gone
+  Clear-GameKeys  # never leave a key or mouse button held down after the game is gone
+  [ModtownKeys]::FreeCursor()  # nor the pointer shut in where its window was (a killed game)
   $end = Get-Date
   $exitCode = $p.ExitCode
   if ($hungSince) { Note 'game exited while not responding (likely killed or crashed while frozen)' }

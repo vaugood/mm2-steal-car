@@ -99,6 +99,14 @@ animations, as the plan wants.
 - `ped:TravelTo(target, run)` walks or runs toward a point at the speed of the
   stock WALK/RUN animations. Player control idea: each frame, set the target a
   short way ahead in the input direction.
+- **No sidestep in the stock set** (24 sequences, below), and `TravelTo` faces
+  its target at once. Our hook (feel) adds two things: `ped:Slide(dir, run,
+  back, scale)`, called every frame, moves along flat unit `dir` without
+  turning the body, at `scale` x the stock speed with the WALK / RUN steps in
+  time with it, played backwards with `back`; a zero `dir` steps on the spot;
+  `Stop()` ends it. `ped.Legs` (rad, + left) turns the hips and legs from the
+  body, half at the pelvis and half at the hips, in whatever sequence plays.
+  Up to 90 degrees looks right in pictures (`footmouse to=aim`).
 - `ped:Stop()` returns to the STAND animation.
 - `ped:PlayAnimation(name, loop)`.
 - **Never call `ped:DiveLeft()` / `ped:DiveRight()`.** They request sequences
@@ -167,6 +175,30 @@ Limits found in the C++ source:
 
 - `Player.CamView` (camViewCS): `:SetCam(cam)`, `:IsCurrentCamera(cam)`,
   `.CurrentCamera`.
+- **Turning the stock outside cameras (modtown hook, `camorbit.cpp`):**
+  `camOrbit.Set(yaw, pitch)` every frame (rad; yaw: the view turns right,
+  pitch: the camera goes up) turns the picture of `NearCam`, `FarCam`,
+  `IndCam` round a point `camOrbit.Height` over the car, after the game's own
+  camera has moved and in the same frame; 0, 0 is the game's to the bit. The
+  elevation is taken from the road's slope, it stays in front of walls and the
+  ground (`WallGap`, `Side`, `Walls`), keeps the usual distance while the car
+  backs into it, and counts by its share in a change of cameras. Readable:
+  `camOrbit.Active` (an outside camera is up), `Elevation`, `Reach` (1: as far
+  off as the game's). `CurrentCamera:GetMatrix()` gives the turned one.
+- `camOrbit.Ease(seconds)` (feel): call it with a change of cameras and the
+  picture glides from the last one drawn to whatever camera is up, a cut when
+  that is over 25 m or something is between. Works with `XCam` too.
+- **An `XCam` near its target**: a flat distance under about 0.5 m isn't kept.
+  For a camera of your own put `Target` 1.5 m ahead of the place you want,
+  `Distance` 1.5, `Height` 0, `Incline` the pitch (`footcam.lua`).
+- `midtown2.map` has the camera classes' vtables 0x308 too high: camViewCS is
+  at 0x5B4F18, camTrackCS 0x5B4EC4, camTransitionCS 0x5B50EC (from the
+  constructors and the functions in them).
+- **The stock outside cameras look backwards by themselves in reverse**:
+  `ReverseMode` 1, about 2 s after it got going, in front of the car after
+  3.3 s, up to 36 degrees in one frame. `ReverseMode = 0` turns it off.
+- **After getting in, `NearCam` shows its old place for a frame or two** (a
+  jump of 8 m and back, with the mouse camera off just the same).
 - Stock player cameras: `NearCam`, `FarCam`, `IndCam` (camTrackCS),
   `DashCam`, `PovCam` (camPovCS), `FreeCam` (camAICS), and others.
 - **`Player.FreeCam` can't be the on-foot camera:** it honours x/z from
@@ -318,6 +350,37 @@ Limits found in the C++ source:
   `aiVehicleInstance::GetEntity` 0x552F50. The mod reads `GetThrottleVal` on foot and, when it differs
   from `GetThrottle`, takes `GetThrottle` as the brake (`footPedals`).
   The flag itself isn't writable from Lua.
+- **How a key becomes steering** (feel branch, disassembly; the times with
+  `drivefeel to=soft+tap`): `mmInput::GetSteering` 0x52DE90 ->
+  `FilterDiscreteSteering` 0x52DAF0 (keyboard: a ramp of about 0.12 s, straight
+  to 0 on letting go) -> `mmPlayer::FilterSteering` 0x404C90 (mouse, joystick
+  and wheel; the keyboard is only clamped) -> `mmGame::UpdateSteeringBrakes`
+  0x414A00, which writes `CarSim.Steering`, `Brake`, `Handbrake` and the
+  throttle **every frame**: what Lua writes there is gone before the car sees
+  it. Changing the steering needs C++.
+- **Car numbers Lua can write but that do nothing**: a wheel's `BrakeCoef`,
+  `HandbrakeCoef` and `TireDispLimit*` only count after
+  `vehWheel::ComputeConstants` 0x4D23F0 (from `SetNormalLoad` 0x4D24C0); the
+  write reads back all the same. `StaticFric` and `SlidingFric` are read live.
+  `phInertialCS.AngVelocity = x` from Lua sets an angular momentum worked out
+  with the mass, not the inertia: use it for 0 only.
+- **`vehCar::Update` runs several times a frame** (`dgPhysManager::Update`
+  0x4688B0 oversamples): inside it the time is `datTimeManager::Seconds`
+  (0x5CE820), and forces added before the original call count in that same step.
+- **The handbrake at full lock** only brakes one rear wheel
+  (`vehCarSim::Update` weighs it by 1 - |steering|), and every car has a turning
+  help for it (`vehGyro` `Spin180` / `Reverse180`), `Drift` and, in the air,
+  `Pitch` / `Roll`.
+- **`driveFeel`** (hook of the feel branch, `modules/vehicle/drivefeel.cpp`):
+  `driveFeel.Drive(Player.Car, on)` every frame, or it stops after 30 physics
+  steps. The parts `Steer Slide Brakes Land` and the values are static
+  variables (config.lua `feel*`). Every number of the car it changes is put
+  back after each physics step. Read only, also with `on = false`: `SlideNow`
+  (degrees, the nose right of the way it goes is +), `YawNow` `PathNow`
+  (rad/s, + right), `WheelNow` (degrees), `SteerNow`, `GripNow` (m/s2),
+  `PushNow`, `Ground` (wheels), `Sliding`, `Steps`. `driveFeel.TestInput(steer,
+  throttle, brake, handbrake)` replaces the player's controls for 12 steps:
+  tests without a window in front; it doesn't show that a key works.
 - New controls (enter/exit car) would use `ioKeyboard` with a configurable
   `DIK_*` key.
 - **`ioKeyboard` is a once-a-frame snapshot, and short presses can vanish
@@ -358,6 +421,49 @@ Limits found in the C++ source:
   only 3 of them. The mod logs `key presses: hook press counter` when it
   uses it.
 
+- **`ioMouse.dX` / `dY` are no good for a mouse camera** (`mousecam to=sum`,
+  2026-12-28). The addresses in the hook are right (dX 0x6A38B0, dY 0x6A38F0,
+  dZ 0x6A38E8; `midtown2.map` says 0x6A38CC for dX, which is the button bytes
+  of the DirectInput state at 0x6A38C0). But Windows works the "relative"
+  values out from where the pointer is: with the pointer kept in place on a
+  scaled desktop every movement event came with a constant 96, 60 on top
+  (1000 steps sent, 7244 counted). `ioMouse.x` / `y` come from window messages
+  and stop at the window's edge.
+- **The mouse for a mod** (modtown hook, `modtowninput.cpp`):
+  `ioMouse.Hold(true)` every frame keeps the pointer in the middle of the
+  window and counts Windows' raw input (`WM_INPUT`): `ioMouse.TotalX`,
+  `TotalY`, `TotalZ` (steps since the game started; take the difference
+  yourself, any number of readers), `ioMouse.GetButtonPressCount(0..2)` and
+  `ioMouse.GetHeldButton(0..2)` (left, right, middle), `ioMouse.Held`. Exact:
+  7000 steps in 1.5 s, far past the screen's edge, counted 7000. Nothing is
+  counted and the pointer is free as soon as another window is in front, the
+  F10 overlay wants the mouse, or nobody has called `Hold` for 3 frames (the
+  game paused, the Esc menu, the full-screen map, a script error, the level's
+  end): there is nothing to remember to undo. Raw input belongs to a window, so
+  it is asked for again when the game makes a new one: Options > Graphics >
+  Done does, and until that was handled the count stood still from then on
+  (`raw_window`: 400 steps sent, 0 counted; now 400). `GetHeldButton` notes the button
+  itself: `ioMouse.GetButton` says no to the first press of a game while it is
+  still held (the overlay and the game both capture the mouse, and the game
+  clears its buttons at `WM_CAPTURECHANGED`).
+- **`onUpdate` stands still on the full-screen map** (Q), as in the Esc menu:
+  a scenario that waits there is killed as frozen.
+- **What the stock keys are bound to**: `ioKeyboard.GetBoundKey(id)` (modtown
+  hook; keyboard settings only, -1: not a key), `ioKeyboard.Device` (0 mouse,
+  1 keyboard, 2 joystick, 3 gamepad, 4 wheel). Defaults: 0 map toggle Tab, 1
+  full-screen map Q, 2 map zoom E, 3 rotating map F, 4 HUD H, 6 / 7 steer, 8
+  throttle, 9 brakes, 10 handbrake Space, 11 camera C, 12 thrill cam V, 13
+  horn Enter, 14-17 look (numpad 4 6 2 8), **18 wide angle W, 19 dashboard D**,
+  20 transmission T, **21 shift up A**, 22 shift down Z, 23 reverse R, **24
+  next checkpoint S**, 25 previous checkpoint X, 26-29 CD 2 3 4 5, 30 mirror
+  Backspace, 32 opponents I, 33 chat Y.
+- **`ioKeyboard.DriveKeys(true)`** (modtown hook) every frame: W A S D add to
+  throttle, left, brakes, right where `mmInput::Update` turns keys into
+  controls, and their own functions above aren't done; the player's settings
+  aren't changed. `ioKeyboard.Alias(from, to)`: key `from` does what `to` is
+  bound to (0: itself again). Held controls too: with the handbrake set to A,
+  key 1 (which stands in for A) works it. Keyboard device only. The state lasts through a
+  pause: let go there, a W right after it set the wide angle.
 - **Keyboard steering is all or nothing, fast** (`stars_run to=4_trace`,
   TRACE lines, 2026-12-08). `Player.Car.CarSim.Steering` (-1..1, + is
   right; RIGHT held gave 0.31 one frame in) goes from 0 to full lock in
@@ -990,6 +1096,9 @@ C++ source and disassembly (`objdump -d` on `midtown2.exe`; names from
   `AngVelocity` on a parked `vehCar`'s ICS: it flies, turns over and lands.
   `EjectAll` / `EjectOneshot` run without an error but no part was seen to
   come off.
+- **`Velocity` of a wedged car lies**: parked against a wall it shakes on the
+  spot and reads 2 to 9 m/s for seconds, 0.0 to 0.3 m gone (`chaos`). Go by
+  its place.
 - **A parked player car rolls on** if its `Velocity` is written back up every
   frame (`probe_roll`: 57 m in 3.5 s from 20 m/s, against 6.5 m left alone).
 - **Pedestrians (`aiPedestrian`)** expose `Instance`, `Audio` and
@@ -1536,6 +1645,47 @@ see a difference). Checked with `hook_probe` and `traffic_yield`.
     lost-e-key `e_hammer _cam` run) came right after the autotest's
     `aimFreecam`; the cops only mattered because they moved the car
     (and so the shot spots) into the bad area.
+### Crash dents (dents branch, 2026-12-28)
+
+The mod's `dents.lua` hands the `dent*` values of `config.lua` to the hook's
+`vehCarDents`; the hook does the rest (`cardents.cpp`).
+
+- **`vehCarDents`** (statics): `Enabled` (false until the mod sets it),
+  `MinStrength`, `DepthPer`, `MaxHit`, `MaxDepth`, `MaxSide`, `Radius`,
+  `RadiusPer`, `Crumple`, `Paint`, `Debug` (every hit over 1 m/s in mm2.log);
+  `GetHits()` (dents on the car now), `GetTotal()`, `GetStrength()`,
+  `GetDepth()`, `GetHitMs()`, `GetMaxHitMs()`, `GetPaintMs()`, `GetBuildMs()`,
+  `GetVertices()`, `GetCopies()`.
+- The car's speed for it is taken in `vehCar::Update`. (It was taken in
+  `vehCarModel::Draw`: the dashboard and first-person cameras don't draw the
+  car, so no crash seen from there left a dent.)
+- **Many hits on one place** share the cap: a stretch is scaled down as a
+  whole. Capped point by point, the step behind the crushed part got steeper
+  with every hit until panels turned inside out: holes behind the front wheels
+  after about 10 hits. With `Debug` every hit logs how many faces look the
+  other way: after a chain of 25 crashes 28 of 298 before and 17 after on the
+  Mustang.
+- The stock hook's own `fxDamage3D` needs a hand-made damaged body. The stock
+  cars tried (vpbullet, vpford, vpbug) have none, so `3DDamage=1` does
+  nothing for them. Its two bugs (it read the damaged model's packets as the
+  body's, and its vertex counter only moved inside the distance test) are
+  mended in our patch by reading; no car here can show it.
+- The body, decal and light meshes are drawn from copies in plain memory
+  (`gfxPacket` with `StartVertex` -1), made at the car's first dent and thrown
+  away with the car. The game's `Clone` would take room in the shared vertex
+  buffers that only comes back at the end of the level.
+- **`vehCarDamage::ApplyImpact`** (0x4CB140; from 0x4CAFE0 when a contact gets
+  harder, 0x4CB12C for a new one) gets only the first contact point, a corner
+  of the car's box. `Damage` is that contact's impulse, about 0.2 x speed x
+  weight at a wall, but it varies three times over between equal crashes.
+- **Driving into traffic hardly counts for the game**: 20 m/s into a traffic
+  car (about 500 kg) took 5 m/s off and reported an impulse of 437 (a wall:
+  4400), `DamageAmount` +0. The dents go by the two cars' speeds there.
+- `vehCar::ClearDamage` (repair, `Reset`) takes dents off too. A car left
+  behind is another car: it stands there undented.
+- `Player.FreeCam` never comes nearer than about 10 m above the ground; close-ups
+  need `Player.XCam` (`Target`, `Azimuth`, `Incline`, `Distance`).
+
 ### Line of sight and the road network (foot-escape branch)
 
 What `copsight.lua` uses, checked with `sight_probe` and `foot_hide`:

@@ -1,5 +1,5 @@
 diff --git a/MM2Hook.vcxproj b/MM2Hook.vcxproj
-index 9ede3a5..7d46fd2 100644
+index 9ede3a5..53dd9c4 100644
 --- a/MM2Hook.vcxproj
 +++ b/MM2Hook.vcxproj
 @@ -158,6 +158,7 @@
@@ -10,7 +10,18 @@ index 9ede3a5..7d46fd2 100644
      <ClInclude Include="src\handlers\bugfix_handlers\aiVehicleInstanceHandler.h" />
      <ClInclude Include="src\handlers\bugfix_handlers\aiVehiclePhysicsHandler.h" />
      <ClInclude Include="src\handlers\bugfix_handlers\asMeshCardInfoHandler.h" />
-@@ -678,6 +679,7 @@
+@@ -604,6 +605,10 @@
+     <ClInclude Include="src\modules\vehicle\caraudio.h" />
+     <ClInclude Include="src\modules\vehicle\caraudiocontainer.h" />
+     <ClInclude Include="src\modules\vehicle\cardamage.h" />
++    <ClInclude Include="src\modules\input\modtowninput.h" />
++    <ClInclude Include="src\modules\node\camorbit.h" />
++    <ClInclude Include="src\modules\vehicle\cardents.h" />
++    <ClInclude Include="src\modules\vehicle\drivefeel.h" />
+     <ClInclude Include="src\modules\vehicle\carmodel.h" />
+     <ClInclude Include="src\modules\vehicle\carsim.h" />
+     <ClInclude Include="src\modules\vehicle\drivetrain.h" />
+@@ -678,6 +683,7 @@
      <ClCompile Include="src\handlers\bugfix_handlers\aiPedestrianHandler.cpp" />
      <ClCompile Include="src\handlers\bugfix_handlers\aiPoliceForceHandler.cpp" />
      <ClCompile Include="src\handlers\bugfix_handlers\aiVehicleAmbientHandler.cpp" />
@@ -18,11 +29,41 @@ index 9ede3a5..7d46fd2 100644
      <ClCompile Include="src\handlers\bugfix_handlers\aiVehicleInstanceHandler.cpp" />
      <ClCompile Include="src\handlers\bugfix_handlers\aiVehiclePhysicsHandler.cpp" />
      <ClCompile Include="src\handlers\bugfix_handlers\asMeshCardInfoHandler.cpp" />
+@@ -898,6 +904,10 @@
+     <ClCompile Include="src\modules\vehicle\breakable.cpp" />
+     <ClCompile Include="src\modules\vehicle\car.cpp" />
+     <ClCompile Include="src\modules\vehicle\cardamage.cpp" />
++    <ClCompile Include="src\modules\input\modtowninput.cpp" />
++    <ClCompile Include="src\modules\node\camorbit.cpp" />
++    <ClCompile Include="src\modules\vehicle\cardents.cpp" />
++    <ClCompile Include="src\modules\vehicle\drivefeel.cpp" />
+     <ClCompile Include="src\modules\vehicle\carmodel.cpp" />
+     <ClCompile Include="src\modules\vehicle\carsim.cpp" />
+     <ClCompile Include="src\modules\vehicle\trailer.cpp" />
 diff --git a/MM2Hook.vcxproj.filters b/MM2Hook.vcxproj.filters
-index ccd3c75..64691dd 100644
+index ccd3c75..b7b30f3 100644
 --- a/MM2Hook.vcxproj.filters
 +++ b/MM2Hook.vcxproj.filters
-@@ -1017,6 +1017,9 @@
+@@ -830,6 +830,18 @@
+     <ClInclude Include="src\modules\vehicle\cardamage.h">
+       <Filter>Source Files\modules\vehicle</Filter>
+     </ClInclude>
++    <ClInclude Include="src\modules\input\modtowninput.h">
++      <Filter>Source Files\modules\input</Filter>
++    </ClInclude>
++    <ClInclude Include="src\modules\node\camorbit.h">
++      <Filter>Source Files\modules\node</Filter>
++    </ClInclude>
++    <ClInclude Include="src\modules\vehicle\cardents.h">
++      <Filter>Source Files\modules\vehicle</Filter>
++    </ClInclude>
++    <ClInclude Include="src\modules\vehicle\drivefeel.h">
++      <Filter>Source Files\modules\vehicle</Filter>
++    </ClInclude>
+     <ClInclude Include="src\modules\vehicle\carmodel.h">
+       <Filter>Source Files\modules\vehicle</Filter>
+     </ClInclude>
+@@ -1017,6 +1029,9 @@
      <ClInclude Include="src\handlers\bugfix_handlers\aiVehicleAmbientHandler.h">
        <Filter>Source Files\handlers\bugfix_handlers</Filter>
      </ClInclude>
@@ -32,7 +73,7 @@ index ccd3c75..64691dd 100644
      <ClInclude Include="src\handlers\bugfix_handlers\mmHudMapHandler.h">
        <Filter>Source Files\handlers\bugfix_handlers</Filter>
      </ClInclude>
-@@ -2215,6 +2218,9 @@
+@@ -2215,6 +2230,9 @@
      <ClCompile Include="src\handlers\bugfix_handlers\aiVehicleAmbientHandler.cpp">
        <Filter>Source Files\handlers\bugfix_handlers</Filter>
      </ClCompile>
@@ -41,6 +82,25 @@ index ccd3c75..64691dd 100644
 +    </ClCompile>
      <ClCompile Include="src\handlers\bugfix_handlers\mmHudMapHandler.cpp">
        <Filter>Source Files\handlers\bugfix_handlers</Filter>
+     </ClCompile>
+@@ -2707,6 +2725,18 @@
+     <ClCompile Include="src\modules\gfx\pipeline.cpp">
+       <Filter>Source Files\modules\gfx</Filter>
+     </ClCompile>
++    <ClCompile Include="src\modules\input\modtowninput.cpp">
++      <Filter>Source Files\modules\input</Filter>
++    </ClCompile>
++    <ClCompile Include="src\modules\node\camorbit.cpp">
++      <Filter>Source Files\modules\node</Filter>
++    </ClCompile>
++    <ClCompile Include="src\modules\vehicle\cardents.cpp">
++      <Filter>Source Files\modules\vehicle</Filter>
++    </ClCompile>
++    <ClCompile Include="src\modules\vehicle\drivefeel.cpp">
++      <Filter>Source Files\modules\vehicle</Filter>
++    </ClCompile>
+     <ClCompile Include="src\modules\vehicle\carmodel.cpp">
+       <Filter>Source Files\modules\vehicle</Filter>
      </ClCompile>
 diff --git a/lua/modsystem.lua b/lua/modsystem.lua
 index 23dbb59..1065cff 100644
@@ -836,19 +896,50 @@ index 0000000..547a2c9
 +
 +// the last Lua probes (PHYS:Collide / CollideMask), kept for the report
 +void ModtownNoteLuaProbe(const char* kind, const MM2::Vector3& start, const MM2::Vector3& end);
+diff --git a/src/handlers/feature_handlers.cpp b/src/handlers/feature_handlers.cpp
+index 60d3b34..9aaf693 100644
+--- a/src/handlers/feature_handlers.cpp
++++ b/src/handlers/feature_handlers.cpp
+@@ -1,5 +1,7 @@
+ #include "feature_handlers.h"
+ #include "lua_drawable.h"
++#include <modules\input\modtowninput.h>
++#include <modules\node\camorbit.h>
+ #include <imgui\impl\imgui_impl_age.h>
+ #include <imgui\impl\imgui_impl_win32.h>
+ 
+@@ -40,6 +42,8 @@ static init_handler g_feature_handlers[] = {
+     CreateHandler<mmExternalViewHandler>("mmExternalView"),
+     CreateHandler<mmDirSndHandler>("mmDirSnd"),
+     CreateHandler<mmPlayerHandler>("mmPlayer"),
++    CreateHandler<ModtownKeys>("modtown drive keys"),
++    CreateHandler<camOrbit>("modtown camera orbit"),
+     CreateHandler<mmRewardListHandler>("mmRewardList"),
+     CreateHandler<mmGameHandler>("mmGame"),
+     CreateHandler<mmGameMusicDataHandler>("mmGameMusicData"),
 diff --git a/src/handlers/feature_handlers/gfxPipelineHandler.cpp b/src/handlers/feature_handlers/gfxPipelineHandler.cpp
-index 56310e3..4c16a06 100644
+index 56310e3..caa08be 100644
 --- a/src/handlers/feature_handlers/gfxPipelineHandler.cpp
 +++ b/src/handlers/feature_handlers/gfxPipelineHandler.cpp
-@@ -4,6 +4,7 @@
+@@ -4,6 +4,8 @@
  #include <imgui\impl\imgui_impl_win32.h>
  
  #include <modules\gfx\stats.h>
 +#include <modules\input\keyboard.h>
++#include <modules\input\modtowninput.h>
  
  using namespace MM2;
  
-@@ -53,6 +54,13 @@ LRESULT APIENTRY gfxPipelineHandler::gfxWindowProc(HWND hWnd, UINT uMsg, WPARAM
+@@ -44,6 +46,8 @@ LRESULT APIENTRY gfxPipelineHandler::gfxWindowProc(HWND hWnd, UINT uMsg, WPARAM
+     extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
+     ImGui_ImplWin32_WndProcHandler(hWnd, uMsg, wParam, lParam);
+ 
++    ModtownMouse::WindowMessage(uMsg, wParam, lParam); // modtown
++
+     //
+     switch (uMsg)
+     {
+@@ -53,6 +57,13 @@ LRESULT APIENTRY gfxPipelineHandler::gfxWindowProc(HWND hWnd, UINT uMsg, WPARAM
              return 0;
      } break;
  
@@ -862,11 +953,57 @@ index 56310e3..4c16a06 100644
      case WM_KEYUP:
      case WM_SYSKEYUP:
      {
+diff --git a/src/handlers/feature_handlers/vehCarHandler.cpp b/src/handlers/feature_handlers/vehCarHandler.cpp
+index e974f7d..259ce16 100644
+--- a/src/handlers/feature_handlers/vehCarHandler.cpp
++++ b/src/handlers/feature_handlers/vehCarHandler.cpp
+@@ -1,4 +1,6 @@
+ #include "vehCarHandler.h"
++#include <modules\vehicle\cardents.h>
++#include <modules\vehicle\drivefeel.h>
+ 
+ using namespace MM2;
+ 
+@@ -96,6 +98,7 @@ void vehCarHandler::Mm1StyleTransmission() {
+ 
+ void vehCarHandler::Update() {
+     auto car = reinterpret_cast<vehCar*>(this);
++    vehCarDents::Track(car->GetModel()); // modtown (not from Draw: the first-person cameras don't draw the car)
+     auto siren = car->GetSiren();
+     auto audio = car->GetCarAudioContainerPtr();
+     auto model = car->GetModel();
+@@ -117,7 +120,9 @@ void vehCarHandler::Update() {
+     }
+ 
+     // call original
++    vehDriveFeel::Before(car); // modtown (feel)
+     hook::Thunk<0x42C690>::Call<void>(this);
++    vehDriveFeel::After(car);
+ }
+ 
+ void vehCarHandler::Install(void) {
 diff --git a/src/handlers/feature_handlers/vehCarModelFeatureHandler.cpp b/src/handlers/feature_handlers/vehCarModelFeatureHandler.cpp
-index 12ee1e6..d59ac2f 100644
+index 12ee1e6..2ea560e 100644
 --- a/src/handlers/feature_handlers/vehCarModelFeatureHandler.cpp
 +++ b/src/handlers/feature_handlers/vehCarModelFeatureHandler.cpp
-@@ -71,6 +71,20 @@ const Matrix34& vehCarModelFeatureHandler::GetMatrix(Matrix34* a1)
+@@ -1,4 +1,5 @@
+ #include "vehCarModelFeatureHandler.h"
++#include <modules\vehicle\cardents.h>
+ 
+ using namespace MM2;
+ 
+@@ -43,6 +44,10 @@ void vehCarModelFeatureHandler::ApplyImpact(vehDamageImpactInfo* a1)
+     auto damage = reinterpret_cast<vehCarDamage*>(this);
+     hook::Thunk<0x4CB140>::Call<void>(this, a1); // Call original
+ 
++    // modtown: dents on the player's car (never with a hand-made damaged body)
++    if (damage->GetCar()->GetModel()->GetDamage3D() == nullptr)
++        vehCarDents::Impact(damage->GetCar()->GetModel(), a1);
++
+     if (a1->Damage >= damage->GetImpactThreshold() && (damage->GetCar()->GetCarSim()->GetSpeedMPH() >= 10.0f || a1->OtherCollider->GetICS()))
+     {
+         auto damage3d = damage->GetCar()->GetModel()->GetDamage3D();
+@@ -71,6 +76,27 @@ const Matrix34& vehCarModelFeatureHandler::GetMatrix(Matrix34* a1)
      return model->vehCarModel::GetMatrix(a1);
  }
  
@@ -884,10 +1021,17 @@ index 12ee1e6..d59ac2f 100644
 +        car->GetCarSim()->SetSize(bound->GetSize());
 +}
 +
++// modtown: vehCar's destructor destroys its model
++void vehCarModelFeatureHandler::Destroy()
++{
++    vehCarDents::Forget(reinterpret_cast<vehCarModel*>(this));
++    hook::Thunk<0x4CCF80>::Call<void>(this); // original
++}
++
  void vehCarModelFeatureHandler::DrawGlow() {
      auto model = reinterpret_cast<vehCarModel*>(this);
      model->vehCarModel::DrawGlow();
-@@ -93,6 +107,12 @@ void vehCarModelFeatureHandler::Install() {
+@@ -93,6 +119,18 @@ void vehCarModelFeatureHandler::Install() {
          }
      );
  
@@ -897,18 +1041,25 @@ index 12ee1e6..d59ac2f 100644
 +        }
 +    );
 +
++    InstallCallback("vehCarModel::~vehCarModel", "modtown: drop the car's dents with it.",
++        &Destroy, {
++            cb::call(0x42BD09),
++        }
++    );
++
      InstallCallback("vehCarModel::EjectOneShot", "add more mechanical breakables.",
          &vehCarModel::EjectOneshot, {
              cb::call(0x4CAE16),
 diff --git a/src/handlers/feature_handlers/vehCarModelFeatureHandler.h b/src/handlers/feature_handlers/vehCarModelFeatureHandler.h
-index 43d9abb..2027a6f 100644
+index 43d9abb..5558863 100644
 --- a/src/handlers/feature_handlers/vehCarModelFeatureHandler.h
 +++ b/src/handlers/feature_handlers/vehCarModelFeatureHandler.h
-@@ -12,6 +12,7 @@ public:
+@@ -12,6 +12,8 @@ public:
      void ApplyImpact(MM2::vehDamageImpactInfo* a1);
      void SetVariant(int a1);
      const MM2::Matrix34& GetMatrix(MM2::Matrix34* a1);
 +    void InitBound(const char* basename, bool useFullBound); // modtown
++    void Destroy(); // modtown
      static void Install();
  };
  
@@ -944,6 +1095,39 @@ index 15e0671..e211b43 100644
  
      if (datOutput::sm_Stream)
      {
+diff --git a/src/imgui/renderer/imgui_age_rendernode.h b/src/imgui/renderer/imgui_age_rendernode.h
+index 20a20b9..49c5c23 100644
+--- a/src/imgui/renderer/imgui_age_rendernode.h
++++ b/src/imgui/renderer/imgui_age_rendernode.h
+@@ -2,6 +2,7 @@
+ #include <mm2_common.h>
+ #include <modules/node.h>
+ #include <modules/input.h>
++#include <modules/input/modtowninput.h>
+ #include <mm2_gfx.h>
+ #include <mm2_lua.h>
+ 
+@@ -66,6 +67,7 @@ private:
+             ioMouse::Update();
+         else
+             ioMouse::ClearStates();
++        ModtownMouse::Update(!io.WantCaptureMouse && !io.MouseDrawCursor); // modtown
+ 
+         //update keyboard
+         if (!io.WantCaptureKeyboard)
+diff --git a/src/mm2_vehicle.h b/src/mm2_vehicle.h
+index 65743ab..ab2b181 100644
+--- a/src/mm2_vehicle.h
++++ b/src/mm2_vehicle.h
+@@ -26,6 +26,8 @@ namespace MM2
+         luaBind<vehDamageImpactInfo>(L);
+         luaBind<vehCarDamage>(L);
+         luaBind<vehCarModel>(L);
++        luaBind<vehCarDents>(L);
++        luaBind<vehDriveFeel>(L);
+         luaBind<vehEngine>(L);
+         luaBind<vehCarSim>(L);
+         luaBind<vehTransmission>(L);
 diff --git a/src/modules/ai/aiPedestrian.cpp b/src/modules/ai/aiPedestrian.cpp
 index df320ff..646a0c0 100644
 --- a/src/modules/ai/aiPedestrian.cpp
@@ -2618,11 +2802,73 @@ index 3fa2287..4a5a62c 100644
          //lua
          static void BindLua(LuaState L);
      };
+diff --git a/src/modules/creature/crskeleton.h b/src/modules/creature/crskeleton.h
+index 389a580..55c9500 100644
+--- a/src/modules/creature/crskeleton.h
++++ b/src/modules/creature/crskeleton.h
+@@ -30,6 +30,7 @@ namespace MM2
+         int dword_08;
+         Matrix34* SomeMatrix;
+     public:
++        crBone* GetBones()                                  { return Bones; } // modtown (feel): in the order of the .skel file
+         AGE_API void Init(crSkeletonData *a1, Matrix34 *a2) { hook::Thunk<0x57C5D0>::Call<void>(this, a1, a2); }
+         AGE_API void Update()                               { hook::Thunk<0x57C630>::Call<void>(this); }
+         AGE_API void Attach(Matrix34 *a1)                   { hook::Thunk<0x57C650>::Call<void>(this, a1); }
+diff --git a/src/modules/data/stack.cpp b/src/modules/data/stack.cpp
+index c254b50..a670594 100644
+--- a/src/modules/data/stack.cpp
++++ b/src/modules/data/stack.cpp
+@@ -177,6 +177,7 @@ int datStack::ExceptionFilterWithMsgBox(EXCEPTION_POINTERS* eptrs) {
+ 
+     //finally combine everything and show the error
+     sprintf_s(totalBuf, "%s\nException %x at EIP=%s\n%s", stackBuf, eptrs->ExceptionRecord->ExceptionCode, addressBuf, tracebackBuf);
++    ClipCursor(NULL); // modtown: ModtownMouse may hold the pointer
+     MessageBoxA(NULL, totalBuf, "Guru Meditation", MB_OK | MB_ICONSTOP);
+     return 1;
+ }
+diff --git a/src/modules/effects/damage3d.h b/src/modules/effects/damage3d.h
+index f2904b2..8194582 100644
+--- a/src/modules/effects/damage3d.h
++++ b/src/modules/effects/damage3d.h
+@@ -149,7 +149,7 @@ namespace MM2
+ 
+                 auto deformPacket = m_DeformModel->GetPacket(i);
+                 auto damagePacket = m_DamageModel->GetPacket(i);
+-                auto bodyPacket = m_DamageModel->GetPacket(i);
++                auto bodyPacket = m_BodyModel->GetPacket(i);
+ 
+                 while (damagePacket && deformPacket && bodyPacket)
+                 {
+@@ -180,13 +180,15 @@ namespace MM2
+                                 Vector3 deformedPosition = Vector3::ORIGIN;
+                                 deformedPosition.Lerp(deformAmount, bodyModelPosition, fullDamagePosition);
+                                 deformPacket->SetPosition(deformedPosition, j);
+-
+-                                currentVertex++;
+                             }
++                            currentVertex++; // modtown: every vertex, near the hit or not
+                         }
+ 
+                         damagePacket->DoUnlock(); deformPacket->DoUnlock(); bodyPacket->DoUnlock();
+                     }
++                    else {
++                        currentVertex += bodyPacket->GetAdjunctCount(); // modtown: a skipped packet has its own
++                    }
+ 
+                     damagePacket = damagePacket->GetNext();
+                     deformPacket = deformPacket->GetNext();
 diff --git a/src/modules/input/keyboard.h b/src/modules/input/keyboard.h
-index 634e42e..1037fd7 100644
+index 634e42e..d49f918 100644
 --- a/src/modules/input/keyboard.h
 +++ b/src/modules/input/keyboard.h
-@@ -54,6 +54,33 @@ namespace MM2
+@@ -1,5 +1,6 @@
+ #pragma once
+ #include <modules\input.h>
++#include "modtowninput.h"
+ 
+ namespace MM2
+ {
+@@ -54,6 +55,33 @@ namespace MM2
              return ((getKeyState(false, keycode) ^ getKeyState(true, keycode)) & getKeyState(!getActiveFlag(), keycode)) != 0;
          }
  
@@ -2656,11 +2902,364 @@ index 634e42e..1037fd7 100644
          static int GetBufferedInput(char* outKeyArray, int count)
          {
              return hook::StaticThunk<0x4BAC20>::Call<int>(outKeyArray, count);
-@@ -65,6 +92,7 @@ namespace MM2
+@@ -65,6 +93,12 @@ namespace MM2
                  .addStaticFunction("GetKey", &GetKey)
                  .addStaticFunction("GetKeyDown", &GetKeyDown)
                  .addStaticFunction("GetKeyUp", &GetKeyUp)
 +                .addStaticFunction("GetKeyPressCount", &GetKeyPressCount) // modtown
++                // modtown: W A S D next to the driving keys (modtowninput.h)
++                .addStaticFunction("DriveKeys", &ModtownKeys::Enable)
++                .addStaticFunction("Alias", &ModtownKeys::Alias)
++                .addStaticProperty("Device", &ModtownKeys::GetDevice)
++                .addStaticFunction("GetBoundKey", &ModtownKeys::GetBoundKey)
+                 .endClass();
+         }
+     };
+diff --git a/src/modules/input/modtowninput.cpp b/src/modules/input/modtowninput.cpp
+new file mode 100644
+index 0000000..a3007b1
+--- /dev/null
++++ b/src/modules/input/modtowninput.cpp
+@@ -0,0 +1,233 @@
++#include "modtowninput.h"
++#include <modules\input.h>
++#include <modules\gfx\pipeline.h>
++#include <modules\node.h>
++#include <mm2.h>
++
++using namespace MM2;
++
++/*
++    ModtownMouse
++*/
++
++bool ModtownMouse::wanted = false;
++bool ModtownMouse::held = false;
++bool ModtownMouse::clipped = false;
++HWND ModtownMouse::registered = NULL;
++LONG ModtownMouse::lastX = -1;
++LONG ModtownMouse::lastY = -1;
++int ModtownMouse::unasked = 0;
++int ModtownMouse::totalX = 0;
++int ModtownMouse::totalY = 0;
++int ModtownMouse::totalZ = 0;
++unsigned int ModtownMouse::presses[3] = {};
++unsigned int ModtownMouse::down = 0;
++
++void ModtownMouse::Hold(bool on)
++{
++    wanted = on;
++    unasked = 0;
++    if (!on) Release();
++}
++
++void ModtownMouse::Release()
++{
++    held = false;
++    down = 0;
++    lastX = -1;
++    if (clipped)
++    {
++        ClipCursor(NULL);
++        clipped = false;
++    }
++}
++
++// a small square in the middle of the window. Every frame: Windows drops the
++// limits by itself when windows change, and the window can be moved
++void ModtownMouse::Clip()
++{
++    HWND wnd = hWndMain.get();
++    RECT r;
++    if (!GetClientRect(wnd, &r) || r.right < 8 || r.bottom < 8) return;
++    POINT c = { r.right / 2, r.bottom / 2 };
++    ClientToScreen(wnd, &c);
++    RECT box = { c.x - 1, c.y - 1, c.x + 1, c.y + 1 }, now;
++    if (clipped && GetClipCursor(&now) && EqualRect(&now, &box)) return;
++    clipped = ClipCursor(&box) != FALSE;
++}
++
++void ModtownMouse::Update(bool usable)
++{
++    if (wanted && ++unasked > kPatience) wanted = false;
++    HWND wnd = hWndMain.get();
++    if (!wanted || !usable || wnd == NULL || GetForegroundWindow() != wnd || IsIconic(wnd))
++    {
++        if (held || clipped) Release();
++        return;
++    }
++    Register();
++    Clip();
++    held = true;
++}
++
++// (once for each window: Done in the graphics options, for one, makes a new
++// one; buttons keep coming as ordinary messages too)
++void ModtownMouse::Register()
++{
++    HWND wnd = hWndMain.get();
++    if (registered == wnd) return;
++    RAWINPUTDEVICE mouse = { 1, 2, 0, wnd }; // generic desktop, mouse
++    bool ok = RegisterRawInputDevices(&mouse, 1, sizeof(mouse)) != FALSE;
++    registered = ok ? wnd : NULL;
++    static bool failed = false;
++    if (ok || !failed) Displayf("[modtown] raw mouse input: %s", ok ? "on, for this window" : "not available");
++    failed = !ok;
++}
++
++void ModtownMouse::Movement(HRAWINPUT handle)
++{
++    RAWINPUT in;
++    UINT size = sizeof(in);
++    if (GetRawInputData(handle, RID_INPUT, &in, &size, sizeof(RAWINPUTHEADER)) == (UINT)-1 || in.header.dwType != RIM_TYPEMOUSE) return;
++    const RAWMOUSE& m = in.data.mouse;
++    if (m.usFlags & MOUSE_MOVE_ABSOLUTE) // a tablet, a remote desktop: 0-65535 over the screen
++    {
++        if (lastX >= 0)
++        {
++            totalX += (m.lLastX - lastX) * GetSystemMetrics(SM_CXSCREEN) / 65536;
++            totalY += (m.lLastY - lastY) * GetSystemMetrics(SM_CYSCREEN) / 65536;
++        }
++        lastX = m.lLastX;
++        lastY = m.lLastY;
++    }
++    else
++    {
++        totalX += m.lLastX;
++        totalY += m.lLastY;
++    }
++    if (m.usButtonFlags & RI_MOUSE_WHEEL) totalZ += static_cast<short>(m.usButtonData) / WHEEL_DELTA;
++}
++
++void ModtownMouse::WindowMessage(UINT msg, WPARAM wParam, LPARAM lParam)
++{
++    switch (msg)
++    {
++    case WM_INPUT: if (held) Movement(reinterpret_cast<HRAWINPUT>(lParam)); break;
++    case WM_LBUTTONDOWN: if (held) { presses[0]++; down |= 1; } break;
++    case WM_RBUTTONDOWN: if (held) { presses[1]++; down |= 2; } break;
++    case WM_MBUTTONDOWN: if (held) { presses[2]++; down |= 4; } break;
++    case WM_LBUTTONUP: down &= ~1u; break;
++    case WM_RBUTTONUP: down &= ~2u; break;
++    case WM_MBUTTONUP: down &= ~4u; break;
++    case WM_ACTIVATEAPP: if (!wParam) Release(); break;
++    case WM_DESTROY: registered = NULL; Release(); break; // (its number can come back)
++    case WM_KILLFOCUS:
++    case WM_CLOSE: Release(); break;
++    }
++}
++
++// (not ioMouse::GetButton: the overlay and the game both take the mouse at the
++// first press, and at the WM_CAPTURECHANGED that follows the game forgets the
++// button it has just noted: a trigger held down fired once)
++bool ModtownMouse::GetHeldButton(int button)
++{
++    return held && button >= 0 && button < 3 && (down & (1u << button)) != 0;
++}
++
++int ModtownMouse::GetButtonPressCount(int button)
++{
++    return button >= 0 && button < 3 ? static_cast<int>(presses[button]) : 0;
++}
++
++/*
++    ModtownKeys
++*/
++
++int ModtownKeys::left = 0;
++byte ModtownKeys::alias[256] = {};
++
++namespace
++{
++    const int kDevice = 0x6B1D14;    // which device's settings mmInput uses
++    const int kSettings = 0x6B1CEC;  // -> settings[5 devices][34 controls], 0xA8 bytes each
++    const byte kDrive[4] = { DIK_W, DIK_A, DIK_S, DIK_D };
++    // mmInput's bits for them (GetThrottleVal, GetBrakesVal, GetSteering)
++    const __int64 kFlags[4] = { 0x100, 0x40, 0x200, 0x80 };
++
++    byte* Keys() { return (byte*)0x6A3674 + 256 * *(int*)0x6A387C; } // this frame's
++
++    bool IsDriveKey(byte key)
++    {
++        for (byte k : kDrive) if (k == key) return true;
++        return false;
++    }
++}
++
++int ModtownKeys::GetDevice() { return *(int*)kDevice; }
++
++bool ModtownKeys::IsOn() { return left > 0 && GetDevice() == 1; }
++
++void ModtownKeys::Alias(int from, int to)
++{
++    if (from > 0 && from < 256 && to >= 0 && to < 256) alias[from] = static_cast<byte>(to);
++}
++
++int ModtownKeys::GetBoundKey(int id)
++{
++    byte* settings = *(byte**)kSettings;
++    if (settings == nullptr || id < 0 || id > 33) return -1;
++    byte* s = settings + (34 + id) * 0xA8;
++    return *(int*)(s + 0x98) == 3 ? *(int*)(s + 0x9C) : -1;
++}
++
++__int64 ModtownKeys::ProcessStates()
++{
++    bool on = IsOn();
++    if (left > 0 && !ROOT->IsPaused()) left--; // (paused: no mod runs, and a key right after it counts)
++    if (!on) return hook::Thunk<0x52CD50>::Call<__int64>(this);
++
++    byte* keys = Keys();
++    byte down[4], other[4] = {};
++    // (what is held down, a handbrake on A, goes to the key standing in too)
++    for (int key = 1; key < 256; key++)
++        for (int i = 0; i < 4; i++)
++            if (alias[key] == kDrive[i]) other[i] |= keys[key];
++    __int64 flags = 0;
++    for (int i = 0; i < 4; i++)
++    {
++        down[i] = keys[kDrive[i]];
++        if (down[i]) flags |= kFlags[i];
++        keys[kDrive[i]] = other[i];
++    }
++    flags |= hook::Thunk<0x52CD50>::Call<__int64>(this);
++    for (int i = 0; i < 4; i++) keys[kDrive[i]] = down[i];
++    return flags;
++}
++
++int ModtownKeys::GetBufferedInput(char* keys, int count)
++{
++    int n = ioKeyboard::GetBufferedInput(keys, count);
++    if (!IsOn() || keys == nullptr) return n;
++    int kept = 0;
++    for (int i = 0; i < n; i++)
++    {
++        byte key = static_cast<byte>(keys[i]);
++        if (IsDriveKey(key)) continue;
++        keys[kept++] = static_cast<char>(alias[key] ? alias[key] : key);
++    }
++    return kept;
++}
++
++void ModtownKeys::Install()
++{
++    InstallCallback("mmInput::Update", "modtown: W A S D add to the driving keys",
++        &ProcessStates, {
++            cb::call(0x52CA62),
++        }
++    );
++    InstallCallback("mmInput::GetBufferedKeyboardData", "modtown: what W A S D do otherwise isn't done",
++        &GetBufferedInput, {
++            cb::call(0x52CCCC),
++        }
++    );
++}
+diff --git a/src/modules/input/modtowninput.h b/src/modules/input/modtowninput.h
+new file mode 100644
+index 0000000..cd78656
+--- /dev/null
++++ b/src/modules/input/modtowninput.h
+@@ -0,0 +1,77 @@
++#pragma once
++#include <mm2_common.h>
++
++namespace MM2
++{
++    /*
++        modtown (feel): the mouse as a game wants it. ioMouse's deltas
++        (DirectInput) are no good for it: Windows works them out from where
++        the pointer is, so with the pointer kept in place on a scaled screen
++        every movement came with a constant 96, 60 on top. This is Windows'
++        raw input: the device's own steps, no screen edge, no pointer speed,
++        and only while our window is in front. While a mod holds the mouse:
++
++        - Hold(true) every frame keeps it. Let go for kPatience input updates
++          (the game paused, a mod that broke, a level that ended) and it is
++          free again: nobody has to remember to give it back.
++        - While held and the game's window is in front, the pointer stays in
++          the middle of the window (else a click in a window would land
++          outside it) and movement and presses are counted.
++        - Everything is a running total, like ioKeyboard.GetKeyPressCount: any
++          number of readers can take their own differences.
++    */
++    class ModtownMouse
++    {
++    private:
++        static const int kPatience = 3;
++        static bool wanted, held, clipped;
++        static HWND registered; // the window that gets the raw input
++        static LONG lastX, lastY; // (devices that report a position)
++        static int unasked;
++        static int totalX, totalY, totalZ;
++        static unsigned int presses[3];
++        static unsigned int down; // bits: 1 left, 2 right, 4 middle
++        static void Clip();
++        static void Register();
++        static void Movement(HRAWINPUT input);
++    public:
++        static void Update(bool usable); // after ioMouse::Update; usable: no overlay wants the mouse
++        static void WindowMessage(UINT msg, WPARAM wParam, LPARAM lParam);
++        static void Release();           // the pointer free, at once
++
++        static void Hold(bool on);
++        static bool IsHeld()            { return held; }
++        static int GetTotalX()          { return totalX; }
++        static int GetTotalY()          { return totalY; }
++        static int GetTotalZ()          { return totalZ; }
++        static bool GetHeldButton(int button);
++        static int GetButtonPressCount(int button);
++    };
++
++    /*
++        modtown (feel): WASD next to the driving keys. Worked in where the game
++        turns keys into controls (mmInput::Update), so the player's own key
++        settings stay what they are: W A S D add to throttle, left, brake,
++        right, and what those four keys do otherwise isn't done. To reach that,
++        another key can stand in for one of them (Alias).
++        Only with the keyboard as control device. Enable(true) every frame, as
++        ModtownMouse::Hold (but it lasts through a pause).
++    */
++    class ModtownKeys
++    {
++    private:
++        static const int kPatience = 5;
++        static int left;            // updates it stays on for
++        static byte alias[256];     // key pressed -> key the game is told of
++    public:
++        static void Enable(bool on) { left = on ? kPatience : 0; }
++        static bool IsOn();
++        static void Alias(int from, int to);
++        static int GetDevice();     // 0 mouse, 1 keyboard, 2 joystick, 3 gamepad, 4 wheel
++        static int GetBoundKey(int id); // the key a control (0-33) is on, keyboard; -1: none
++
++        __int64 ProcessStates();                       // mmInput::ProcessStates
++        static int GetBufferedInput(char* keys, int n); // ioKeyboard::GetBufferedInput, for mmInput
++        static void Install();
++    };
++}
+diff --git a/src/modules/input/mouse.h b/src/modules/input/mouse.h
+index 60ef549..591e6b0 100644
+--- a/src/modules/input/mouse.h
++++ b/src/modules/input/mouse.h
+@@ -1,5 +1,6 @@
+ #pragma once
+ #include <modules\input.h>
++#include "modtowninput.h"
+ 
+ namespace MM2
+ {
+@@ -104,6 +105,14 @@ namespace MM2
+                 .addStaticProperty("dX", &GetXDelta)
+                 .addStaticProperty("dY", &GetYDelta)
+                 .addStaticProperty("dZ", &GetScrollDelta)
++                // modtown: the mouse held for the game (modtowninput.h)
++                .addStaticFunction("Hold", &ModtownMouse::Hold)
++                .addStaticProperty("Held", &ModtownMouse::IsHeld)
++                .addStaticProperty("TotalX", &ModtownMouse::GetTotalX)
++                .addStaticProperty("TotalY", &ModtownMouse::GetTotalY)
++                .addStaticProperty("TotalZ", &ModtownMouse::GetTotalZ)
++                .addStaticFunction("GetHeldButton", &ModtownMouse::GetHeldButton)
++                .addStaticFunction("GetButtonPressCount", &ModtownMouse::GetButtonPressCount)
                  .endClass();
          }
      };
@@ -2704,6 +3303,390 @@ index 9fd70ba..e9437f7 100644
          AGE_API float GetHandBrake() const                              { return hook::Thunk<0x52DA70>::Call<float>(this); }
          AGE_API float GetSteering(float(__cdecl* filterFunc)(float) = nullptr) 
                                                                          { return hook::Thunk<0x52DE90>::Call<float>(this, filterFunc); }
+diff --git a/src/modules/node/camera.h b/src/modules/node/camera.h
+index cf7addf..ddebe12 100644
+--- a/src/modules/node/camera.h
++++ b/src/modules/node/camera.h
+@@ -1,5 +1,6 @@
+ #pragma once
+ #include <modules\node.h>
++#include "camorbit.h"
+ //#include <mm2_game.h>
+ //#include <modules\vehicle.h>
+ 
+@@ -779,5 +780,6 @@ namespace MM2
+ 
+         //view
+         luaBind<camViewCS>(L);
++        camOrbit::BindLua(L); // modtown
+     }
+ }
+\ No newline at end of file
+diff --git a/src/modules/node/camorbit.cpp b/src/modules/node/camorbit.cpp
+new file mode 100644
+index 0000000..29f2f52
+--- /dev/null
++++ b/src/modules/node/camorbit.cpp
+@@ -0,0 +1,289 @@
++#include "camorbit.h"
++#include <modules\node.h>
++#include <modules\vehicle.h>
++#include <modules\phys.h>
++#include <modules\gfx\rstate.h>
++#include <mm2.h>
++#include <cmath>
++
++#undef min
++#undef max
++
++using namespace MM2;
++
++camBaseCS* camOrbit::turned = nullptr;
++camViewCS* camOrbit::turnedView = nullptr;
++Matrix34 camOrbit::own;
++Matrix34 camOrbit::ours;
++int camOrbit::left = 0;
++float camOrbit::yaw = 0.0f;
++float camOrbit::pitch = 0.0f;
++float camOrbit::slope = 0.0f;
++float camOrbit::rest = 0.0f;
++float camOrbit::reach = 1.0f;
++float camOrbit::Height = 1.6f;
++float camOrbit::MinElevation = -0.05f;
++float camOrbit::MaxElevation = 1.2f;
++float camOrbit::WallGap = 0.4f;
++float camOrbit::Side = 0.4f;
++bool camOrbit::Walls = true;
++float camOrbit::Elevation = 0.0f;
++float camOrbit::Reach = 1.0f;
++bool camOrbit::Active = false;
++Matrix34 camOrbit::shown;
++Matrix34 camOrbit::from;
++float camOrbit::easeFor = 0.0f;
++float camOrbit::easeAt = 0.0f;
++int camOrbit::easeWait = 0;
++
++namespace
++{
++    bool IsTrack(void* cam)      { return cam != nullptr && *(DWORD*)cam == 0x5B4EC4; } // camTrackCS's vtable
++    bool IsTransition(void* cam) { return cam != nullptr && *(DWORD*)cam == 0x5B50EC; } // camTransitionCS's
++
++    // how much of the way from a to b is clear, 0 to 1
++    float Clear(const Vector3& a, const Vector3& b)
++    {
++        lvlSegment segment;
++        lvlIntersection isect;
++        segment.Set(a, b, 0, nullptr);
++        if (!dgPhysManager::Instance->Collide(segment, &isect, 0, nullptr, 0x20, 0)) return 1.0f;
++        float whole = b.Dist(a);
++        return whole > 0.01f ? std::fmin(1.0f, isect.IntersectionPoint.Point.Dist(a) / whole) : 1.0f;
++    }
++}
++
++float camOrbit::Seconds()
++{
++    static LARGE_INTEGER last = {}, freq = {};
++    LARGE_INTEGER now;
++    if (freq.QuadPart == 0) QueryPerformanceFrequency(&freq);
++    QueryPerformanceCounter(&now);
++    double s = double(now.QuadPart - last.QuadPart) / double(freq.QuadPart);
++    last = now;
++    return s < 0.0 || s > 0.25 ? 0.25f : float(s);
++}
++
++void camOrbit::Set(float newYaw, float newPitch)
++{
++    if (!std::isfinite(newYaw) || !std::isfinite(newPitch)) newYaw = newPitch = 0.0f;
++    yaw = newYaw;
++    pitch = newPitch;
++    left = kPatience;
++}
++
++void camOrbit::Ease(float seconds)
++{
++    if (turnedView == nullptr || !(seconds > 0.0f) || !(seconds < 5.0f)) { easeFor = 0.0f; return; }
++    from = shown;
++    easeFor = seconds;
++    easeAt = 0.0f;
++    easeWait = 3; // (a camera just switched to shows its old place for a frame or two)
++}
++
++bool camOrbit::Glide(camBaseCS* cam)
++{
++    if (easeFor <= 0.0f) return false;
++    Matrix34 to = cam->GetMatrix();
++    Vector3 a = from.GetRow(3), b = to.GetRow(3);
++    float k = 0.0f;
++    if (easeWait > 0) { if (!ROOT->IsPaused()) easeWait--; }
++    else
++    {
++        if (easeAt == 0.0f && (a.Dist(b) > 25.0f || Clear(a, b) < 1.0f || Clear(b, a) < 1.0f)) { easeFor = 0.0f; return false; }
++        if (!ROOT->IsPaused()) easeAt += datTimeManager::Seconds;
++        k = easeAt / easeFor;
++        if (!(k < 1.0f)) { easeFor = 0.0f; return false; }
++        k = k * k * (3.0f - 2.0f * k);
++    }
++    // where it looks: by the angles, so it never rolls over
++    Vector3 za = from.GetRow(2), zb = to.GetRow(2);
++    float ya = std::atan2(za.X, za.Z), yb = std::atan2(zb.X, zb.Z);
++    float pa = std::asin(std::fmax(-1.0f, std::fmin(1.0f, za.Y))), pb = std::asin(std::fmax(-1.0f, std::fmin(1.0f, zb.Y)));
++    float dy = std::remainder(yb - ya, 6.2831853f);
++    float y = ya + dy * k, p = pa + (pb - pa) * k;
++    float cy = std::cos(y), sy = std::sin(y), cp = std::cos(p), sp = std::sin(p);
++    Matrix34 m = to;
++    m.SetRow(0, Vector3(cy, 0.0f, -sy));
++    m.SetRow(1, Vector3(-sy * sp, cp, -cy * sp));
++    m.SetRow(2, Vector3(sy * cp, sp, cy * cp));
++    m.SetRow(3, a + (b - a) * k);
++    cam->SetMatrix(m);
++    return true;
++}
++
++float camOrbit::Share(camViewCS* view)
++{
++    auto cam = view->getCurrentCamera();
++    if (IsTrack(cam)) return 1.0f;
++    if (!IsTransition(cam)) return 0.0f;
++    float k = *getPtr<float>(cam, 0x11C); // 0 to 1
++    k = k < 0.0f ? 0.0f : k > 1.0f ? 1.0f : k;
++    return (IsTrack(*getPtr<void*>(cam, 0x110)) ? 1.0f - k : 0.0f) + (IsTrack(*getPtr<void*>(cam, 0x114)) ? k : 0.0f);
++}
++
++bool camOrbit::Turn(camViewCS* view, camBaseCS* cam, float share)
++{
++    // (a transition camera has no car of its own: one of its two ends has)
++    auto carCam = static_cast<camCarCS*>(IsTrack(cam) ? cam
++        : *getPtr<camBaseCS*>(cam, IsTrack(*getPtr<void*>(cam, 0x114)) ? 0x114 : 0x110));
++    auto car = carCam->GetCar();
++    if (car == nullptr) return false;
++
++    Matrix34 m = cam->GetMatrix();
++    Matrix34 body = car->GetICS()->GetMatrix();
++    Vector3 centre = body.GetRow(3);
++    centre.Y += Height;
++    Vector3 d = m.GetRow(3) - centre;
++    float flat = std::sqrt(d.X * d.X + d.Z * d.Z);
++    float dist = std::sqrt(flat * flat + d.Y * d.Y);
++    if (!(flat > 0.3f) || !(dist < 100.0f)) return false; // (straight above; nowhere near)
++    float dt = Seconds();
++    // the game's camera looks along the road; so does ours: what is 10
++    // degrees down a hill in front of the car is 10 degrees up behind it
++    float nose = std::asin(std::fmax(-1.0f, std::fmin(1.0f, -body.m21)));
++    if (std::fabs(nose) > 0.6f) nose = 0.0f; // (on its tail, on its roof)
++    slope += (nose - slope) * (1.0f - std::exp(-4.0f * dt));
++    float level = std::atan2(d.Y, flat);
++    Elevation = level + slope;
++    // backing up, the car runs into the game's camera
++    Vector3 vel = car->GetICS()->GetVelocity();
++    bool backwards = -(vel.X * body.m20 + vel.Y * body.m21 + vel.Z * body.m22) < -0.5f;
++    if (rest <= 0.0f) rest = dist;
++    else if (!backwards) rest += (dist - rest) * (1.0f - std::exp(-2.0f * dt));
++
++    float a = -yaw * share;
++    float e = pitch * share;
++    if (std::fabs(a) < 1e-4f && std::fabs(e) < 1e-4f)
++    {
++        reach = 1.0f;
++        return false;
++    }
++    // never past the limits, but no pull if the game's camera is there by itself
++    float lo = std::fmin(MinElevation, Elevation), hi = std::fmax(MaxElevation, Elevation);
++    e = std::fmax(lo, std::fmin(hi, Elevation + e)) - slope * std::cos(a) - level;
++
++    float ca = std::cos(a), sa = std::sin(a), ce = std::cos(e), se = std::sin(e);
++    // away from the car, level, after the turn
++    float ux = (d.X * ca + d.Z * sa) / flat, uz = (-d.X * sa + d.Z * ca) / flat;
++    auto turn = [&](const Vector3& v) {
++        float x = v.X * ca + v.Z * sa, z = -v.X * sa + v.Z * ca, y = v.Y;
++        float out = x * ux + z * uz;
++        float out2 = out * ce - y * se;
++        float y2 = out * se + y * ce;
++        return Vector3(x + ux * (out2 - out), y2, z + uz * (out2 - out));
++    };
++    for (int i = 0; i < 3; i++) m.SetRow(i, turn(m.GetRow(i)));
++    Vector3 to = turn(d);
++    if (dist < rest)
++    {
++        float k = 1.0f + (rest / dist - 1.0f) * (0.5f - 0.5f * std::cos(a));
++        to = to * k;
++        dist *= k;
++    }
++    Vector3 side = m.GetRow(0), up = m.GetRow(1);
++
++    // in front of walls, over hills: five looks out from the car, the middle
++    // one and beside it, and down from where the camera would be
++    float free = 1.0f;
++    if (Walls)
++    {
++        float further = (dist + WallGap) / dist;
++        Vector3 end = centre + to * further;
++        const float off[5][2] = { { 0, 0 }, { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
++        for (auto& o : off)
++        {
++            Vector3 beside = side * (o[0] * Side) + up * (o[1] * Side * 0.7f);
++            float k = Clear(centre, end + beside);
++            if (k < 1.0f) free = std::fmin(free, std::fmax(0.0f, k * further - WallGap / dist));
++        }
++        // eased in over the first few degrees: the game's own camera goes
++        // through things now and then, and turning it a hair mustn't jump
++        float turnedBy = std::fmin(1.0f, (std::fabs(a) + std::fabs(e)) / 0.12f);
++        free = 1.0f - (1.0f - free) * turnedBy;
++    }
++    // in at once, out again slowly
++    reach = free < reach ? free : reach + (free - reach) * (1.0f - std::exp(-5.0f * dt));
++    Reach = reach;
++    m.SetRow(3, centre + to * reach);
++    cam->SetMatrix(m);
++    return true;
++}
++
++void camOrbit::Update(camViewCS* view)
++{
++    // the game's own matrix back, if nobody else wrote one since (another view:
++    // another level, and the camera we knew is gone)
++    if (view != turnedView)
++    {
++        turned = nullptr;
++        slope = rest = 0.0f;
++        reach = 1.0f;
++        easeFor = 0.0f;
++    }
++    turnedView = view;
++    if (turned != nullptr)
++    {
++        Matrix34 now = turned->GetMatrix();
++        if (memcmp(&now, &ours, sizeof(Matrix34)) == 0) turned->SetMatrix(own);
++        turned = nullptr;
++    }
++
++    // as camViewCS::Update (0x51FFC0): the camera, the view's children...
++    void* cur = view->getCurrentCamera();
++    (*reinterpret_cast<void(__thiscall***)(void*)>(cur))[2](cur);
++    hook::Thunk<0x4A0DB0>::ThisCall<void>(view); // asNode::Update
++
++    camBaseCS* cam = view->getCurrentCamera();
++    float share = Share(view);
++    Active = share > 0.0f;
++    Reach = 1.0f;
++    if (ROOT->IsPaused()) {} // (no mod runs then: it stays as it is)
++    else if (left > 0) left--;
++    else yaw = pitch = 0.0f;
++    Matrix34 before = cam->GetMatrix();
++    bool changed = Active && Turn(view, cam, share);
++    if (Glide(cam)) changed = true;
++    if (changed)
++    {
++        own = before;
++        ours = cam->GetMatrix();
++        turned = cam;
++    }
++    shown = cam->GetMatrix();
++
++    // ...and the picture
++    gfxRenderState::SetCamera(cam->GetMatrix());
++}
++
++void camOrbit::ViewUpdate()
++{
++    Update(reinterpret_cast<camViewCS*>(this));
++}
++
++void camOrbit::Install()
++{
++    // the vtable's Update (0x5B4F18 + 8; midtown2.map has the camera vtables 0x308 too high)
++    InstallVTableHook("camViewCS::Update",
++        &ViewUpdate, {
++            0x5B4F20,
++        }
++    );
++}
++
++void camOrbit::BindLua(LuaState L)
++{
++    LuaBinding(L).beginClass<camOrbit>("camOrbit")
++        .addStaticFunction("Set", &Set)
++        .addStaticFunction("Ease", &Ease)
++        .addStaticVariable("Height", &Height)
++        .addStaticVariable("MinElevation", &MinElevation)
++        .addStaticVariable("MaxElevation", &MaxElevation)
++        .addStaticVariable("WallGap", &WallGap)
++        .addStaticVariable("Side", &Side)
++        .addStaticVariable("Walls", &Walls)
++        .addStaticVariable("Elevation", &Elevation, false)
++        .addStaticVariable("Reach", &Reach, false)
++        .addStaticVariable("Active", &Active, false)
++        .endClass();
++}
+diff --git a/src/modules/node/camorbit.h b/src/modules/node/camorbit.h
+new file mode 100644
+index 0000000..4bfc95f
+--- /dev/null
++++ b/src/modules/node/camorbit.h
+@@ -0,0 +1,64 @@
++#pragma once
++#include <mm2_common.h>
++#include <modules\vector.h>
++
++namespace MM2
++{
++    class camBaseCS;
++    class camViewCS;
++
++    /*
++        modtown (feel): the mouse camera in cars. The game's outside cameras
++        (camTrackCS: near, far) do what they always do; the picture is then
++        turned round the car by Yaw and Pitch, in the same frame, so nothing
++        lags or shakes, and with both at 0 it is the game's own to the bit.
++
++        The turned matrix is put in the camera itself (so the sound, the HUD
++        icons and Lua see where the view really is) and the game's own one is
++        put back before the camera moves on from it.
++
++        In a change between two cameras each counts for its share, an
++        indoor one with 0.
++    */
++    class camOrbit
++    {
++    private:
++        static const int kPatience = 4;
++        static camBaseCS* turned;       // the camera our matrix is in...
++        static camViewCS* turnedView;   // ...of this view...
++        static Matrix34 own, ours;      // ...its own matrix, and ours
++        static int left;
++        static float Share(camViewCS* view);
++    public:
++        static float Height;            // the point it turns round: m over the car's origin
++        static float MinElevation;      // rad; the camera over that point, from the road's slope...
++        static float MaxElevation;      // ...at least and at most
++        static float WallGap;           // m kept from walls and the ground
++        static float Side;              // m either side that must be clear as well
++        static bool Walls;
++        // what came of it, the last frame
++        static float Elevation;         // the game's camera, before Pitch, from the road's slope
++        static float Reach;             // 1: as far off as the game's; less: something in the way
++        static bool Active;             // an outside camera is up
++
++        // every frame; not asked for kPatience frames: back to 0 (a pause doesn't count).
++        // yaw: the view turns right; pitch: the camera goes up
++        static void Set(float yaw, float pitch);
++        // the next `seconds` the picture glides from where it is now to whatever
++        // camera is up by then (a cut if a wall or the ground is in between)
++        static void Ease(float seconds);
++        static void Update(camViewCS* view);
++        void ViewUpdate(); // camViewCS::Update (`this` is the view)
++        static void Install();
++        static void BindLua(LuaState L);
++    private:
++        static float yaw, pitch;
++        static float slope, rest, reach; // eased: the car's nose up (rad), the usual distance, Reach
++        static float Seconds();          // since the last frame
++        static bool Turn(camViewCS* view, camBaseCS* cam, float share);
++        static Matrix34 shown, from;     // the last picture; the one a glide starts at
++        static float easeFor, easeAt;
++        static int easeWait;
++        static bool Glide(camBaseCS* cam);
++    };
++}
 diff --git a/src/modules/ped/pedanim.h b/src/modules/ped/pedanim.h
 index 63d29e6..579fdbb 100644
 --- a/src/modules/ped/pedanim.h
@@ -2761,10 +3744,44 @@ index 63d29e6..579fdbb 100644
                  .addFunction("SetVariant", &SetVariant) // lvlInstance parity
                  .endClass();
 diff --git a/src/modules/ped/pedscripted.cpp b/src/modules/ped/pedscripted.cpp
-index 918d4b2..7cc26d1 100644
+index 918d4b2..9252f55 100644
 --- a/src/modules/ped/pedscripted.cpp
 +++ b/src/modules/ped/pedscripted.cpp
-@@ -147,9 +147,10 @@ void pedScriptedPed::SetPosition(Vector3 const& position)
+@@ -2,6 +2,9 @@
+ #include "pedscripted.h"
+ #include <modules\level\level.h>
+ #include <modules\phys\physmgr.h>
++#include <modules\creature.h>
++#include <modules\model.h>
++#include <cmath>
+ 
+ using namespace MM2;
+ 
+@@ -32,6 +35,11 @@ AGE_API void pedScriptedPedInstance::SetMatrix(const Matrix34& a1)
+ 
+ AGE_API void pedScriptedPedInstance::Draw(int lod)
+ {
++    if (m_Ped->GetLegs() != 0.0f)
++    {
++        m_Ped->DrawPosed(lod >= 2);
++        return;
++    }
+     auto animationInstance = m_Ped->GetAnimation();
+     gfxRenderState::SetWorldMatrix(m_Ped->GetMatrix());
+     animationInstance.Draw(lod >= 2);
+@@ -52,6 +60,11 @@ pedScriptedPed::pedScriptedPed()
+     m_CurrentRoom = 0;
+     m_SnapToGround = true;
+     m_State = pedScriptedPed::STATE_IDLE;
++    m_SlideDir.Set(Vector3::ORIGIN);
++    m_SlideBack = false;
++    m_SlideScale = 1.0f;
++    m_SlideFrame = 0.0f;
++    m_Legs = 0.0f;
+ }
+ 
+ pedScriptedPed::~pedScriptedPed()
+@@ -147,9 +160,10 @@ void pedScriptedPed::SetPosition(Vector3 const& position)
          lvlSegment segment;
          lvlIntersection intersection;
  
@@ -2777,7 +3794,7 @@ index 918d4b2..7cc26d1 100644
          if (dgPhysManager::Instance->Collide(segment, &intersection, m_CurrentRoom, nullptr, 0x20))
          {
              m_FinalPosition = intersection.IntersectionPoint.Point;
-@@ -173,6 +174,50 @@ void pedScriptedPed::SetMatrix(Matrix34 const& matrix)
+@@ -173,6 +187,136 @@ void pedScriptedPed::SetMatrix(Matrix34 const& matrix)
      m_Forward.Normalize();
  }
  
@@ -2825,13 +3842,116 @@ index 918d4b2..7cc26d1 100644
 +    return anim->GetSequence(index)->FrameCount;
 +}
 +
++// modtown (feel)
++void pedScriptedPed::Slide(Vector3 dir, bool run, bool back, float scale)
++{
++    int sequence = run ? m_seqRUN : m_seqWALK;
++    if (m_State != STATE_SLIDING || m_Animation.GetCurrentState() != sequence)
++    {
++        m_Animation.Start(sequence);
++        m_SlideFrame = 0.0f;
++        m_LastAnimFrame = 0;
++        m_LastAnimState = sequence;
++    }
++    m_State = STATE_SLIDING;
++    m_SlideDir.Set(dir);
++    m_SlideBack = back;
++    m_SlideScale = scale;
++}
++
++float pedScriptedPed::GetLegs() const { return m_Legs; }
++void pedScriptedPed::SetLegs(float angle) { m_Legs = std::isfinite(angle) ? angle : 0.0f; }
++
++// the animation keeps step with the ground: 30 frames a second at the stock
++// speed, forwards or backwards
++void pedScriptedPed::UpdateSlide()
++{
++    auto sequence = m_Animation.GetAnimation()->GetSequence(m_Animation.GetCurrentState());
++    float seconds = datTimeManager::Seconds;
++    float count = static_cast<float>(sequence->FrameCount);
++    m_SlideFrame = std::fmod(m_SlideFrame + (m_SlideBack ? -30.0f : 30.0f) * m_SlideScale * seconds, count);
++    if (m_SlideFrame < 0.0f) m_SlideFrame += count;
++    if (!(m_SlideFrame < count)) m_SlideFrame = 0.0f;
++    m_Animation.SetCurrentFrame(static_cast<int>(m_SlideFrame));
++
++    Vector3 from = Vector3(m_Position);
++    if (m_SnapToGround) from.Y = m_FinalPosition.Y;
++    this->SetPosition(from + m_SlideDir * (sequence->FSpeed * m_SlideScale * seconds));
++}
++
++namespace
++{
++    // a bone turned about its parent's upright axis, where it is
++    void TurnBone(crBone& bone, float angle)
++    {
++        float c = std::cos(angle), s = std::sin(angle);
++        for (int i = 0; i < 3; i++)
++        {
++            Vector3 r = bone.Matrix.GetRow(i);
++            bone.Matrix.SetRow(i, Vector3(r.X * c + r.Z * s, r.Y, r.Z * c - r.X * s));
++        }
++    }
++}
++
++// as pedAnimationInstance::Draw (0x57B370), with the hips and legs turned
++// away from the upper body: half of it in the pelvis, half in the hip joints
++void pedScriptedPed::DrawPosed(bool highLod)
++{
++    auto pedanim = m_Animation.GetAnimation();
++    auto sequence = pedanim->GetSequence(m_Animation.GetCurrentState());
++    auto animation = sequence->pCrAnimation;
++    int count = animation->GetFrameCount();
++    int frame = m_Animation.GetCurrentFrame();
++    frame = frame < 0 ? 0 : frame >= count ? count - 1 : frame;
++
++    crAnimFrame pose = crAnimFrame();
++    float part = m_State == STATE_SLIDING ? m_SlideFrame - std::floor(m_SlideFrame) : 0.0f;
++    if (part > 0.0f) pose.Blend(part, animation->GetFrame(frame), animation->GetFrame((frame + 1) % count));
++    else pose.Copy(animation->GetFrame(frame));
++
++    auto skeleton = pedanim->GetSkeleton();
++    hook::StaticThunk<0x57B410>::Call<void>(skeleton, &pose); // the bones from the frame
++
++    auto& data = pedanim->SkeletonData;
++    crBone* bones = skeleton->GetBones();
++    for (int i = 0; i < data.NumBones; i++)
++    {
++        const char* name = data.Bones[i].Name;
++        if (!strcmp(name, "pelvis") || !strcmp(name, "hip_l") || !strcmp(name, "hip_r")) TurnBone(bones[i], m_Legs * 0.5f);
++    }
++
++    Matrix44 matrices[32];
++    skeleton->Update();
++    skeleton->Attach(matrices);
++    gfxRenderState::SetWorldMatrix(this->GetMatrix());
++    if (highLod) pedanim->GetModel()->Draw(matrices, pedanim->GetShaders(m_Animation.GetVariant()), 0xFFFFFFFF);
++    else pedanim->DrawSkeleton(m_Animation.GetVariant(), skeleton);
++}
++
  void MM2::pedScriptedPed::UpdateWalkRun()
  {
      Vector3 dirToTarget = m_Target - m_Position;
-@@ -256,5 +301,11 @@ void pedScriptedPed::BindLua(LuaState L)
+@@ -229,9 +373,13 @@ void pedScriptedPed::Update()
+         break;
+     case pedScriptedPed::STATE_GENANIM:
+         this->UpdateAnimation();
++        break;
++    case pedScriptedPed::STATE_SLIDING:
++        this->UpdateSlide();
++        break;
+     }
+     
+-    m_Animation.Update();
++    if (m_State != STATE_SLIDING) m_Animation.Update();
+     m_CurrentRoom = lvlLevel::GetSingleton()->FindRoomId(m_Position, m_CurrentRoom);
+     if (m_Instance->GetRoomId() != m_CurrentRoom)
+     {
+@@ -256,5 +404,13 @@ void pedScriptedPed::BindLua(LuaState L)
          .addFunction("SetPosition", &SetPosition)
          .addFunction("GetMatrix", &GetMatrix)
          .addFunction("SetMatrix", &SetMatrix)
++        .addFunction("Slide", &Slide)
++        .addProperty("Legs", &GetLegs, &SetLegs)
 +        .addProperty("SnapToGround", &GetSnapToGround, &SetSnapToGround)
 +        .addProperty("Variant", &GetVariant, &SetVariant)
 +        .addPropertyReadOnly("VariantCount", &GetVariantCount)
@@ -2841,10 +3961,32 @@ index 918d4b2..7cc26d1 100644
          .endClass();
  }
 diff --git a/src/modules/ped/pedscripted.h b/src/modules/ped/pedscripted.h
-index 13486c6..66cae49 100644
+index 13486c6..778b433 100644
 --- a/src/modules/ped/pedscripted.h
 +++ b/src/modules/ped/pedscripted.h
-@@ -71,6 +71,15 @@ namespace MM2
+@@ -29,6 +29,7 @@ namespace MM2
+         static const int STATE_IDLE = 0;
+         static const int STATE_TARGETING = 1;
+         static const int STATE_GENANIM = 2;
++        static const int STATE_SLIDING = 3; // modtown (feel): Slide
+     private:
+         pedAnimationInstance m_Animation;
+         Vector3 m_FinalPosition;
+@@ -52,6 +53,13 @@ namespace MM2
+         int m_seqSTAND;
+         int m_seqWALK;
+         int m_seqRUN;
++
++        // modtown (feel): Slide and Legs
++        Vector3 m_SlideDir;
++        bool m_SlideBack;
++        float m_SlideScale;
++        float m_SlideFrame;
++        float m_Legs;
+     public:
+         pedScriptedPed();
+         ~pedScriptedPed();
+@@ -71,6 +79,25 @@ namespace MM2
          void SetPosition(Vector3 const & position);
          void SetMatrix(Matrix34 const& matrix);
  
@@ -2857,6 +3999,16 @@ index 13486c6..66cae49 100644
 +        int GetCurrentFrame() const;
 +        int GetSequenceFrameCount(const char* name) const;
 +
++        // modtown (feel): walk or run along `dir` (flat, unit) for the next
++        // Update without turning the body, at `scale` times the stock speed;
++        // `back`: the legs go backwards. Call it every frame; Stop() ends it
++        void Slide(Vector3 dir, bool run, bool back, float scale);
++        // modtown (feel): the hips and legs turned from the body, radians (+ is left)
++        float GetLegs() const;
++        void SetLegs(float angle);
++        void DrawPosed(bool highLod);
++
++        void UpdateSlide();
          void UpdateWalkRun();
          void UpdateAnimation();
          void Update();
@@ -2928,3 +4080,1402 @@ index a59eaa5..1bef8f3 100644
          static hook::Type<float> TimeDiscrepancy;
      public:
          static hook::Type<lvlInstance *> PlayerInst;
+diff --git a/src/modules/vehicle.h b/src/modules/vehicle.h
+index a74c937..fa7d772 100644
+--- a/src/modules/vehicle.h
++++ b/src/modules/vehicle.h
+@@ -9,6 +9,8 @@
+ #include "vehicle\wheelptx.h"
+ #include "vehicle\trailer.h"
+ #include "vehicle\carmodel.h"
++#include "vehicle\cardents.h"
++#include "vehicle\drivefeel.h"
+ #include "vehicle\cardamage.h"
+ #include "vehicle\carsim.h"
+ #include "vehicle\caraudiocontainer.h"
+diff --git a/src/modules/vehicle/cardents.cpp b/src/modules/vehicle/cardents.cpp
+new file mode 100644
+index 0000000..bba9dd5
+--- /dev/null
++++ b/src/modules/vehicle/cardents.cpp
+@@ -0,0 +1,699 @@
++#include "cardents.h"
++#include <modules\vehicle.h>
++#include <modules\gfx\packet.h>
++#include <modules\model\static2.h>
++#include <modules\core\output.h>
++#include <algorithm>
++#include <cmath>
++#include <map>
++#include <memory>
++#include <tuple>
++#include <vector>
++
++#undef min
++#undef max
++
++using namespace MM2;
++
++bool vehCarDents::Enabled = false;
++float vehCarDents::MinStrength = 4.0f;
++float vehCarDents::DepthPer = 0.022f;
++float vehCarDents::MaxHit = 0.4f;
++float vehCarDents::MaxDepth = 0.5f;
++float vehCarDents::MaxSide = 0.22f;
++float vehCarDents::Radius = 0.55f;
++float vehCarDents::RadiusPer = 0.03f;
++float vehCarDents::Crumple = 0.55f;
++float vehCarDents::Paint = 0.5f;
++bool vehCarDents::Debug = false;
++
++namespace
++{
++    const unsigned int kFvfNormal = 0x10; // D3DFVF_NORMAL
++    const size_t kMaxHits = 200;
++
++    struct Vec
++    {
++        float x, y, z;
++    };
++    inline Vec operator+(const Vec& a, const Vec& b) { return { a.x + b.x, a.y + b.y, a.z + b.z }; }
++    inline Vec operator-(const Vec& a, const Vec& b) { return { a.x - b.x, a.y - b.y, a.z - b.z }; }
++    inline Vec operator*(const Vec& a, float s) { return { a.x * s, a.y * s, a.z * s }; }
++    inline float Dot(const Vec& a, const Vec& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
++    inline Vec Cross(const Vec& a, const Vec& b) { return { a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x }; }
++    inline float Mag(const Vec& a) { return sqrtf(Dot(a, a)); }
++    inline Vec Unit(const Vec& a) { float m = Mag(a); return m > 1e-8f ? a * (1.0f / m) : Vec{ 0, 0, 0 }; }
++    inline Vec From(const Vector3& v) { return { v.X, v.Y, v.Z }; }
++    inline float Clamp(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
++
++    struct Hit
++    {
++        Vec at, dir;          // on the body, pointing in
++        float depth, radius, length;
++    };
++
++    // What a point has taken from one end or side
++    struct Push
++    {
++        float sum = 0.0f;     // all hits, as deep as they reach here
++        float surface = 0.0f; // the same at the surface in front of it
++        float now = 0.0f;     // how far it is in
++    };
++
++    struct Taken
++    {
++        Push from[4];         // hits towards +x, -x, +z, -z
++        float up = 0.0f;
++    };
++
++    struct Wheel
++    {
++        Vec centre;
++        float radius, halfWidth;
++    };
++
++    // one mesh's copy
++    struct Copy
++    {
++        struct Part
++        {
++            gfxPacket packet;
++            std::vector<char> vertices;
++            std::vector<unsigned short> indices;
++            std::vector<int> point;   // per vertex: into points
++            std::vector<int> normal;  // per vertex: into normals, -1 without
++            unsigned int stride, normalOffset;
++        };
++
++        const modStatic* source;
++        modStatic mesh;
++        std::vector<unsigned char> shaders;
++        std::vector<gfxPacket*> heads;
++        std::vector<std::unique_ptr<Part>> parts;
++
++        std::vector<Vec> points, moved;    // where they were made, how far they are now
++        std::vector<Taken> taken;          // per point
++        std::vector<Vec> normals, facing;  // as made; the faces round them, undented
++        size_t applied = 0;                // hits worked in so far
++    };
++
++    const vehCarModel* g_owner = nullptr;
++    std::vector<Hit> g_hits;
++    std::vector<std::unique_ptr<Copy>> g_copies;
++    std::vector<Wheel> g_wheels;
++    Vec g_min, g_max;
++
++    // the same contact getting harder is one hit, not two
++    const vehDamageImpactInfo* g_lastInfo = nullptr;
++    float g_lastStrength = 0.0f;
++
++    struct
++    {
++        int hits, ignored, vertices, copies;
++        float strength, depth, buildMs, hitMs, maxHitMs, paintMs;
++    } g_stats;
++
++    // the car's speed, m/s: the highest of this stretch of time and the last
++    // (a crash reports some of its contacts when the car has stopped)
++    float g_speed[2];
++    Vec g_velocity[2];
++    DWORD g_lastAt = 0;
++    DWORD g_speedFrom = 0;
++    const vehCarModel* g_speedOf = nullptr;
++
++    float Milliseconds(const LARGE_INTEGER& since)
++    {
++        LARGE_INTEGER now, freq;
++        QueryPerformanceCounter(&now);
++        QueryPerformanceFrequency(&freq);
++        return (float)((now.QuadPart - since.QuadPart) * 1000.0 / freq.QuadPart);
++    }
++
++    // 0..1, the same for the same place
++    float Noise(const Vec& p, unsigned int salt)
++    {
++        unsigned int h = salt;
++        h = h * 31u + (unsigned int)(int)floorf(p.x * 500.0f + 0.5f);
++        h = h * 131u + (unsigned int)(int)floorf(p.y * 500.0f + 0.5f);
++        h = h * 1313u + (unsigned int)(int)floorf(p.z * 500.0f + 0.5f);
++        h ^= h >> 15; h *= 0x2c1b3c6du; h ^= h >> 12; h *= 0x297a2d39u; h ^= h >> 15;
++        return (h & 0xffffu) / 65535.0f;
++    }
++
++    // One more hit on a point made at `p`; false when it is out of its reach.
++    // Past the cap all of a stretch is scaled down together: cut off point by
++    // point, every hit made the step between crushed and whole steeper, until
++    // the panels behind it folded over (inside out: holes).
++    bool Work(const Vec& p, Taken& taken, const Hit& hit)
++    {
++        Vec to = p - hit.at;
++        float in = Dot(to, hit.dir);
++        Vec across = to - hit.dir * in;
++        float side = Dot(across, across) / (hit.radius * hit.radius);
++        if (side >= 1.0f || in >= hit.length + 1.0f)
++            return false;
++
++        float wide = (1.0f - side) * (1.0f - side);
++        float t = 1.0f - Clamp(in / hit.length, 0.0f, 1.0f);
++        float deep = t * t * (3.0f - 2.0f * t);
++        float uneven = 1.0f - vehCarDents::Crumple * Noise(p, 7u);
++        float surface = hit.depth * wide;
++        float amount = surface * deep * uneven;
++
++        for (int i = 0; i < 4; i++)
++        {
++            float share = i < 2 ? hit.dir.x : hit.dir.z;
++            if (i & 1)
++                share = -share;
++            if (share <= 0.0f)
++                continue;
++            Push& push = taken.from[i];
++            push.sum += amount * share;
++            push.surface += surface * share * (1.0f - 0.5f * vehCarDents::Crumple); // (as uneven as most)
++            float most = i < 2 ? vehCarDents::MaxSide : vehCarDents::MaxDepth;
++            push.now = std::max(push.now, push.surface > most ? push.sum * most / push.surface : push.sum);
++        }
++        taken.up += hit.dir.y * amount;
++        // a bonnet or a boot lid folds up
++        if (fabsf(hit.dir.z) > 0.7f && p.y > hit.at.y)
++            taken.up += vehCarDents::Crumple * amount * 0.8f * Noise(p, 17u);
++        return true;
++    }
++
++    Vec Limit(const Vec& p, Vec d);
++
++    // Where that leaves it: how far from where it was made
++    Vec Moved(const Vec& p, const Taken& taken)
++    {
++        const Push* f = taken.from;
++        // a little out of line, so a flat panel buckles
++        float buckle = vehCarDents::Crumple * 0.6f * std::max(std::max(f[0].now, f[1].now), std::max(f[2].now, f[3].now));
++        return Limit(p, { f[0].now - f[1].now + buckle * (Noise(p, 11u) - 0.5f),
++                          taken.up + buckle * (Noise(p, 13u) - 0.5f),
++                          f[2].now - f[3].now });
++    }
++
++    // Total way capped, and nothing pushed into a wheel
++    Vec Limit(const Vec& p, Vec d)
++    {
++        d.x = Clamp(d.x, -vehCarDents::MaxSide, vehCarDents::MaxSide);
++        d.y = Clamp(d.y, -vehCarDents::MaxSide, vehCarDents::MaxSide);
++        d.z = Clamp(d.z, -vehCarDents::MaxDepth, vehCarDents::MaxDepth);
++
++        const float gap = 0.03f;
++        for (const Wheel& w : g_wheels)
++        {
++            if (p.x * w.centre.x < 0.0f)
++                continue;
++            float reach = w.radius + 0.06f;
++            float dy = p.y - w.centre.y, dz = p.z - w.centre.z;
++            float outer = fabsf(w.centre.x) + w.halfWidth + gap;
++            float inner = fabsf(w.centre.x) - w.halfWidth - gap;
++            float side = p.x < 0.0f ? -1.0f : 1.0f;
++
++            // beside the wheel: stay outside it
++            if (dy * dy + dz * dz < reach * reach * 1.5f && fabsf(p.x) > fabsf(w.centre.x))
++            {
++                float least = std::min(fabsf(p.x), outer);
++                if ((p.x + d.x) * side < least)
++                    d.x = least * side - p.x;
++            }
++            // ahead of or behind it: stop short of the tyre
++            if (fabsf(p.x) > inner && fabsf(dy) < reach && fabsf(dz) >= w.radius)
++            {
++                float end = dz < 0.0f ? -1.0f : 1.0f;
++                float least = std::min(fabsf(dz), reach);
++                if ((dz + d.z) * end < least)
++                    d.z = least * end - dz;
++            }
++        }
++        return d;
++    }
++
++    // the faces round every normal, from the points as they stand
++    void Faces(const Copy& copy, std::vector<Vec>& out)
++    {
++        out.assign(copy.normals.size(), Vec{ 0, 0, 0 });
++        for (const auto& part : copy.parts)
++        {
++            if (part->normalOffset == 0)
++                continue;
++            for (size_t i = 0; i + 2 < part->indices.size(); i += 3)
++            {
++                int a = part->indices[i], b = part->indices[i + 1], c = part->indices[i + 2];
++                Vec pa = copy.points[part->point[a]] + copy.moved[part->point[a]];
++                Vec pb = copy.points[part->point[b]] + copy.moved[part->point[b]];
++                Vec pc = copy.points[part->point[c]] + copy.moved[part->point[c]];
++                Vec n = Cross(pb - pa, pc - pa);
++                for (int v : { a, b, c })
++                    out[part->normal[v]] = out[part->normal[v]] + n;
++            }
++        }
++        for (Vec& n : out)
++            n = Unit(n);
++    }
++
++    // Faces that now look the other way (folded over: holes, as only fronts are drawn)
++    int Turned(const Copy& copy, int& faces)
++    {
++        int turned = 0;
++        faces = 0;
++        for (const auto& part : copy.parts)
++            for (size_t i = 0; i + 2 < part->indices.size(); i += 3)
++            {
++                int a = part->point[part->indices[i]], b = part->point[part->indices[i + 1]], c = part->point[part->indices[i + 2]];
++                Vec made = Cross(copy.points[b] - copy.points[a], copy.points[c] - copy.points[a]);
++                Vec now = Cross(copy.points[b] + copy.moved[b] - copy.points[a] - copy.moved[a],
++                    copy.points[c] + copy.moved[c] - copy.points[a] - copy.moved[a]);
++                faces++;
++                if (Dot(made, now) < 0.0f)
++                    turned++;
++            }
++        return turned;
++    }
++
++    void Write(Copy& copy)
++    {
++        std::vector<Vec> faces;
++        Faces(copy, faces);
++        for (auto& part : copy.parts)
++        {
++            for (size_t v = 0; v < part->point.size(); v++)
++            {
++                char* at = part->vertices.data() + v * part->stride;
++                *(Vec*)at = copy.points[part->point[v]] + copy.moved[part->point[v]];
++                int n = part->normal[v];
++                if (n >= 0)
++                    *(Vec*)(at + part->normalOffset) = Unit(copy.normals[n] + faces[n] - copy.facing[n]);
++            }
++        }
++    }
++
++    std::unique_ptr<Copy> Build(modStatic* source)
++    {
++        auto copy = std::make_unique<Copy>();
++        copy->source = source;
++        std::map<std::tuple<float, float, float>, int> pointAt;
++        std::map<std::tuple<int, float, float, float>, int> normalAt;
++
++        for (int i = 0; i < source->GetPacketCount(); i++)
++        {
++            gfxPacket* last = nullptr;
++            copy->heads.push_back(nullptr);
++            for (gfxPacket* from = source->GetPacket(i); from; from = from->GetNext())
++            {
++                auto part = std::make_unique<Copy::Part>();
++                int count = from->GetAdjunctCount();
++                part->stride = gfxFVFSize(from->VertexTypeDesc);
++                part->normalOffset = (from->VertexTypeDesc & kFvfNormal) ? gfxFVFOffset(from->VertexTypeDesc, kFvfNormal) : 0;
++
++                // out of the vertex buffer or plain memory, into plain memory
++                part->vertices.resize(count * part->stride);
++                bool locked = from->NeedsLock();
++                from->DoLock();
++                // (no Positions: the buffer couldn't be locked, e.g. a lost device)
++                const char* data = from->StartVertex < 0 ? from->Vertices :
++                    from->Positions ? from->Positions + from->StartVertex * part->stride : nullptr;
++                if (data)
++                    memcpy(part->vertices.data(), data, part->vertices.size());
++                if (locked)
++                    from->DoUnlock();
++                if (!data)
++                    return nullptr;
++                if (from->Indices)
++                    part->indices.assign(from->Indices, from->Indices + from->TriCount);
++                for (unsigned short index : part->indices)
++                    if (index >= count)
++                        return nullptr;
++
++                part->packet = *from;
++                part->packet.Next = nullptr;
++                part->packet.VertexBuffer = nullptr;
++                part->packet.StartVertex = -1;
++                part->packet.Positions = nullptr;
++                part->packet.Vertices = part->vertices.data();
++                part->packet.Indices = part->indices.empty() ? nullptr : part->indices.data();
++
++                for (int v = 0; v < count; v++)
++                {
++                    const char* at = part->vertices.data() + v * part->stride;
++                    Vec p = *(const Vec*)at;
++                    auto point = pointAt.emplace(std::make_tuple(p.x, p.y, p.z), (int)copy->points.size());
++                    if (point.second)
++                        copy->points.push_back(p);
++                    part->point.push_back(point.first->second);
++
++                    int normal = -1;
++                    if (part->normalOffset)
++                    {
++                        Vec n = *(const Vec*)(at + part->normalOffset);
++                        auto found = normalAt.emplace(std::make_tuple(point.first->second, n.x, n.y, n.z), (int)copy->normals.size());
++                        if (found.second)
++                            copy->normals.push_back(n);
++                        normal = found.first->second;
++                    }
++                    part->normal.push_back(normal);
++                }
++
++                if (last)
++                    last->Next = &part->packet;
++                else
++                    copy->heads.back() = &part->packet;
++                last = &part->packet;
++                copy->parts.push_back(std::move(part));
++            }
++        }
++
++        copy->shaders.assign(source->ShaderIndices, source->ShaderIndices + source->GetPacketCount());
++        copy->mesh = *source;
++        copy->mesh.ShaderIndices = copy->shaders.data();
++        copy->mesh.ppPackets = copy->heads.data();
++        copy->mesh.ppPacketLists = (gfxPacketList**)copy->heads.data(); // (MakeList returns its packet)
++        copy->moved.assign(copy->points.size(), Vec{ 0, 0, 0 });
++        copy->taken.assign(copy->points.size(), Taken());
++        Faces(*copy, copy->facing);
++        return copy;
++    }
++
++    Copy* Find(modStatic* source)
++    {
++        for (auto& copy : g_copies)
++            if (copy->source == source)
++                return copy.get();
++
++        LARGE_INTEGER start;
++        QueryPerformanceCounter(&start);
++        auto copy = Build(source);
++        if (!copy)
++            return nullptr;
++        g_copies.push_back(std::move(copy));
++        g_stats.copies = (int)g_copies.size();
++        g_stats.buildMs += Milliseconds(start);
++        return g_copies.back().get();
++    }
++
++    void WorkIn(Copy& copy)
++    {
++        if (copy.applied == g_hits.size())
++            return;
++        for (size_t p = 0; p < copy.points.size(); p++)
++        {
++            bool reached = false;
++            for (size_t h = copy.applied; h < g_hits.size(); h++)
++                reached |= Work(copy.points[p], copy.taken[p], g_hits[h]);
++            if (reached)
++                copy.moved[p] = Moved(copy.points[p], copy.taken[p]);
++        }
++        copy.applied = g_hits.size();
++        Write(copy);
++    }
++
++    void Drop()
++    {
++        g_copies.clear();
++        g_hits.clear();
++        g_wheels.clear();
++        g_owner = nullptr;
++        g_lastInfo = nullptr;
++        g_stats = {};
++    }
++}
++
++void vehCarDents::Track(vehCarModel* model)
++{
++    vehCar* car = model->GetCar();
++    if (!Enabled || car == nullptr || !car->IsPlayer())
++        return;
++    DWORD now = GetTickCount();
++    if (model != g_speedOf)
++    {
++        // another car: the last one's speed isn't its own
++        g_speedOf = model;
++        g_speed[0] = g_speed[1] = 0.0f;
++        g_velocity[0] = g_velocity[1] = Vec{ 0, 0, 0 };
++        g_speedFrom = now;
++    }
++    if (now - g_speedFrom > 150)
++    {
++        g_speed[1] = now - g_speedFrom > 300 ? 0.0f : g_speed[0];
++        g_velocity[1] = now - g_speedFrom > 300 ? Vec{ 0, 0, 0 } : g_velocity[0];
++        g_speed[0] = 0.0f;
++        g_speedFrom = now;
++    }
++    Vec velocity = From(car->GetCarSim()->GetICS()->GetVelocity());
++    float speed = Mag(velocity);
++    if (speed >= g_speed[0])
++    {
++        g_speed[0] = speed;
++        g_velocity[0] = velocity;
++    }
++}
++
++void vehCarDents::Impact(vehCarModel* model, const vehDamageImpactInfo* info)
++{
++    vehCar* car = model->GetCar();
++    if (!Enabled || car == nullptr || !car->IsPlayer())
++        return;
++
++    // Damage is the first contact's impulse, scaled by what was hit. Over
++    // the mass, times about 5 (measured: 0.2 of the speed for a car stopped
++    // dead by a wall), it is roughly the speed lost in m/s. Single contacts
++    // vary a lot, so it is kept near the speed the two met at.
++    float strength = 5.0f * info->Damage / std::max(1.0f, car->GetCarSim()->GetMass());
++    Vec normal = Unit(From(info->Normal));
++    Vec moving = g_speed[0] > g_speed[1] ? g_velocity[0] : g_velocity[1];
++    float closing = fabsf(Dot(moving, normal));
++    DWORD now = GetTickCount();
++    bool first = now - g_lastAt > 500;
++    phInertialCS* other = info->OtherCollider ? info->OtherCollider->GetICS() : nullptr;
++    float otherMass = other ? other->GetMass() : 0.0f;
++    if (other == nullptr)
++    {
++        // (a wall; a bin gives way)
++        if (first)
++            strength = std::max(strength, std::min(closing * 0.75f, strength * 3.0f));
++        strength = std::min(strength, closing);
++    }
++    else
++    {
++        // Another car: the game reports next to nothing for one hit at 20 m/s
++        // that takes 5 off yours. At the first contact it still has its own
++        // speed. (Traffic weighs 500 kg here, so not by weight alone.)
++        float between = fabsf(Dot(moving - From(other->GetVelocity()), normal));
++        if (first && otherMass > 300.0f)
++            strength = std::max(strength, between * std::max(0.6f, otherMass / (otherMass + car->GetCarSim()->GetMass())));
++        closing = std::max(closing, between);
++        strength = std::min(strength, closing);
++    }
++    if (strength > MinStrength)
++        g_lastAt = now;
++    bool harder = info == g_lastInfo && info->TotalDamage > info->Damage * 1.001f;
++    float before = harder ? g_lastStrength : 0.0f;
++    g_lastInfo = info;
++    g_lastStrength = strength;
++
++    const Matrix34& world = *car->GetCarSim()->GetWorldMatrix();
++    Vec dir = Unit({ normal.x * world.m00 + normal.y * world.m01 + normal.z * world.m02,
++                     normal.x * world.m10 + normal.y * world.m11 + normal.z * world.m12,
++                     normal.x * world.m20 + normal.y * world.m21 + normal.z * world.m22 });
++    if (Debug && strength > 1.0f)
++        Displayf("[dents] impact: local (%.2f %.2f %.2f) dir (%.2f %.2f %.2f) strength %.1f before %.1f closing %.1f, %.0f / %.0f, %.0f mph, other %.0f kg",
++            info->LocalPosition.X, info->LocalPosition.Y, info->LocalPosition.Z, dir.x, dir.y, dir.z,
++            strength, before, closing, info->Damage, info->TotalDamage, car->GetCarSim()->GetSpeedMPH(), otherMass);
++
++    float depth = std::min(MaxHit, (strength - MinStrength) * DepthPer) - std::max(0.0f, std::min(MaxHit, (before - MinStrength) * DepthPer));
++    modStatic* body = model->GetGeomIndex() != 0 ? model->GetGeom(3, 0) : nullptr;
++    // (up or down: a kerb or a landing, on the wheels' side of the car)
++    if (!(depth > 0.005f) || !std::isfinite(Dot(dir, From(info->LocalPosition))) || body == nullptr || fabsf(dir.y) > 0.7f || g_hits.size() >= kMaxHits)
++    {
++        g_stats.ignored++;
++        return;
++    }
++
++    LARGE_INTEGER start;
++    QueryPerformanceCounter(&start);
++    if (g_owner != model)
++    {
++        Drop();
++        g_owner = model;
++        for (int i = 0; i < 4; i++)
++        {
++            vehWheel* wheel = car->GetCarSim()->GetWheel(i);
++            g_wheels.push_back({ From(wheel->GetCenter()), wheel->GetRadius(), wheel->GetWidth() * 0.5f });
++            if (Debug)
++                Displayf("[dents] wheel %d: (%.2f %.2f %.2f) radius %.2f width %.2f", i, g_wheels[i].centre.x, g_wheels[i].centre.y,
++                    g_wheels[i].centre.z, wheel->GetRadius(), wheel->GetWidth());
++        }
++    }
++    float buildBefore = g_stats.buildMs;
++    Copy* copy = Find(body);
++    if (copy == nullptr || copy->points.empty())
++        return;
++    g_stats.vertices = 0;
++    for (const auto& part : copy->parts)
++        g_stats.vertices += (int)part->point.size();
++    g_min = g_max = copy->points[0];
++    for (const Vec& p : copy->points)
++    {
++        g_min = { std::min(g_min.x, p.x), std::min(g_min.y, p.y), std::min(g_min.z, p.z) };
++        g_max = { std::max(g_max.x, p.x), std::max(g_max.y, p.y), std::max(g_max.z, p.z) };
++    }
++
++    Hit hit;
++    hit.depth = depth;
++    hit.radius = Radius + RadiusPer * strength;
++    hit.length = 0.9f + 1.7f * depth; // (short ones on top of each other would fold too)
++    hit.at = From(info->LocalPosition);
++    Vec centre = (g_min + g_max) * 0.5f;
++    hit.dir = Dot(dir, centre - hit.at) < 0.0f ? dir * -1.0f : dir;
++    // The bound is a box: its corners are low and off the body. Up towards
++    // the middle, then onto the body as it is.
++    hit.at.y += (centre.y - hit.at.y) * 0.5f;
++    // The game reports the first contact only. Flat against something wide
++    // that is a corner of the box: the whole end (or side) hit it, so the
++    // dent goes to the middle of what sticks out furthest there.
++    Vector3 size = car->GetCarSim()->GetSize();
++    Vec half = (g_max - g_min) * 0.5f, off = hit.at - centre;
++    bool end = fabsf(hit.dir.z) > 0.96f && fabsf(off.x) > std::min(half.x, size.X * 0.5f) * 0.9f;
++    bool flank = fabsf(hit.dir.x) > 0.96f && fabsf(off.z) > std::min(half.z, size.Z * 0.5f) * 0.8f;
++    if (end || flank)
++    {
++        float furthest = 1e9f, sum = 0.0f, count = 0.0f;
++        for (const Vec& p : copy->points)
++            furthest = std::min(furthest, Dot(p, hit.dir));
++        for (const Vec& p : copy->points)
++            if (Dot(p, hit.dir) < furthest + 0.15f)
++            {
++                sum += p.y;
++                count += 1.0f;
++            }
++        hit.at.y = sum / count;
++        if (end)
++        {
++            hit.at.x = centre.x + off.x * 0.25f;
++            hit.radius = std::max(hit.radius, half.x * 1.6f);
++        }
++        else
++        {
++            hit.at.z = centre.z + off.z * 0.35f;
++            hit.radius = std::max(hit.radius, half.z * 0.8f);
++        }
++    }
++    float outer = 1e9f;
++    for (const Vec& p : copy->points)
++    {
++        Vec to = p - hit.at;
++        float in = Dot(to, hit.dir);
++        Vec across = to - hit.dir * in;
++        if (Dot(across, across) < hit.radius * hit.radius * 0.5f)
++            outer = std::min(outer, in);
++    }
++    if (outer < 1e8f)
++        hit.at = hit.at + hit.dir * outer;
++
++    g_hits.push_back(hit);
++    WorkIn(*copy);
++    float dentMs = Milliseconds(start) - (g_stats.buildMs - buildBefore);
++    // the paint too: the game's own scratches, where the dent is
++    if (Paint > 0.0f && model->GetTexelDamage() != nullptr)
++    {
++        // (it goes by corners of triangles: a long door has none near its middle)
++        float nearest = 1e9f;
++        for (const Vec& p : copy->points)
++            nearest = std::min(nearest, Mag(p - hit.at));
++        model->GetTexelDamage()->ApplyDamage(Vector3(hit.at.x, hit.at.y, hit.at.z), std::max(Paint * hit.radius, nearest + 0.05f));
++    }
++
++    g_stats.hits++;
++    g_stats.strength = strength;
++    g_stats.depth = depth;
++    g_stats.hitMs = dentMs;
++    g_stats.paintMs = Milliseconds(start) - (g_stats.buildMs - buildBefore) - dentMs;
++    g_stats.maxHitMs = std::max(g_stats.maxHitMs, g_stats.hitMs);
++    if (Debug)
++    {
++        Displayf("[dents] hit %d: at (%.2f %.2f %.2f) dir (%.2f %.2f %.2f) depth %.3f radius %.2f", g_stats.hits,
++            hit.at.x, hit.at.y, hit.at.z, hit.dir.x, hit.dir.y, hit.dir.z, depth, hit.radius);
++        Displayf("[dents]   body (%.2f %.2f %.2f) to (%.2f %.2f %.2f), %d points, buffer %d", g_min.x, g_min.y, g_min.z,
++            g_max.x, g_max.y, g_max.z, (int)copy->points.size(), (int)body->GetPacket(0)->GetStartVertex());
++        int faces, turned = Turned(*copy, faces);
++        Displayf("[dents]   %d of %d faces turned over", turned, faces);
++    }
++}
++
++modStatic* vehCarDents::Get(const vehCarModel* model, modStatic* mesh)
++{
++    if (!Enabled || mesh == nullptr || model != g_owner || g_hits.empty())
++        return mesh;
++    Copy* copy = Find(mesh);
++    if (copy == nullptr)
++        return mesh;
++    WorkIn(*copy);
++    return &copy->mesh;
++}
++
++Vector3 vehCarDents::OffsetAt(const vehCarModel* model, const Vector3& position)
++{
++    if (!Enabled || model != g_owner || g_hits.empty())
++        return Vector3(0.0f, 0.0f, 0.0f);
++    Vec p = From(position);
++    Taken taken;
++    bool reached = false;
++    for (const Hit& hit : g_hits)
++        reached |= Work(p, taken, hit);
++    if (!reached)
++        return Vector3(0.0f, 0.0f, 0.0f);
++    Vec d = Moved(p, taken);
++    return Vector3(d.x, d.y, d.z);
++}
++
++void vehCarDents::Clear(const vehCarModel* model)
++{
++    if (model != g_owner)
++        return;
++    g_hits.clear();
++    g_lastInfo = nullptr;
++    for (auto& copy : g_copies)
++    {
++        copy->moved.assign(copy->points.size(), Vec{ 0, 0, 0 });
++        copy->taken.assign(copy->points.size(), Taken());
++        copy->applied = 0;
++    }
++}
++
++void vehCarDents::Forget(const vehCarModel* model)
++{
++    if (model == g_owner)
++        Drop();
++    if (model == g_speedOf)
++        g_speedOf = nullptr;
++}
++
++void vehCarDents::BindLua(LuaState L)
++{
++    LuaBinding(L).beginClass<vehCarDents>("vehCarDents")
++        .addStaticVariable("Enabled", &vehCarDents::Enabled)
++        .addStaticVariable("MinStrength", &vehCarDents::MinStrength)
++        .addStaticVariable("DepthPer", &vehCarDents::DepthPer)
++        .addStaticVariable("MaxHit", &vehCarDents::MaxHit)
++        .addStaticVariable("MaxDepth", &vehCarDents::MaxDepth)
++        .addStaticVariable("MaxSide", &vehCarDents::MaxSide)
++        .addStaticVariable("Radius", &vehCarDents::Radius)
++        .addStaticVariable("RadiusPer", &vehCarDents::RadiusPer)
++        .addStaticVariable("Crumple", &vehCarDents::Crumple)
++        .addStaticVariable("Paint", &vehCarDents::Paint)
++        .addStaticVariable("Debug", &vehCarDents::Debug)
++        // what the present car has taken: hits now on it, hits so far, the
++        // last one's strength (m/s) and depth (m), its cost, the longest, the copies' (ms)
++        .addStaticFunction("GetHits", [] { return (int)g_hits.size(); })
++        .addStaticFunction("GetTotal", [] { return g_stats.hits; })
++        .addStaticFunction("GetStrength", [] { return g_stats.strength; })
++        .addStaticFunction("GetDepth", [] { return g_stats.depth; })
++        .addStaticFunction("GetHitMs", [] { return g_stats.hitMs; })
++        .addStaticFunction("GetMaxHitMs", [] { return g_stats.maxHitMs; })
++        .addStaticFunction("GetBuildMs", [] { return g_stats.buildMs; })
++        .addStaticFunction("GetPaintMs", [] { return g_stats.paintMs; })
++        .addStaticFunction("GetVertices", [] { return g_stats.vertices; })
++        .addStaticFunction("GetCopies", [] { return (int)g_copies.size(); })
++    .endClass();
++}
+diff --git a/src/modules/vehicle/cardents.h b/src/modules/vehicle/cardents.h
+new file mode 100644
+index 0000000..87ffa5f
+--- /dev/null
++++ b/src/modules/vehicle/cardents.h
+@@ -0,0 +1,51 @@
++#pragma once
++#include <mm2_common.h>
++#include <modules\vector.h>
++
++namespace MM2
++{
++    // Forward declarations
++    class modStatic;
++    class vehCarModel;
++    struct vehDamageImpactInfo;
++
++    /*
++        modtown (dents): crash dents for the player's car, worked out from the
++        hit (fxDamage3D needs a hand-made damaged body, which no stock car
++        has). The car remembers its hits; every mesh that follows the body
++        (body, decal, lights) gets its own copy in our own memory, whose
++        vertices are pushed in by those hits. How far a point moves depends on
++        where it is and nothing else, so vertices in the same place stay
++        together, across packets and across meshes.
++
++        One car at a time: the copies belong to `owner` and go when it is
++        rebuilt, destroyed, or another car becomes the player's.
++    */
++    class vehCarDents
++    {
++    public:
++        // Lua sets these (config.lua dent*); all lengths in metres
++        static bool Enabled;
++        static float MinStrength;    // m/s; a weaker hit leaves nothing
++        static float DepthPer;       // depth per m/s above that
++        static float MaxHit;         // one hit's depth at most
++        static float MaxDepth;       // a point's whole way at most, front and rear
++        static float MaxSide;        // the same sideways and up / down
++        static float Radius;         // how wide a dent is...
++        static float RadiusPer;      // ...and how much wider per m/s
++        static float Crumple;        // 0: smooth; 1: uneven
++        static float Paint;          // scratched paint: its radius as a share of the dent's; 0: none
++        static bool Debug;           // print every hit
++    public:
++        static void Track(vehCarModel* model); // every frame: how fast it is going
++        static void Impact(vehCarModel* model, const vehDamageImpactInfo* info);
++        // `mesh` as it should be drawn for `model`: a dented copy, or `mesh` itself
++        static modStatic* Get(const vehCarModel* model, modStatic* mesh);
++        // how far the body has moved at a point of the car
++        static Vector3 OffsetAt(const vehCarModel* model, const Vector3& position);
++        static void Clear(const vehCarModel* model);  // repaired or reset
++        static void Forget(const vehCarModel* model); // rebuilt or destroyed
++
++        static void BindLua(LuaState L);
++    };
++}
+diff --git a/src/modules/vehicle/carmodel.cpp b/src/modules/vehicle/carmodel.cpp
+index dc6c0c8..9144d59 100644
+--- a/src/modules/vehicle/carmodel.cpp
++++ b/src/modules/vehicle/carmodel.cpp
+@@ -1,5 +1,6 @@
+ #pragma once
+ #include "carmodel.h"
++#include "cardents.h"
+ #include <modules\city\citylevel.h>
+ #include <modules\mmcityinfo\state.h>
+ 
+@@ -225,6 +226,7 @@ namespace MM2
+             damage3D->SetNoDamage();
+         if (mm1Damage)
+             mm1Damage->Reset(false);
++        vehCarDents::Clear(this); // modtown
+         
+         this->hasEjectedOneshot = false;
+         this->wheelBrokenStatus = 0xFFFFFFFF;
+@@ -353,6 +355,7 @@ namespace MM2
+ 
+             auto light = &this->headlights[i];
+             auto lightPos = this->headlightPositions[i];
++            lightPos += vehCarDents::OffsetAt(this, lightPos); // modtown
+             auto carMatrix = this->carSim->GetWorldMatrix();
+ 
+             light->Position = carMatrix->Transform(lightPos);
+@@ -387,6 +390,7 @@ namespace MM2
+ 
+             auto light = this->extraHeadlights[i];
+             auto lightPos = this->extraHeadlightPositions[i];
++            lightPos += vehCarDents::OffsetAt(this, lightPos); // modtown
+             auto carMatrix = this->carSim->GetWorldMatrix();
+ 
+             light->Position = carMatrix->Transform(lightPos);
+@@ -433,6 +437,7 @@ namespace MM2
+     //new init
+     void vehCarModel::Init(vehCar* car, const char* basename, int variant)
+     {
++        vehCarDents::Forget(this); // modtown: made from the old body
+         this->car = car;
+         this->carSim = car->GetCarSim();
+         this->variant = (variant > 255) ? 0 : variant;
+@@ -811,7 +816,7 @@ namespace MM2
+         modStatic* bodyGeom = this->GetGeom(lod, 0);
+         if (!mm1StyleDamage)
+         {
+-            bodyGeom = (damage3D != nullptr && lod >= 2) ? damage3D->GetDeformModel() : this->GetGeom(lod, 0);
++            bodyGeom = (damage3D != nullptr && lod >= 2) ? damage3D->GetDeformModel() : vehCarDents::Get(this, this->GetGeom(lod, 0)); // modtown: dents
+             if (bodyGeom != nullptr)
+                 bodyGeom->Draw(shaders);
+         }
+@@ -834,7 +839,7 @@ namespace MM2
+             this->genBreakableMgr->Draw(*this->carSim->GetWorldMatrix(), shaders, lod);
+ 
+         //draw decal
+-        auto decalGeom = this->GetGeom(lod, DECAL_GEOM_ID);
++        auto decalGeom = vehCarDents::Get(this, this->GetGeom(lod, DECAL_GEOM_ID));
+         if (decalGeom != nullptr)
+         {
+             auto oldAlphaRef2 = gfxRenderState::SetAlphaRef(0);
+@@ -1216,12 +1221,12 @@ namespace MM2
+         gfxRenderState::SetWorldMatrix(*this->carSim->GetWorldMatrix());
+ 
+         //draw signals
+-        modStatic* slight0 = this->GetGeomBase(SLIGHT0_GEOM_ID)->GetHighestLOD();
+-        modStatic* slight1 = this->GetGeomBase(SLIGHT1_GEOM_ID)->GetHighestLOD();
++        modStatic* slight0 = vehCarDents::Get(this, this->GetGeomBase(SLIGHT0_GEOM_ID)->GetHighestLOD());
++        modStatic* slight1 = vehCarDents::Get(this, this->GetGeomBase(SLIGHT1_GEOM_ID)->GetHighestLOD());
+ 
+         //draw brake signals
+-        modStatic* tslight0 = this->GetGeomBase(TSLIGHT0_GEOM_ID)->GetHighestLOD();
+-        modStatic* tslight1 = this->GetGeomBase(TSLIGHT1_GEOM_ID)->GetHighestLOD();
++        modStatic* tslight0 = vehCarDents::Get(this, this->GetGeomBase(TSLIGHT0_GEOM_ID)->GetHighestLOD());
++        modStatic* tslight1 = vehCarDents::Get(this, this->GetGeomBase(TSLIGHT1_GEOM_ID)->GetHighestLOD());
+ 
+         //check signal clock
+         bool drawSignal = fmod(datTimeManager::ElapsedTime, 1.f) > 0.5f;
+@@ -1290,7 +1295,7 @@ namespace MM2
+         if (enabledElectrics[0] || enabledElectrics[1])
+         {   
+             //draw tlight
+-            modStatic* tlight = this->GetGeomBase(TLIGHT_GEOM_ID)->GetHighestLOD();
++            modStatic* tlight = vehCarDents::Get(this, this->GetGeomBase(TLIGHT_GEOM_ID)->GetHighestLOD());
+             if (tlight != nullptr) {
+                 //draw brake copy
+                 if (carsim->GetBrake() > 0.1)
+@@ -1301,7 +1306,7 @@ namespace MM2
+             }
+ 
+             //draw blight
+-            modStatic* blight = this->GetGeomBase(BLIGHT_GEOM_ID)->GetHighestLOD();
++            modStatic* blight = vehCarDents::Get(this, this->GetGeomBase(BLIGHT_GEOM_ID)->GetHighestLOD());
+             if (blight != nullptr) {
+                 //draw brake copy
+                 if (carsim->GetBrake() > 0.1)
+@@ -1309,7 +1314,7 @@ namespace MM2
+             }
+ 
+             //draw rlight
+-            modStatic* rlight = this->GetGeomBase(RLIGHT_GEOM_ID)->GetHighestLOD();
++            modStatic* rlight = vehCarDents::Get(this, this->GetGeomBase(RLIGHT_GEOM_ID)->GetHighestLOD());
+             if (mm1StyleTransmission) {
+                 auto throttle = carsim->GetEngine()->GetThrottleInput();
+                 auto speedMPH = carsim->GetSpeedMPH();
+@@ -1333,7 +1338,7 @@ namespace MM2
+         }
+ 
+         //Draw siren and headlights
+-        modStatic* hlight = this->GetGeomBase(HLIGHT_GEOM_ID)->GetHighestLOD();
++        modStatic* hlight = vehCarDents::Get(this, this->GetGeomBase(HLIGHT_GEOM_ID)->GetHighestLOD());
+         modStatic* siren0 = this->GetGeomBase(SIREN0_GEOM_ID)->GetHighestLOD();
+         modStatic* siren1 = this->GetGeomBase(SIREN1_GEOM_ID)->GetHighestLOD();
+ 
+diff --git a/src/modules/vehicle/drivefeel.cpp b/src/modules/vehicle/drivefeel.cpp
+new file mode 100644
+index 0000000..bcd9670
+--- /dev/null
++++ b/src/modules/vehicle/drivefeel.cpp
+@@ -0,0 +1,415 @@
++#include "drivefeel.h"
++#include <modules\vehicle.h>
++#include <modules\phys.h>
++#include <modules\input\modtowninput.h>
++#include <cmath>
++
++#undef min
++#undef max
++
++using namespace MM2;
++
++bool vehDriveFeel::Steer = true;
++bool vehDriveFeel::Slide = true;
++bool vehDriveFeel::Brakes = true;
++bool vehDriveFeel::Land = true;
++bool vehDriveFeel::Roll = true;
++float vehDriveFeel::SteerBuild = 0.35f;
++float vehDriveFeel::SteerBack = 0.2f;
++float vehDriveFeel::SteerFast = 0.45f;
++float vehDriveFeel::FastSpeed = 45.0f;
++float vehDriveFeel::TurnGrip = 0.4f;
++float vehDriveFeel::SpinRate = 2.8f;
++float vehDriveFeel::SpinGrip = 8.0f;
++float vehDriveFeel::MinSpeed = 5.0f;
++float vehDriveFeel::SlideAngle = 42.0f;
++float vehDriveFeel::SlideGrip = 3.0f;
++float vehDriveFeel::CatchGrip = 3.5f;
++float vehDriveFeel::CatchFrom = 14.0f;
++float vehDriveFeel::Counter = 0.7f;
++float vehDriveFeel::SlideKeep = 0.5f;
++float vehDriveFeel::YawMost = 25.0f;
++float vehDriveFeel::SlideHold = 40.0f;
++float vehDriveFeel::SpinTyres = 0.5f;
++float vehDriveFeel::SlideTyres = 0.75f;
++float vehDriveFeel::BrakeExtra = 0.35f;
++float vehDriveFeel::LandHelp = 8.0f;
++float vehDriveFeel::LandPitch = 0.6f;
++float vehDriveFeel::RollHelp = 30.0f;
++float vehDriveFeel::RollFrom = 14.0f;
++
++vehCar* vehDriveFeel::wanted = nullptr;
++int vehDriveFeel::left = 0;
++int vehDriveFeel::testLeft = 0;
++bool vehDriveFeel::enabled = false;
++bool vehDriveFeel::inStep = false;
++float vehDriveFeel::test[4] = {};
++vehDriveFeel::Kept vehDriveFeel::kept[16];
++int vehDriveFeel::keptCount = 0;
++float vehDriveFeel::shown = 0.0f;
++float vehDriveFeel::raw = 0.0f;
++bool vehDriveFeel::leftShown = false;
++float vehDriveFeel::steer = 0.0f;
++float vehDriveFeel::share = 0.0f;
++float vehDriveFeel::side = 0.0f;
++float vehDriveFeel::entry = 0.0f;
++float vehDriveFeel::air = 0.0f;
++float vehDriveFeel::hold = 0.0f;
++float vehDriveFeel::heading = 0.0f;
++float vehDriveFeel::path = 0.0f;
++Vector3 vehDriveFeel::lastPos;
++bool vehDriveFeel::sliding = false;
++bool vehDriveFeel::spun = false;
++bool vehDriveFeel::thrown = false;
++bool vehDriveFeel::known = false;
++float vehDriveFeel::outSlide = 0.0f;
++float vehDriveFeel::outYaw = 0.0f;
++float vehDriveFeel::outPath = 0.0f;
++float vehDriveFeel::outWheel = 0.0f;
++float vehDriveFeel::outGrip = 0.0f;
++float vehDriveFeel::outPush = 0.0f;
++int vehDriveFeel::outGround = 0;
++int vehDriveFeel::steps = 0;
++
++namespace
++{
++    const float kPi = 3.14159265f;
++    const float kRad = kPi / 180.0f;
++
++    float Clamp(float x, float lo, float hi) { return x < lo ? lo : x > hi ? hi : x; }
++    float Sign(float x)                      { return x > 0.0f ? 1.0f : x < 0.0f ? -1.0f : 0.0f; }
++    float Towards(float x, float to, float step) { return std::fabs(to - x) <= step ? to : x + Sign(to - x) * step; }
++    float Smooth(float x, float lo, float hi) { x = Clamp((x - lo) / (hi - lo), 0.0f, 1.0f); return x * x * (3.0f - 2.0f * x); }
++    float Dot(const Vector3& a, const Vector3& b) { return a.X * b.X + a.Y * b.Y + a.Z * b.Z; }
++
++    // vehCarSim (0x4CC8E0) and vehWheel (0x4D34E0), as the game's code reads them
++    const int kWheels[4] = { 0x4B8, 0x724, 0x990, 0xBFC }; // front two, rear two
++    const int kThrottle = 0x2BC, kBrake = 0x154C, kHandbrake = 0x1550, kSteering = 0x1554, kSSSValue = 0x1558, kSSSThreshold = 0x155C;
++    const int kLock = 0x6C, kCentre = 0x1B0, kMaterial = 0x1D0, kTouching = 0x226, kOptimum = 0x250, kStatic = 0x254;
++}
++
++void vehDriveFeel::Drive(vehCar* car, bool on)
++{
++    if (car != wanted) Forget();
++    if (!on && enabled) { steer = share = 0.0f; sliding = spun = false; }
++    wanted = car;
++    enabled = on;
++    left = car != nullptr ? kPatience : 0;
++}
++
++void vehDriveFeel::TestInput(float s, float throttle, float brake, float handbrake)
++{
++    const float in[4] = { s, throttle, brake, handbrake };
++    for (int i = 0; i < 4; i++) test[i] = std::isfinite(in[i]) ? Clamp(in[i], i == 0 ? -1.0f : 0.0f, 1.0f) : 0.0f;
++    testLeft = kTestSteps;
++}
++
++void vehDriveFeel::Forget()
++{
++    steer = share = side = entry = air = path = hold = 0.0f;
++    sliding = spun = thrown = known = false;
++}
++
++void vehDriveFeel::Set(float* at, float value)
++{
++    if (keptCount >= 16) return;
++    kept[keptCount].at = at;
++    kept[keptCount++].was = *at;
++    *at = value;
++}
++
++void vehDriveFeel::Before(vehCar* car)
++{
++    inStep = false;
++    if (car == nullptr || car != wanted || left <= 0) return;
++    left--;
++    auto sim = car->GetCarSim();
++    auto ics = sim->GetICS();
++    float dt = datTimeManager::Seconds;
++    if (!(dt > 0.0f) || dt > 0.2f) return;
++    inStep = true;
++    keptCount = 0;
++    steps++;
++
++    float* inSteer = getPtr<float>(sim, kSteering);
++    float* inThrottle = getPtr<float>(sim, kThrottle);
++    float* inBrake = getPtr<float>(sim, kBrake);
++    float* inHand = getPtr<float>(sim, kHandbrake);
++    if (testLeft > 0)
++    {
++        testLeft--;
++        *inSteer = test[0]; *inThrottle = test[1]; *inBrake = test[2]; *inHand = test[3];
++    }
++
++    Matrix34 m = ics->GetMatrix();
++    Vector3 right = m.GetRow(0), up = m.GetRow(1), back = m.GetRow(2), pos = m.GetRow(3);
++    Vector3 vel = ics->GetVelocity(), ang = ics->GetAngVelocity();
++    float along = -Dot(vel, back), across = Dot(vel, right);
++    float speed = std::sqrt(along * along + across * across);
++    if (!std::isfinite(speed) || !std::isfinite(Dot(ang, ang))) { inStep = false; Forget(); return; }
++    // put somewhere else: nothing of before counts
++    if (known && pos.Dist(lastPos) > speed * dt * 3.0f + 3.0f) Forget();
++    lastPos = pos;
++
++    // the car: which wheels are down, its tyres, its size
++    float grip = 0.0f, optimum = 0.0f, lock = 0.0f, zFront = 0.0f, zRear = 0.0f;
++    int ground = 0, down[2] = { 0, 0 }; // (left, right)
++    for (int i = 0; i < 4; i++)
++    {
++        float* centre = getPtr<float>(sim, kWheels[i] + kCentre);
++        if (i < 2) { zFront += centre[2] * 0.5f; lock = std::fmax(lock, std::fabs(*getPtr<float>(sim, kWheels[i] + kLock))); optimum += *getPtr<float>(sim, kWheels[i] + kOptimum) * 0.5f; }
++        else zRear += centre[2] * 0.5f;
++        if (*getPtr<byte>(sim, kWheels[i] + kTouching) == 0) continue;
++        ground++;
++        down[centre[0] > 0.0f ? 1 : 0]++;
++        grip += *getPtr<float>(sim, kWheels[i] + kStatic) * *getPtr<float>(sim, kWheels[i] + kMaterial);
++    }
++    float gravity = std::fabs(*(float*)0x5C6C1C);
++    grip = ground > 0 ? grip / ground * gravity : 0.0f; // m/s2
++    float wheelbase = Clamp(std::fabs(zRear - zFront), 1.5f, 9.0f);
++    float mass = std::fmax(1.0f, ics->GetMass());
++    // long and heavy cars come round slower
++    // (but never slower than the stock handbrake turns them: the bus did at first)
++    float nimble = Clamp(std::pow(4.6f / std::fmax(1.0f, sim->GetSize().Z), 0.4f) * std::pow(1500.0f / mass, 0.1f), 0.45f, 1.3f);
++    bool trailer = car->GetTrailer() != nullptr;
++    if (trailer) nimble *= 0.5f;
++
++    // how it moves; right is +
++    float yaw = -Dot(ang, up);
++    float slide = speed > 0.5f ? std::atan2(-across, along) : 0.0f; // the nose, from the way it goes
++    float way = std::atan2(vel.X, -vel.Z);
++    if (known && speed > 2.0f)
++    {
++        float turn = Clamp(std::remainder(way - heading, 2.0f * kPi) / dt, -3.0f, 3.0f);
++        path += (turn - path) * (1.0f - std::exp(-dt / 0.08f));
++    }
++    else path = 0.0f;
++    heading = way;
++    known = true;
++    air = ground == 0 ? air + dt : 0.0f;
++
++    outSlide = slide / kRad; outYaw = yaw; outPath = path; outGrip = grip; outGround = ground; outPush = 0.0f;
++    // (several steps in one frame: the second finds what After left there)
++    float driver = leftShown && *inSteer == shown ? raw : *inSteer;
++    leftShown = false;
++    raw = driver;
++    shown = driver;
++    outWheel = driver * lock / kRad;
++    if (!enabled) { steer = driver; return; }
++
++    // ---- steering: builds up and comes back, with less lock at speed
++    float fast = Clamp(speed / std::fmax(1.0f, FastSpeed), 0.0f, 1.0f);
++    bool keys = testLeft > 0 || ModtownKeys::GetDevice() == 1;
++    if (Steer && keys)
++    {
++        float quick = 1.0f + share;
++        float to = 1.0f / std::fmax(0.02f, SteerBuild), from = 1.0f / std::fmax(0.02f, SteerBack);
++        bool returning = driver * steer < 0.0f || std::fabs(driver) < std::fabs(steer);
++        float target = driver * steer < 0.0f ? 0.0f : driver;
++        steer = Towards(steer, target, (returning ? from : to) * quick * dt);
++        steer = Clamp(steer, -1.0f, 1.0f);
++    }
++    else steer = driver;
++    shown = steer;
++
++    // ---- the slide: does one begin, go on, end?
++    bool hand = *inHand > 0.1f;
++    bool forwards = along > 1.0f || std::fabs(slide) < 100.0f * kRad;
++    float a = std::fabs(slide);
++    bool can = Slide && ground >= 2 && speed > MinSpeed && up.Y > 0.5f;
++    if (!can) { sliding = spun = false; }
++    else
++    {
++        if (hand && std::fabs(driver) > 0.05f) { spun = true; if (a < 10.0f * kRad) side = Sign(driver); }
++        if (!hand) spun = false;
++        if (!sliding && (spun || a > CatchFrom * kRad) && forwards) { sliding = true; thrown = false; hold = 0.0f; entry = speed; }
++        if (sliding && spun) thrown = true;
++        if (sliding)
++        {
++            // (a car turning without a slide has its nose a few degrees to the outside)
++            if (a > 10.0f * kRad) side = Sign(slide);
++            // over once it is straight, unless you keep the arrow into it
++            if (!hand && ((a < 4.0f * kRad && steer * side < 0.3f) || !forwards)) sliding = false;
++        }
++    }
++    share = Towards(share, sliding ? 1.0f : 0.0f, dt / (sliding ? 0.08f : 0.25f));
++    entry = std::fmax(0.0f, entry - 1.0f * dt);
++
++    // ---- the front wheels
++    if (Steer && lock > 0.01f)
++    {
++        float value = *getPtr<float>(sim, kSSSValue), threshold = *getPtr<float>(sim, kSSSThreshold);
++        float own = threshold == 0.0f ? 1.0f : speed < threshold ? 1.0f + (value - 1.0f) * speed / threshold : value;
++        float most = lock * std::fmin(std::fabs(own), 1.0f + (Clamp(SteerFast, 0.05f, 1.0f) - 1.0f) * fast * fast); // (little less in town)
++        // never more than the front tyres can use: past that they only scrub
++        if (speed > 5.0f && grip > 1.0f)
++            most = std::fmin(most, std::atan(wheelbase * grip / (speed * speed)) + std::atan(std::fmax(0.05f, optimum)) * 1.5f);
++        float angle = steer * most;
++        if (Slide && along > 2.0f)
++            angle -= slide * Clamp(Counter, 0.0f, 1.0f) * Smooth(a, 5.0f * kRad, 14.0f * kRad) * Smooth(100.0f * kRad - a, 0.0f, 25.0f * kRad);
++        angle = Clamp(angle, -lock, lock);
++        Set(inSteer, angle / lock);
++        Set(getPtr<float>(sim, kSSSThreshold), 0.0f); // (the share is in the angle already)
++        outWheel = angle / kRad;
++    }
++    else Set(inSteer, steer);
++
++    Vector3 inertia = ics->GetAngInertia();
++    Vector3 torque(0.0f, 0.0f, 0.0f), force(0.0f, 0.0f, 0.0f);
++
++    // ---- turning round its middle: the handbrake's swing, holding and catching
++    float push = 0.0f;
++    float most = YawMost * nimble;
++    if (share > 0.0f && can)
++    {
++        auto gyro = car->GetGyro();
++        if (gyro != nullptr) for (int at = 0x1C; at <= 0x24; at += 4) Set(getPtr<float>(gyro, at), 0.0f);
++        auto aero = sim->GetAero();
++        for (int at = 0x24; at <= 0x3C; at += 12) { float* p = getPtr<float>(aero, at); Set(p, *p * (1.0f - share)); }
++
++        // the rear tyres let go
++        float loose = 1.0f - (1.0f - Clamp(hand ? SpinTyres : SlideTyres, 0.1f, 1.0f)) * share;
++        for (int i = 2; i < 4; i++) for (int at = kStatic; at <= kStatic + 4; at += 4) { float* p = getPtr<float>(sim, kWheels[i] + at); Set(p, *p * loose); }
++
++        float want = yaw, gain = 0.0f;
++        if (sliding && hand)
++        {
++            // all the way round if you hold it, but not past a half turn
++            // (at once: the arrow, not the wheels that still turn)
++            float room = side == 0.0f || Sign(driver) == side ? Smooth(175.0f * kRad - a, 0.0f, 50.0f * kRad) : 1.0f;
++            want = driver * SpinRate * nimble * Smooth(speed, MinSpeed * 0.6f, MinSpeed * 2.0f) * room;
++            if (std::fabs(driver) < 0.05f) want = yaw * 0.5f;
++            gain = SpinGrip;
++        }
++        else if (sliding)
++        {
++            float power = Clamp(*inThrottle, 0.0f, 1.0f);
++            float into = steer * side;
++            // (one you didn't start with the handbrake is only caught)
++            float to = into > 0.0f ? side * into * SlideAngle * kRad * (thrown ? 0.45f + 0.55f * power : 0.2f) : 0.0f;
++            float rate = into > 0.05f ? SlideGrip : CatchGrip * (1.0f - 0.5f * std::fmin(into, 0.0f));
++            want = path + Clamp(rate * (to - slide), -SpinRate * nimble, SpinRate * nimble);
++            // (let go, it stops turning at once: you point it with the arrow)
++            gain = into > 0.05f ? SpinGrip : SpinGrip * 1.75f;
++        }
++        else if (std::fabs(yaw - path) > 0.5f)
++        {
++            // just caught: the tail doesn't swing through to the other side
++            want = path + Sign(yaw - path) * 0.5f;
++            gain = SpinGrip;
++        }
++        // what the tyres do against it steadily is learned, or it would hang too far round
++        if (sliding && !hand) hold = Clamp(hold + (want - yaw) * SlideHold * dt, -0.8f * most, 0.8f * most);
++        else hold = 0.0f;
++        push = Clamp(((want - yaw) * gain + hold) * share, -most, most);
++    }
++    else if (Slide && ground >= 2 && speed > 12.0f && grip > 1.0f)
++    {
++        // no slide: only what is more than the tyres can follow is taken out
++        float limit = grip / speed * 1.1f + 0.1f;
++        if (std::fabs(yaw) > limit) push = Clamp((Sign(yaw) * limit - yaw) * 6.0f, -most, most);
++    }
++    torque += up * (-push * inertia.Y);
++    outPush = push;
++
++    if (ground >= 2 && speed > 2.0f && up.Y > 0.5f)
++    {
++        Vector3 go = (right * across - back * along) / speed;
++        // ---- power out of it: never faster than it came in
++        if (share > 0.0f && !hand && forwards && speed < entry && !trailer)
++            force += go * (mass * share * SlideKeep * grip * std::fabs(std::sin(slide)) * Clamp(*inThrottle, 0.0f, 1.0f));
++        // ---- the car goes where its nose points: across the way it goes, so it costs and gives no speed
++        if (share > 0.0f && forwards && !trailer)
++        {
++            float pull = mass * share * TurnGrip * grip * ground * 0.25f * Sign(slide) * Smooth(a, 0.0f, 25.0f * kRad) * Smooth(speed, 2.0f, 6.0f);
++            force += Vector3(-go.Z, 0.0f, go.X) * pull;
++        }
++        // ---- brakes
++        if (Brakes && *inBrake > 0.05f)
++        {
++            float slower = std::fmin(BrakeExtra * grip * Clamp(*inBrake, 0.0f, 1.0f) * ground * 0.25f, 0.3f * speed / dt);
++            force -= go * (mass * slower * Smooth(speed, 1.0f, 4.0f));
++        }
++    }
++
++    // ---- in the air: level
++    Vector3 lean(-up.Z, 0.0f, up.X); // up x the sky: the way round that rights it
++    float leanRoll = Dot(lean, back), leanPitch = Dot(lean, right);
++    if (Land && air > 0.12f && up.Y > 0.0f && speed > 4.0f)
++    {
++        float in = Smooth(air, 0.12f, 0.4f);
++        torque += back * (inertia.Z * in * Clamp(LandHelp * leanRoll - 3.0f * Dot(ang, back), -12.0f, 12.0f));
++        torque += right * (inertia.X * in * LandPitch * Clamp(LandHelp * leanPitch - 3.0f * Dot(ang, right), -12.0f, 12.0f));
++    }
++
++    // ---- a side up a wall or a kerb: back down on its wheels, also when it stands there leaning.
++    // Round the lengthways axis only, and none on its roof. (The wheels of the
++    // upper side can stand on the wall: no road leans over 35 degrees)
++    float leaning = std::asin(Clamp(std::fabs(right.Y), 0.0f, 1.0f));
++    if (Roll && (down[0] == 0 || down[1] == 0 || leaning > 35.0f * kRad) && air < 0.5f && up.Y > -0.1f && leaning > RollFrom * kRad)
++    {
++        float in = Smooth(leaning, RollFrom * kRad, RollFrom * 2.0f * kRad);
++        torque += back * (inertia.Z * in * Clamp(RollHelp * leanRoll - 5.0f * Dot(ang, back), -30.0f, 30.0f));
++    }
++
++    if (std::isfinite(Dot(torque, torque)) && std::isfinite(Dot(force, force)))
++    {
++        ics->AddTorque(torque);
++        ics->AddForce(force);
++    }
++}
++
++void vehDriveFeel::After(vehCar* car)
++{
++    if (!inStep || car != wanted) return;
++    inStep = false;
++    while (keptCount > 0) { keptCount--; *kept[keptCount].at = kept[keptCount].was; }
++    // (the steering wheel in the car and who else looks see what the car did)
++    if (enabled) { *getPtr<float>(car->GetCarSim(), kSteering) = shown; leftShown = true; }
++}
++
++void vehDriveFeel::BindLua(LuaState L)
++{
++    LuaBinding(L).beginClass<vehDriveFeel>("driveFeel")
++        .addStaticFunction("Drive", &Drive)
++        .addStaticFunction("TestInput", &TestInput)
++        .addStaticVariable("Steer", &Steer)
++        .addStaticVariable("Slide", &Slide)
++        .addStaticVariable("Brakes", &Brakes)
++        .addStaticVariable("Land", &Land)
++        .addStaticVariable("Roll", &Roll)
++        .addStaticVariable("SteerBuild", &SteerBuild)
++        .addStaticVariable("SteerBack", &SteerBack)
++        .addStaticVariable("SteerFast", &SteerFast)
++        .addStaticVariable("FastSpeed", &FastSpeed)
++        .addStaticVariable("TurnGrip", &TurnGrip)
++        .addStaticVariable("SpinRate", &SpinRate)
++        .addStaticVariable("SpinGrip", &SpinGrip)
++        .addStaticVariable("MinSpeed", &MinSpeed)
++        .addStaticVariable("SlideAngle", &SlideAngle)
++        .addStaticVariable("SlideGrip", &SlideGrip)
++        .addStaticVariable("CatchGrip", &CatchGrip)
++        .addStaticVariable("CatchFrom", &CatchFrom)
++        .addStaticVariable("Counter", &Counter)
++        .addStaticVariable("SlideKeep", &SlideKeep)
++        .addStaticVariable("YawMost", &YawMost)
++        .addStaticVariable("SlideHold", &SlideHold)
++        .addStaticVariable("SpinTyres", &SpinTyres)
++        .addStaticVariable("SlideTyres", &SlideTyres)
++        .addStaticVariable("BrakeExtra", &BrakeExtra)
++        .addStaticVariable("LandHelp", &LandHelp)
++        .addStaticVariable("LandPitch", &LandPitch)
++        .addStaticVariable("RollHelp", &RollHelp)
++        .addStaticVariable("RollFrom", &RollFrom)
++        .addStaticVariable("SlideNow", &outSlide, false)
++        .addStaticVariable("YawNow", &outYaw, false)
++        .addStaticVariable("PathNow", &outPath, false)
++        .addStaticVariable("WheelNow", &outWheel, false)
++        .addStaticVariable("SteerNow", &shown, false)
++        .addStaticVariable("GripNow", &outGrip, false)
++        .addStaticVariable("PushNow", &outPush, false)
++        .addStaticVariable("Ground", &outGround, false)
++        .addStaticVariable("Sliding", &sliding, false)
++        .addStaticVariable("Steps", &steps, false)
++        .endClass();
++}
+diff --git a/src/modules/vehicle/drivefeel.h b/src/modules/vehicle/drivefeel.h
+new file mode 100644
+index 0000000..68f5b28
+--- /dev/null
++++ b/src/modules/vehicle/drivefeel.h
+@@ -0,0 +1,83 @@
++#pragma once
++#include <mm2_common.h>
++#include <modules\vector.h>
++
++namespace MM2
++{
++    class vehCar;
++    class vehCarSim;
++
++    /*
++        modtown (feel): GTA-style driving for the player's car, worked in round
++        the game's own car physics (vehCar::Update), once per physics step.
++
++        - Before the step the car's own numbers (steering, a few of the gyro's
++          and the aero's) are changed and forces are added; after it every one
++          of those numbers is put back. So nobody else ever sees a changed car,
++          and there is nothing to undo when you get out, change cars or switch
++          it off.
++        - Everything is worked out from the car's own values: its steering
++          lock, wheelbase, tyres' grip, length and mass.
++        - Drive(car, on) every frame: not asked for kPatience steps, it is the
++          stock car again. With on = false it only measures.
++    */
++    class vehDriveFeel
++    {
++    public:
++        // Lua sets these (config.lua feel*); angles in degrees, times in s
++        static bool Steer, Slide, Brakes, Land, Roll; // the parts
++        static float SteerBuild;     // from straight to full lock
++        static float SteerBack;      // from full lock to straight
++        static float SteerFast;      // full lock at FastSpeed, a share of the car's own
++        static float FastSpeed;      // m/s
++        static float TurnGrip;       // extra pull the way the nose points in a slide, a share of the tyres' grip
++        static float SpinRate;       // rad/s the handbrake swings a 4.6 m, 1.5 t car round at full lock
++        static float SpinGrip;       // how hard it goes for it, 1/s
++        static float MinSpeed;       // m/s; slower there are no slides
++        static float SlideAngle;     // how far round it hangs in a slide with the arrow held
++        static float SlideGrip;      // 1/s; how quickly it goes there
++        static float CatchGrip;      // 1/s; how quickly it comes straight with the arrow let go
++        static float CatchFrom;      // a slide you didn't start is caught from this angle on
++        static float Counter;        // the front wheels turn into the slide by themselves, a share of its angle
++        static float SlideKeep;      // the speed a slide costs given back on the throttle, a share
++        static float SlideHold;      // 1/s2; how firmly it is kept at that angle
++        static float SpinTyres;      // the rear tyres' grip with the handbrake, a share of their own
++        static float SlideTyres;     // ...and in a slide without it
++        static float YawMost;        // rad/s2 at most, for the 4.6 m car
++        static float BrakeExtra;     // stronger brakes, a share of the tyres' grip
++        static float LandHelp;       // 1/s2; in the air: level
++        static float LandPitch;      // ...of it for the nose
++        static float RollHelp;       // 1/s2; up a wall on two wheels: back down
++        static float RollFrom;       // ...from this lean on, degrees
++    public:
++        static void Drive(vehCar* car, bool on);
++        // tests: these instead of the player's controls for the next few steps
++        static void TestInput(float steer, float throttle, float brake, float handbrake);
++        static void Before(vehCar* car);
++        static void After(vehCar* car);
++        static void BindLua(LuaState L);
++    private:
++        static const int kPatience = 30;
++        static const int kTestSteps = 12;
++        static vehCar* wanted;
++        static int left, testLeft;
++        static bool enabled, inStep;
++        static float test[4];
++        // the step's own values, to put back
++        struct Kept { float* at; float was; };
++        static Kept kept[16];
++        static int keptCount;
++        static float shown, raw; // the steering as it builds up, and as the player has it
++        static bool leftShown;
++        static void Set(float* at, float value);
++        // what goes on from step to step
++        static float steer, share, side, entry, air, heading, path, hold;
++        static Vector3 lastPos;
++        static bool sliding, spun, thrown, known;
++        static void Forget();
++        // what came of it (Lua reads these)
++        static float outSlide, outYaw, outPath, outWheel, outGrip, outPush;
++        static int outGround;
++        static int steps;
++    };
++}

@@ -233,7 +233,7 @@ local bodiesOn = false
 
 function FW.carBodies(on) bodiesOn = on and true or false; if not bodiesOn then bodies = nil end end
 
-local function collectBodies(target, radius)
+local function collectBodies(target, radius, nearOnly)
   local list = {}
   local function add(m, front, back, side, height)
     local o = m:GetRow(3)
@@ -258,10 +258,18 @@ local function collectBodies(target, radius)
     local cop = AIMAP:Police(i)
     if cop and cop.Car then pcall(sized, cop.Car) end
   end
-  for i = 0, AIMAP.NumAmbientVehicles - 1 do
-    local amb = AIMAP:Vehicle(i)
+  local only = nearOnly and FW.nearTraffic and FW.nearTraffic(target)  -- (feel: every frame, so not all 300)
+  for k = 0, (only and #only or AIMAP.NumAmbientVehicles) - 1 do
+    local amb = AIMAP:Vehicle(only and only[k + 1] or k)
     if amb and amb.Instance.Flags ~= 0 then
-      pcall(function() add(amb:GetMatrix(), amb.FrontBumperDistance, amb.BackBumperDistance, math.max(amb.LSideDistance, amb.RSideDistance)) end)
+      pcall(function()
+        local high = nil
+        if nearOnly then  -- (feel: its real height; all as high as a van, every car beside you was in the camera's way)
+          local ok, sz = pcall(function() return amb.Instance:GetData().Size end)
+          if ok and sz and sz.y > 0.8 and sz.y < 6 then high = sz.y end
+        end
+        add(amb:GetMatrix(), amb.FrontBumperDistance, amb.BackBumperDistance, math.max(amb.LSideDistance, amb.RSideDistance), high)
+      end)
     end
   end
   for _, e in ipairs(FW.parked and FW.parked() or {}) do pcall(sized, e.car) end
@@ -323,6 +331,60 @@ local function clearShare(a, b, both, count)
     end
   end
   return k
+end
+
+-- (feel, footcam.lua) the share of a -> b with no wall, prop or car on it
+function FW.clear(a, b) return clearShare(a, b, true) end
+
+-- is point `p` in box `b`, or nearer to it than `m`
+local function inBox(b, p, m)
+  local d = p - b.o
+  local x, z = d.x * b.sx.x + d.z * b.sx.z, d.x * b.sz.x + d.z * b.sz.z
+  return math.abs(x) < b.side + m and z > -b.front - m and z < b.back + m and p.y > b.lo and p.y < b.hi + m * 0.5
+end
+
+-- (feel, footcam.lua) how far from `look` along unit `back` (any way) the
+-- mouse's camera may be, `far` at most: in front of the city, its own width
+-- clear too (`right`: flat unit across the picture). Then the same for what
+-- it can see past, posts, trees and cars (never more than the first), and
+-- whether the camera would be in one of those.
+function FW.reach(look, back, far, right)
+  local gap, side = cfg.camWallGap or 0.4, cfg.camSideProbe or 0.4
+  if cfg.footMouseCars ~= false then
+    local ok, list = pcall(collectBodies, look, far + 6, true)
+    bodies = ok and list or nil
+  end
+  local want = look + back * (far + gap)
+  local boxes = bodies
+  bodies = nil
+  local k = 1
+  local hit = PHYS:Collide(look, want)
+  if hit then k = hit.NormalizedDistance end
+  hit = PHYS:Collide(want, look)
+  if hit then k = math.min(k, 1 - hit.NormalizedDistance) end
+  for _, o in ipairs({ right * side, right * -side, v(0, side * 0.7, 0), v(0, -side * 0.7, 0) }) do
+    hit = PHYS:Collide(look, want + o)
+    if hit then k = math.min(k, hit.NormalizedDistance) end
+  end
+  local function room(share) return share >= 1 and far or math.max(0.25, share * (far + gap) - gap) end
+  local hard = room(k)
+  if k < 1 then stats.camPulls = stats.camPulls + 1 end
+  local soft, inIt = k, false
+  local cam = look + back * hard
+  for _, box in ipairs(boxes or {}) do
+    local t = boxEntry(box, look, want)
+    if t and t < soft then soft = t; stats.camCars = (stats.camCars or 0) + 1 end
+    if t and inBox(box, cam, 0.3) then inIt = true end
+  end
+  if cfg.camProps then
+    local ok, prop = pcall(function() return PHYS:CollideMask(look, want, 2, 8) end)
+    if ok and prop and prop.NormalizedDistance < soft then
+      soft = prop.NormalizedDistance
+      stats.camProps = stats.camProps + 1
+      if hard - soft * (far + gap) < 0.5 then inIt = true end
+    end
+  end
+  return hard, math.min(hard, room(soft)), inIt
 end
 
 -- flat unit `d` turned by `a` radians

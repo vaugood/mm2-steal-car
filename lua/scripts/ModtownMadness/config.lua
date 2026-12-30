@@ -2299,4 +2299,92 @@ return {
   contactFareAt = { 7, 32, 70 }, -- s into the ride...
   contactFareBump = 4.0,     -- m/s of a jolt: about that...
   contactFareBumpGap = 15,   -- ...at most once in this many s
+
+  -- dents: dents.lua and the hook (vehCarDents); your car only
+  dents = false,             -- true: crashes dent the bodywork (off here: not decided yet); false: as in the stock game
+  dentMinHit = 4.0,          -- m/s; a weaker knock leaves nothing
+  dentPer = 0.022,           -- m deep per m/s above that...
+  dentMaxHit = 0.40,         -- ...one hit's at most
+  dentMaxDepth = 0.50,       -- m; all hits together at most, front and rear...
+  dentMaxSide = 0.22,        -- ...and sideways
+  dentRadius = 0.55,         -- m; how wide a dent is...
+  dentRadiusPer = 0.03,      -- ...and how much wider per m/s
+  dentCrumple = 0.55,        -- 0: smooth dents; 1: very uneven ones
+  dentPaint = 0.5,           -- scratched paint round it, a share of its width; 0: none
+  dentLog = false,           -- every hit in mm2.log
+
+  -- feel: mousecam.lua and the hook (ioMouse.Hold, camOrbit, ioKeyboard.DriveKeys)
+  mouseCam = true,           -- the mouse turns the outside cameras round the car; false: as in the stock game
+  mouseCamSpeed = 0.12,      -- degrees per mouse step (at 800 dpi: a turn round the car in 10 cm)
+  mouseCamInvertY = false,   -- true: mouse forward looks down
+  mouseCamLow = -3,          -- degrees the camera is over the car's roof at least...
+  mouseCamHigh = 65,         -- ...and at most
+  mouseCamBack = 2.0,        -- s on the move without the mouse until it goes back behind the car...
+  mouseCamBackFast = 1.0,    -- ...at mouseCamFast and over
+  mouseCamFast = 30,         -- m/s
+  mouseCamParked = 1.0,      -- m/s; slower is parked: it stays where it is
+  mouseCamRate = 2.5,        -- how quickly it goes back (at mouseCamFast: twice that)
+  mouseCamReverse = true,    -- driving backwards it looks backwards
+  mouseCamRevSpeed = 1.5,    -- m/s backwards...
+  mouseCamRevAfter = 0.4,    -- ...for this many s
+  mouseCamGunYaw = 25,       -- degrees off straight ahead at most with the gun out (it shoots where the car points)
+  mouseCamWalls = true,      -- in front of walls and hills, not behind them
+  mouseClick = true,         -- left click shoots from the car, as F does
+  wasd = true,               -- W A S D drive and walk, as the arrow keys (which stay); false: they do what they do in the stock game
+  -- on foot: footcam.lua (the mouse's speed and invert Y are mouseCamSpeed, mouseCamInvertY)
+  footMouse = true,          -- the mouse turns the camera round you, the keys are directions in the picture; false: as in 0.4.0
+  footClick = true,          -- left click shoots on foot, as F does (not with the game steered by mouse: there it walks)
+  footMouseAim = 0.7,        -- times mouseCamSpeed with the gun out
+  footMouseLow = -35,        -- degrees the camera looks down at least (below 0: up)...
+  footMouseHigh = 65,        -- ...and at most
+  footMouseRest = 8,         -- ...and when you get out
+  footMouseLook = 1.55,      -- m over your feet the point it turns round is
+  footMouseNear = 1.3,       -- m; nearer to you than this it rises to look over your head
+  footMouseBeside = 0.65,    -- m it keeps from a wall beside it
+  footMouseCars = true,      -- it stays in front of cars too, not only of walls and props
+  footMouseHidden = 0.35,    -- s a post or a car may be between the camera and you before it comes in front of it
+  footTurnTo = 12,           -- rad/s at most you turn towards the way you push
+  footFollow = 2.6,          -- as long as nobody has touched the mouse the camera comes round as you run to the
+                             -- side (rad/s at most) and when you stop; false: it stays
+  footMouseUsed = false,     -- true: as if the mouse had been touched already: the camera never comes round by itself
+  footFollowWait = 0.6,      -- s standing before it does
+  footAimSide = 0.75,        -- running with the gun out or in first person: sideways this share of the speed...
+  footAimBack = 0.55,        -- ...and backwards this one
+  footLegsStand = 50,        -- degrees you turn on the spot like that before the feet step round
+  footMouseCone = 12,        -- degrees off the middle of the picture cars and cops are aimed at with the mouse (footGunCone without)...
+  footMousePedCone = 7,      -- ...and people (footGunPedCone)
+  footMouseDot = 0.005,      -- the dot in the middle while the crosshair is on a target beside it
+  footCamGlide = 0.45,       -- s the picture glides from one camera to the next getting in and out; 0: a cut
+  -- the driving: drivefeel.lua and the hook (driveFeel); your car only, worked out from its own values
+  driveFeel = true,          -- GTA-style driving; false: all of it as in 0.4.0. Its parts:
+  feelSteer = true,          -- steering that builds up and comes back (keyboard), less lock at speed
+  feelSlide = true,          -- the handbrake swings the tail out, slides you hold and catch
+  feelBrakes = true,         -- stronger brakes
+  feelLand = true,           -- levels out in the air
+  feelRoll = true,           -- up a wall on two wheels it comes back down
+  feelSteerBuild = 0.28,     -- s from straight to full lock
+  feelSteerBack = 0.12,      -- s from full lock to straight
+  feelSteerFast = 0.45,      -- at feelFastSpeed the lock is this share of the car's own
+  feelFastSpeed = 45,        -- m/s
+  feelTurnGrip = 0.4,        -- in a slide the car follows its nose: extra pull that way, a share of the tyres' grip
+  feelSpinRate = 2.8,        -- rad/s the handbrake swings a 4.6 m, 1.5 t car round; longer and heavier ones slower
+  feelSpinGrip = 8,          -- how quickly it gets there, 1/s
+  feelMinSpeed = 5,          -- m/s; slower there are no slides
+  feelSlideAngle = 42,       -- degrees it hangs out with the arrow and the throttle held
+  feelSlideGrip = 3,         -- 1/s; how quickly it goes there
+  feelCatchGrip = 3.5,       -- 1/s; how quickly it comes straight with the arrow let go (half as quick again against it)
+  feelCatchFrom = 14,        -- degrees; a slide you didn't start is caught from here on
+  feelCounter = 0.7,         -- the front wheels turn into the slide by themselves by this share of its angle
+  feelSlideKeep = 0.5,       -- share of the tyres' grip the throttle gives back in a slide (never faster than it began)
+  feelSlideHold = 40,        -- 1/s2; how firmly it is kept at that angle
+  feelSpinTyres = 0.5,       -- the rear tyres' grip with the handbrake pulled, a share of their own
+  feelSlideTyres = 0.75,     -- ...and in a slide without it
+  feelYawMost = 25,          -- rad/s2 at most
+  feelBrakeExtra = 0.35,     -- on top of the car's brakes: this share of its tyres' grip
+  feelLandHelp = 8,          -- 1/s2...
+  feelLandPitch = 0.6,       -- ...and this share of it for the nose
+  feelRollHelp = 30,         -- 1/s2; how hard it is turned back...
+  feelRollFrom = 14,         -- ...from this many degrees over
+  -- a key that does what W A S D did: wide angle, shift up, next checkpoint, dashboard
+  wasdMoved = { { DIK_6, DIK_W }, { DIK_1, DIK_A }, { DIK_9, DIK_S }, { DIK_7, DIK_D } },
 }

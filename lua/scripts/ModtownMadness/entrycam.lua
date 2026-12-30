@@ -175,7 +175,7 @@ end
 
 -- The orbit camera on the shot: Target at the look point, the camera at
 -- the spot (Azimuth: it sits at (sin, cos) of it from the target).
-local function aimAt(p, t)
+local function aimAt(p, t, down)
   local cam = Player.XCam
   if camTarget == nil then
     camTarget = Matrix34()
@@ -185,9 +185,11 @@ local function aimAt(p, t)
   cam.Target = camTarget
   cam.AzimuthLock = true
   cam.Azimuth = math.atan(p.x - t.x, p.z - t.z)
-  cam.Distance = flatDist(p, t)
-  cam.Height = p.y - t.y
-  cam.Incline = 0.0
+  -- (feel) down: rad the picture looks down (the way to `t` doesn't tilt it)
+  down = down or 0.0
+  cam.Distance = flatDist(p, t) / math.cos(down)
+  cam.Height = p.y - t.y - flatDist(p, t) * math.tan(down)
+  cam.Incline = down
   local view = Player.CamView
   if not view:IsCurrentCamera(cam) and not view.IsTransitioning then view:SetCam(cam) end
 end
@@ -325,7 +327,7 @@ function EC.blendCamera(dt)
     local d = flatUnit(b.a - look) or v(0, 0, 1)
     look = v(p.x - d.x * 0.4, look.y, p.z - d.z * 0.4)
   end
-  aimAt(p, look)
+  aimAt(p, look, (o.down or 0) * e)
 end
 
 function EC.blending() return blend end
