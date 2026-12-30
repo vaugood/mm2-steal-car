@@ -12,6 +12,7 @@
 --       base      0-100 km/h, the most in 24 s, 30 m/s to 0: metres (bridge)
 --       slalom    20 m/s, left and right by turns, 0.8 s each
 --       turn[:speed]  12, 20, 28 m/s: the arrow alone for 1.5 s, off the gas
+--       dodge[:speed]  15, 25, 35 m/s: arrow till 1 m to the side, the other one back
 --       fast      40 m/s, full lock right, left, right, let go: does it stay straight
 --       hb90 hb180  15 and 18 m/s: arrow and Space until it is most of the way
 --                 round, let go: where it ends up
@@ -519,6 +520,24 @@ function MODE.turn(...)
     end)
     M("arrow at %.0f m/s: nose %.0f / %.0f / %.0f degrees after 0.5 / 1.0 / 1.5 s, way %.0f / %.0f / %.0f, slide %.0f at most, %.1f m/s left",
       a.speed, at[0.5][1], at[1.0][1], turned, at[0.5][2], at[1.0][2], way, most, n.speed)
+  end
+end
+
+-- round something: how long until the car is 3 m to the side, and back straight
+function MODE.dodge(...)
+  for _, speed in ipairs(select("#", ...) > 0 and { tonumber((...)) } or { 15, 25, 35 }) do
+    local a = go(open(), speed)
+    local h, p0 = a.heading / DEG, a.pos
+    local function side(n) return (n.pos.x - p0.x) * math.cos(h) + (n.pos.z - p0.z) * math.sin(h) end
+    local most = 0
+    local function look(n) most = math.max(most, math.abs(n.slide)) end
+    controls(1, true)
+    local n, t = run(2, function(x) look(x); return side(x) > 1.0 end)
+    -- (then the other arrow till it is straight again)
+    controls(-1, true)
+    local e, back = run(2, function(x) look(x); return wrap(x.heading - a.heading) < 8 end)
+    controls(0, true); local z = run(0.8, look)
+    M("at %.0f m/s: 1 m to the side after %.2f s, straight %.2f s later at %.1f m, %.1f m in the end, heading %.0f off, slide %.0f at most", a.speed, t, back, side(e), side(z), wrap(z.heading - a.heading), most)
   end
 end
 
