@@ -11,6 +11,7 @@
 --       tap       parked: how long to full lock and back
 --       base      0-100 km/h, the most in 24 s, 30 m/s to 0: metres (bridge)
 --       slalom    20 m/s, left and right by turns, 0.8 s each
+--       turn[:speed]  12, 20, 28 m/s: the arrow alone for 1.5 s, off the gas
 --       fast      40 m/s, full lock right, left, right, let go: does it stay straight
 --       hb90 hb180  15 and 18 m/s: arrow and Space until it is most of the way
 --                 round, let go: where it ends up
@@ -18,11 +19,16 @@
 --       spin      thrown into a slide without the handbrake: is it caught
 --       roll      28 m/s, full lock one way and the other: on its wheels?
 --       jump      from 3.5 m up at 22 m/s, leaning and turning: how it lands
---       tip       put on two wheels, 35, 50 and 60 degrees over (feelLand off)
+--       tip[:a:b..]  put on two wheels, 35, 50 and 60 degrees over (feelLand off)
 --       kerb      12 m/s over the kerb at 30 degrees
 --       hill      the steep street: brakes downhill, full gas uphill
 --       police    no other car is touched: a traffic car's and this car's own
 --                 numbers before, during and after
+--       corner[:speed[:metres[:how many[:share]]]]  street corners: the arrow and
+--                 Space that many metres before the side street's middle, the
+--                 gas held, Space let go early, then steered down the street.
+--                 Made: 45 m into it, on the road, nothing hit, no spin
+--       arrows[:...]  the same corners without Space, off the gas till round
 --       find      looks for open level ground (for OPEN below)
 --     Lines: "TR <mode> <on|off> t v slide yaw steer wheel ground up" ten
 --     times a second (degrees, m/s, rad/s, + right), "M <mode> <on|off> ..."
@@ -76,7 +82,7 @@ local function frame()
   tr.last, tr.t = n, t
   if t - tr.at > 0.1 then
     tr.at = t
-    T.log("TR %s %s %.2f v=%.1f slide=%.0f yaw=%.2f steer=%.2f wheel=%.1f ground=%d up=%.2f", tr.mode, label, t - tr.t0, n.speed, n.slide, n.yaw, driveFeel.SteerNow, driveFeel.WheelNow, driveFeel.Ground, n.up)
+    T.log("TR %s %s %.2f v=%.1f slide=%.0f yaw=%.2f steer=%.2f wheel=%.1f ground=%d up=%.2f grip=%.1f push=%.1f way=%.2f", tr.mode, label, t - tr.t0, n.speed, n.slide, n.yaw, driveFeel.SteerNow, driveFeel.WheelNow, driveFeel.Ground, n.up, driveFeel.GripNow, driveFeel.PushNow, driveFeel.PathNow)
   end
   return n
 end
@@ -198,19 +204,20 @@ local function handbrake(speed, till, wanted)
   local _, t = run(3, function(n) return count(n) >= till end)
   shot("hb" .. wanted)
   controls(0, wanted == 90)
-  local straight
+  -- (the key's way to the game takes 0.1 to 0.2 s: how far round it was when the game saw it let go)
+  local straight, seen
   local t0 = os.clock()
-  local n = run(2.0, function(x) count(x); if not straight and math.abs(x.slide) < 8 then straight = os.clock() - t0 end end)
-  M("from %.0f m/s: %.0f degrees after %.2f s, ends at %.0f, slide %.0f, %.1f m/s, straight after %s s", a.speed, till, t, turned, n.slide, n.speed, straight and string.format("%.2f", straight) or "-")
-  return turned, t, n
+  local n = run(2.0, function(x) count(x); if not seen and math.abs(driveFeel.SteerNow) < 0.97 then seen = turned end; if not straight and math.abs(x.slide) < 8 then straight = os.clock() - t0 end end)
+  M("from %.0f m/s: %.0f degrees after %.2f s, let go at %.0f, ends at %.0f, slide %.0f, %.1f m/s, straight after %s s", a.speed, till, t, seen or -1, turned, n.slide, n.speed, straight and string.format("%.2f", straight) or "-")
+  return turned, t, n, seen or turned
 end
 function MODE.hb90()
-  local turned, t, n = handbrake(15, 70, 90)
-  if label == "on" then ok(t < 1.6 and turned > 65 and turned < 125 and math.abs(n.slide) < 15, "a quarter turn: 70 degrees in %.2f s, ends at %.0f, slide %.0f", t, turned, n.slide) end
+  local turned, t, n, seen = handbrake(15, 70, 90)
+  if label == "on" then ok(t < 1.6 and turned > 65 and turned - seen < 45 and math.abs(n.slide) < 15, "a quarter turn: 70 degrees in %.2f s, let go at %.0f, ends at %.0f, slide %.0f", t, seen, turned, n.slide) end
 end
 function MODE.hb180()
-  local turned, t = handbrake(18, 150, 180)
-  if label == "on" then ok(t < 2.6 and turned > 145 and turned < 215, "half a turn: 150 degrees in %.2f s, ends at %.0f", t, turned) end
+  local turned, t, _, seen = handbrake(18, 150, 180)
+  if label == "on" then ok(t < 2.6 and turned > 145 and turned - seen < 45, "half a turn: 150 degrees in %.2f s, let go at %.0f, ends at %.0f", t, seen, turned) end
 end
 
 function MODE.slide()
@@ -280,11 +287,14 @@ function MODE.jump()
   if label == "on" then ok(math.abs(down.roll) < 20 and n.up > 0.95, "lands at %.0f degrees, on its wheels (%.2f)", down.roll, n.up) end
 end
 
--- on the two wheels of one side and still going over (feelLand off, so that only feelRoll helps)
-function MODE.tip()
+-- on the two wheels of one side and still going over (feelLand off). There was a help for it, feelRoll: no
+-- difference from 35 to 84 degrees, so it is gone; this stays to show that none is needed
+function MODE.tip(...)
+  local leans = select("#", ...) > 0 and { ... } or { 35, 50, 60 }
   local c = H.modCfg
   c.feelLand = false; H.onfootApi().driveFeel().apply()
-  for _, lean in ipairs({ 35, 50, 60 }) do
+  for _, lean in ipairs(leans) do
+    lean = tonumber(lean)
     local at = open()
     controls(); put(at, 0); run(0.8)
     local m, a = ics():GetMatrix(), math.rad(lean)
@@ -330,6 +340,207 @@ function MODE.hill()
   M("up: %.1f m/s after 4 s", n.speed)
   shot("hill"); controls()
 end
+
+-- ---- street corners: a leg into a crossing, one out of it at 60 to 120 degrees
+local function legOf(path, atStart)
+  -- the leg's line from the crossing outwards: { point, unit direction, length it stays straight, half width }
+  local n = path.NumVerts
+  local i, s = atStart and 0 or n - 1, atStart and 1 or -1
+  local p0 = path:GetCenterVertex(i)
+  local a, dir, len = v(p0.x, p0.y, p0.z), nil, 0
+  local k = i + s
+  while k >= 0 and k < n do
+    local q = path:GetCenterVertex(k)
+    local dx, dz = q.x - a.x, q.z - a.z
+    local l = math.sqrt(dx * dx + dz * dz)
+    if not dir then if l > 12 then dir = v(dx / l, 0, dz / l); len = l end
+    else
+      if math.abs(dx * -dir.z + dz * dir.x) > 1.2 then break end
+      len = l
+    end
+    k = k + s
+  end
+  if not dir then return nil end
+  return { p = a, d = dir, len = len, hw = (path.Width or 8) / 2 }
+end
+local corners0
+local function groundY(x, z, y) local g = PHYS:Collide(v(x, y + 4, z), v(x, y - 6, z)); return g and g.Point.y end
+local function corners(count)
+  if corners0 then return corners0 end
+  local at = {}
+  for i = 0, AIMAP.NumPaths - 1 do
+    pcall(function()
+      local path = AIMAP:Path(i)
+      local n = path.NumVerts
+      local ia, ib = path:GetIntersection(0), path:GetIntersection(1)
+      if n < 2 or not ia or not ib then return end
+      local c, p0, p1 = ia.Center, path:GetCenterVertex(0), path:GetCenterVertex(n - 1)
+      local first = (p0.x - c.x) ^ 2 + (p0.z - c.z) ^ 2 < (p1.x - c.x) ^ 2 + (p1.z - c.z) ^ 2
+      for _, e in ipairs({ { ia.ID, first }, { ib.ID, not first } }) do
+        local l = legOf(path, e[2])
+        if l then l.path = i; at[e[1]] = at[e[1]] or {}; table.insert(at[e[1]], l) end
+      end
+    end)
+  end
+  local all = {}
+  for id = 0, AIMAP.NumIntersections - 1 do
+    for _, a in ipairs(at[id] or {}) do
+      for _, b in ipairs(at[id] or {}) do
+        -- in along -a.d, out along b.d
+        local h = math.atan(-a.d.x, a.d.z) * DEG
+        local turn = wrap(math.atan(b.d.x, -b.d.z) * DEG - h)
+        if a ~= b and a.len > 95 and b.len > 60 and a.hw >= 5 and b.hw >= 5 and b.hw < 13 and math.abs(turn) > 60 and math.abs(turn) < 120 then
+          -- where the two centre lines cross
+          local cr = a.d.x * b.d.z - a.d.z * b.d.x
+          local t = ((b.p.x - a.p.x) * b.d.z - (b.p.z - a.p.z) * b.d.x) / cr
+          local c = v(a.p.x + a.d.x * t, a.p.y, a.p.z + a.d.z * t)
+          local good = math.abs(t) < 30
+          local y0 = good and groundY(c.x, c.z, c.y)
+          if not y0 then good = false end
+          -- nothing in the way, no steep hill
+          local prev = y0
+          if good then
+            for _, l in ipairs({ a, b }) do
+              prev = y0
+              for m = 10, l == a and 90 or 50, 10 do
+                local x, z = c.x + l.d.x * m, c.z + l.d.z * m
+                local y = groundY(x, z, prev)
+                if not y or math.abs(y - prev) > 0.9 then good = false; break end
+                local hit = PHYS:Collide(v(x - l.d.x * 10, prev + 0.8, z - l.d.z * 10), v(x, y + 0.8, z))
+                if hit and hit.Normal.y < 0.6 then good = false; break end
+                prev = y
+              end
+              if not good then break end
+            end
+          end
+          if good then all[#all + 1] = { id = id, a = a, b = b, c = v(c.x, y0, c.z), h = h, turn = turn } end
+        end
+      end
+    end
+  end
+  -- spread over the city, one for each crossing
+  corners0 = {}
+  local used, step = {}, math.max(1, math.floor(#all / count))
+  for from = 1, step do
+    for i = from, #all, step do
+      local x = all[i]
+      if #corners0 < count and not used[x.id] then used[x.id] = true; corners0[#corners0 + 1] = x end
+    end
+  end
+  T.log("corners: %d fit, %d used", #all, #corners0)
+  return corners0
+end
+
+-- one corner at one speed. how: "flick" (Space and the arrow at D metres
+-- before it, the gas held) or "arrows" (no Space, off the gas till round)
+local function takeCorner(k, x, speed, D, how, share)
+  local dir = v(-x.a.d.x, 0, -x.a.d.z)
+  local from = D + speed + 6
+  -- (a knock at the last one isn't this one's)
+  pcall(function() Player.Car:ClearDamage() end)
+  local px, pz = x.c.x + x.a.d.x * from, x.c.z + x.a.d.z * from
+  local y = x.c.y
+  for m = 10, from, 10 do y = groundY(x.c.x + x.a.d.x * m, x.c.z + x.a.d.z * m, y) or y end
+  go(matrixAt(v(px, (groundY(px, pz, y) or y) + 0.8, pz), x.h), speed)
+  local side = x.turn > 0 and 1 or -1
+  -- (under 6 m/s of jolt it brushed a kerb and lost nothing: made, but said)
+  local hit, brush, swing, turned, last, most, lastV, over = nil, nil, 0, 0, now().heading, 0, nil, 0
+  local t0, tIn = os.clock(), nil
+  local gone, wide = 0, 0
+  local function look(n)
+    turned = turned + wrap(n.heading - last) * side; last = n.heading
+    most = math.max(most, math.abs(n.slide)); over = math.max(over, turned - math.abs(x.turn))
+    local vel = ics().Velocity
+    if lastV then
+      local j = math.sqrt((vel.x - lastV.x) ^ 2 + (vel.z - lastV.z) ^ 2)
+      if j > 2.5 and j < 6 then brush = math.max(brush or 0, j) end
+      if j >= 6 and not hit then hit = string.format("hit %.0f at %.0f m/s, %.0f m in, %.0f right", j, n.speed, gone, (n.pos.x - x.c.x) * -x.b.d.z + (n.pos.z - x.c.z) * x.b.d.x) end
+    end
+    lastV = v(vel.x, vel.y, vel.z)
+    local rx, rz = n.pos.x - x.c.x, n.pos.z - x.c.z
+    gone = rx * x.b.d.x + rz * x.b.d.z                      -- m into the side street
+    local lat = (rx * -x.b.d.z + rz * x.b.d.x)             -- + right of its centre line
+    if gone > x.a.hw + 4 then wide = math.max(wide, math.abs(lat)) end
+    return lat
+  end
+  local v0 = now().speed
+  controls(0, true)
+  run(4, function(n) look(n); local s = -(n.pos.x - x.c.x) * dir.x - (n.pos.z - x.c.z) * dir.z; return s <= D end)
+  tIn = os.clock()
+  -- something in the way before the turn even began: no test of the turn
+  if hit or now().speed < speed * 0.8 then T.log("C %s %s corner %d (crossing %d): VOID, %s on the way there", how, label, k, x.id, hit or "slow"); return nil end
+  local flick = how == "flick"
+  controls(side, flick, false, flick)
+  -- Space let go with a third of the turn done (reaction and the keys' way: 0.2 s ahead)
+  -- (nobody changes a key more often than every 0.12 s)
+  local held, heldAt = side, 0
+  if flick then run(1.5, function(n) look(n); return turned + n.yaw * side * DEG * 0.2 > math.abs(x.turn) * share end) end
+  -- then it is driven to a point ahead on the side street's centre line
+  local shotAt = false
+  local n = run(5, function(n)
+    local lat = look(n)
+    if turned > math.abs(x.turn) * 0.6 then swing = math.max(swing, -n.slide * side) end
+    local ahead = math.max(gone, 0) + 12 + n.speed * 0.4
+    local tx, tz = x.c.x + x.b.d.x * ahead - n.pos.x, x.c.z + x.b.d.z * ahead - n.pos.z
+    local err = wrap(math.atan(tx, -tz) * DEG - n.heading - n.yaw * DEG * 0.22)
+    local left = math.abs(x.turn) - turned
+    -- (the turn itself: till the nose points down the side street)
+    if left > 100 then err = side * 50 end
+    local to = math.abs(err) > 7 and (err > 0 and 1 or -1) or 0
+    if to ~= held and os.clock() - heldAt > 0.12 then held, heldAt = to, os.clock() end
+    controls(held, flick or left < 35, false, false)
+    if not shotAt and left < 20 then shotAt = true; if k <= 2 then T.log("SHOT df_%s%d_%02.0f_%s", how, k, speed, label) end end
+    return gone > 45 or n.up < 0.3
+  end)
+  local good = gone > 45 and not hit and wide <= x.b.hw + 1.5 and most < 100 and over < 45 and n.up > 0.8
+  T.log("C %s %s corner %d (crossing %d, %.0f deg, street %.0f m wide) %.0f m/s from %.0f m: %s, %.2f s, %.1f m/s after, slide %.0f, %.0f too far round, %.1f m off the middle, tail %.0f the other way%s%s",
+    how, label, k, x.id, x.turn, x.b.hw * 2, v0, D, good and "MADE" or "missed", os.clock() - tIn, n.speed, most, over, wide, swing, hit and ", " .. hit or (gone <= 45 and ", never got there" or ""), brush and string.format(", brushed %.0f", brush) or "")
+  return good, os.clock() - tIn, n.speed, swing
+end
+-- the arrow alone, held: how far the nose and the way it goes have turned
+function MODE.turn(...)
+  for _, speed in ipairs(select("#", ...) > 0 and { tonumber((...)) } or { 12, 20, 28 }) do
+    go(open(), speed)
+    local a, way, n = now(), 0, nil
+    local last, turned, at, most = a.heading, 0, {}, 0
+    local v0 = ics().Velocity
+    local lw = math.atan(v0.x, -v0.z) * DEG
+    controls(1, false)
+    local t0 = os.clock()
+    run(1.5, function(x)
+      n = x
+      turned = turned + wrap(x.heading - last); last = x.heading
+      local vel = ics().Velocity
+      local w = math.atan(vel.x, -vel.z) * DEG
+      if x.speed > 1 then way = way + wrap(w - lw); lw = w end
+      most = math.max(most, math.abs(x.slide))
+      local t = os.clock() - t0
+      for _, k in ipairs({ 0.5, 1.0 }) do if t >= k and not at[k] then at[k] = { turned, way } end end
+    end)
+    M("arrow at %.0f m/s: nose %.0f / %.0f / %.0f degrees after 0.5 / 1.0 / 1.5 s, way %.0f / %.0f / %.0f, slide %.0f at most, %.1f m/s left",
+      a.speed, at[0.5][1], at[1.0][1], turned, at[0.5][2], at[1.0][2], way, most, n.speed)
+  end
+end
+
+-- corner[:speed[:D[:number of corners[:share]]]]; share: Space is let go once
+-- this much of the turn is done, seen 0.2 s ahead
+local TURN_IN = { [14] = 13, [19] = 20, [24] = 28 }
+local function cornerSet(how, sp, D, count, share)
+  share = tonumber(share) or 0.45
+  local list = corners(tonumber(count) or 6)
+  for _, speed in ipairs(tonumber(sp) and { tonumber(sp) } or { 14, 19, 24 }) do
+    local d = tonumber(D) or TURN_IN[speed] or speed * 1.05
+    local made, ts, vs, n, sw = 0, 0, 0, 0, 0
+    for k, x in ipairs(list) do
+      local g, t, after, swing = takeCorner(k, x, speed, d, how, share)
+      if g ~= nil then n, sw = n + 1, sw + swing end
+      if g then made, ts, vs = made + 1, ts + t, vs + after end
+    end
+    M("%s at %.0f m/s from %.0f m, Space to %.2f: %d of %d made, %.2f s, %.1f m/s after, tail %.0f the other way", how, speed, d, share, made, n, ts / math.max(1, made), vs / math.max(1, made), sw / math.max(1, n))
+  end
+end
+function MODE.corner(...) cornerSet("flick", ...) end
+function MODE.arrows(...) cornerSet("arrows", ...) end
 
 local FIELDS = { "StaticFric", "SlidingFric", "SteeringLimit", "BrakeCoef", "HandbrakeCoef", "MaterialFriction" }
 local function numbers(car)
@@ -402,6 +613,7 @@ function D.register(scenarios, t, helpers)
         c.carJobs, c.taxiFares, c.deliveries, c.getaways, c.streetlife, c.contacts = false, false, false, false, false, false
         c.alertRange, c.dispatchRange, c.copReinforceRange = { 0, 0, 0, 0, 0 }, 0, nil
         c.bustTime, c.starEvery = 1e9, 1e9
+        c.boomOwn = false
         H.placeOnOpenRoad(T)
         co = coroutine.create(function()
           local t0 = os.clock(); while os.clock() - t0 < 1.5 do coroutine.yield() end
@@ -410,7 +622,10 @@ function D.register(scenarios, t, helpers)
           road = matrixAt(n.pos, n.heading)
           local list = os.getenv("MODTOWN_TEST_TO")
           if not list or list == "" then list = "tap+slalom+hb90+hb180+slide+jump" end
-          for mode in list:gmatch("[^+]+") do
+          for word in list:gmatch("[^+]+") do
+            local args = {}
+            for a in word:gmatch("[^:]+") do args[#args + 1] = a end
+            local mode = table.remove(args, 1)
             if mode == "soft" then soft = true; T.log("controls: the hook's, NOT keys")
             elseif not MODE[mode] then T.log("RESULT FAIL no mode '%s'", mode); return
             else
@@ -420,7 +635,7 @@ function D.register(scenarios, t, helpers)
                 T.log("---- %s %s", mode, label)
                 -- (a car on its roof or damaged isn't what the next one measures)
                 pcall(function() Player.Car:ClearDamage() end)
-                MODE[mode]()
+                MODE[mode](table.unpack(args))
               end
             end
           end
