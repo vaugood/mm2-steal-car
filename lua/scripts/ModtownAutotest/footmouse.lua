@@ -313,7 +313,9 @@ function MODE.click()
   tap("E"); wait(3.5)
   if ok(not api().isOnFoot(), "in the car") then
     T.log("MOUSE click LEFT"); wait(0.5); T.log("MOUSE click LEFT"); wait(0.6)
-    ok(gun().shots == n0 and not gun().out, "in the car a click does nothing (shots %d)", gun().shots - n0)
+    -- (mouseClick: the first draws it, the second shoots)
+    local want = H.modCfg.mouseClick and 1 or 0
+    ok(gun().shots - n0 == want and gun().out == (want == 1), "two clicks in the car: %d shots (wanted %d), gun out %s", gun().shots - n0, want, tostring(gun().out))
   end
 end
 
