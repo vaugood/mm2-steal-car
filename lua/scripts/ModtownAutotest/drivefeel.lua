@@ -288,8 +288,8 @@ function MODE.jump()
   if label == "on" then ok(math.abs(down.roll) < 20 and n.up > 0.95, "lands at %.0f degrees, on its wheels (%.2f)", down.roll, n.up) end
 end
 
--- on the two wheels of one side and still going over (feelLand off). There was a help for it, feelRoll: no
--- difference from 35 to 84 degrees, so it is gone; this stays to show that none is needed
+-- on the two wheels of one side and still going over, on open ground (feelLand off). No car needs a help here,
+-- from 35 to 84 degrees; against a wall they do (feelRoll: feelcheck to=wall)
 function MODE.tip(...)
   local leans = select("#", ...) > 0 and { ... } or { 35, 50, 60 }
   local c = H.modCfg

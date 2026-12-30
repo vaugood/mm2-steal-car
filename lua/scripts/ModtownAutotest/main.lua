@@ -4107,6 +4107,8 @@ require("scripts/ModtownAutotest/drivefeel").register(scenarios, T, { onfootApi 
 -- the mouse on foot (footmouse.lua): footmouse to=<mode>+... [cfg=footMouse:false]
 require("scripts/ModtownAutotest/footmouse").register(scenarios, T, { onfootApi = onfootApi, modCfg = modCfg, placeOnOpenRoad = placeOnOpenRoad })
 require("scripts/ModtownAutotest/feelfix").register(scenarios, T, { onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg })  -- feelfix, raw_window
+-- the driving pushed to its limits, and traces to compare with master (feelcheck.lua)
+require("scripts/ModtownAutotest/feelcheck").register(scenarios, T, { modCfg = modCfg, placeOnOpenRoad = placeOnOpenRoad })
 -- hitch (hitch.lua): hitch [to=nomod_nogc_foot_...]
 require("scripts/ModtownAutotest/hitch").register(scenarios, T, { onfootApi = onfootApi, modCfg = modCfg, placeOnOpenRoad = placeOnOpenRoad })
 -- gta-hud (gtahud.lua): gta_hud to=<mode>

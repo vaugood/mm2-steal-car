@@ -2361,6 +2361,7 @@ return {
   feelSlide = true,          -- the handbrake swings the tail out, slides you hold and catch
   feelBrakes = true,         -- stronger brakes
   feelLand = true,           -- levels out in the air
+  feelRoll = true,           -- up a wall on two wheels it comes back down
   feelSteerBuild = 0.28,     -- s from straight to full lock
   feelSteerBack = 0.12,      -- s from full lock to straight
   feelSteerFast = 0.45,      -- at feelFastSpeed the lock is this share of the car's own
@@ -2382,6 +2383,8 @@ return {
   feelBrakeExtra = 0.35,     -- on top of the car's brakes: this share of its tyres' grip
   feelLandHelp = 8,          -- 1/s2...
   feelLandPitch = 0.6,       -- ...and this share of it for the nose
+  feelRollHelp = 30,         -- 1/s2; how hard it is turned back...
+  feelRollFrom = 14,         -- ...from this many degrees over
   -- a key that does what W A S D did: wide angle, shift up, next checkpoint, dashboard
   wasdMoved = { { DIK_6, DIK_W }, { DIK_1, DIK_A }, { DIK_9, DIK_S }, { DIK_7, DIK_D } },
 }

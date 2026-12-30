@@ -4971,10 +4971,10 @@ index dc6c0c8..9144d59 100644
  
 diff --git a/src/modules/vehicle/drivefeel.cpp b/src/modules/vehicle/drivefeel.cpp
 new file mode 100644
-index 0000000..8403ac2
+index 0000000..bcd9670
 --- /dev/null
 +++ b/src/modules/vehicle/drivefeel.cpp
-@@ -0,0 +1,398 @@
+@@ -0,0 +1,415 @@
 +#include "drivefeel.h"
 +#include <modules\vehicle.h>
 +#include <modules\phys.h>
@@ -4990,6 +4990,7 @@ index 0000000..8403ac2
 +bool vehDriveFeel::Slide = true;
 +bool vehDriveFeel::Brakes = true;
 +bool vehDriveFeel::Land = true;
++bool vehDriveFeel::Roll = true;
 +float vehDriveFeel::SteerBuild = 0.35f;
 +float vehDriveFeel::SteerBack = 0.2f;
 +float vehDriveFeel::SteerFast = 0.45f;
@@ -5011,6 +5012,8 @@ index 0000000..8403ac2
 +float vehDriveFeel::BrakeExtra = 0.35f;
 +float vehDriveFeel::LandHelp = 8.0f;
 +float vehDriveFeel::LandPitch = 0.6f;
++float vehDriveFeel::RollHelp = 30.0f;
++float vehDriveFeel::RollFrom = 14.0f;
 +
 +vehCar* vehDriveFeel::wanted = nullptr;
 +int vehDriveFeel::left = 0;
@@ -5127,7 +5130,7 @@ index 0000000..8403ac2
 +
 +    // the car: which wheels are down, its tyres, its size
 +    float grip = 0.0f, optimum = 0.0f, lock = 0.0f, zFront = 0.0f, zRear = 0.0f;
-+    int ground = 0;
++    int ground = 0, down[2] = { 0, 0 }; // (left, right)
 +    for (int i = 0; i < 4; i++)
 +    {
 +        float* centre = getPtr<float>(sim, kWheels[i] + kCentre);
@@ -5135,6 +5138,7 @@ index 0000000..8403ac2
 +        else zRear += centre[2] * 0.5f;
 +        if (*getPtr<byte>(sim, kWheels[i] + kTouching) == 0) continue;
 +        ground++;
++        down[centre[0] > 0.0f ? 1 : 0]++;
 +        grip += *getPtr<float>(sim, kWheels[i] + kStatic) * *getPtr<float>(sim, kWheels[i] + kMaterial);
 +    }
 +    float gravity = std::fabs(*(float*)0x5C6C1C);
@@ -5315,6 +5319,16 @@ index 0000000..8403ac2
 +        torque += right * (inertia.X * in * LandPitch * Clamp(LandHelp * leanPitch - 3.0f * Dot(ang, right), -12.0f, 12.0f));
 +    }
 +
++    // ---- a side up a wall or a kerb: back down on its wheels, also when it stands there leaning.
++    // Round the lengthways axis only, and none on its roof. (The wheels of the
++    // upper side can stand on the wall: no road leans over 35 degrees)
++    float leaning = std::asin(Clamp(std::fabs(right.Y), 0.0f, 1.0f));
++    if (Roll && (down[0] == 0 || down[1] == 0 || leaning > 35.0f * kRad) && air < 0.5f && up.Y > -0.1f && leaning > RollFrom * kRad)
++    {
++        float in = Smooth(leaning, RollFrom * kRad, RollFrom * 2.0f * kRad);
++        torque += back * (inertia.Z * in * Clamp(RollHelp * leanRoll - 5.0f * Dot(ang, back), -30.0f, 30.0f));
++    }
++
 +    if (std::isfinite(Dot(torque, torque)) && std::isfinite(Dot(force, force)))
 +    {
 +        ics->AddTorque(torque);
@@ -5340,6 +5354,7 @@ index 0000000..8403ac2
 +        .addStaticVariable("Slide", &Slide)
 +        .addStaticVariable("Brakes", &Brakes)
 +        .addStaticVariable("Land", &Land)
++        .addStaticVariable("Roll", &Roll)
 +        .addStaticVariable("SteerBuild", &SteerBuild)
 +        .addStaticVariable("SteerBack", &SteerBack)
 +        .addStaticVariable("SteerFast", &SteerFast)
@@ -5361,6 +5376,8 @@ index 0000000..8403ac2
 +        .addStaticVariable("BrakeExtra", &BrakeExtra)
 +        .addStaticVariable("LandHelp", &LandHelp)
 +        .addStaticVariable("LandPitch", &LandPitch)
++        .addStaticVariable("RollHelp", &RollHelp)
++        .addStaticVariable("RollFrom", &RollFrom)
 +        .addStaticVariable("SlideNow", &outSlide, false)
 +        .addStaticVariable("YawNow", &outYaw, false)
 +        .addStaticVariable("PathNow", &outPath, false)
@@ -5375,10 +5392,10 @@ index 0000000..8403ac2
 +}
 diff --git a/src/modules/vehicle/drivefeel.h b/src/modules/vehicle/drivefeel.h
 new file mode 100644
-index 0000000..95faaf5
+index 0000000..68f5b28
 --- /dev/null
 +++ b/src/modules/vehicle/drivefeel.h
-@@ -0,0 +1,81 @@
+@@ -0,0 +1,83 @@
 +#pragma once
 +#include <mm2_common.h>
 +#include <modules\vector.h>
@@ -5406,7 +5423,7 @@ index 0000000..95faaf5
 +    {
 +    public:
 +        // Lua sets these (config.lua feel*); angles in degrees, times in s
-+        static bool Steer, Slide, Brakes, Land;   // the parts
++        static bool Steer, Slide, Brakes, Land, Roll; // the parts
 +        static float SteerBuild;     // from straight to full lock
 +        static float SteerBack;      // from full lock to straight
 +        static float SteerFast;      // full lock at FastSpeed, a share of the car's own
@@ -5428,6 +5445,8 @@ index 0000000..95faaf5
 +        static float BrakeExtra;     // stronger brakes, a share of the tyres' grip
 +        static float LandHelp;       // 1/s2; in the air: level
 +        static float LandPitch;      // ...of it for the nose
++        static float RollHelp;       // 1/s2; up a wall on two wheels: back down
++        static float RollFrom;       // ...from this lean on, degrees
 +    public:
 +        static void Drive(vehCar* car, bool on);
 +        // tests: these instead of the player's controls for the next few steps
