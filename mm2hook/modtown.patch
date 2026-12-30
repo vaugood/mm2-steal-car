@@ -3755,7 +3755,7 @@ index 63d29e6..579fdbb 100644
                  .addFunction("SetVariant", &SetVariant) // lvlInstance parity
                  .endClass();
 diff --git a/src/modules/ped/pedscripted.cpp b/src/modules/ped/pedscripted.cpp
-index 918d4b2..1e158f4 100644
+index 918d4b2..c1178e7 100644
 --- a/src/modules/ped/pedscripted.cpp
 +++ b/src/modules/ped/pedscripted.cpp
 @@ -2,6 +2,13 @@
@@ -3814,7 +3814,7 @@ index 918d4b2..1e158f4 100644
          if (dgPhysManager::Instance->Collide(segment, &intersection, m_CurrentRoom, nullptr, 0x20))
          {
              m_FinalPosition = intersection.IntersectionPoint.Point;
-@@ -173,6 +196,299 @@ void pedScriptedPed::SetMatrix(Matrix34 const& matrix)
+@@ -173,6 +196,300 @@ void pedScriptedPed::SetMatrix(Matrix34 const& matrix)
      m_Forward.Normalize();
  }
  
@@ -3992,6 +3992,7 @@ index 918d4b2..1e158f4 100644
 +        // nearly straight, the elbow a little down and out
 +        float a = data.Bones[lower].Offset.Mag(), b = data.Bones[hand].Offset.Mag();
 +        float reach = (a + b) * 0.975f;
++        if (reach < 0.01f) return;
 +        float along = (a * a + reach * reach - b * b) / (2.0f * reach);
 +        float off = std::sqrt((std::max)(0.0f, a * a - along * along));
 +        Vector3 elbow = dir * along + Unit(right * 0.5f - up, right) * off;
@@ -4114,7 +4115,7 @@ index 918d4b2..1e158f4 100644
  void MM2::pedScriptedPed::UpdateWalkRun()
  {
      Vector3 dirToTarget = m_Target - m_Position;
-@@ -229,9 +545,13 @@ void pedScriptedPed::Update()
+@@ -229,9 +546,13 @@ void pedScriptedPed::Update()
          break;
      case pedScriptedPed::STATE_GENANIM:
          this->UpdateAnimation();
@@ -4129,7 +4130,7 @@ index 918d4b2..1e158f4 100644
      m_CurrentRoom = lvlLevel::GetSingleton()->FindRoomId(m_Position, m_CurrentRoom);
      if (m_Instance->GetRoomId() != m_CurrentRoom)
      {
-@@ -256,5 +576,16 @@ void pedScriptedPed::BindLua(LuaState L)
+@@ -256,5 +577,16 @@ void pedScriptedPed::BindLua(LuaState L)
          .addFunction("SetPosition", &SetPosition)
          .addFunction("GetMatrix", &GetMatrix)
          .addFunction("SetMatrix", &SetMatrix)

@@ -6,7 +6,7 @@
 --     each shot. Running without shooting it hangs and swings, the pistol in
 --     the hand; so too in the air, diving and knocked down;
 --   * the officer on foot (footcop.lua): the pistol in his hand from
---     aimCopStars stars, pointed at you while he sees you within aimCopRange.
+--     aimCopStars stars, pointed at you while the police see you, within aimCopRange.
 --     Only for show: he never shoots.
 -- Looks only. aimArm = false in config.lua: as before.
 
@@ -32,23 +32,31 @@ local function drop(who)
   if a then a.p.Gun = false; a.p:Aim(v(0, 0, 1), 0, 0); arms[who] = nil end
 end
 
--- `p` holds a pistol; `at`: what it points at (nil: the arm comes down)
-local function hold(who, p, dt, at)
+-- `p` holds a pistol; `at`: what it points at (nil: the arm comes down);
+-- `fired`: a shot just now
+local function hold(who, p, dt, at, fired)
   if arms[who] and arms[who].p ~= p then drop(who) end
   if not can(p) then return end
   local a = arms[who] or { p = p, share = 0, kick = 0, way = v(0, 0, 1) }
   arms[who] = a
+  local m = p:GetMatrix()
+  local s, back = m:GetRow(3), m:GetRow(2)
+  if at then
+    -- (nothing further round than an arm goes: it would jump from side to side)
+    local x, z = at.x - s.x, at.z - s.z
+    if x * back.x + z * back.z > 0.5 * math.sqrt(x * x + z * z) then at = nil end
+  end
+  a.up = a.share >= 0.9  -- (as last drawn)
   local step = dt / (at and cfg.aimArmUp or cfg.aimArmDown)
   a.share = at and math.min(1, a.share + step) or math.max(0, a.share - step)
   a.kick = math.max(0, a.kick - dt * cfg.aimArmKick / 0.18)
+  if fired and at then a.share, a.kick = 1, cfg.aimArmKick end
   if at then
-    local s = p:GetMatrix():GetRow(3)
     a.way = v(at.x - s.x, at.y - (s.y + cfg.aimArmHeight), at.z - s.z)
   end
   p.Gun = true
   -- (slow at both ends)
   p:Aim(a.way, a.share * a.share * (3 - 2 * a.share), a.kick)
-  return a
 end
 
 function A.reset()
@@ -73,8 +81,7 @@ local function you(dt)
   if fired then since = 0 end
   local at = s.aim
   if D.hold() or (D.running() and since > cfg.aimArmRun) then at = nil end
-  local a = hold("you", p, dt, at)
-  if a and fired then a.kick = cfg.aimArmKick; a.share = 1 end
+  hold("you", p, dt, at, fired)
 end
 
 local function officer(dt)
@@ -89,7 +96,8 @@ end
 
 -- every frame, after gun.lua's and footcop.lua's
 function A.update(dt)
-  if not cfg or cfg.aimArm == false then return end
+  if not cfg then return end
+  if cfg.aimArm == false then if next(arms) then A.reset() end return end
   you(dt)
   officer(dt)
 end
@@ -97,7 +105,7 @@ end
 -- the end of your pistol's barrel, for the shot's flash (nil: arm not up)
 function A.muzzle()
   local a = arms.you
-  if not a or a.share < 0.9 then return nil end
+  if not a or not a.up or a.share < 0.9 then return nil end
   local m = a.p.Muzzle
   if m:Dist(D.pos() + v(0, cfg.aimArmHeight, 0)) < 1.6 then return m end
 end
