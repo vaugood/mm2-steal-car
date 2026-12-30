@@ -4095,15 +4095,17 @@ index a74c937..fa7d772 100644
  #include "vehicle\caraudiocontainer.h"
 diff --git a/src/modules/vehicle/cardents.cpp b/src/modules/vehicle/cardents.cpp
 new file mode 100644
-index 0000000..bba9dd5
+index 0000000..7792e74
 --- /dev/null
 +++ b/src/modules/vehicle/cardents.cpp
-@@ -0,0 +1,699 @@
+@@ -0,0 +1,914 @@
 +#include "cardents.h"
 +#include <modules\vehicle.h>
 +#include <modules\gfx\packet.h>
 +#include <modules\model\static2.h>
 +#include <modules\core\output.h>
++#include <modules\effects\texeldamage.h>
++#include <modules\vector\randmath.h>
 +#include <algorithm>
 +#include <cmath>
 +#include <map>
@@ -4126,12 +4128,21 @@ index 0000000..bba9dd5
 +float vehCarDents::RadiusPer = 0.03f;
 +float vehCarDents::Crumple = 0.55f;
 +float vehCarDents::Paint = 0.5f;
++int vehCarDents::Marks = 36;
++float vehCarDents::Piece = 0.24f;
++float vehCarDents::Shade = 1.4f;
 +bool vehCarDents::Debug = false;
 +
 +namespace
 +{
 +    const unsigned int kFvfNormal = 0x10; // D3DFVF_NORMAL
++    const unsigned int kFvfPlain = 0x112;  // position, normal, one texture: all floats
++    const unsigned int kFvfLit = 0x1E2;    // lamps: position, a reserved word, two colours, one texture
 +    const size_t kMaxHits = 200;
++    const size_t kMostIndices = 15000;     // (a packet counts them in 16 bits, and a cut makes up to 4 of 1)
++
++    // the game's own blotch of the damaged texture
++    const auto ApplyBirdPoopDamage = (void(*)(gfxTexture*, gfxTexture*, float, float))(0x5923C0);
 +
 +    struct Vec
 +    {
@@ -4151,6 +4162,7 @@ index 0000000..bba9dd5
 +    {
 +        Vec at, dir;          // on the body, pointing in
 +        float depth, radius, length;
++        bool flat;            // a whole end or side against something wide
 +    };
 +
 +    // What a point has taken from one end or side
@@ -4184,6 +4196,7 @@ index 0000000..bba9dd5
 +            std::vector<int> point;   // per vertex: into points
 +            std::vector<int> normal;  // per vertex: into normals, -1 without
 +            unsigned int stride, normalOffset;
++            int shader;
 +        };
 +
 +        const modStatic* source;
@@ -4203,6 +4216,15 @@ index 0000000..bba9dd5
 +    std::vector<std::unique_ptr<Copy>> g_copies;
 +    std::vector<Wheel> g_wheels;
 +    Vec g_min, g_max;
++    float g_piece = 0.24f; // this car's longest edge
++
++    // scratches still to be put on: a few a frame (each costs about 0.1 ms)
++    struct Mark
++    {
++        int shader;
++        float u, v;
++    };
++    std::vector<Mark> g_marks;
 +
 +    // the same contact getting harder is one hit, not two
 +    const vehDamageImpactInfo* g_lastInfo = nullptr;
@@ -4230,15 +4252,34 @@ index 0000000..bba9dd5
 +        return (float)((now.QuadPart - since.QuadPart) * 1000.0 / freq.QuadPart);
 +    }
 +
-+    // 0..1, the same for the same place
-+    float Noise(const Vec& p, unsigned int salt)
++    float Hash(int x, int y, int z, unsigned int salt)
 +    {
 +        unsigned int h = salt;
-+        h = h * 31u + (unsigned int)(int)floorf(p.x * 500.0f + 0.5f);
-+        h = h * 131u + (unsigned int)(int)floorf(p.y * 500.0f + 0.5f);
-+        h = h * 1313u + (unsigned int)(int)floorf(p.z * 500.0f + 0.5f);
++        h = h * 31u + (unsigned int)x;
++        h = h * 131u + (unsigned int)y;
++        h = h * 1313u + (unsigned int)z;
 +        h ^= h >> 15; h *= 0x2c1b3c6du; h ^= h >> 12; h *= 0x297a2d39u; h ^= h >> 15;
 +        return (h & 0xffffu) / 65535.0f;
++    }
++
++    // 0..1, the same for the same place and not much different next to it:
++    // point by point, neighbours went separate ways (spikes, and gaps where
++    // a panel's corner lies on another's edge)
++    float Noise(const Vec& p, unsigned int salt)
++    {
++        const float cell = 0.3f;
++        float x = p.x / cell, y = p.y / cell, z = p.z / cell;
++        float fx = floorf(x), fy = floorf(y), fz = floorf(z);
++        int ix = (int)fx, iy = (int)fy, iz = (int)fz;
++        float tx = x - fx, ty = y - fy, tz = z - fz;
++        float sum = 0.0f;
++        for (int i = 0; i < 8; i++)
++        {
++            int cx = i & 1, cy = (i >> 1) & 1, cz = i >> 2;
++            sum += Hash(ix + cx, iy + cy, iz + cz, salt) * (cx ? tx : 1.0f - tx) * (cy ? ty : 1.0f - ty) * (cz ? tz : 1.0f - tz);
++        }
++        // (the average of eight keeps to the middle)
++        return Clamp((sum - 0.5f) * 1.7f + 0.5f, 0.0f, 1.0f);
 +    }
 +
 +    // One more hit on a point made at `p`; false when it is out of its reach.
@@ -4254,7 +4295,8 @@ index 0000000..bba9dd5
 +        if (side >= 1.0f || in >= hit.length + 1.0f)
 +            return false;
 +
-+        float wide = (1.0f - side) * (1.0f - side);
++        // (flat against a wall the corners go in nearly as far as the middle)
++        float wide = hit.flat ? 1.0f - side * side : (1.0f - side) * (1.0f - side);
 +        float t = 1.0f - Clamp(in / hit.length, 0.0f, 1.0f);
 +        float deep = t * t * (3.0f - 2.0f * t);
 +        float uneven = 1.0f - vehCarDents::Crumple * Noise(p, 7u);
@@ -4298,7 +4340,7 @@ index 0000000..bba9dd5
 +    Vec Limit(const Vec& p, Vec d)
 +    {
 +        d.x = Clamp(d.x, -vehCarDents::MaxSide, vehCarDents::MaxSide);
-+        d.y = Clamp(d.y, -vehCarDents::MaxSide, vehCarDents::MaxSide);
++        d.y = Clamp(d.y, -vehCarDents::MaxSide * 0.6f, vehCarDents::MaxSide * 0.6f); // (a bonnet stood up like a wall)
 +        d.z = Clamp(d.z, -vehCarDents::MaxDepth, vehCarDents::MaxDepth);
 +
 +        const float gap = 0.03f;
@@ -4385,8 +4427,87 @@ index 0000000..bba9dd5
 +                *(Vec*)at = copy.points[part->point[v]] + copy.moved[part->point[v]];
 +                int n = part->normal[v];
 +                if (n >= 0)
-+                    *(Vec*)(at + part->normalOffset) = Unit(copy.normals[n] + faces[n] - copy.facing[n]);
++                    *(Vec*)(at + part->normalOffset) = Unit(copy.normals[n] + (faces[n] - copy.facing[n]) * vehCarDents::Shade);
 +            }
++        }
++    }
++
++    // Cuts the triangles with an edge longer than `piece`: a door is two or
++    // three of them, with no point in the middle that could move. An edge is
++    // cut or not by its own length, so the triangles on both its sides agree.
++    void Cut(std::vector<char>& vertices, std::vector<unsigned short>& indices, unsigned int stride, bool lit, float piece)
++    {
++        for (int pass = 0; pass < 5 && indices.size() <= kMostIndices; pass++)
++        {
++            std::map<std::pair<int, int>, int> middles;
++            std::vector<unsigned short> out;
++            out.reserve(indices.size() * 2);
++            auto middle = [&](int a, int b) -> int
++            {
++                if (a > b)
++                    std::swap(a, b);
++                const float* va = (const float*)(vertices.data() + a * stride);
++                const float* vb = (const float*)(vertices.data() + b * stride);
++                if (!(Mag(*(const Vec*)va - *(const Vec*)vb) > piece))
++                    return -1;
++                auto found = middles.find({ a, b });
++                if (found != middles.end())
++                    return found->second;
++                float to[8];
++                for (int i = 0; i < 8; i++)
++                    to[i] = (va[i] + vb[i]) * 0.5f;
++                if (lit)
++                {
++                    // (the reserved word and the colours aren't floats)
++                    memcpy(to + 3, va + 3, 3 * sizeof(float));
++                    const unsigned char* ca = (const unsigned char*)(va + 4);
++                    const unsigned char* cb = (const unsigned char*)(vb + 4);
++                    for (int i = 0; i < 8; i++)
++                        ((unsigned char*)(to + 4))[i] = (unsigned char)((ca[i] + cb[i]) / 2);
++                }
++                else
++                    *(Vec*)(to + 3) = Unit(*(Vec*)(to + 3));
++                int at = (int)(vertices.size() / stride);
++                vertices.insert(vertices.end(), (const char*)to, (const char*)to + stride);
++                middles[{ a, b }] = at;
++                return at;
++            };
++            auto add = [&](int a, int b, int c)
++            {
++                out.push_back((unsigned short)a); out.push_back((unsigned short)b); out.push_back((unsigned short)c);
++            };
++            for (size_t i = 0; i + 2 < indices.size(); i += 3)
++            {
++                int c[3] = { indices[i], indices[i + 1], indices[i + 2] };
++                int m[3] = { middle(c[0], c[1]), middle(c[1], c[2]), middle(c[2], c[0]) };
++                int cuts = (m[0] >= 0) + (m[1] >= 0) + (m[2] >= 0);
++                if (cuts == 0)
++                    add(c[0], c[1], c[2]);
++                else if (cuts == 3)
++                {
++                    add(c[0], m[0], m[2]); add(m[0], c[1], m[1]); add(m[2], m[1], c[2]); add(m[0], m[1], m[2]);
++                }
++                else
++                {
++                    // turned so that the first edge is the cut one, or the third the whole one
++                    int k = 0;
++                    while (cuts == 1 ? m[k] < 0 : m[(k + 2) % 3] >= 0)
++                        k++;
++                    int a = c[k], b = c[(k + 1) % 3], d = c[(k + 2) % 3], ab = m[k], bd = m[(k + 1) % 3];
++                    if (cuts == 1)
++                    {
++                        add(a, ab, d); add(ab, b, d);
++                    }
++                    else
++                    {
++                        add(ab, b, bd); add(a, ab, bd); add(a, bd, d);
++                    }
++                }
++            }
++            bool done = middles.empty();
++            indices.swap(out);
++            if (done)
++                break;
 +        }
 +    }
 +
@@ -4427,7 +4548,18 @@ index 0000000..bba9dd5
 +                    if (index >= count)
 +                        return nullptr;
 +
++                part->shader = source->ShaderIndices[i];
++                bool lit = from->VertexTypeDesc == kFvfLit;
++                if ((lit || from->VertexTypeDesc == kFvfPlain) && part->stride == 8 * sizeof(float) && !part->indices.empty() && vehCarDents::Piece > 0.0f)
++                {
++                    Cut(part->vertices, part->indices, part->stride, lit, g_piece);
++                    count = (int)(part->vertices.size() / part->stride);
++                }
++
 +                part->packet = *from;
++                part->packet.AdjunctCount = (unsigned short)count;
++                if (!part->indices.empty())
++                    part->packet.TriCount = (unsigned short)part->indices.size();
 +                part->packet.Next = nullptr;
 +                part->packet.VertexBuffer = nullptr;
 +                part->packet.StartVertex = -1;
@@ -4509,8 +4641,76 @@ index 0000000..bba9dd5
 +        Write(copy);
 +    }
 +
++    // The scratched paint of a hit: places on the triangles round it, for later
++    void Scratch(const Copy& copy, const Hit& hit, int shaders)
++    {
++        float reach = vehCarDents::Paint * hit.radius;
++        struct Spot { const Copy::Part* part; size_t at; float away; };
++        std::vector<Spot> spots;
++        for (const auto& part : copy.parts)
++        {
++            if (part->packet.VertexTypeDesc != kFvfPlain || part->shader >= shaders)
++                continue;
++            for (size_t i = 0; i + 2 < part->indices.size(); i += 3)
++            {
++                Vec a = copy.points[part->point[part->indices[i]]], b = copy.points[part->point[part->indices[i + 1]]],
++                    c = copy.points[part->point[part->indices[i + 2]]];
++                // (not what faces away from the thing that was hit)
++                if (Dot(copy.normals[part->normal[part->indices[i]]], hit.dir) > 0.3f)
++                    continue;
++                Vec to = (a + b + c) * (1.0f / 3.0f) - hit.at;
++                float in = Dot(to, hit.dir);
++                float away = Mag(to - hit.dir * in);
++                if (away < reach && in < 0.35f + hit.depth)
++                    spots.push_back({ part.get(), i, away / reach });
++            }
++        }
++        if (spots.empty())
++            return;
++        DisableGlobalSeed(); // (the game's own dice are left alone)
++        int most = std::min(vehCarDents::Marks, 8 + (int)(vehCarDents::Marks * hit.depth * 3.0f));
++        for (int n = 0, tries = 0; n < most && tries < most * 4 && g_marks.size() < 200; tries++)
++        {
++            const Spot& spot = spots[std::min(spots.size() - 1, (size_t)(frand() * spots.size()))];
++            if (frand() < spot.away * 0.8f) // thinner towards the edge
++                continue;
++            float r[3] = { frand() + 0.01f, frand() + 0.01f, frand() + 0.01f };
++            float all = r[0] + r[1] + r[2], u = 0.0f, v = 0.0f;
++            for (int k = 0; k < 3; k++)
++            {
++                const VertexVNT* vertex = (const VertexVNT*)(spot.part->vertices.data() + spot.part->indices[spot.at + k] * spot.part->stride);
++                u += vertex->uv.X * r[k] / all;
++                v += vertex->uv.Y * r[k] / all;
++            }
++            g_marks.push_back({ spot.part->shader, u, v });
++            n++;
++        }
++        EnableGlobalSeed();
++    }
++
++    // some of them, until about a millisecond is gone
++    void PutMarks(fxTexelDamage* paint)
++    {
++        LARGE_INTEGER start;
++        QueryPerformanceCounter(&start);
++        DisableGlobalSeed();
++        while (!g_marks.empty() && Milliseconds(start) < 1.0f)
++        {
++            Mark mark = g_marks.back();
++            g_marks.pop_back();
++            if (mark.shader >= paint->TextureCount || paint->DamageTextures[mark.shader] == nullptr)
++                continue;
++            gfxTexture* worn = paint->CurrentShaders[mark.shader].GetTexture();
++            if (worn != nullptr && worn != paint->CleanShaders[mark.shader].GetTexture())
++                ApplyBirdPoopDamage(worn, paint->DamageTextures[mark.shader], mark.u, mark.v);
++        }
++        EnableGlobalSeed();
++        g_stats.paintMs = std::max(g_stats.paintMs, Milliseconds(start));
++    }
++
 +    void Drop()
 +    {
++        g_marks.clear();
 +        g_copies.clear();
 +        g_hits.clear();
 +        g_wheels.clear();
@@ -4525,6 +4725,13 @@ index 0000000..bba9dd5
 +    vehCar* car = model->GetCar();
 +    if (!Enabled || car == nullptr || !car->IsPlayer())
 +        return;
++    if (!g_marks.empty())
++    {
++        if (model == g_owner && model->GetTexelDamage() != nullptr)
++            PutMarks(model->GetTexelDamage());
++        else
++            g_marks.clear();
++    }
 +    DWORD now = GetTickCount();
 +    if (model != g_speedOf)
 +    {
@@ -4626,6 +4833,12 @@ index 0000000..bba9dd5
 +                    g_wheels[i].centre.z, wheel->GetRadius(), wheel->GetWidth());
 +        }
 +    }
++    if (g_copies.empty())
++    {
++        // (a bus in pieces as big for its size as a car's)
++        Vector3 whole = car->GetCarSim()->GetSize();
++        g_piece = Piece * std::max(1.0f, whole.Z / 4.6f);
++    }
 +    float buildBefore = g_stats.buildMs;
 +    Copy* copy = Find(body);
 +    if (copy == nullptr || copy->points.empty())
@@ -4642,6 +4855,7 @@ index 0000000..bba9dd5
 +
 +    Hit hit;
 +    hit.depth = depth;
++    hit.flat = false;
 +    hit.radius = Radius + RadiusPer * strength;
 +    hit.length = 0.9f + 1.7f * depth; // (short ones on top of each other would fold too)
 +    hit.at = From(info->LocalPosition);
@@ -4669,6 +4883,7 @@ index 0000000..bba9dd5
 +                count += 1.0f;
 +            }
 +        hit.at.y = sum / count;
++        hit.flat = true;
 +        if (end)
 +        {
 +            hit.at.x = centre.x + off.x * 0.25f;
@@ -4676,8 +4891,8 @@ index 0000000..bba9dd5
 +        }
 +        else
 +        {
-+            hit.at.z = centre.z + off.z * 0.35f;
-+            hit.radius = std::max(hit.radius, half.z * 0.8f);
++            hit.at.z = centre.z + off.z * 0.3f;
++            hit.radius = std::max(hit.radius, half.z * 0.6f);
 +        }
 +    }
 +    float outer = 1e9f;
@@ -4695,21 +4910,14 @@ index 0000000..bba9dd5
 +    g_hits.push_back(hit);
 +    WorkIn(*copy);
 +    float dentMs = Milliseconds(start) - (g_stats.buildMs - buildBefore);
-+    // the paint too: the game's own scratches, where the dent is
++    // the paint too, where the dent is, over the next frames
 +    if (Paint > 0.0f && model->GetTexelDamage() != nullptr)
-+    {
-+        // (it goes by corners of triangles: a long door has none near its middle)
-+        float nearest = 1e9f;
-+        for (const Vec& p : copy->points)
-+            nearest = std::min(nearest, Mag(p - hit.at));
-+        model->GetTexelDamage()->ApplyDamage(Vector3(hit.at.x, hit.at.y, hit.at.z), std::max(Paint * hit.radius, nearest + 0.05f));
-+    }
++        Scratch(*copy, hit, model->GetTexelDamage()->TextureCount);
 +
 +    g_stats.hits++;
 +    g_stats.strength = strength;
 +    g_stats.depth = depth;
 +    g_stats.hitMs = dentMs;
-+    g_stats.paintMs = Milliseconds(start) - (g_stats.buildMs - buildBefore) - dentMs;
 +    g_stats.maxHitMs = std::max(g_stats.maxHitMs, g_stats.hitMs);
 +    if (Debug)
 +    {
@@ -4717,8 +4925,10 @@ index 0000000..bba9dd5
 +            hit.at.x, hit.at.y, hit.at.z, hit.dir.x, hit.dir.y, hit.dir.z, depth, hit.radius);
 +        Displayf("[dents]   body (%.2f %.2f %.2f) to (%.2f %.2f %.2f), %d points, buffer %d", g_min.x, g_min.y, g_min.z,
 +            g_max.x, g_max.y, g_max.z, (int)copy->points.size(), (int)body->GetPacket(0)->GetStartVertex());
++        for (const auto& each : g_copies)
++            Displayf("[dents]   copy: format %x, %d points", each->parts.empty() ? 0 : each->parts[0]->packet.VertexTypeDesc, (int)each->points.size());
 +        int faces, turned = Turned(*copy, faces);
-+        Displayf("[dents]   %d of %d faces turned over", turned, faces);
++        Displayf("[dents]   %d of %d faces turned over, %d scratches to come", turned, faces, (int)g_marks.size());
 +    }
 +}
 +
@@ -4753,6 +4963,7 @@ index 0000000..bba9dd5
 +    if (model != g_owner)
 +        return;
 +    g_hits.clear();
++    g_marks.clear();
 +    g_lastInfo = nullptr;
 +    for (auto& copy : g_copies)
 +    {
@@ -4783,9 +4994,13 @@ index 0000000..bba9dd5
 +        .addStaticVariable("RadiusPer", &vehCarDents::RadiusPer)
 +        .addStaticVariable("Crumple", &vehCarDents::Crumple)
 +        .addStaticVariable("Paint", &vehCarDents::Paint)
++        .addStaticVariable("Marks", &vehCarDents::Marks)
++        .addStaticVariable("Piece", &vehCarDents::Piece)
++        .addStaticVariable("Shade", &vehCarDents::Shade)
 +        .addStaticVariable("Debug", &vehCarDents::Debug)
 +        // what the present car has taken: hits now on it, hits so far, the
-+        // last one's strength (m/s) and depth (m), its cost, the longest, the copies' (ms)
++        // last one's strength (m/s) and depth (m), its cost, the longest, the copies' (ms),
++        // the longest a frame spent on scratches
 +        .addStaticFunction("GetHits", [] { return (int)g_hits.size(); })
 +        .addStaticFunction("GetTotal", [] { return g_stats.hits; })
 +        .addStaticFunction("GetStrength", [] { return g_stats.strength; })
@@ -4800,10 +5015,10 @@ index 0000000..bba9dd5
 +}
 diff --git a/src/modules/vehicle/cardents.h b/src/modules/vehicle/cardents.h
 new file mode 100644
-index 0000000..87ffa5f
+index 0000000..dd5b8a3
 --- /dev/null
 +++ b/src/modules/vehicle/cardents.h
-@@ -0,0 +1,51 @@
+@@ -0,0 +1,54 @@
 +#pragma once
 +#include <mm2_common.h>
 +#include <modules\vector.h>
@@ -4841,6 +5056,9 @@ index 0000000..87ffa5f
 +        static float RadiusPer;      // ...and how much wider per m/s
 +        static float Crumple;        // 0: smooth; 1: uneven
 +        static float Paint;          // scratched paint: its radius as a share of the dent's; 0: none
++        static int Marks;            // scratches a hit leaves at most
++        static float Piece;          // big panels are cut into pieces this size; 0: as they are
++        static float Shade;          // how strongly dents show in the light; 1: as they would
 +        static bool Debug;           // print every hit
 +    public:
 +        static void Track(vehCarModel* model); // every frame: how fast it is going

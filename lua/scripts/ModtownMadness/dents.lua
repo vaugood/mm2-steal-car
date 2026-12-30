@@ -11,7 +11,8 @@ local D = {}
 local KEYS = {
   { "MinStrength", "dentMinHit" }, { "DepthPer", "dentPer" }, { "MaxHit", "dentMaxHit" },
   { "MaxDepth", "dentMaxDepth" }, { "MaxSide", "dentMaxSide" }, { "Radius", "dentRadius" },
-  { "RadiusPer", "dentRadiusPer" }, { "Crumple", "dentCrumple" }, { "Paint", "dentPaint" }, { "Debug", "dentLog" },
+  { "RadiusPer", "dentRadiusPer" }, { "Crumple", "dentCrumple" }, { "Paint", "dentPaint" }, 
+  { "Marks", "dentMarks" }, { "Piece", "dentPiece" }, { "Shade", "dentShade" }, { "Debug", "dentLog" },
 }
 
 function D.available()
