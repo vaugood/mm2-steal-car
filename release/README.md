@@ -6,6 +6,12 @@ pedestrian, take other cars, and get chased by the police.
 
 Version and build details are in `build-info.txt`.
 
+New in 0.4.1: jumping out of a moving car looks right. You fly out of the
+door already stretched out, then land, slide and get up. The slide is about
+40% shorter, so you end up nearer your car; the health it costs is the same.
+The old jump is back with `bailFly = false`. Fixed: a reset while you're in
+mid-air no longer leaves your body behind.
+
 New in 0.4.0: more city, more to do, more to spend.
 - **The HUD** has your cash, stars and health at the top right. The stars
   flash when no cop sees you, and small marks at the picture's edge show
