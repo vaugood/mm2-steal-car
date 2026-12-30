@@ -15,6 +15,7 @@
 --     bump         a shove from the side at 20 m/s, as from a police car
 --     wall[:n]     into the house fronts of a street (sf) at three angles and
 --                  speeds, n ways of steering each: does the car climb, roll
+--     wasd[:n]     the arrows against W A S D, the same manoeuvres by turns
 -- Real keys: run-info.txt must have no SKIPPED line.
 
 local F = {}
@@ -227,6 +228,29 @@ function MODE.bump()
     ics().Velocity = ics().Velocity + v(r.x * w[2], 0, r.z * w[2])
     ics().AngVelocity = v(0, w[1], 0)
     settle(string.format("shove %.1f rad/s %d m/s", w[1], w[2]), now())
+  end
+end
+
+-- the arrows and the letters must do the same: each at 20 m/s, in the order A B B A
+function MODE.wasd(n)
+  local pairs_ = { { { "UP", "LEFT" }, { "W", "A" } }, { { "UP", "RIGHT" }, { "W", "D" } }, { { "LEFT" }, { "A" } }, { { "DOWN" }, { "S" } } }
+  for _, q in ipairs(pairs_) do
+    local sum, got = { 0, 0 }, { {}, {} }
+    for k = 1, tonumber(n) or 2 do
+      for _, i in ipairs(k % 2 == 1 and { 1, 2 } or { 2, 1 }) do
+        local a = go(20); keys()
+        run(0.3)
+        local h, turned = now().heading, 0
+        for _, x in ipairs(q[i]) do T.log("KEYS down %s", x) end
+        run(1.5, function(x) turned = turned + wrap(x.heading - h); h = x.heading end)
+        for _, x in ipairs(q[i]) do T.log("KEYS up %s", x) end
+        local r = q[1][1] == "DOWN" and now().speed or turned
+        sum[i] = sum[i] + r; got[i][#got[i] + 1] = string.format("%.1f", r)
+        run(0.5)
+      end
+    end
+    local d = math.abs(sum[1] - sum[2]) / (tonumber(n) or 2)
+    T.log("RESULT %s %s: %s | %s: %s", d < 12 and "ok" or "FAIL", table.concat(q[1], "+"), table.concat(got[1], " "), table.concat(q[2], "+"), table.concat(got[2], " "))
   end
 end
 
