@@ -439,7 +439,10 @@ Limits found in the C++ source:
   counted and the pointer is free as soon as another window is in front, the
   F10 overlay wants the mouse, or nobody has called `Hold` for 3 frames (the
   game paused, the Esc menu, the full-screen map, a script error, the level's
-  end): there is nothing to remember to undo. `GetHeldButton` notes the button
+  end): there is nothing to remember to undo. Raw input belongs to a window, so
+  it is asked for again when the game makes a new one: Options > Graphics >
+  Done does, and until that was handled the count stood still from then on
+  (`raw_window`: 400 steps sent, 0 counted; now 400). `GetHeldButton` notes the button
   itself: `ioMouse.GetButton` says no to the first press of a game while it is
   still held (the overlay and the game both capture the mouse, and the game
   clears its buttons at `WM_CAPTURECHANGED`).
@@ -458,7 +461,8 @@ Limits found in the C++ source:
   throttle, left, brakes, right where `mmInput::Update` turns keys into
   controls, and their own functions above aren't done; the player's settings
   aren't changed. `ioKeyboard.Alias(from, to)`: key `from` does what `to` is
-  bound to (0: itself again). Keyboard device only. The state lasts through a
+  bound to (0: itself again). Held controls too: with the handbrake set to A,
+  key 1 (which stands in for A) works it. Keyboard device only. The state lasts through a
   pause: let go there, a W right after it set the wide angle.
 - **Keyboard steering is all or nothing, fast** (`stars_run to=4_trace`,
   TRACE lines, 2026-12-08). `Player.Car.CarSim.Steering` (-1..1, + is
