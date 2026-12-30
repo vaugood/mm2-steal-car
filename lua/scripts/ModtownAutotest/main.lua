@@ -4098,6 +4098,7 @@ require("scripts/ModtownAutotest/mousecam").register(scenarios, T, { onfootApi =
 require("scripts/ModtownAutotest/drivefeel").register(scenarios, T, { onfootApi = onfootApi, modCfg = modCfg, placeOnOpenRoad = placeOnOpenRoad })
 -- the mouse on foot (footmouse.lua): footmouse to=<mode>+... [cfg=footMouse:false]
 require("scripts/ModtownAutotest/footmouse").register(scenarios, T, { onfootApi = onfootApi, modCfg = modCfg, placeOnOpenRoad = placeOnOpenRoad })
+require("scripts/ModtownAutotest/feelfix").register(scenarios, T, { onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg })  -- feelfix, raw_window
 -- hitch (hitch.lua): hitch [to=nomod_nogc_foot_...]
 require("scripts/ModtownAutotest/hitch").register(scenarios, T, { onfootApi = onfootApi, modCfg = modCfg, placeOnOpenRoad = placeOnOpenRoad })
 -- gta-hud (gtahud.lua): gta_hud to=<mode>
@@ -6761,6 +6762,8 @@ local function onUpdateMenu()
     applyGameSettings()
     return
   end
+  -- (raw_window: the menu stays up for a while)
+  if frame >= 29 and scenarios[scenarioName] and scenarios[scenarioName].menuHold and scenarios[scenarioName].menuHold() then return end
   frame = frame + 1
   if frame < 30 or Interface == nil then return end
   started = true
@@ -6842,7 +6845,7 @@ local function onModLoaded()
     local ok, err = pcall(scenarios[scenarioName].menuLoaded, T)
     if not ok then log("menuLoaded error: %s", tostring(err)) end
   end
-  if Game == nil then
+  if Game == nil and not (scenarios[scenarioName] and scenarios[scenarioName].menuStays and scenarios[scenarioName].menuStays()) then
     applyGameSettings()
     log("mod loaded in menu: set city %s, car %s early", CITY, CAR)
     cityDiag("mod loaded")
@@ -6856,6 +6859,7 @@ local function active() return scenarioName ~= nil and scenarioName ~= "" end
 
 local function onStartup()
   if not active() then return end
+  if scenarios[scenarioName] and scenarios[scenarioName].menuStays and scenarios[scenarioName].menuStays() then return end
   if Game == nil then applyGameSettings() end
 end
 
