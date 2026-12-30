@@ -6814,6 +6814,27 @@ first. A person who uses the brakes and slides may well find chases easier.
 
 Nothing in chases or clocks was changed to make up for it.
 
+## Review of the feel branch (2026-12-30)
+
+Five faults, each seen with real input before and gone after (`feelfix`,
+`raw_window`):
+
+- After Options > Graphics > Done the mouse no longer turned the camera (hook:
+  raw input is now asked for again in the new window).
+- E, an arrest or a carjack while sidestepping left the hips turned (up to 90
+  degrees) through the whole shot.
+- With the mouse as the game's control device its left button walked and shot.
+  Now it only walks; F shoots.
+- E at a car while running with the gun out: you slid up to 4 m through the
+  car while reaching for the door. Now you stay where you are.
+- A handbrake put on W, A, S or D did nothing while held (hook): the key that
+  stands in for it (A: 1) works it now.
+
+None of it changes the difficulty. Left as it is: getting out with the camera
+shot is a cut, with one frame from the wrong place in it (updating the camera
+at once didn't help); with a wall right behind you the camera is over your
+head.
+
 ## Easier or harder: everything on gta-next against 0.3.20
 
 The whole list, with the switch that puts each one back. Where the branches'
