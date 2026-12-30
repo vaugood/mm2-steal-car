@@ -2333,7 +2333,7 @@ return {
   wasd = true,               -- W A S D drive and walk, as the arrow keys (which stay); false: they do what they do in the stock game
   -- on foot: footcam.lua (the mouse's speed and invert Y are mouseCamSpeed, mouseCamInvertY)
   footMouse = true,          -- the mouse turns the camera round you, the keys are directions in the picture; false: as in 0.4.0
-  footClick = true,          -- left click shoots on foot, as F does
+  footClick = true,          -- left click shoots on foot, as F does (not with the game steered by mouse: there it walks)
   footMouseAim = 0.7,        -- times mouseCamSpeed with the gun out
   footMouseLow = -35,        -- degrees the camera looks down at least (below 0: up)...
   footMouseHigh = 65,        -- ...and at most

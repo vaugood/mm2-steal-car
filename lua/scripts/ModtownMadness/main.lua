@@ -2512,7 +2512,7 @@ local function onStateBegin()
   M.citylife.init(cfg, log)
   M.gun.init(cfg, log, {
     hud = hudMessage, live = reactions.live, lineClear = copsight.lineClear, playerPos = playerPosition,
-    click = function() return M.footcam.on() and cfg.footClick ~= false end, carClick = M.mousecam.clicks,
+    click = M.footcam.clicks, carClick = M.mousecam.clicks,
     stolen = function() return copStolen end, crime = function(kind, pos) return W.crime(kind, pos) end,
     pedsOk = peddodge.ready, pedDown = peddodge.isActive,
     -- a pedestrian shot: down it goes; those near it dive or cower

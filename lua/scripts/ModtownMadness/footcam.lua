@@ -41,6 +41,9 @@ function C.available()
   return type(ioMouse.Hold) == "function" and type(camOrbit) == "table" and type(camOrbit.Ease) == "function"
 end
 function C.on() return S ~= nil and S.ok and cfg.footMouse == true end
+-- does left click shoot? Not with the game steered by mouse: that button is its
+-- accelerator, so it walks
+function C.clicks() return C.on() and cfg.footClick ~= false and ioKeyboard.Device ~= 0 end
 
 function C.reset()
   S = { ok = C.available(), yaw = 0, pitch = math.rad(cfg.footMouseRest or 8), used = cfg.footMouseUsed == true, jitter = 0, still = 0, side = 0,
@@ -77,7 +80,7 @@ function C.update(dt, active, held)
   if held then
     local x, y, n = ioMouse.TotalX, ioMouse.TotalY, ioMouse.GetButtonPressCount(0)
     if S.x then dx, dy = x - S.x, y - S.y end
-    if S.n and active and cfg.footClick ~= false then S.clicked, S.firing = n ~= S.n, ioMouse.GetHeldButton(0) end
+    if S.n and active and C.clicks() then S.clicked, S.firing = n ~= S.n, ioMouse.GetHeldButton(0) end
     S.x, S.y, S.n = x, y, n
   else
     S.x, S.n = nil, nil
