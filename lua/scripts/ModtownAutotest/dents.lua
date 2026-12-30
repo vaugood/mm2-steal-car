@@ -8,12 +8,14 @@
 --       side       sliding sideways into it at 12 m/s
 --                  (its speed is set and it is held just off the ground; no key slides a car)
 --       rear       backing into it at 12 m/s (real DOWN)
+--       side20 rear20  the same at 20 m/s
 --       many       five hits at 15 m/s, a picture after each
+--       lamps      hit at both ends at 20 m/s, brake lights on
 --       repair     vehCar:ClearDamage (what the garage does): no dents, as before
 --       reset      vehCar:Reset the same
 --       swap       another car (as when you steal one) after a hit, and back
 --       chase      the game's own chase, near and first-person cameras after a hit
---       traffic    into three moving traffic cars from behind, 20 m/s (no FAIL)
+--       traffic    into three moving traffic cars from behind, 18 m/s faster (no FAIL)
 --       angles     eight headings into the wall, undented each time
 --       chain      25 hits, any heading and speed, pictures after 5, 10 and 25; then steering locks
 --       pov        a crash seen from each of the game's cameras: they must all dent
@@ -122,6 +124,8 @@ local VIEWS = {
   side = { { -4.0, 1.2, -1.2 }, { 0, 0.5, 0 } },
   tail = { { 1.9, 1.5, -4.0 }, { 0, 0.5, -0.8 } },
   top = { { 0.3, 4.6, 2.2 }, { 0, 0.3, 0.9 } },
+  frontl = { { -1.9, 1.5, 4.0 }, { 0, 0.5, 0.8 } },
+  taill = { { -1.9, 1.5, -4.0 }, { 0, 0.5, -0.8 } },
   far = { { 9, 4, 34 }, { 0, 0.5, 0 } },
 }
 local scale = 1
@@ -184,7 +188,7 @@ local function crash(speed, f, k, tag)
   local size = Player.Car.CarSim.Size
   local half = (math.abs(f.x * W.n.x + f.z * W.n.z) > 0.5 and size.z or size.x) / 2
   put(half + 3 + speed * 0.45, f)
-  local fly = tag == "side"  -- (sideways its tyres and the kerb stop it: over them)
+  local fly = tag:sub(1, 4) == "side"  -- (sideways its tyres and the kerb stop it: over them)
   Player.CamView:SetCam(crashCam or Player.NearCam)
   wait(0.7); clear(7)
   if fly then put(half + 3 + speed * 0.45, f, -0.35) end
@@ -229,10 +233,26 @@ function MODE.side()
   crash(12, along(), nil, "side"); dented("side")
   shots("side", { "left", "side", "top" })
 end
+function MODE.side20()
+  crash(20, along(), nil, "side20"); dented("side20")
+  shots("side20", { "left", "side", "top" })
+end
 function MODE.rear()
   shots("beforerear", { "tail" })
   crash(12, W.n, "DOWN", "rear"); dented("rear")
   shots("rear", { "tail", "flank" })
+end
+function MODE.rear20()
+  crash(20, W.n, "DOWN", "rear20"); dented("rear20")
+  shots("rear20", { "tail", "flank" })
+end
+-- the lamps on a dented car: brake lights with the real hand brake held (night: headlights too)
+function MODE.lamps()
+  crash(20, W.n, "DOWN", "lamps rear"); crash(20, toWall(), "UP", "lamps front"); dented("lamps")
+  put(14, along()); wait(1.6)
+  key("SPACE", true)
+  for _, n in ipairs({ "tail", "taill", "front", "nose" }) do hold(n, 0.5); T.log("SHOT dt_lamps_%s", n); hold(n, 0.45) end
+  key("SPACE", false)
 end
 function MODE.many()
   for i = 1, 5 do
@@ -289,11 +309,17 @@ local function turned(deg)
   local a, w = math.rad(deg), toWall()
   return v(w.x * math.cos(a) + w.z * math.sin(a), 0, -w.x * math.sin(a) + w.z * math.cos(a))
 end
+-- the end and the side that met the wall
+local function hitSide(a)
+  local f, w = turned(a), toWall()
+  local right = -f.z * w.x + f.x * w.z > 0
+  return { (math.abs(a) < 90 and "front" or "tail") .. (right and "" or "l"), right and "flank" or "left" }
+end
 function MODE.angles()
   for _, a in ipairs({ 20, -20, 45, -45, 70, -110, 135, 160 }) do
     repair()
     crash(18, turned(a), math.abs(a) < 90 and "UP" or "DOWN", "angle" .. a); dented("angle" .. a)
-    shots("angle" .. a, { math.abs(a) < 90 and "front" or "tail", a > 0 and "left" or "flank" })
+    shots("angle" .. a, hitSide(a))
   end
 end
 function MODE.chain()
@@ -334,7 +360,7 @@ function MODE.level()
   T.log("ending level %d", n)
   Game:BeDone(); wait(120)
 end
--- three moving traffic cars, driven into from behind at 20 m/s
+-- three moving traffic cars, driven into from behind 18 m/s faster than they go
 function MODE.traffic()
   for n = 1, 3 do
     local best
@@ -358,9 +384,9 @@ function MODE.traffic()
     Player.CamView:SetCam(Player.NearCam)
     key("UP", true)
     local t0, last = os.clock(), 0
-    while os.clock() - t0 < 3 do
+    while os.clock() - t0 < 7 do
       local c = best.amb:GetMatrix():GetRow(3) - T.carPos()
-      if c.x * -b.x + c.z * -b.z > 7 then ics.Velocity = b * -20; ics.AngVelocity = v(0, 0, 0) end
+      if c.x * -b.x + c.z * -b.z > 7 then ics.Velocity = b * -(math.max(0, best.amb.Speed) + 18); ics.AngVelocity = v(0, 0, 0) end
       coroutine.yield()
       local s = T.carSpeed()
       if last - s > 2 then break end
@@ -391,6 +417,8 @@ end
 function D.register(scenarios, t, helpers)
   T, H = t, helpers
   scenarios.dents = {
+    -- (a passing car got between the car and the wall)
+    noTraffic = not (os.getenv("MODTOWN_TEST_TO") or ""):find("traffic"),
     { at = 30, run = function()
         noise()
         H.placeOnOpenRoad(T)
@@ -404,6 +432,7 @@ function D.register(scenarios, t, helpers)
           T.log("car %s size %s, dents %s", tostring(Player.Car.CarDamage.Name), T.vecStr(size), tostring(on()))
           local list = os.getenv("MODTOWN_TEST_TO")
           if not list or list == "" then list = "front10+front20+front30+side+rear+many+repair+fps" end
+          crash(12, along(), nil, "side: a parked car out of the way")
           for mode in list:gmatch("[^+]+") do
             T.log("---- %s", mode)
             repair()
