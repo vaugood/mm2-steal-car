@@ -6724,8 +6724,11 @@ played it yet: how it feels is still open.
   Slides you didn't start are caught.
 - **Brakes** (`feelBrakes`): 0.35 of the tyres' grip on top.
 - **Landing** (`feelLand`): levels out in the air.
-- **No roll help.** `feelRoll` was there and is gone: put on two wheels at 35 to
-  84 degrees, the cars came down on their wheels just the same without it.
+- **Roll help** (`feelRoll`, `feelRollHelp`, `feelRollFrom`): was taken out
+  because a car put on two wheels came down without it, and is back because of
+  house fronts: driven into a wall at 12 to 45 degrees the Mustang climbed it
+  past 70 degrees in 17 of 45 tries and stayed on its side in 10 (stock: 15
+  and 6). With it: none, 59 degrees at most (`feelcheck to=wall`).
 - All worked out from the car's own grip, wheelbase, length, mass and lock. The
   car's numbers are changed for one physics step and put back after it, so
   getting out, another car, upgrades and damage find the stock ones (28 of them
@@ -6779,7 +6782,10 @@ side, and it comes across smoothly when the slide changes sides; stock's does
 the same. The new street is in view before the car is straight.
 
 **Chases** (`stars_run`, 3 stars, same seeds, the time to lose them): no
-easier or harder that can be measured.
+easier or harder that can be measured. **At 5 stars** (`_close_pin_hard`, seeds 1
+to 6 in both cities) the pilot got away 12 times of 12 within 150 s with
+`driveFeel`, 9 of 12 without. The times of those that got away are alike (82 and
+89 s on average), so it may be easier; twelve runs don't prove it.
 
 | | off | on |
 | --- | --- | --- |
@@ -6809,6 +6815,9 @@ first. A person who uses the brakes and slides may well find chases easier.
 | Slides are held and caught by themselves, also when a police car knocks you round | easier | `feelSlide = false` |
 | A half turn with the handbrake runs on 20 to 30 degrees after you let go (truck and bus 2 to 18); stock mostly stops within 10 | harder until you know it | `feelSlide = false` |
 | The bus takes 2.0 instead of 1.6 s for a half turn, the truck 1.2 instead of 2.4 | harder, easier | `feelSlide = false` |
+| Slides cost hardly any speed: after 1.6 s from 22 m/s 21 m/s are left, stock 11 | easier | `feelSlide = false` |
+| Cars no longer climb walls and lie on their side there | easier | `feelRoll = false` |
+| Getting away at 5 stars: 12 of 12 instead of 9 of 12 | maybe easier | `driveFeel = false` |
 | Jumps land flatter | easier | `feelLand = false` |
 | Left click in the car fires | neither | `mouseClick = false` |
 
