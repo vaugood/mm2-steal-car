@@ -540,8 +540,9 @@ end
 -- car holds ALAT m/s^2 sideways)
 local ALAT = 7.0
 -- _hard: brakes late, takes corners half as fast again and pulls the
--- handbrake into the sharp ones, with the same rules whatever the car does
--- (feel branch: driveFeel on against off)
+-- handbrake into the sharp ones (feel branch: driveFeel on against off).
+-- Same rules for both but one: with driveFeel on it watches the steering
+-- build up instead of pressing in pulses.
 local hard = false
 local function vTurn(phi) return math.max(hard and 13 or 8, math.sqrt((hard and 16 or ALAT) * 20 / phi)) end
 local function speedPlan(speed, vmax)
@@ -940,7 +941,12 @@ local function apTick(T, dt, vmax, cops)
   -- |want| of each 0.18 s (never under ~2 frames: a press and release in
   -- one frame is lost), released, never the opposite key for a correction.
   local mag, dir = math.abs(want), want > 0 and 1 or -1
-  if mag < 0.08 then
+  if hard and cfg().driveFeel and mag >= 0.08 and mag <= 0.85 then
+    -- (steering that builds up can be watched and held near the wanted
+    -- share; pulses this short never build up. As a player learns it.)
+    local s = (steerNow or 0) * dir + (ap.keys[dir > 0 and "RIGHT" or "LEFT"] and 0.1 or -0.1)
+    setSteer(s < mag and dir or 0); ap.pwmDir = nil
+  elseif mag < 0.08 then
     setSteer(0); ap.pwmDir = nil
   elseif mag > 0.85 then
     setSteer(dir); ap.pwmDir = nil
