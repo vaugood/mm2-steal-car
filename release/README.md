@@ -6,6 +6,13 @@ pedestrian, take other cars, and get chased by the police.
 
 Version and build details are in `build-info.txt`.
 
+New in 0.6.0: crashes dent your car.
+- **Dents where you were hit.** Doors cave in, the nose and tail crumple, and
+  more crashes make it worse. A repair makes the car whole again. It's looks
+  only: the car drives and breaks as before. Off with `dents = false`.
+- Only the car you drive dents. Traffic, police cars and a car you get out of
+  don't show any, and bumpers and mirrors that can break off don't bend.
+
 New in 0.5.0: it drives, looks and aims more like GTA.
 - **Driving.** Space and an arrow swing the tail round. Keep the arrow and the
   gas and it goes on sliding, let go and it comes straight. Stronger brakes,

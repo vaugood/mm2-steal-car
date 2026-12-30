@@ -1656,6 +1656,12 @@ The mod's `dents.lua` hands the `dent*` values of `config.lua` to the hook's
   `GetHits()` (dents on the car now), `GetTotal()`, `GetStrength()`,
   `GetDepth()`, `GetHitMs()`, `GetMaxHitMs()`, `GetPaintMs()`, `GetBuildMs()`,
   `GetVertices()`, `GetCopies()`.
+- `Marks` (scratches per hit), `Piece` (longest edge in the drawn copies, m; 0:
+  as made) and `Shade` (how much the dents change the light) came with the
+  dents-2 hook; `GetPaintMs()` is since then the longest a frame spent on scratches.
+- A stock car's body has some 150 points (doors: none in the middle). The
+  copies are cut finer; an edge is cut by its own length alone, so panels
+  that share it stay together. Every body and lamp mesh seen was FVF 0x112.
 - The car's speed for it is taken in `vehCar::Update`. (It was taken in
   `vehCarModel::Draw`: the dashboard and first-person cameras don't draw the
   car, so no crash seen from there left a dent.)
