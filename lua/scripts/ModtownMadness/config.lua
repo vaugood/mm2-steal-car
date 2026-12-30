@@ -2361,8 +2361,8 @@ return {
   feelSlide = true,          -- the handbrake swings the tail out, slides you hold and catch
   feelBrakes = true,         -- stronger brakes
   feelLand = true,           -- levels out in the air
-  feelSteerBuild = 0.35,     -- s from straight to full lock
-  feelSteerBack = 0.2,       -- s from full lock to straight
+  feelSteerBuild = 0.28,     -- s from straight to full lock
+  feelSteerBack = 0.12,      -- s from full lock to straight
   feelSteerFast = 0.45,      -- at feelFastSpeed the lock is this share of the car's own
   feelFastSpeed = 45,        -- m/s
   feelTurnGrip = 0.4,        -- in a slide the car follows its nose: extra pull that way, a share of the tyres' grip
