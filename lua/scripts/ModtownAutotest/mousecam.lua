@@ -23,6 +23,7 @@
 --       cams      C through the game's cameras: outside ones turn, others don't
 --       walls     round the car next to a wall: the camera never behind it
 --       pause     the game paused (Esc): the mouse is let go and counts nothing
+--       guard     a click outside the picture is refused by the runner (run-info.txt)
 --       away      another window in front for 1.5 s: the pointer is free
 --       map       the full-screen map: the mouse is let go
 --       hill      pictures all round the car on a steep street, down and up
@@ -483,6 +484,24 @@ function MODE.pause()
   ok(math.abs(ioMouse.TotalX - x) < 10 and math.abs(wrap(seen() - a)) < 2, "paused, mouse 705: counted %d, camera %.0f -> %.0f", ioMouse.TotalX - x, a, (seen()))
   ok(ioMouse.Held == true, "held again afterwards")
   shot("pause_after")
+end
+
+-- The runner's own guard (GameKeys.ps1): a press while the pointer is outside
+-- the game's picture must be SKIPPED. Read run-info.txt: MIDDLE click sent,
+-- then (paused, pointer at the screen's edge) SKIPPED, then sent again.
+function MODE.guard()
+  local d0 = ioMouse.TotalX
+  T.log("MOUSE state"); T.log("MOUSE click MIDDLE"); wait(0.5)
+  T.log("KEYS tap ESC")
+  T.log("MOUSE move 5 0 900")
+  T.log("MOUSE state")
+  T.log("MOUSE move -6000 0 500")
+  T.log("MOUSE click MIDDLE")
+  T.log("SHOT mc_guard")
+  T.log("KEYS tap ESC")
+  wait(2)
+  T.log("MOUSE state"); T.log("MOUSE click MIDDLE"); wait(0.5)
+  ok(math.abs(ioMouse.TotalX - d0) < 20, "guard: back in the game, mouse counted %d", ioMouse.TotalX - d0)
 end
 
 function MODE.away()
