@@ -35,6 +35,8 @@
 --         level      a fire at the level's end, and a new level
 --     jumping out
 --         bail       E at 4, 8, 15, 25 and 40 m/s
+--         bailfly    the flight out of the door in pictures, then the old start
+--         bailreset  a reset in mid-air
 --         bailmany   25 places in the city: never in a wall, the water or the car
 --                    (control: cfg=bailSafe:false, here and for bailwater)
 --         bailwall   walls both sides: refused
@@ -674,8 +676,19 @@ local function watchJump(s)
     local lx = math.abs(d.x * m.m00 + d.y * m.m01 + d.z * m.m02) - size.x / 2
     local lz = math.abs(d.x * m.m20 + d.y * m.m21 + d.z * m.m22) - size.z / 2
     local gap = lx > 0 and lz > 0 and math.sqrt(lx * lx + lz * lz) or math.max(lx, lz)
-    if math.abs(d.y) < 2.5 and gap < r.gap then r.gap = gap end
-    if y then r.drop = math.max(r.drop, y - p.y) end
+    if math.abs(d.y) < 2.5 and gap < r.gap then r.gap, r.gapAt = gap, os.clock() - t0 end
+    r.trace = r.trace or {}
+    if #r.trace < 8 then
+      local f = api().lastFly()
+      r.trace[#r.trace + 1] = string.format("%.3f:%.2f/%.2f h%.2f", os.clock() - t0, lx, lz, f and f.h or -1)
+    end
+    if y then
+      r.drop = math.max(r.drop, y - p.y)
+      if math.abs(y - p.y) > 0.5 then
+        local f = api().lastFly()
+        T.log("INFO step %.2f -> %.2f at %.2f s, flight %s, %s", y, p.y, os.clock() - t0, tostring(f and f.h), T.vecStr(p))
+      end
+    end
     y = p.y
     coroutine.yield()
   end
@@ -709,6 +722,73 @@ function MODE.bail()
     local c = Player.Car.Instance:GetMatrix(); local w = untilTrue(8, function() return T.carSpeed() < 1 end)
     c = Player.Car.Instance:GetMatrix(); api().placePed(c:GetRow(3) - c:GetRow(0) * 2.2, 0); wait(0.3); key("tap", "E")
     ok(untilTrue(6, function() return not api().isOnFoot() and not api().entryCam().busy() end), "back in after the car had stopped (%.1f s)", w or -1)
+  end
+end
+-- (bail-fly) one jump per picture, later each time; then the same with the old
+-- start. Every frame of the first half second goes into the log.
+local flyOnce
+function flyOnce(name, delay, s, try)
+  if api().isOnFoot() then modsystem.getMod("modtownmadness").onReset(); wait(0.3) end
+  H.placeOnOpenRoad(T); wait(0.4); api().setHealth(100)
+  if api().isOnFoot() then T.log("INFO %s: not in the car", name); return false end
+  local before = api().lastFly()
+  push(s); wait(0.05); key("tap", "E")
+  -- (a picture is about 0.1 s late: asked for with the key, it shows the first moment)
+  local asked = delay < 0
+  if asked then T.log("SHOT fly_%s", name) end
+  local out = untilTrue(1.5, function() push(s) return api().isOnFoot() end)
+  local t0 = os.clock()
+  while os.clock() - t0 < 1.0 do
+    local f, p = api().lastFly(), api().getPosition()
+    if not asked and os.clock() - t0 >= delay then asked = true; T.log("SHOT fly_%s", name) end
+    if os.clock() - t0 < 0.6 then T.log("INFO %s %.3f: h %.2f, at %s", name, os.clock() - t0, f and f.h or 0, T.vecStr(p)) end
+    coroutine.yield()
+  end
+  local f = api().lastFly()
+  if f == before then f = nil end  -- (no flight this time)
+  local had = api().getHealth()
+  wait(2.2)
+  if api().getHealth() < had - 1 and (try or 1) < 4 then  -- (run over after it: the traffic's doing)
+    T.log("INFO %s: hit by the traffic afterwards, once more", name); wait(3)
+    return flyOnce(name, delay, s, (try or 1) + 1)
+  end
+  return out and api().isOnFoot() and not api().isDown() and not api().respawnPending(), f
+end
+function MODE.bailfly()
+  local delays = { -1, 0, 0.1, 0.2, 0.35, 0.6 }
+  for i, d in ipairs(delays) do
+    local good, f = flyOnce("new" .. i, d, 15)
+    ok(good and f and f.frame and f.frame >= H.modCfg.bailFlyFrame, "jump %d: starts at frame %s after %s tries, up to %.2f m, back on your feet", i, tostring(f and f.frame), tostring(f and f.waits), f and f.top or -1)
+    local p = api().getPosition(); local g = groundY(p)
+    ok(g and math.abs(p.y - g) < 0.15, "feet on the road (%.2f m)", g and p.y - g or -1)
+  end
+  H.modCfg.bailFly = false
+  for i, d in ipairs(delays) do 
+    local good, f = flyOnce("old" .. i, d, 15); ok(good and not f, "old start, jump %d", i)
+  end
+  H.modCfg.bailFly = true
+  key("down", "UP"); wait(0.8); key("up", "UP"); wait(0.2); key("tap", "LSHIFT"); wait(1.5)
+  local p = api().getPosition(); local g = groundY(p)
+  ok(g and math.abs(p.y - g) < 0.15, "walked and jumped after it: feet on the road")
+end
+-- a reset with you in the air: out of sight, and your feet follow the ground
+-- again the next time you get out
+function MODE.bailreset()
+  for i = 1, 3 do
+    H.placeOnOpenRoad(T); wait(0.4)
+    push(15); wait(0.05); key("tap", "E")
+    ok(untilTrue(1.5, function() push(15) return api().isOnFoot() and (api().lastFly() or {}).t0 ~= nil end), "in the air")
+    wait(0.05 * i)
+    ok((api().lastFly().h or 0) > 0.05, "reset at %.2f m", api().lastFly().h or 0)
+    modsystem.getMod("modtownmadness").onReset(); wait(0.3)
+    local at = api().getPed():GetMatrix():GetRow(3)
+    T.log("INFO after the reset: %s", T.vecStr(at))
+    local bails = S().stats.bails; push(0); key("tap", "E")
+    ok(untilTrue(6, function() if not api().isOnFoot() then push(0) end; return api().isOnFoot() and not api().entryCam().busy() end), "out"); wait(0.3)
+    ok(S().stats.bails == bails, "the usual way, not a jump")
+    ok(api().getPed().SnapToGround == true, "the feet follow the ground: %s", tostring(api().getPed().SnapToGround))
+    ok(at.x > 8000, "out of sight (%s)", T.vecStr(at))
+    modsystem.getMod("modtownmadness").onReset(); wait(0.3)
   end
 end
 function MODE.keys()
@@ -748,6 +828,8 @@ function MODE.bailmany()
         local good = r.gap > 0.15 and r.wall == 0 and not wet and r.drop < 1.2 and r.ground
         worst = math.min(worst, r.gap)
         T.log("INFO jump %d at %.0f m/s: %.1f m, gap %.2f, walls %d, step down %.2f, %s%s", k, s, r.slid, r.gap, r.wall, r.drop, tostring(r.wasted), good and "" or " BAD")
+        local f = api().lastFly()
+        T.log("INFO   nearest at %.2f s, pushed %s, frame %s, %s tries; %s", r.gapAt or -1, tostring(f and f.pushed), tostring(f and f.frame), tostring(f and f.waits), table.concat(r.trace, "  "))
         if not good then bad = bad + 1; shot("many" .. k) end
       else
         no[#no + 1] = S().lastRefused or "nothing"

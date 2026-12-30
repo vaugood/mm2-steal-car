@@ -649,6 +649,8 @@ local function pushOutOfCars(pos)
   return pos, pushed
 end
 
+M.pushOutOfCars = pushOutOfCars  -- (flyMove)
+
 -- How far (up to `dist`) the ped can go from `from` along `dir` before it
 -- runs into a car body (for dives and knock-downs).
 local function clearOfCars(from, dir, dist)
@@ -793,7 +795,7 @@ end
 -- sequence chains into getting up by itself. (Progressive: lying on the
 -- ground longer needs a held pose, which the stock sequences don't have.)
 local function startDive(dir, dist)
-  if air then -- knocked out of a jump
+  if air or (action and action.fly) then -- knocked out of a jump
     air = nil
     hookSnap(true)
   end
@@ -812,13 +814,91 @@ local function startDive(dir, dist)
   moving = nil
 end
 
-local function updateAction(dt)
-  action.t = action.t + dt
-  local k = math.min(1, action.t / DIVE_MOVE_TIME)
-  local eased = 1 - (1 - k) * (1 - k)
-  setPedPos(action.from + action.dir * (action.dist * eased))
+-- (bail-fly) out of a moving car the dive starts in the middle: its first
+-- frames, the crouch before the leap, are run through before you're drawn, and
+-- the body flies from the door (`door`, bailFlyUp high) to the road. The game
+-- steps animations in whole 30 fps frames, so in some of our frames Update()
+-- doesn't move them: out of sight until the next one.
+-- true: in flight (or landed); false: not yet
+function M.flyReady()
+  local f = action.fly
+  if f.t0 then return true end
+  local want = math.min(cfg.bailFlyFrame or 14, 20)
+  for _ = 1, 40 do
+    if ped.Frame >= want then break end
+    ped:Update()
+  end
+  f.waits = f.waits + 1
+  f.since = f.since or os.clock()
+  if ped.Frame < want and os.clock() - f.since < 0.15 then
+    ped:SetPosition(hiddenSpot)
+    return false
+  end
+  f.frame = ped.Frame
+  f.t0 = math.min(f.frame, 20) / 30
+  action.t = f.t0
+  -- (less time than the whole dive: less far, or you'd shoot ahead of the car)
+  action.dist = action.dist * (DIVE_MOVE_TIME - f.t0) / DIVE_MOVE_TIME
+  return true
+end
+
+function M.flyStart(door)
+  if cfg.bailFly == false or not door or ownSnap() or pedProp(ped, "Frame") == nil then return end
+  hookSnap(false)
+  action.fly = { door = door, waits = 0, top = 0 }
+  M.lastFly = action.fly  -- (tests)
+end
+
+-- the body on its way: `pos` along the road, on to it from the door
+function M.flyMove(pos)
+  local f = action.fly
+  local all = 24 / 30 - f.t0  -- s; the frame the dive's body meets the ground
+  local t = math.min(action.t - f.t0, all)
+  local left = 1 - t / all
+  pos = v(pos.x + (f.door.x - action.from.x) * left, pos.y, pos.z + (f.door.z - action.from.z) * left)
+  -- (the car goes on beside you, and off a wall it can come your way)
+  local clear, pushed = M.pushOutOfCars(pos)
+  if pushed then
+    action.from = action.from + v(clear.x - pos.x, 0, clear.z - pos.z)
+    f.door = f.door + v(clear.x - pos.x, 0, clear.z - pos.z)
+    pos = v(clear.x, pos.y, clear.z)
+    f.pushed = (f.pushed or 0) + 1
+  end
+  -- (from the ground of the frame before: up and down hills, never on to a car's roof)
+  local y = f.y or action.from.y
+  local hit = PHYS:Collide(v(pos.x, y + 0.8, pos.z), v(pos.x, y - 2, pos.z))
+  local ground = v(pos.x, hit and hit.Point.y or y, pos.z)
+  f.y = ground.y
+  local up, g = cfg.bailFlyUp or 0.7, cfg.gravity or 9.8
+  local h = math.max(0, up + (g * all / 2 - up / all) * t - g * t * t / 2)
+  f.h, f.top = h, math.max(f.top, h)
+  if left <= 0 then
+    action.from = action.from + v(0, ground.y - action.from.y, 0)
+    action.fly = nil
+    hookSnap(true)
+    setPedPos(ground)
+  else
+    ped:SetPosition(ground + v(0, h, 0))
+  end
   ped:Update()
-  pedPos = ped:GetMatrix():GetRow(3)
+  pedPos = ground  -- (the camera stays level)
+end
+
+local function updateAction(dt)
+  if action.fly and not M.flyReady() then return end
+  action.t = action.t + dt
+  local t0 = action.t0 or (action.fly and action.fly.t0) or 0
+  action.t0 = t0
+  local k = math.min(1, (action.t - t0) / (DIVE_MOVE_TIME - t0))
+  local eased = 1 - (1 - k) * (1 - k)
+  local pos = action.from + action.dir * (action.dist * eased)
+  if action.fly then
+    M.flyMove(pos)
+  else
+    setPedPos(pos)
+    ped:Update()
+    pedPos = ped:GetMatrix():GetRow(3)
+  end
   if action.t >= DIVE_TOTAL_TIME then
     action = nil
     -- (feel: you face the way you lie; the next step turns you from there)
@@ -826,6 +906,8 @@ local function updateAction(dt)
     ped:Stop()  -- (wasted: the respawn refills health)
   end
 end
+
+M.updateAction = updateAction  -- (bailOut)
 
 -------------------------------------------------------------------------------
 -- jumping
@@ -1099,6 +1181,8 @@ function M.bailOut(plan)
   M.glide()
   startDive(plan.dir, plan.dist)
   action.dist = plan.dist  -- (checked along the ground: startDive's level ray stops at a hill)
+  M.flyStart(plan.door)
+  if action.fly then M.updateAction(0) end  -- (in the air before the first picture)
   M.boom.bailed(plan)
   if plan.hurt > 0 then
     health = math.min(health, math.max(5, health - plan.hurt))
@@ -1539,7 +1623,7 @@ local function finishEnter(kind, dist)
   ped:Update()
   moving = nil
   -- (a jump or a dive still going would last for good in the car: E was refused, no way out)
-  if air then air = nil; hookSnap(true) end
+  if air or (action and action.fly) then air = nil; hookSnap(true) end
   action = nil
 
   onFoot = false
@@ -2063,7 +2147,7 @@ local function doRespawn(kind)
   parkCar(true)
 
   -- you, on the pavement, facing your car
-  if air then air = nil; hookSnap(true) end
+  if air or (action and action.fly) then air = nil; hookSnap(true) end
   action = nil
   if ped == nil or (not onFoot and cfg.newPedEachExit) then pickPed() end
   ped:SetMatrix(lookAtMatrix(walk, walk + normalize(v(kerb.x - walk.x, 0, kerb.z - walk.z))))
@@ -2311,7 +2395,7 @@ local function onUpdate()
       log("on foot: lost (%s, %s, %s; heading %s; %s%s%s, dt %.4f): back to %.1f, %.1f, %.1f", tostring(at.x), tostring(at.y), tostring(at.z), tostring(heading),
           action and "down " or "", air and "in the air " or "", tostring(moving), dt, M.lastFoot.x, M.lastFoot.y, M.lastFoot.z)
       M.footLost = (M.footLost or 0) + 1
-      if air then air = nil; hookSnap(true) end
+      if air or (action and action.fly) then air = nil; hookSnap(true) end
       action = nil
       ped:SetMatrix(lookAtMatrix(M.lastFoot, M.lastFoot + forwardFromHeading(M.lastHeading)))
       placePed(M.lastFoot, M.lastHeading)
@@ -2784,7 +2868,10 @@ local function onReset()
   jack = nil
   -- (reset in the middle of a jump, a dive or WASTED: left on, E did
   -- nothing from then on, "in the air" in the car)
+  -- (nor did your feet follow the ground, and the body hung where it was)
+  if air or (action and action.fly) then hookSnap(true) end
   action, air = nil, nil
+  if onFoot and ped then ped:Stop(); ped:SetPosition(hiddenSpot); ped:Update() end
   if wasted then health, wasted = cfg.maxHealth, false end
   M.entrycam.cancel("reset")
   if onFoot then
@@ -2904,6 +2991,7 @@ M.api = {
   -- the wanted level's rules right now (for tests and other mods)
   wantedInfo = function() return W.info() end,
   isDown = function() return action ~= nil end,
+  lastFly = function() return M.lastFly end,  -- the last jump out: frame, waits, h, top (bail-fly)
   respawnPending = function() return respawn and respawn.kind or nil end,
   lastRespawn = function() return lastRespawn end,
   leftCars = function() return M.leftcars end,
