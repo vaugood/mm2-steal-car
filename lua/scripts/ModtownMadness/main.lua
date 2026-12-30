@@ -2373,7 +2373,8 @@ local function onUpdate()
       if air then checkCarHits() end
     elseif ePressed and (jack or M.entrycam.busy()) then
       -- getting in or out since this frame's E: no jump, dive or knock-down with it
-      updateWalking(dt)
+      -- (feel: nor a step at a carjack: ped:Slide has no end, you slid on through the car)
+      if jack and M.footcam.on() then ped:Update() else updateWalking(dt) end
     elseif keyPressed("jumpKey") and canJump() then
       startJump()
       updateAir(dt)
