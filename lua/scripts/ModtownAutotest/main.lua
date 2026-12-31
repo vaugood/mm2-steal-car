@@ -3115,6 +3115,7 @@ scenarios.walk_into_car = {
       placeOnOpenRoad(T)
       local to = os.getenv("MODTOWN_TEST_TO") or "own"
       local mode, off = to:match("^(%a+)(_off)$")
+      modCfg.jackAnim = false  -- (timed for the old pause)
       wic = { phase = "exit", t = os.clock(), taps = 1, mode = mode or to, minDist = math.huge, inside = 0, contact = 0, frames = 0 }
       modCfg.carsSolid = (off == nil)
       -- stealing raises the wanted level; keep the cops out of this test

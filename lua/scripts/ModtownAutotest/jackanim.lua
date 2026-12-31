@@ -10,6 +10,9 @@
 --   bust    a bust meanwhile
 --   police  a police car; filmpolice: slowed down
 --   cam     C on foot: never the parked car's camera, first person and back
+--   resetjack  the mod's reset meanwhile, then out again and on
+--   again   at 1 star, E again: not in any sooner
+--   long    a bus or a lorry, slowed down
 --   off     jackAnim = false: as before
 local P = {}
 local T, H, co
@@ -47,7 +50,7 @@ end
 
 local used = {}
 -- beside the nearest traffic car on `s` (1 right), 2 m out and 1.5 m back; it is held
-local function beside(s)
+local function beside(s, long)
   local here, best = api().getPosition(), nil
   for i = 0, AIMAP.NumAmbientVehicles - 1 do
     local amb = AIMAP:Vehicle(i)
@@ -55,9 +58,9 @@ local function beside(s)
       local m = amb:GetMatrix()
       local c, x, b = m:GetRow(3), m:GetRow(0), m:GetRow(2)
       local half = math.max(amb.LSideDistance, amb.RSideDistance)
-      local q = c + x * (s * (half + 1.7)) + b * 1.5
+      local q = c + x * (s * (half + 1.7)) + b * (1.5 - (long and J().along(amb.FrontBumperDistance, amb.BackBumperDistance) or 0))
       local y = groundY(q)
-      if half < 1.3 and math.abs(b.y) < 0.06 and y and math.abs(y - c.y) < 1.5 and J().canFilm(m, amb.FrontBumperDistance, amb.BackBumperDistance, half, s) then
+      if half < (long and 2 or 1.3) and (not long or amb.FrontBumperDistance + amb.BackBumperDistance > 6.5) and math.abs(b.y) < 0.06 and y and math.abs(y - c.y) < 1.5 and J().canFilm(m, amb.FrontBumperDistance, amb.BackBumperDistance, half, s) then
         local d = c:Dist(here)
         if not best or d < best.d then best = { i = i, amb = amb, d = d, q = v(q.x, y, q.z), x = x * -s } end
       end
@@ -68,7 +71,7 @@ local function beside(s)
   untilTrue(3, function() return best.amb.Speed < 0.1 end); wait(0.2)
   local m = best.amb:GetMatrix()
   local half = math.max(best.amb.LSideDistance, best.amb.RSideDistance)
-  best.q = m:GetRow(3) + m:GetRow(0) * (s * (half + 1.7)) + m:GetRow(2) * 1.5
+  best.q = m:GetRow(3) + m:GetRow(0) * (s * (half + 1.7)) + m:GetRow(2) * (1.5 - (long and J().along(best.amb.FrontBumperDistance, best.amb.BackBumperDistance) or 0))
   best.q.y = groundY(best.q) or best.q.y
   api().placePed(best.q, math.atan(best.x.x, best.x.z)); wait(0.9)
   return best
@@ -82,12 +85,12 @@ local function pictures(name, every, most)
   end)
   untilTrue(2.1, function() if os.clock() - t0 > 0 then shot(name .. "_after"); t0 = os.clock() + every end end)
 end
-local function film(name, s)
+local function film(name, s, long)
   getOut()
   local c = H.modCfg
   local was, cap = c.jackAnimTime, c.enterCamShot
   c.jackAnimTime = 5
-  beside(s); shot(name .. "_before"); wait(0.35)
+  beside(s, long); shot(name .. "_before"); wait(0.35)
   key("tap", "E"); untilTrue(1, function() return api().jackInProgress() end)
   pictures(name, 0.35, 8)
   c.jackAnimTime = was
@@ -96,6 +99,7 @@ local function film(name, s)
 end
 local MODE = {}
 function MODE.film() H.modCfg.carjackDriverFallChance = 1; H.modCfg.carjackKerbFallOnRoad = true; film("film", side()) end
+function MODE.long() film("long", side(), true) end
 function MODE.filmside() film("filmside", -side()) end
 function MODE.filmfoot() H.modCfg.enterCamShot = false; film("filmfoot", side()); H.modCfg.enterCamShot = true end
 
@@ -129,14 +133,36 @@ function MODE.skip() getOut(); beside(side()); take("skip", 0.75, function() wai
 function MODE.gone()
   getOut(); beside(side()); key("tap", "E")
   need(untilTrue(1.5, function() return api().jackInProgress() end), "gone: started")
-  wait(1.2); held.Instance.Flags = 0; held = nil
-  need(untilTrue(1, function() return not api().jackInProgress() end), "gone: aborted")
+  wait(0.7)
+  need(untilTrue(1, function() if held then held.Instance.Flags = 0 end return not api().jackInProgress() end), "gone: aborted"); held = nil
+  ok(api().isOnFoot(), "gone: not in it")
   wait(0.5); shot("gone"); wait(0.4)
   local p = api().getPosition()
   ok(api().isOnFoot() and math.abs(p.y - (groundY(p) or 1e9)) < 0.3, "gone: on foot, on the ground")
   local q = p; key("down", "UP"); wait(1); key("up", "UP"); p = api().getPosition()
   ok(p:Dist(q) > 1, "gone: walks on, %.1f m", p:Dist(q)); shot("gone_walk"); wait(0.4)
   beside(side()); take("gone, next car", 2.6)
+end
+function MODE.again()
+  getOut(); beside(side())
+  calm = false; api().raiseWanted("test"); wait(0.1)
+  key("tap", "E")
+  need(untilTrue(1.5, function() return api().jackInProgress() end), "again: started")
+  local t0 = os.clock(); wait(0.15); key("tap", "E")
+  ok(untilTrue(2, function() return not api().jackInProgress() end) and os.clock() - t0 > H.modCfg.carjackPause - 0.08, "again: in after %.2f s", os.clock() - t0)
+  held = nil; wait(0.6); calm = true
+end
+function MODE.resetjack()
+  getOut(); beside(side()); key("tap", "E")
+  need(untilTrue(1.5, function() return api().jackInProgress() end), "reset: started")
+  wait(0.4)
+  modsystem.getMod("modtownmadness").onReset(); held = nil; wait(0.4); shot("reset")
+  ok(not api().jackInProgress() and not api().isOnFoot() and J().state == nil, "reset: in your car, the moves are over")
+  local ds = api().carjack.drivers()
+  for _, d in ipairs(ds) do ok(d.phase ~= "pulled", "reset: the driver is let go (%s)", d.phase) end
+  getOut()
+  ok(api().getPed().SnapToGround == true, "reset: your feet follow the ground")
+  beside(side()); take("reset, next car", 2.6)
 end
 function MODE.bust()
   getOut(); beside(side()); key("tap", "E")

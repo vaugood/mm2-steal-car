@@ -136,7 +136,8 @@ end
 -- The shot for the car at matrix `m` (half-sizes front, back, half) with
 -- the door on `side` (car X: -1 left, 1 right): { cam, look, door, name,
 -- tried } or nil and why.
--- `near`: from the door's own side, to see what goes on there (jackanim.lua).
+-- `near`: from the door's own side, to see what goes on there (jackanim.lua),
+-- the door this far ahead of the car's centre.
 function EC.plan(m, front, back, half, side, near)
   local up = m:GetRow(1)
   if up.y < 0.7 then return nil, "car not upright" end
@@ -163,7 +164,7 @@ function EC.plan(m, front, back, half, side, near)
   local lh = road + (cfg.enterCamLookHeight or 1.0)
   local ends = { at(0, front, lh), at(0, -back, lh) }
   if near then
-    doorF = cfg.jackAnimForward or -0.15
+    doorF = near
     local o, up = half + (cfg.jackAnimCamOut or 3.2), road + (cfg.jackAnimCamHeight or 1.5)
     cands = {
       { "door, from behind", at(side * o, doorF - 2.8, up) },

@@ -1589,6 +1589,7 @@ local function startJack(target)
   ped:SetMatrix(lookAtMatrix(pedPos, pedPos + forwardFromHeading(heading)))
   setPedPos(pedPos)
   local moves = cfg.jackAnim and M.jackanim.can(ped)
+  local along = moves and M.jackanim.along(front, back) or nil
   if cfg.carjackPlayerAnim and not moves then ped:PlayAnimation(cfg.carjackPlayerAnim, false) end
   local driver = nil
   if police then
@@ -1598,10 +1599,10 @@ local function startJack(target)
       local stay = cfg.copStealOfficer == "stay"
       driver = carjack.eject(m, half, driverSide(), pedPos, false,
                              { stay = stay, backOff = cfg.copStealOfficerBackOff, life = cfg.copStealOfficerLife,
-                               officer = true, front = front, back = back, pulled = moves })
+                               officer = true, front = front, back = back, pulled = moves, along = along })
     end
   elseif cfg.carjackDriver then
-    driver = carjack.eject(m, half, driverSide(), pedPos, jackFall, { front = front, back = back, pulled = moves })
+    driver = carjack.eject(m, half, driverSide(), pedPos, jackFall, { front = front, back = back, pulled = moves, along = along })
   end
   jack = { target = target, t = 0, carPos = c, driver = driver,
            pause = police and (cfg.copStealPause or cfg.carjackPause) or cfg.carjackPause }
@@ -2327,11 +2328,14 @@ local function onUpdate()
       if M.entrycam.update(dt, ePressed) then jack.t = jack.pause end
       if ePressed then eStats.handled = eStats.handled + 1 end
     elseif jack.anim then
-      -- (E or a fresh press of the accelerator: in at once)
+      -- (E or a fresh press of the accelerator: in at once. Not with stars: that pause always ran)
       local gas = (readInput().throttle or 0) > cfg.inputDeadzone
-      if cfg.enterCamSkipKeys ~= false and (ePressed or (gas and not jack.throttle)) then jack.pause = 0 end
+      local skip = cfg.enterCamSkipKeys ~= false and not jack.anim.o.limit
+      if skip and (ePressed or (gas and not jack.throttle)) then jack.pause = 0 end
       jack.throttle = gas
-      if ePressed then eStats.handled = eStats.handled + 1 end
+      if ePressed then
+        if skip then eStats.handled = eStats.handled + 1 else eIgnored("busy (carjack)") end
+      end
     elseif ePressed then eIgnored("busy (carjack)") end
     updateJack(dt)
     M.footcam.done(ped)
@@ -2916,6 +2920,10 @@ local function onReset()
   M.rampage.stop("reset")
   respawn = nil
   M.aimarm.reset()
+  if jack then  -- (carjack-anim: the driver let go, your feet on the ground, the cop back on duty)
+    if jack.anim then M.jackMovesOver() end
+    if jack.target.kind == "police" then unretireCop(jack.target.index) end
+  end
   M.jackanim.reset()
   jack = nil
   -- (reset in the middle of a jump, a dive or WASTED: left on, E did
@@ -2937,7 +2945,7 @@ end
 -- the on-foot state here (closures, no new locals: it was at the 200-local limit)
 M.jackanim.init(cfg, log, {
   doorSide = M.entrycam.doorSide, release = carjack.release,
-  camera = function(m, front, back, half, side) return (M.entrycam.plan(m, front, back, half, side, true)) end,
+  camera = function(m, front, back, half, side) return (M.entrycam.plan(m, front, back, half, side, M.jackanim.along(front, back))) end,
 })
 M.entrycam.init(cfg, log, {
   cameraOverride = function() return cameraOverride end,

@@ -471,10 +471,10 @@ end
 
 -- Where the driver's door is for a car at matrix `m` (cars face -Z, row 0
 -- is the car's right), `half` its half width; side -1 = left.
-function C.doorSpot(m, half, side)
+function C.doorSpot(m, half, side, along)
   local right = flatUnit(m:GetRow(0))
   local fwd = flatUnit(m:GetRow(2)) * -1.0
-  return m:GetRow(3) + right * (side * (half + cfg.carjackDoorGap)) + fwd * cfg.carjackDoorForward, right * side
+  return m:GetRow(3) + right * (side * (half + cfg.carjackDoorGap)) + fwd * (along or cfg.carjackDoorForward), right * side
 end
 
 -- The driver of the car at matrix `m` gets out at its door. `half`: the
@@ -484,13 +484,14 @@ end
 --           stands, turned to face you (a police officer whose car you took)
 --   life    s before it's put away (default carjackDriverLife)
 --   officer marks it (tests)
---   pulled  it stays in the car until C.release (jackanim.lua moves it)
+--   pulled  it stays in the car until C.release (jackanim.lua moves it),
+--           along = its seat, m ahead of the car's centre
 -- Returns the driver record (or nil if no ped could be had).
 function C.eject(m, half, side, playerPos, fall, opts)
   opts = opts or {}
   local entry = takePed(playerPos, opts.officer and cfg.footCopModel or nil, opts.officer and cfg.footCopOutfit or nil)
   if entry == nil then return nil end
-  local door, out = C.doorSpot(m, half, side)
+  local door, out = C.doorSpot(m, half, side, opts.along)
   -- you're standing in the doorway: it gets out a little further forward
   if playerPos and math.sqrt((door.x - playerPos.x) ^ 2 + (door.z - playerPos.z) ^ 2) < cfg.carjackDoorClear then
     door = door + flatUnit(m:GetRow(2)) * -cfg.carjackDoorClear  -- (row 2 points backwards)

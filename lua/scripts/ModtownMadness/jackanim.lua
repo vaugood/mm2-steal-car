@@ -11,7 +11,7 @@
 --   * At the other side: you climb in there and the driver gets out by himself.
 --   * At 1+ stars all of it fits in the old pause (carjackPause), so a chase
 --     gets no harder. Without stars it takes jackAnimTime and the run there.
---   * E or a fresh press of the accelerator: in at once.
+--   * Without stars, E or a fresh press of the accelerator: in at once.
 -- The camera stands on the door's side (entrycam.lua's checks); no clear spot,
 -- or stars: the camera on foot.
 -- jackAnim = false in config.lua, or a hook without Turn: as before.
@@ -49,6 +49,12 @@ function J.can(p)
   return able
 end
 
+-- where the driver sits, m ahead of the car's centre: in the cab of a bus or a lorry
+function J.along(front, back)
+  if front + back > (cfg.jackAnimLong or 6.5) then return front - (cfg.jackAnimCab or 1.7) end
+  return cfg.jackAnimForward or -0.15
+end
+
 function J.init(config, logFn, hooks) cfg, log, H = config, logFn or log, hooks end
 
 local function straight(p) if p and able then pcall(function() p:Straight() end) end end
@@ -79,7 +85,8 @@ function J.start(o)
   s.road = under and under.Point.y or o.pos.y
   s.side = H.doorSide(o.matrix(), o.half, o.pos)
   s.pull = s.driver ~= nil and s.side == o.driverSide
-  s.doorF = cfg.jackAnimForward or -0.15
+  s.doorF = J.along(o.front, o.back)
+  s.seat = o.front + o.back > (cfg.jackAnimLong or 6.5) and SEAT + 0.45 or SEAT
   s.stand = point(s, s.side, o.half + 0.62, s.doorF - 0.25, 0)
   -- (the ground beside the car isn't always as high as the road under it: pavements, hills)
   local g = PHYS:Collide(s.stand + v(0, 1.0, 0), s.stand - v(0, 2.0, 0))
@@ -90,10 +97,10 @@ function J.start(o)
   local d = o.pos - s.c
   local along, out = d.x * s.fw.x + d.z * s.fw.z, (d.x * s.ax.x + d.z * s.ax.z) * s.side
   if out < o.half + 0.3 then s.via = point(s, s.side, o.half + 0.6, along, s.ground - s.road) end
-  s.speed = 1.0
   s.len = cfg.jackAnimTime or WHOLE
   local way = (s.via and s.pos:Dist(s.via) + s.via:Dist(s.stand) or s.pos:Dist(s.stand))
   if o.limit then s.len = math.max(0.3, o.limit - way / 7.0) end
+  s.runMax = math.max(1.2, way / 5.0 + 0.8)
   s.p:Stop()
   straight(s.p)
   if o.camera then
@@ -112,7 +119,7 @@ function J.driver(s, q)
   local side, half = s.o.driverSide, s.o.half
   local p = d.entry.p
   local lat = mix(half * 0.45, half + 0.95, q * q)
-  local hip = mix(SEAT, FLOOR - 0.1, part(q, 0.15, 1.0))
+  local hip = mix(s.seat, FLOOR - 0.1, part(q, 0.15, 1.0))
   local at = point(s, side, lat, s.doorF - 0.05 + 0.15 * q, hip - FLOOR)
   if q > 0.6 then at = v(at.x, mix(at.y, s.ground - 0.1, part(q, 0.6, 1)), at.z) end
   p:SetMatrix(facing(at, s.fw))
@@ -153,8 +160,8 @@ local function run(s, dt)
   local goal = s.via or s.stand
   local d = v(goal.x - s.pos.x, 0, goal.z - s.pos.z)
   local far = math.sqrt(d.x * d.x + d.z * d.z)
-  if far < 0.12 or s.at > 1.2 then
-    if s.via and s.at <= 1.2 then s.via = nil; return end
+  if far < 0.12 or s.at > s.runMax then
+    if s.via and s.at <= s.runMax then s.via = nil; return end
     s.phase, s.at = "door", 0
     s.p:Stop()
     s.ran = s.pos
@@ -187,9 +194,10 @@ local function atDoor(s)
   local back = 0.30 * part(q, 0.1, 0.9) * (1 - part(c, 0, 0.3))
   local from = v(s.stand.x, 0, s.stand.z) + s.ax * (side * back) - s.fw * (0.25 * back / 0.30)
   if s.at < 0.12 then from = v(mix(s.ran.x, from.x, s.at / 0.12), 0, mix(s.ran.z, from.z, s.at / 0.12)) end
+  s.foot = v(from.x, s.ground, from.z)  -- (the camera on foot stays there)
   local seat = point(s, side, half * 0.45, s.doorF - 0.05, 0)
   local k, down = part(c, 0.05, 0.9), part(c, 0.2, 0.9)
-  s.pos = v(mix(from.x, seat.x, k), mix(s.ground, s.road + SEAT - FLOOR, down), mix(from.z, seat.z, k))
+  s.pos = v(mix(from.x, seat.x, k), mix(s.ground, s.road + s.seat - FLOOR, down), mix(from.z, seat.z, k))
 
   -- the way you face: at the door, then round to the front as you sit down
   local turn = part(c, 0.25, 0.95)
@@ -210,17 +218,17 @@ local function atDoor(s)
   p:Turn("knee_" .. other, -1.4 * second - 0.35 * strain, 0, 0)
 
   -- the hands: the window's edge, the driver, the wheel
-  local grip = point(s, side, half - 0.02, s.doorF, 0.98)
+  local grip = point(s, side, half - 0.02, s.doorF, 0.56 + s.seat)
   local right = v(-look.z, 0, look.x)
   local at = grip
   if s.pull and chest then
     local g = part(t, PARTS.reach * 0.6, PARTS.reach * 1.1)
     at = grip + (chest - grip) * g
   end
-  local wheel = point(s, side, half * 0.45, s.doorF + 0.45, 0.95)
+  local wheel = point(s, side, half * 0.45, s.doorF + 0.45, 0.53 + s.seat)
   local w = part(c, 0.5, 0.9)
   local hold = r * (1 - (s.pull and part(q, 0.85, 1) or 0))
-  if c > 0 then at, hold = grip + (wheel - grip) * w, part(c, 0, 0.2) end
+  if c > 0 then at, hold = grip + (wheel - grip) * w, s.pull and part(c, 0, 0.2) or 1 end
   p:Reach(false, at + right * 0.15, hold)
   p:Reach(true, at - right * 0.15, hold)
   p:Update()
@@ -238,13 +246,13 @@ function J.update(dt)
     J.driver(s, 0)
     if s.phase == "run" then return (s.o.limit and s.t >= s.o.limit) or false end
   end
-  return atDoor(s) or (s.o.limit ~= nil and s.t >= s.o.limit) or s.t > s.len + 2.0
+  return atDoor(s) or (s.o.limit ~= nil and s.t >= s.o.limit) or s.t > s.len + s.runMax + 0.8
 end
 
 -- where you stand, for the camera on foot and the checks (feet on the ground)
 function J.standing()
   local s = J.state
-  return s and v(s.pos.x, s.phase == "run" and s.pos.y or s.ground, s.pos.z)
+  return s and (s.phase == "run" and v(s.pos.x, s.pos.y, s.pos.z) or s.foot or s.stand)
 end
 
 -- over: in the car (or not: `where` to stand)

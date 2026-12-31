@@ -156,6 +156,8 @@ return {
   jackAnim = true,
   jackAnimTime = 1.35,    -- s at the door without stars (after the run there); E or the accelerator: in at once
   jackAnimForward = -0.15, -- m ahead of the car's centre where the driver sits
+  jackAnimLong = 6.5,     -- m; a longer one is a bus or a lorry: the driver sits...
+  jackAnimCab = 1.7,      -- m ...behind its front bumper
   jackAnimCamOut = 3.2,   -- m from the car's side to the camera over it...
   jackAnimCamHeight = 1.5, -- m ...and this high
   carjackPlayerAnim = "STAND_ANTIC", -- the player's pose meanwhile (a stock sequence; nil = stand)
