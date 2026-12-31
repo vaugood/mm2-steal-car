@@ -6,6 +6,15 @@ pedestrian, take other cars, and get chased by the police.
 
 Version and build details are in `build-info.txt`.
 
+New in 0.7.0: you can see the gun.
+- **On foot your arm comes up and points a pistol** at what you aim at, and
+  kicks with each shot. It hangs while you run without shooting. You see it in
+  first person too.
+- **The police officer on foot has one as well.** From 2 stars he points it at
+  you when he is close and sees you. He never shoots it.
+- Looks only: your shots hit as before, and the police are no harder. Off with
+  `aimArm = false`.
+
 New in 0.6.0: crashes dent your car.
 - **Dents where you were hit.** Doors cave in, the nose and tail crumple, and
   more crashes make it worse. A repair makes the car whole again. It's looks
