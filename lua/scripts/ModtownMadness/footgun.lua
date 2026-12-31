@@ -19,8 +19,8 @@
 --     you aimed at;
 --   * standing, a shot turns your body the way you face (after a dive it
 --     lay crosswise).
--- No pose: the stock ones with the arms up are all of fright (arms spread or
--- over the head: footgun_poses).
+-- The arm held out and the pistol: aimarm.lua (the stock sequences with the
+-- arms up are all of fright: footgun_poses).
 -- Left Ctrl is still the dive: no looking back on foot.
 -- Tunables: footGun* in config.lua; footGun = false: F on foot does nothing.
 
@@ -61,6 +61,8 @@ end
 function F.hand()
   local p, f = D.pos(), D.fwd()
   local fp = D.firstPerson()
+  local m = D.muzzle and D.muzzle()  -- (the pistol's, where it's drawn)
+  if m then return m, fp end
   local a, s, h = cfg.footGunAhead, cfg.footGunSide, cfg.footGunHeight
   if fp then a, s, h = cfg.footGunEyeAhead, cfg.footGunEyeSide, cfg.footGunEyeHeight end
   return v(p.x + f.x * a - f.z * s, p.y + h + F.slope * a, p.z + f.z * a + f.x * s), fp

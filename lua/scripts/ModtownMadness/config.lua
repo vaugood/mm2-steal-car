@@ -314,6 +314,15 @@ return {
   footGunEyeHeight = 1.4,
   footGunShoulder = 0.7,  -- m the third-person camera moves to the right with the gun out (0: not at all)
   gunMarkFirst = 3,       -- how much a mission's marked target (gun.lua, prefer) comes first; also in the car
+  -- the arm held out and the pistol (aimarm.lua; looks only)
+  aimArm = true,          -- false: no arm held out, no pistol to see
+  aimArmUp = 0.16,        -- s the arm takes up...
+  aimArmDown = 0.25,      -- ...and down
+  aimArmKick = 0.45,      -- how far a shot throws it up (rad)
+  aimArmRun = 1.0,        -- s after a shot the arm comes down while you run
+  aimArmHeight = 1.5,     -- m above the feet it points from (the shoulder)
+  aimCopStars = 2,        -- stars from which the officer on foot has his pistol out...
+  aimCopRange = 14,       -- ...and m within which he points it at you (he never shoots)
   -- ===== end of shooting on foot =====
   -- cops shoot back (copguns.lua)
   copGuns = true,         -- false: they never shoot

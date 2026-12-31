@@ -56,6 +56,7 @@ M.mousecam = require("scripts/ModtownMadness/mousecam") -- the mouse turns the c
 M.drivefeel = require("scripts/ModtownMadness/drivefeel") -- GTA-style driving (feel)
 M.footcam = require("scripts/ModtownMadness/footcam") -- the mouse on foot: the camera, running by it, aiming (feel)
 M.footgun = require("scripts/ModtownMadness/footgun") -- shooting on foot, with gun.lua (foot-gun)
+M.aimarm = require("scripts/ModtownMadness/aimarm") -- the arm held out and the pistol (aim-arm)
 M.copguns = require("scripts/ModtownMadness/copguns") -- cops shoot back at high stars (shooting)
 M.quarry = require("scripts/ModtownMadness/quarry") -- a car that runs from you (police-work)
 M.stunts = require("scripts/ModtownMadness/stunts") -- cash for jumps and near misses (stunts)
@@ -2246,6 +2247,7 @@ local function onUpdate()
                    action ~= nil or air ~= nil or world.waterStats().inFor > 0)
   M.gun.update(dt, not onFoot and not respawn and not jack and not M.entrycam.busy(), keyPressed("gunKey") or M.footcam.state().clicked or M.mousecam.clicked(),
                cfg.gunKey ~= nil and keyHeld[cfg.gunKey] == true or M.footcam.state().firing or M.mousecam.firing(), cfg.gunBackKey ~= nil and keyHeld[cfg.gunBackKey] == true, M.footgun)
+  M.aimarm.update(dt)
   -- (before anything reads the car's damage: part of it is given back)
   M.upgrades.update(dt, M.driving, respawn and respawn.kind, keyPressed("nitroKey"), cfg.nitroKey ~= nil and keyHeld[cfg.nitroKey] == true)
   M.perks.update(dt, M.driving, keyPressed("hopKey"))
@@ -2532,7 +2534,14 @@ local function onStateBegin()
       ped:SetMatrix(lookAtMatrix(pedPos, pedPos + forwardFromHeading(heading)))
       setPedPos(pedPos)
     end,
-    officer = M.footcop.target, shootOfficer = M.footcop.shot,
+    officer = M.footcop.target, shootOfficer = M.footcop.shot, muzzle = M.aimarm.muzzle,
+  })
+  M.aimarm.init(cfg, log, {
+    ped = function() return onFoot and ped or nil end, pos = playerPosition, onFoot = function() return onFoot end,
+    running = function() return moving == "run" end, gun = M.gun.state, hold = function() return M.footgun.hold end,
+    stars = function() return W.wanted() end,
+    officer = M.footcop.state, officerPed = M.footcop.ped,
+    sees = function() local s = copsight.state(); return not s.active or s.seen end,
   })
   M.copguns.init(cfg, log, {
     hud = hudMessage, lineClear = copsight.lineClear, stolen = function() return copStolen end,
@@ -2849,6 +2858,7 @@ end
 -- Take the cars left behind out of the level's rooms before it is torn down,
 -- so the level doesn't hold instances that Lua owns.
 local function onStateEnd()
+  M.aimarm.reset()
   M.entrycam.cancel("level end")
   M.citylife.stop()
   M.outcome.stop()  -- (no black left behind)
@@ -2869,6 +2879,7 @@ local function onReset()
   M.streetlife.stop("reset", true)
   M.rampage.stop("reset")
   respawn = nil
+  M.aimarm.reset()
   jack = nil
   -- (reset in the middle of a jump, a dive or WASTED: left on, E did
   -- nothing from then on, "in the air" in the car)
@@ -3084,6 +3095,7 @@ M.api = {
   setHealth = function(h) health = tonumber(h) or health end,  -- (tests; play.ps1 passes text)
   -- a cop on foot (footcop.lua): state(), stats()
   footCop = function() return M.footcop end,
+  aimArm = function() return M.aimarm end,
   -- (cam-polish) where updateCamera put the on-foot orbit camera last: { target, cam }
   orbit = function() return M.orbitAim end,
   -- (play-fixes-5) the last getting-out spot check: { side, refused, water }

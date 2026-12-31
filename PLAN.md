@@ -6698,8 +6698,7 @@ Needs the hook of this branch, without it it is off.
 - **Gun out, and in first person**: you face the middle of the picture, step
   sideways and backwards. The stock people have no sidestep: shown is the walk
   or run with the hips and legs turned the way you go, played backwards when
-  that is behind you. Standing, the feet follow after 50 degrees. There is
-  still no pistol to see.
+  that is behind you. Standing, the feet follow after 50 degrees.
 - **Shooting**: left click or F: the first one draws, held it repeats. With the
   mouse the shots go to the middle of the picture (white cross); a target
   within 12 degrees of it (people 7), or with any part of it in the middle of
@@ -6726,6 +6725,22 @@ Needs the hook of this branch, without it it is off.
 | Shooting while you go sideways, looking round without turning | easier | `footMouse = false` |
 | Gun out, running backwards at 0.55 and sideways at 0.75 of the speed; backwards was full speed, turned round | harder | `footAimBack = 1`, `footAimSide = 1` |
 | Turning round takes 0.3 s; before about 1.2 s going by `footTurnRate`, not measured | easier | `footMouse = false` |
+
+## Aiming arm and pistol (aim-arm branch, 2026-12-30)
+
+`aimarm.lua` and the hook's `Aim`, `Gun` and `Muzzle` (C++); in since 0.7.0,
+`aimArm = false` turns it off. Needs 0.7.0's hook.
+
+- **You**: gun out on foot, the right arm is bent after the walk is posed, so
+  the pistol points at what you aim at; it kicks with a shot, and the flash
+  comes from the muzzle. The arm hangs when you run without shooting, jump or
+  dive. Seen in first person too.
+- **The officer on foot**: has his pistol out from 2 stars and points it at you
+  within 14 m while the police see you. He never shoots.
+- Looks only: range, rate, damage and aim are the same. Frame rate 52.7 with
+  the gun away, 51.8 with it out.
+- Open: C on foot can show the parked car for up to a second before the view
+  changes (older than this).
 
 ## GTA-style driving (feel branch, 2026-12-28, tuned with real keys 2026-12-30)
 
