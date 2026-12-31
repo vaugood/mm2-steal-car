@@ -6742,6 +6742,27 @@ Needs the hook of this branch, without it it is off.
 - Open: C on foot can show the parked car for up to a second before the view
   changes (older than this).
 
+## The carjack (carjack-anim branch, 2026-12-31)
+
+`jackanim.lua` and the hook's `Turn`, `Reach` and `Straight` (C++). Needs
+0.8.0's hook; `jackAnim = false` turns it off.
+
+- You run to the door, reach in, pull the driver out through the window and
+  climb in: 1.35 s and the run there. With stars the moves are squeezed into
+  the old pause (0.6 s) and can't be skipped; without, E or a fresh press of
+  the accelerator puts you in at once.
+- Vans, buses and lorries (longer than `jackAnimLong` or taller than
+  `jackAnimTall`) are entered at the cab.
+- A reset in the middle lets the driver go, puts your feet back on the ground
+  and a police car back on duty.
+- Changing the view on foot: the game's blend to the car's camera is cut off
+  in the next frame.
+- Known: the doors stay shut (next round), and arms and legs can poke through
+  the body for a moment.
+- Tests: `jackmoves`. `carjack_flee` counts a driver's time on the road from
+  when you let go, and runs without street events: a runaway rammed the
+  test's car once.
+
 ## GTA-style driving (feel branch, 2026-12-28, tuned with real keys 2026-12-30)
 
 `drivefeel.lua` and the hook's `driveFeel` (C++); `driveFeel = false` is

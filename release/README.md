@@ -6,6 +6,14 @@ pedestrian, take other cars, and get chased by the police.
 
 Version and build details are in `build-info.txt`.
 
+New in 0.8.0: carjacks look like carjacks.
+- **You run to the door, drag the driver out through the window and
+  climb in.** Police officers too. The doors themselves don't open yet.
+- **Without stars this takes about 1.8 seconds** instead of 0.6. Press E again
+  or the accelerator to be in at once. With stars it takes 0.6 seconds, as
+  before, and can't be skipped. Off with `jackAnim = false`.
+- Fixed: changing the view on foot no longer jumps to your parked car first.
+
 New in 0.7.0: you can see the gun.
 - **On foot your arm comes up and points a pistol** at what you aim at, and
   kicks with each shot. It hangs while you run without shooting. You see it in
@@ -299,9 +307,9 @@ the car-theft line covers the race's lap timer.)
 - **Get back into your car**, or into the car you left before (up to 3 stay
   parked where you left them; one left in a lane goes onto the pavement once
   you're 60 m off).
-- **Carjack traffic cars**: E next to a stopped or crawling traffic car. The
-  driver gets out, stumbles and runs off to the pavement; nearby pedestrians
-  dive away.
+- **Carjack traffic cars**: E next to a stopped or crawling traffic car. You
+  drag the driver out, who runs off to the pavement; nearby pedestrians dive
+  away.
 - **Steal police cars** the same way. The officer steps out. In a police car,
   G switches the light bar and siren on and off, and traffic ahead pulls
   over for you.

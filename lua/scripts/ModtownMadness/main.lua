@@ -1570,12 +1570,13 @@ local function jackCarBox(target)
   end
   local amb = target.amb
   local half = math.max(amb.LSideDistance, amb.RSideDistance)
-  return amb:GetMatrix(), half, amb.FrontBumperDistance, amb.BackBumperDistance, half
+  local ok, size = pcall(function() return amb.Instance:GetData().Size end)
+  return amb:GetMatrix(), half, amb.FrontBumperDistance, amb.BackBumperDistance, half, ok and size and size.y or nil
 end
 
 local function startJack(target)
   local police = target.kind == "police"
-  local m, half, front, back = jackCarBox(target)
+  local m, half, front, back, _, high = jackCarBox(target)
   if police then
     -- off duty at once: it mustn't chase, bust or witness you while you take it
     retireCop(target.index, target.cop)
@@ -1589,7 +1590,7 @@ local function startJack(target)
   ped:SetMatrix(lookAtMatrix(pedPos, pedPos + forwardFromHeading(heading)))
   setPedPos(pedPos)
   local moves = cfg.jackAnim and M.jackanim.can(ped)
-  local along = moves and M.jackanim.along(front, back) or nil
+  local along = moves and M.jackanim.along(front, back, high) or nil
   if cfg.carjackPlayerAnim and not moves then ped:PlayAnimation(cfg.carjackPlayerAnim, false) end
   local driver = nil
   if police then
@@ -1610,7 +1611,7 @@ local function startJack(target)
     local stars = W.wanted() > 0
     hookSnap(false)
     jack.anim = M.jackanim.start({ ped = ped, pos = pedPos, matrix = function() return (jackCarBox(target)) end,
-      front = front, back = back, half = half, driverSide = driverSide(), driver = driver,
+      front = front, back = back, half = half, high = high, driverSide = driverSide(), driver = driver,
       limit = stars and jack.pause or nil, camera = not stars and cfg.enterCamShot and not cameraOverride })
     jack.pause = 1e9  -- (until the moves are done)
     jack.throttle = (readInput().throttle or 0) > cfg.inputDeadzone
@@ -2945,7 +2946,7 @@ end
 -- the on-foot state here (closures, no new locals: it was at the 200-local limit)
 M.jackanim.init(cfg, log, {
   doorSide = M.entrycam.doorSide, release = carjack.release,
-  camera = function(m, front, back, half, side) return (M.entrycam.plan(m, front, back, half, side, M.jackanim.along(front, back))) end,
+  camera = function(m, front, back, half, side, along) return (M.entrycam.plan(m, front, back, half, side, along)) end,
 })
 M.entrycam.init(cfg, log, {
   cameraOverride = function() return cameraOverride end,

@@ -49,9 +49,14 @@ function J.can(p)
   return able
 end
 
--- where the driver sits, m ahead of the car's centre: in the cab of a bus or a lorry
-function J.along(front, back)
-  if front + back > (cfg.jackAnimLong or 6.5) then return front - (cfg.jackAnimCab or 1.7) end
+-- a van, a bus or a lorry: long, or tall (a pickup is as long as a van)
+local function hasCab(front, back, high)
+  return front + back > (cfg.jackAnimLong or 6.5) or (high or 0) > (cfg.jackAnimTall or 2.1)
+end
+
+-- where the driver sits, m ahead of the car's centre: in the cab, if it has one
+function J.along(front, back, high)
+  if hasCab(front, back, high) then return front - (cfg.jackAnimCab or 1.7) end
   return cfg.jackAnimForward or -0.15
 end
 
@@ -85,8 +90,8 @@ function J.start(o)
   s.road = under and under.Point.y or o.pos.y
   s.side = H.doorSide(o.matrix(), o.half, o.pos)
   s.pull = s.driver ~= nil and s.side == o.driverSide
-  s.doorF = J.along(o.front, o.back)
-  s.seat = o.front + o.back > (cfg.jackAnimLong or 6.5) and SEAT + 0.45 or SEAT
+  s.doorF = J.along(o.front, o.back, o.high)
+  s.seat = hasCab(o.front, o.back, o.high) and SEAT + 0.45 or SEAT
   s.stand = point(s, s.side, o.half + 0.62, s.doorF - 0.25, 0)
   -- (the ground beside the car isn't always as high as the road under it: pavements, hills)
   local g = PHYS:Collide(s.stand + v(0, 1.0, 0), s.stand - v(0, 2.0, 0))
@@ -104,7 +109,7 @@ function J.start(o)
   s.p:Stop()
   straight(s.p)
   if o.camera then
-    s.cam = H.camera(o.matrix(), o.front, o.back, o.half, s.side)
+    s.cam = H.camera(o.matrix(), o.front, o.back, o.half, s.side, s.doorF)
   end
   J.state = s
   J.driver(s, 0)
@@ -118,7 +123,7 @@ function J.driver(s, q)
   if not d or d.phase ~= "pulled" then return end
   local side, half = s.o.driverSide, s.o.half
   local p = d.entry.p
-  local lat = mix(half * 0.45, half + 0.95, q * q)
+  local lat = mix(half * 0.38, half + 0.95, q * q)
   local hip = mix(s.seat, FLOOR - 0.1, part(q, 0.15, 1.0))
   local at = point(s, side, lat, s.doorF - 0.05 + 0.15 * q, hip - FLOOR)
   if q > 0.6 then at = v(at.x, mix(at.y, s.ground - 0.1, part(q, 0.6, 1)), at.z) end
@@ -129,7 +134,7 @@ function J.driver(s, q)
     root = { 0, 0, -side * 1.0 * lean },
     hip_l = { 1.5 * sit + 0.3 * lean, 0, 0 }, hip_r = { 1.5 * sit - 0.2 * lean, 0, 0 },
     knee_l = { -1.4 * sit - 0.6 * lean, 0, 0 }, knee_r = { -1.4 * sit - 0.3 * lean, 0, 0 },
-    shoulder_l = { 0.9, 0, -0.5 * lean }, shoulder_r = { 0.9, 0, 0.5 * lean },
+    shoulder_l = { 0.9, -0.5 * sit, -0.5 * lean }, shoulder_r = { 0.9, 0.5 * sit, 0.5 * lean },
     spine = { 0.35 * sit, 0, 0 }, head = { -0.3 * sit, 0, side * 0.4 * lean },
   }
   pose(p, d.turns, 1)
@@ -267,7 +272,9 @@ function J.stop()
 end
 
 -- tests: is there a clear spot for the camera?
-function J.canFilm(...) return H.camera(...) ~= nil end
+function J.canFilm(m, front, back, half, side, high)
+  return H.camera(m, front, back, half, side, J.along(front, back, high)) ~= nil
+end
 
 function J.reset()
   local s = J.state

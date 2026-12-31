@@ -5732,6 +5732,7 @@ local function cjLightScenario(kind)
           -- cross: prefer the pavement across the road (to see it wait for traffic)
           if to:find("cross") then modCfg.carjackKerbCross = -50 end
           if to:find("fall") then onfootApi().setJackFall(true) elseif to:find("run") then onfootApi().setJackFall(false) end
+          modCfg.streetLife = false  -- (a runaway rammed the car once: still rolling, so no E)
           modCfg.crimes.carjack = { heat = 0, witness = "cop", label = "Carjacking!" }
           require("scripts/ModtownAutotest/carjackflee").reset()
           -- each jack is watched 30 s (to=..short: 12 s, the old length)
@@ -5763,7 +5764,7 @@ local function cjLightScenario(kind)
         if cj.phase == "exit" then
           if api.isOnFoot() then T.log("got out (E)"); go("find")
           elseif T.carSpeed() < 1 and f >= (cj.nextTap or 60) then T.log("KEYS tap E"); cj.nextTap = f + 30
-          elseif dt > 10 then T.log("RESULT FAIL never got out of your car"); T.quit() end
+          elseif dt > 10 then T.log("RESULT FAIL never got out of your car (it does %.1f m/s)", T.carSpeed()); T.quit() end
         elseif cj.phase == "find" then
           -- every 0.25 s: who has its AI stopped, and for how long
           if not cj.scanAt or now - cj.scanAt >= 0.25 then
@@ -6051,8 +6052,8 @@ local function cjLightScenario(kind)
             end
             local step = since - fl.lastT
             fl.lastT = since
-            -- (until the hand-off: from then on the game walks it, crossings included)
-            if d and alive and since >= modCfg.carjackDriverShock and since <= 12 and d.phase ~= "ambient" then
+            -- (from when you let go of him, jackanim.lua, until the hand-off: from then on the game walks it, crossings included)
+            if d and alive and since >= modCfg.carjackDriverShock and since <= 12 and d.phase ~= "ambient" and d.phase ~= "pulled" then
               local info = R.roadInfo(d.pos)
               fl.watched = fl.watched + step
               if info.onRoad then
