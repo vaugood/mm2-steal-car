@@ -151,6 +151,13 @@ return {
   carjack = true,
   carjackMaxSpeed = 2.5,  -- m/s; traffic faster than this can't be jacked (E does nothing at it)
   carjackPause = 0.6,     -- s between E and being in the car (the car is held still meanwhile)
+  -- (jackanim.lua) you run to the door, pull the driver out and climb in. At
+  -- 1+ stars it all fits in carjackPause / copStealPause. false: as before
+  jackAnim = true,
+  jackAnimTime = 1.35,    -- s at the door without stars (after the run there); E or the accelerator: in at once
+  jackAnimForward = -0.15, -- m ahead of the car's centre where the driver sits
+  jackAnimCamOut = 3.2,   -- m from the car's side to the camera over it...
+  jackAnimCamHeight = 1.5, -- m ...and this high
   carjackPlayerAnim = "STAND_ANTIC", -- the player's pose meanwhile (a stock sequence; nil = stand)
   carjackDriver = true,   -- the driver gets out (false: nobody does)
   -- driver's door per city (level name): -1 left, 1 right (not checked against the models)

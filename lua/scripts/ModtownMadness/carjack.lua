@@ -411,6 +411,11 @@ local function hide(d)
   stats.hidden = stats.hidden + 1
 end
 
+-- the hook keeps its feet on the ground (not while it sits in a car)
+function C.feet(p, on)
+  if not ownSnap(p) and prop(p, "SnapToGround") ~= nil and p.SnapToGround ~= on then p.SnapToGround = on end
+end
+
 local function takePed(playerPos, want, outfit)
   local city = AIMAP.CityData
   local name = want or city:GetGoodWeatherPedName(math.random(0, city.NumPedTypes - 1))
@@ -451,6 +456,8 @@ local function takePed(playerPos, want, outfit)
   end
   if entry == nil then return nil end
   entry.busy = true
+  pcall(function() entry.p:Straight() end)  -- (jackanim.lua's pose; a hook without it)
+  C.feet(entry.p, true)
   local count = prop(entry.p, "VariantCount")
   -- (foot-cops) an officer: the outfit footcop.lua uses
   if outfit and entry.name == want then pcall(function() entry.p.Variant = outfit end)
@@ -477,6 +484,7 @@ end
 --           stands, turned to face you (a police officer whose car you took)
 --   life    s before it's put away (default carjackDriverLife)
 --   officer marks it (tests)
+--   pulled  it stays in the car until C.release (jackanim.lua moves it)
 -- Returns the driver record (or nil if no ped could be had).
 function C.eject(m, half, side, playerPos, fall, opts)
   opts = opts or {}
@@ -514,9 +522,10 @@ function C.eject(m, half, side, playerPos, fall, opts)
   p:Stop()
   p:SetMatrix(faceMatrix(door, faceYou))
   place(p, door)
-  p:PlayAnimation("STAND_ANTIC", false)  -- chains into ANTIC: shocked, hands up
+  if opts.pulled then C.feet(p, false)
+  else p:PlayAnimation("STAND_ANTIC", false) end  -- chains into ANTIC: shocked, hands up
   p:Update()
-  local d = { entry = entry, door = door, carPos = m:GetRow(3), away = away, fall = fall, phase = "shock", t = 0,
+  local d = { entry = entry, door = door, carPos = m:GetRow(3), away = away, fall = fall, phase = opts.pulled and "pulled" or "shock", t = 0,
               life = 0, pos = p:GetMatrix():GetRow(3), ran = 0, walked = 0, model = entry.name,
               variant = prop(p, "Variant"), stay = opts.stay, backOff = opts.backOff or 4.0,
               maxLife = opts.life or cfg.carjackDriverLife, officer = opts.officer,
@@ -539,6 +548,18 @@ function C.eject(m, half, side, playerPos, fall, opts)
   return d
 end
 
+-- A driver pulled out of the car (phase "pulled") is let go at `at` and falls
+-- or stumbles towards `dir`; then as always.
+function C.release(d, at, dir)
+  if d.phase ~= "pulled" then return end
+  local p = d.entry.p
+  C.feet(p, true)
+  place(p, at)
+  d.pos, d.thrown = p:GetMatrix():GetRow(3), dir
+  d.phase, d.t = "shock", d.fall and cfg.carjackDriverShock or 0
+  p:PlayAnimation("STAND_ANTIC", false)
+end
+
 -- a free direction near `dir` (no wall within `dist`), or nil
 local function freeDir(pos, dir, dist)
   for _, a in ipairs({ 0, 0.6, -0.6, 1.2, -1.2, 1.9, -1.9 }) do
@@ -556,10 +577,13 @@ local function startFall(d)
   if hit then dist = math.max(0, hit.NormalizedDistance * (dist + 0.5) - 0.5) end
   -- body side-on, the fall going to its left (LDIVE)
   local bodyFwd = v(-d.away.z, 0, d.away.x)
+  -- (thrown out of a car: it still faces the way the car does)
+  local right = d.thrown ~= nil and bodyFwd.x * d.carFwd.x + bodyFwd.z * d.carFwd.z < 0
+  if right then bodyFwd = bodyFwd * -1.0 end
   p:Stop()
   p:SetMatrix(faceMatrix(d.pos, bodyFwd))
   place(p, d.pos)
-  p:PlayAnimation("WALK_LDIVE", false)  -- chains into lying down and getting up
+  p:PlayAnimation(right and "WALK_RDIVE" or "WALK_LDIVE", false)  -- chains into lying down and getting up
   d.phase, d.t, d.from, d.dist = "fall", 0, d.pos, dist
   stats.falls = stats.falls + 1
 end
@@ -938,7 +962,10 @@ end
 local function updateDriver(d, dt, playerPos)
   local p = d.entry.p
   d.t, d.life = d.t + dt, d.life + dt
-  if d.phase == "shock" then
+  if d.phase == "pulled" then
+    p:Update()
+    return true
+  elseif d.phase == "shock" then
     if d.t >= cfg.carjackDriverShock then
       if d.stay then startMoving(d, "backoff")
       else
@@ -952,6 +979,7 @@ local function updateDriver(d, dt, playerPos)
             stats.fallsSkipped = (stats.fallsSkipped or 0) + 1
           end
         end
+        if d.fall and d.thrown then d.away = d.thrown end
         if d.fall then startFall(d) else startMoving(d, d.kerb and "tokerb" or "run") end
       end
     end

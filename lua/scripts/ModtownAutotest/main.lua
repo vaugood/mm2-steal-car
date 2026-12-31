@@ -4047,6 +4047,9 @@ require("scripts/ModtownAutotest/gun").register(scenarios, T, {
   pilot = require("scripts/ModtownAutotest/routes").pilot,
 })
 -- shooting on foot (footgun.lua): footgun to=<mode>, footgun_poses
+require("scripts/ModtownAutotest/jackanim").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg,
+})
 require("scripts/ModtownAutotest/footgun").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg,
   CJ = require("scripts/ModtownAutotest/carjobs").h,
