@@ -12,7 +12,7 @@
 --   cam     C on foot: never the parked car's camera, first person and back
 --   resetjack  the mod's reset meanwhile, then out again and on
 --   again   at 1 star, E again: not in any sooner
---   long    a bus or a lorry, slowed down; van: a van
+--   long    a bus or a lorry, slowed down; van: a van; limo; hill: a tall one on a slope
 --   off     jackAnim = false: as before
 local P = {}
 local T, H, co
@@ -50,7 +50,7 @@ end
 
 local used = {}
 -- beside the nearest traffic car on `s` (1 right), 2 m out and 1.5 m back; it is held
--- (long: true a bus or a lorry, "van" a tall one no longer than a pickup)
+-- (long: true a bus or a lorry, "van" a tall one no longer than a pickup, "limo", "hill" a tall one on a slope)
 local function beside(s, long)
   local function dims(a)
     local h = a.Instance:GetData().Size.y
@@ -59,10 +59,12 @@ local function beside(s, long)
   local function kind(a)
     local h, len = dims(a)
     if long == "van" then return h > 2.1 and len <= 6.5 end
-    return not long or len > 6.5
+    if long == "limo" then return h <= 2.1 and len > 6.5 end
+    if long == "hill" then return h > 2.1 and math.abs(a:GetMatrix():GetRow(2).y) > 0.08 end
+    return not long or h > 2.1 and len > 6.5
   end
   local here, best = api().getPosition(), nil
-  for i = 0, AIMAP.NumAmbientVehicles - 1 do
+  local function look() for i = 0, AIMAP.NumAmbientVehicles - 1 do
     local amb = AIMAP:Vehicle(i)
     if amb and not used[i] and api().reactions.live(amb) and amb.State == 0 then
       local m = amb:GetMatrix()
@@ -70,12 +72,14 @@ local function beside(s, long)
       local half = math.max(amb.LSideDistance, amb.RSideDistance)
       local q = c + x * (s * (half + 1.7)) + b * (1.5 - select(3, dims(amb)))
       local y = groundY(q)
-      if half < (long and 2 or 1.3) and kind(amb) and math.abs(b.y) < 0.06 and y and math.abs(y - c.y) < 1.5 and J().canFilm(m, amb.FrontBumperDistance, amb.BackBumperDistance, half, s, (dims(amb))) then
+      if half < (long and 2 or 1.3) and kind(amb) and (long == "hill" or math.abs(b.y) < 0.06) and y and math.abs(y - c.y) < 1.5 and J().canFilm(m, amb.FrontBumperDistance, amb.BackBumperDistance, half, s, (dims(amb))) then
         local d = c:Dist(here)
         if not best or d < best.d then best = { i = i, amb = amb, d = d, q = v(q.x, y, q.z), x = x * -s } end
       end
     end
-  end
+  end return best end
+  -- (the rare ones: wait for one to come by)
+  untilTrue(long and 50 or 0.1, look)
   need(best, "a car to take"); held, used[best.i] = best.amb, true
   api().placePed(best.q, math.atan(best.x.x, best.x.z))
   untilTrue(3, function() return best.amb.Speed < 0.1 end); wait(0.2)
@@ -84,7 +88,7 @@ local function beside(s, long)
   best.q = m:GetRow(3) + m:GetRow(0) * (s * (half + 1.7)) + m:GetRow(2) * (1.5 - select(3, dims(best.amb)))
   best.q.y = groundY(best.q) or best.q.y
   api().placePed(best.q, math.atan(best.x.x, best.x.z)); wait(0.9)
-  T.log("INFO the car: %.2f m high, %.2f m long, its seat %.2f m ahead of the centre", (dims(best.amb)), select(2, dims(best.amb)), J().along(best.amb.FrontBumperDistance, best.amb.BackBumperDistance, (dims(best.amb))))
+  T.log("INFO the car: %.2f m high, %.2f m long, its seat %.2f m ahead of the centre, slope %.2f", (dims(best.amb)), select(2, dims(best.amb)), J().along(best.amb.FrontBumperDistance, best.amb.BackBumperDistance, (dims(best.amb))), -m:GetRow(2).y)
   return best
 end
 
@@ -112,6 +116,8 @@ local MODE = {}
 function MODE.film() H.modCfg.carjackDriverFallChance = 1; H.modCfg.carjackKerbFallOnRoad = true; film("film", side()) end
 function MODE.long() film("long", side(), true) end
 function MODE.van() film("van", side(), "van") end
+function MODE.limo() film("limo", side(), "limo") end
+function MODE.hill() film("hill", side(), "hill") end
 function MODE.filmside() film("filmside", -side()) end
 function MODE.filmfoot() H.modCfg.enterCamShot = false; film("filmfoot", side()); H.modCfg.enterCamShot = true end
 

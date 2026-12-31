@@ -49,14 +49,14 @@ function J.can(p)
   return able
 end
 
--- a van, a bus or a lorry: long, or tall (a pickup is as long as a van)
-local function hasCab(front, back, high)
-  return front + back > (cfg.jackAnimLong or 6.5) or (high or 0) > (cfg.jackAnimTall or 2.1)
-end
+-- a van, a bus or a lorry: tall (a pickup is as long as a van, a limo longer)
+local function hasCab(high) return (high or 0) > (cfg.jackAnimTall or 2.1) end
 
--- where the driver sits, m ahead of the car's centre: in the cab, if it has one
+-- where the driver sits, m ahead of the car's centre: in the cab, if it has
+-- one, and at a limo's front door
 function J.along(front, back, high)
-  if hasCab(front, back, high) then return front - (cfg.jackAnimCab or 1.7) end
+  if hasCab(high) then return front - (cfg.jackAnimCab or 1.7) end
+  if front + back > (cfg.jackAnimLong or 6.5) then return front - (cfg.jackAnimLimo or 2.9) end
   return cfg.jackAnimForward or -0.15
 end
 
@@ -86,12 +86,14 @@ end
 function J.start(o)
   local s = { o = o, p = o.ped, t = 0, at = 0, phase = "run", driver = o.driver }
   carNow(s)
-  local under = PHYS:Collide(s.c + v(0, 1.0, 0), s.c - v(0, 3.0, 0))
+  s.doorF = J.along(o.front, o.back, o.high)
+  s.seat = hasCab(o.high) and SEAT + 0.45 or SEAT
+  -- (the road under the seat, not the centre: on a hill a bus's cab is far above or below that)
+  local cab = s.c - o.matrix():GetRow(2) * s.doorF
+  local under = PHYS:Collide(cab + v(0, 1.0, 0), cab - v(0, 3.0, 0))
   s.road = under and under.Point.y or o.pos.y
   s.side = H.doorSide(o.matrix(), o.half, o.pos)
   s.pull = s.driver ~= nil and s.side == o.driverSide
-  s.doorF = J.along(o.front, o.back, o.high)
-  s.seat = hasCab(o.front, o.back, o.high) and SEAT + 0.45 or SEAT
   s.stand = point(s, s.side, o.half + 0.62, s.doorF - 0.25, 0)
   -- (the ground beside the car isn't always as high as the road under it: pavements, hills)
   local g = PHYS:Collide(s.stand + v(0, 1.0, 0), s.stand - v(0, 2.0, 0))

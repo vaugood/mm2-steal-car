@@ -6751,8 +6751,8 @@ Needs the hook of this branch, without it it is off.
   climb in: 1.35 s and the run there. With stars the moves are squeezed into
   the old pause (0.6 s) and can't be skipped; without, E or a fresh press of
   the accelerator puts you in at once.
-- Vans, buses and lorries (longer than `jackAnimLong` or taller than
-  `jackAnimTall`) are entered at the cab.
+- Vans, buses and lorries (taller than `jackAnimTall`) are entered at the
+  cab, a limo (longer than `jackAnimLong`) at its front door.
 - A reset in the middle lets the driver go, puts your feet back on the ground
   and a police car back on duty.
 - Changing the view on foot: the game's blend to the car's camera is cut off

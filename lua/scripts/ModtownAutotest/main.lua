@@ -3180,7 +3180,7 @@ scenarios.walk_into_car = {
           if best then
             api.placePed(best.spot, math.atan(best.back.x, best.back.z))
             wic.target = { kind = "traffic", amb = best.amb, i = best.i }
-            wic.expect = tostring(best.amb.Instance:GetName()):gsub("_[Bb][Oo][Dd][Yy]$", "")
+            wic.expect = tostring(best.amb.Instance:GetName()):gsub("_[Bb][Oo][Dd][Yy]$", ""):lower():gsub("^(vp.-)_amb$", "%1")
             T.log("standing 30 m ahead of traffic #%d '%s' doing %.1f m/s", best.i, wic.expect, best.amb.Speed)
             go("wait_stop")
           elseif dt > 20 then

@@ -165,12 +165,19 @@ function EC.plan(m, front, back, half, side, near)
   local ends = { at(0, front, lh), at(0, -back, lh) }
   if near then
     doorF = near
+    -- (heights from the road at that door: on a hill a bus's is far above or below the centre's)
+    local b = m:GetRow(2)
+    local rise = -b.y / math.sqrt(b.x * b.x + b.z * b.z)
+    ends = { at(0, front, lh + rise * front), at(0, -back, lh - rise * back) }
+    local cab = c - b * near
+    local r = PHYS:Collide(cab + v(0, 1.0, 0), cab - v(0, 3.0, 0))
+    if r then road = r.Point.y end
     local o, up = half + (cfg.jackAnimCamOut or 3.2), road + (cfg.jackAnimCamHeight or 1.5)
     cands = {
       { "door, from behind", at(side * o, doorF - 2.8, up) },
       { "door, from ahead", at(side * o, doorF + 2.8, up) },
       { "door", at(side * (o + 0.6), doorF, up) },
-      { "behind", at(side * (half + 1.4), -(back + 2.2), up) },
+      { "behind", at(side * (half + 1.4), -(back + 2.2), up - rise * (near + back + 2.2)) },
     }
     look = at(side * (half + 0.2), doorF, road + 0.85)
   end

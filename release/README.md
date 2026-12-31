@@ -9,7 +9,7 @@ Version and build details are in `build-info.txt`.
 New in 0.8.0: carjacks look like carjacks.
 - **You run to the door, drag the driver out through the window and
   climb in.** Police officers too. The doors themselves don't open yet.
-- **Without stars this takes about 1.8 seconds** instead of 0.6. Press E again
+- **Without stars this takes about 2 seconds** instead of 0.6. Press E again
   or the accelerator to be in at once. With stars it takes 0.6 seconds, as
   before, and can't be skipped. Off with `jackAnim = false`.
 - Fixed: changing the view on foot no longer jumps to your parked car first.
