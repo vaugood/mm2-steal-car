@@ -4054,6 +4054,10 @@ require("scripts/ModtownAutotest/jackanim").register(scenarios, T, {
 require("scripts/ModtownAutotest/doors").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg,
 })
+-- the store (store.lua): store to=<mode>
+require("scripts/ModtownAutotest/store").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg,
+})
 require("scripts/ModtownAutotest/footgun").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg,
   CJ = require("scripts/ModtownAutotest/carjobs").h,
@@ -6765,6 +6769,10 @@ local function applyGameSettings()
   if tonumber(os.getenv("MODTOWN_TEST_SKILL") or "") then MMSTATE.SkillLevel = tonumber(os.getenv("MODTOWN_TEST_SKILL")) end
   -- a scenario that needs an empty road: scenarios.<name>.noTraffic
   if scenarios[scenarioName] and scenarios[scenarioName].noTraffic then MMSTATE.TrafficDensity = 0; log("no traffic") end
+  -- scenarios.<name>.timeOfDay (0 morning .. 3 night), .weather (0 clear .. 3 rain)
+  local sc = scenarios[scenarioName]
+  if sc and sc.timeOfDay then MMSTATE.TimeOfDay = sc.timeOfDay end
+  if sc and sc.weather then MMSTATE.WeatherType = sc.weather end
   MMSTATE.NextState = STATE_GAME
 end
 
@@ -6891,7 +6899,9 @@ end
 local function onUpdatePaused()
   if not active() or Game == nil then return end
   -- scenarios marked `paused` (race_mode: a race's end can pause the game) go on
-  if scenarios[scenarioName] and scenarios[scenarioName].paused then onUpdateGame(); return end
+  local paused = scenarios[scenarioName] and scenarios[scenarioName].paused
+  if type(paused) == "function" then paused(); return end
+  if paused then onUpdateGame(); return end
   if scenarioName ~= "play" then return end
   local ok, err = pcall(T.playTick, T)
   if not ok then log("play (paused) error: %s", tostring(err)) end
