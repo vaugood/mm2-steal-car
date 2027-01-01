@@ -57,6 +57,7 @@ M.drivefeel = require("scripts/ModtownMadness/drivefeel") -- GTA-style driving (
 M.footcam = require("scripts/ModtownMadness/footcam") -- the mouse on foot: the camera, running by it, aiming (feel)
 M.footgun = require("scripts/ModtownMadness/footgun") -- shooting on foot, with gun.lua (foot-gun)
 M.jackanim = require("scripts/ModtownMadness/jackanim") -- the moves of a carjack (carjack-anim)
+M.doors = require("scripts/ModtownMadness/doors") -- car doors that open (car-doors)
 M.aimarm = require("scripts/ModtownMadness/aimarm") -- the arm held out and the pistol (aim-arm)
 M.copguns = require("scripts/ModtownMadness/copguns") -- cops shoot back at high stars (shooting)
 M.quarry = require("scripts/ModtownMadness/quarry") -- a car that runs from you (police-work)
@@ -1161,9 +1162,51 @@ local function exitCar(shot, at)
   parkCar(true)
   useOnFootCamera()
   -- (the real E: the camera shot from the far side, the ped steps out from the door: entrycam.lua)
-  if not (shot and M.entrycam.startExit(mtx, Player.Car.CarSim.Size, spot, side)) then M.glide() end
+  if not (shot and (M.stepOut(spot, side) or M.entrycam.startExit(mtx, Player.Car.CarSim.Size, spot, side))) then M.glide() end
   log("got out at %.1f, %.1f, %.1f (%s%s)", spot.x, spot.y, spot.z, side, (refused ~= "" and ("; refused " .. refused)) or "")
   return true
+end
+
+-- a car (not yours) within `gap` m of p
+function M.carNear(p, gap)
+  local found = false
+  local function test(m, front, back, side) local d = carContact(p, m, front, back, side); if d and d < gap then found = true end end
+  forEachCarNear(p, 12, function(_, m, _, front, back, side) test(m, front, back, side) end)
+  for _, e in ipairs(parked) do local z = e.car.CarSim.Size; test(e.car:GetICS():GetMatrix(), z.z / 2, z.z / 2, z.x / 2) end
+  return found
+end
+
+-- (car-doors) out of a car whose door opens: you climb out of it (jackanim.lua)
+-- false: it has none, or no room for it
+function M.stepOut(spot, sideName)
+  local side = (sideName == "left" and -1) or (sideName == "right" and 1) or nil
+  local shape = M.doors.shape(Player.Car.Instance)
+  if not side or not shape or not cfg.jackAnim or not cfg.enterCamShot or cameraOverride or W.wanted() > 0
+     or not M.jackanim.can(ped) then return false end
+  local s = Player.Car.CarSim.Size
+  local anim = M.jackanim.startOut({ ped = ped, pos = spot, inst = Player.Car.Instance, door = shape, side = side,
+    matrix = function() return Player.Car.Instance:GetMatrix() end,
+    front = s.z / 2, back = s.z / 2, half = s.x / 2, high = s.y, camera = true,
+    check = function(from, to)
+      local k = v(0, cfg.exitCheckHeight or 0.8, 0)
+      if math.abs(from.y - to.y) > 0.5 or PHYS:Collide(from + k, to + k) then return false end
+      return not world.wetSpot(to, {}, nil) and not M.carNear(to, 0.35)
+    end })
+  if not anim then M.doors.shut(); return false end
+  hookSnap(false)
+  jack = { target = { kind = "out" }, t = 0, pause = 1e9, anim = anim, throttle = true }
+  return true
+end
+
+-- out of it: on your feet beside the car, the door shuts
+function M.steppedOut()
+  M.jackMovesOver()
+  jack = nil
+  placePed(pedPos, headingFromVector(Player.Car.Instance:GetMatrix():GetRow(2) * -1.0))
+  ped:SetMatrix(lookAtMatrix(pedPos, pedPos + forwardFromHeading(heading)))
+  setPedPos(pedPos)
+  M.doors.close(0.35, 0.1)
+  M.glide()
 end
 
 -- (feel) the picture glides from one camera to the next instead of a cut
@@ -1187,6 +1230,8 @@ function M.bailOut(plan)
   M.flyStart(plan.door)
   if action.fly then M.updateAction(0) end  -- (in the air before the first picture)
   M.boom.bailed(plan)
+  -- (car-doors: thrown open, it falls shut again as the car rolls on)
+  if M.doors.to(Player.Car.Instance, plan.side == "left" and -1 or 1, 1, 0.06) then M.doors.swing(0.9) end
   if plan.hurt > 0 then
     health = math.min(health, math.max(5, health - plan.hurt))
     M.sayHealth()
@@ -1459,10 +1504,17 @@ end
 -- putting that back sent every rebuilt car to the origin from the bay
 -- (world.lua, "a car in deep water"; water_reset).
 -- (rebuiltResetSpot = false: the old way, the origin put back, for the control.)
-local function placeRebuiltCar(mtx)
+-- (drawn: `mtx` is where a traffic car's body was; a player car's is drawn its
+-- centre of gravity away from its physics, 0.2 m for the Mustang: it jumped)
+local function placeRebuiltCar(mtx, drawn)
   local sim = Player.Car.CarSim
   local r = sim.ResetPosition
   local keep = Vector3(r.x, r.y, r.z)
+  if drawn then
+    local g = sim.CenterOfGravity
+    local p = mtx:GetRow(3) - (mtx:GetRow(0) * g.x + mtx:GetRow(1) * g.y + mtx:GetRow(2) * g.z)
+    mtx.m30, mtx.m31, mtx.m32 = p.x, p.y, p.z
+  end
   if cfg.switchResetPhysics then
     sim.ResetPosition = mtx:GetRow(3)
     Player.Car:Reset()
@@ -1480,14 +1532,14 @@ end
 -- leaves the car it was parked where it stood.
 -- (M.ownCar: the car you're in is your own, not a stolen one; the stand-in
 -- it leaves remembers it, for doRespawn.)
-local function switchPlayerCar(basename, variant, mtx)
+local function switchPlayerCar(basename, variant, mtx, drawn)
   local oldName = currentBasename()
   local oldVariant = Player.Car.Instance.Variant
   local oldMtx = copyMatrix(Player.Car:GetICS():GetMatrix())
   siren.off("car switched", "offOnSwitch")  -- (ReInit frees the old car's audio)
   unregisterCarAudio()
   Player:ReInit(basename)
-  placeRebuiltCar(mtx)
+  placeRebuiltCar(mtx, drawn)
   pcall(function() Player.Car.Instance:SetVariant(variant) end)  -- keep its paint
   playerBasename = basename
   eStats.switches = (eStats.switches or 0) + 1  -- (jobs.lua: a delivered car is spent until you change cars)
@@ -1522,7 +1574,7 @@ local function takeOverTrafficCar(target, jacked)
   local amb = target.amb
   local variant = amb.Instance.Variant
   local where = copyMatrix(amb:GetMatrix())
-  switchPlayerCar(target.basename, variant, where)
+  switchPlayerCar(target.basename, variant, where, true)
   amb.Instance.Flags = 0
   log("took over traffic car '%s' (paint %s)", target.basename, tostring(variant))
   -- (where the car was: the rebuilt car's instance matrix isn't updated yet)
@@ -1568,10 +1620,39 @@ local function jackCarBox(target)
     local s = car.CarSim.Size
     return car.Instance:GetMatrix(), s.x / 2, s.z / 2, s.z / 2, s.x / 2
   end
+  if target.kind ~= "traffic" then  -- (your own, or one you left: car-doors)
+    local car = target.parked and target.parked.car or Player.Car
+    local s = car.CarSim.Size
+    return car.Instance:GetMatrix(), s.x / 2, s.z / 2, s.z / 2, s.x / 2, s.y
+  end
   local amb = target.amb
   local half = math.max(amb.LSideDistance, amb.RSideDistance)
   local ok, size = pcall(function() return amb.Instance:GetData().Size end)
   return amb:GetMatrix(), half, amb.FrontBumperDistance, amb.BackBumperDistance, half, ok and size and size.y or nil
+end
+
+-- what the door of `target` is: its instance, and its shape if it opens
+function M.doorOf(target)
+  local car = target.kind == "police" and target.cop.Car or target.parked and target.parked.car or target.kind == "own" and Player.Car
+  local inst = car and car.Instance or target.amb.Instance
+  return inst, M.doors.shape(inst)
+end
+
+-- (car-doors) into your own car, or one you left, by its door: `swap` is what
+-- getting in does. false: its doors don't open, or stars: as before
+function M.stepIn(target, swap)
+  local inst, shape = M.doorOf(target)
+  if not shape or not cfg.jackAnim or not cfg.enterCamShot or cameraOverride or W.wanted() > 0
+     or not M.jackanim.can(ped) then return false end
+  local _, half, front, back, _, high = jackCarBox(target)
+  ped:Stop()
+  moving = nil
+  hookSnap(false)
+  jack = { target = target, t = 0, pause = 1e9, swap = swap, throttle = (readInput().throttle or 0) > cfg.inputDeadzone }
+  jack.anim = M.jackanim.start({ ped = ped, pos = pedPos, matrix = function() return (jackCarBox(target)) end,
+    front = front, back = back, half = half, high = high, driverSide = driverSide(), inst = inst, door = shape,
+    len = cfg.doorEnterTime, camera = true })
+  return true
 end
 
 local function startJack(target)
@@ -1609,9 +1690,11 @@ local function startJack(target)
            pause = police and (cfg.copStealPause or cfg.carjackPause) or cfg.carjackPause }
   if moves then
     local stars = W.wanted() > 0
+    local inst, shape = M.doorOf(target)
     hookSnap(false)
     jack.anim = M.jackanim.start({ ped = ped, pos = pedPos, matrix = function() return (jackCarBox(target)) end,
       front = front, back = back, half = half, high = high, driverSide = driverSide(), driver = driver,
+      inst = inst, door = shape,
       limit = stars and jack.pause or nil, camera = not stars and cfg.enterCamShot and not cameraOverride })
     jack.pause = 1e9  -- (until the moves are done)
     jack.throttle = (readInput().throttle or 0) > cfg.inputDeadzone
@@ -1643,6 +1726,8 @@ local function finishEnter(kind, dist)
 
   onFoot = false
   parkCar(false)
+  -- (car-doors: the door you got in by is on this car now; it shuts behind you)
+  if M.doors.moveTo(Player.Car.Instance) then M.doors.close(0.3) end
   M.entrycam.jackEnded("in")
   M.glide()
   restoreCamera()
@@ -1660,11 +1745,18 @@ end
 
 local function updateJack(dt)
   jack.t = jack.t + dt
+  if jack.target.kind == "out" then
+    local over = M.jackanim.update(dt) or jack.t >= jack.pause or W.wanted() > 0
+    pedPos = M.jackanim.standing() or pedPos
+    if over then M.steppedOut() end
+    return
+  end
   local target = jack.target
+  if jack.swap and W.wanted() > 0 then jack.pause = 0 end  -- (a chase: in at once)
   local police = target.kind == "police"
-  local stats = police and copStealStats or jackStats
+  local stats = police and copStealStats or jack.swap and {} or jackStats
   local why = nil
-  if not police and target.amb.Instance.Flags == 0 then why = "car gone" end
+  if target.kind == "traffic" and target.amb.Instance.Flags == 0 then why = "car gone" end
   if not why then
     -- (a car the cap doesn't hold, e.g. one queued behind your own car in
     -- the AI's "avoid player" state, may creep: fine while it's in reach)
@@ -1675,7 +1767,8 @@ local function updateJack(dt)
   if why then
     if jack.anim then M.jackMovesOver() end
     jack = nil
-    stats.aborted = stats.aborted + 1
+    M.doors.close(0.3)
+    stats.aborted = (stats.aborted or 0) + 1
     stats.lastAbort = why
     if police then unretireCop(target.index) end
     ped:Stop()
@@ -1683,7 +1776,7 @@ local function updateJack(dt)
     log("%s aborted: %s", police and "police car steal" or "carjack", why)
     return
   end
-  if not police then holdCar(target.amb) end
+  if target.kind == "traffic" then holdCar(target.amb) end
   if jack.anim then
     if M.jackanim.update(dt) then jack.pause = 0 end
     pedPos = M.jackanim.standing() or pedPos
@@ -1691,7 +1784,12 @@ local function updateJack(dt)
   if jack.t >= jack.pause then
     local t = jack.target
     if jack.anim then M.jackMovesOver() end
+    local swap = jack.swap
     jack = nil
+    if swap then
+      if not swap() then M.doors.close(0.3) end
+      return
+    end
     local ok
     if police then ok = takeOverPoliceCar(t) else ok = takeOverTrafficCar(t, true) end
     if ok then
@@ -1702,6 +1800,7 @@ local function updateJack(dt)
       stats.aborted = stats.aborted + 1
       if police then unretireCop(t.index) end
       ped:Stop()
+      M.doors.close(0.3)
       M.entrycam.jackEnded("takeover failed")
     end
   end
@@ -1957,6 +2056,7 @@ local function enterCar(instant)
       o.gone = function() return amb.Instance.Flags == 0 end
       o.reach = function() return distanceToCar(pedPos, amb:GetMatrix(), o.front, o.back, o.half) <= cfg.enterReach + 0.5 end
     end
+    if car and M.stepIn(target, swap) then return true end
     if M.entrycam.startEnter(o) then return true end
   end
   return swap()
@@ -2263,6 +2363,7 @@ local function onUpdate()
   -- drivers you threw out of their cars (carjack.lua)
   carjack.update(dt, playerPosition())
   M.jackanim.after(dt)
+  M.doors.update(dt)
   M.footcop.update(dt, playerPosition())  -- (a cop out on foot after you)
   updateStolenCops()
   M.driving = not onFoot and not respawn and not wasted and not jack and not M.entrycam.busy()
@@ -2298,10 +2399,11 @@ local function onUpdate()
   if respawn then
     jobs.respawning(respawn.kind)  -- (a getaway fails: jobs.update doesn't run until the respawn is done)
     if jack then
+      M.doors.close(0.3)
       if jack.target.kind == "police" then
         unretireCop(jack.target.index)
         copStealStats.aborted = copStealStats.aborted + 1
-      else
+      elseif jack.target.kind == "traffic" then
         jackStats.aborted = jackStats.aborted + 1
       end
       if jack.anim then M.jackMovesOver() end
@@ -2606,14 +2708,7 @@ local function onStateBegin()
     isParked = function(e) for _, q in ipairs(parked) do if q == e then return true end end return false end,
     modelOf = trafficBasename, canDrive = hasPlayerTuning, driverSide = driverSide, clearOfCars = clearOfCars,
     wet = function(p) return world.wetSpot(p) ~= nil end,
-    -- a car (not yours) within `gap` m of p
-    carAt = function(p, gap)
-      local found = false
-      local function test(m, front, back, side) local d = carContact(p, m, front, back, side); if d and d < gap then found = true end end
-      forEachCarNear(p, 12, function(_, m, _, front, back, side) test(m, front, back, side) end)
-      for _, e in ipairs(parked) do local z = e.car.CarSim.Size; test(e.car:GetICS():GetMatrix(), z.z / 2, z.z / 2, z.x / 2) end
-      return found
-    end,
+    carAt = M.carNear,
     repairs = function() return M.shop.stats().repairs end,  -- (paid for at a garage: the fire is out)
     -- your own car doesn't burn on a mission, a job or a chase
     exempt = function()
@@ -2888,6 +2983,7 @@ local function onStateBegin()
   -- at Lua's 200-local limit)
   require("scripts/ModtownMadness/citytune").apply(cfg, cityName(), log)
   require("scripts/ModtownMadness/dents").apply(cfg, log)
+  M.doors.reset()
   M.drivefeel.init(cfg, log)
   M.mousecam.init(cfg, log, {
     bigMap = function() return M.hudline.mapMode() == 2 end,
@@ -2900,6 +2996,7 @@ end
 local function onStateEnd()
   M.aimarm.reset()
   M.jackanim.reset()
+  M.doors.reset()
   M.entrycam.cancel("level end")
   M.citylife.stop()
   M.outcome.stop()  -- (no black left behind)
@@ -2926,6 +3023,7 @@ local function onReset()
     if jack.target.kind == "police" then unretireCop(jack.target.index) end
   end
   M.jackanim.reset()
+  M.doors.shut()
   jack = nil
   -- (reset in the middle of a jump, a dive or WASTED: left on, E did
   -- nothing from then on, "in the air" in the car)
@@ -2944,9 +3042,10 @@ end
 
 -- the camera shot over getting in and out (entrycam.lua): what it needs of
 -- the on-foot state here (closures, no new locals: it was at the 200-local limit)
+M.doors.init(cfg, log)
 M.jackanim.init(cfg, log, {
-  doorSide = M.entrycam.doorSide, release = carjack.release,
-  camera = function(m, front, back, half, side, along) return (M.entrycam.plan(m, front, back, half, side, along)) end,
+  doorSide = M.entrycam.doorSide, release = carjack.release, doors = M.doors,
+  camera = function(m, front, back, half, side, along, open) return (M.entrycam.plan(m, front, back, half, side, along, open)) end,
 })
 M.entrycam.init(cfg, log, {
   cameraOverride = function() return cameraOverride end,
@@ -3111,7 +3210,11 @@ M.api = {
   -- tests: cars you changed into (takeovers and respawns)
   carSwitches = function() return eStats.switches or 0 end,
   -- the camera shot over getting in and out (entrycam.lua): busy(), state(), stats(), plan()
-  entryCam = function() return M.entrycam end,
+  -- (busy: getting in or out by a door that opens too, jackanim.lua)
+  entryCam = function()
+    return setmetatable({ busy = function() return M.entrycam.busy() or jack ~= nil and (jack.swap ~= nil or jack.target.kind == "out") end },
+                        { __index = M.entrycam })
+  end,
   -- walls on foot (footwall.lua): stats(), walls(), walkDir(feet, dir), camera(...)
   footWall = function() return M.footwall end,
   shoveGuard = function() return M.shoveguard end,

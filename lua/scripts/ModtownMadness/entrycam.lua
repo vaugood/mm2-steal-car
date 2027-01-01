@@ -138,7 +138,7 @@ end
 -- tried } or nil and why.
 -- `near`: from the door's own side, to see what goes on there (jackanim.lua),
 -- the door this far ahead of the car's centre.
-function EC.plan(m, front, back, half, side, near)
+function EC.plan(m, front, back, half, side, near, open)
   local up = m:GetRow(1)
   if up.y < 0.7 then return nil, "car not upright" end
   local c = m:GetRow(3)
@@ -179,6 +179,8 @@ function EC.plan(m, front, back, half, side, near)
       { "door", at(side * (o + 0.6), doorF, up) },
       { "behind", at(side * (half + 1.4), -(back + 2.2), up - rise * (near + back + 2.2)) },
     }
+    -- (a door that opens: you stand behind it, in the way of the first two)
+    if open then table.insert(cands, 1, { "door, straight on", at(side * (o + 0.6), doorF - 0.1, up) }) end
     look = at(side * (half + 0.2), doorF, road + 0.85)
   end
   local tried = {}
