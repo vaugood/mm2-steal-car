@@ -141,6 +141,7 @@ local function atCounter()
   untilTrue(5, function() local _, _, z = at(); return z < -1.8 end); key("up", "UP"); wait(1.2)
 end
 function MODE.buy()
+  for _, e in ipairs({ "", ".bak" }) do os.remove("modtown_save_store_test.txt" .. e) end  -- (a vest of the last run in it)
   persist.useFile("modtown_save_store_test.txt")
   local function cash(n) local have = persist.cash(); if have > n then persist.spend("test", have - n) elseif have < n then persist.earn("test", n - have) end end
   cash(60); goIn(); atCounter()
@@ -169,6 +170,7 @@ function MODE.job()
   tap("M"); need(untilTrue(3, function() return api().jobs.missions.active() end), "a mission on")
   api().placePed(s.door, math.atan(s.way.x, s.way.z)); wait(0.6); tap("E"); wait(0.3)
   ok(not St().inside() and said("Not in the middle"), "on a mission: not let in")
+  tap("M"); tap("M"); need(untilTrue(3, function() return not api().jobs.missions.active() end), "given up"); wait(0.5)
 end
 function MODE.refuse()
   toDoor(); local s = St().state()
