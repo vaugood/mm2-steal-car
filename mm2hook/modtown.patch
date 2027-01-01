@@ -1,5 +1,5 @@
 diff --git a/MM2Hook.vcxproj b/MM2Hook.vcxproj
-index 9ede3a5..fcd4eb4 100644
+index 9ede3a5..b195104 100644
 --- a/MM2Hook.vcxproj
 +++ b/MM2Hook.vcxproj
 @@ -158,6 +158,7 @@
@@ -18,18 +18,19 @@ index 9ede3a5..fcd4eb4 100644
      <ClInclude Include="src\modules\ped\ragdollmgr.h" />
      <ClInclude Include="src\modules\ped\__template__.h" />
      <ClInclude Include="src\modules\phys.h" />
-@@ -604,6 +606,10 @@
+@@ -604,6 +606,11 @@
      <ClInclude Include="src\modules\vehicle\caraudio.h" />
      <ClInclude Include="src\modules\vehicle\caraudiocontainer.h" />
      <ClInclude Include="src\modules\vehicle\cardamage.h" />
 +    <ClInclude Include="src\modules\input\modtowninput.h" />
 +    <ClInclude Include="src\modules\node\camorbit.h" />
 +    <ClInclude Include="src\modules\vehicle\cardents.h" />
++    <ClInclude Include="src\modules\vehicle\cardoors.h" />
 +    <ClInclude Include="src\modules\vehicle\drivefeel.h" />
      <ClInclude Include="src\modules\vehicle\carmodel.h" />
      <ClInclude Include="src\modules\vehicle\carsim.h" />
      <ClInclude Include="src\modules\vehicle\drivetrain.h" />
-@@ -678,6 +684,7 @@
+@@ -678,6 +685,7 @@
      <ClCompile Include="src\handlers\bugfix_handlers\aiPedestrianHandler.cpp" />
      <ClCompile Include="src\handlers\bugfix_handlers\aiPoliceForceHandler.cpp" />
      <ClCompile Include="src\handlers\bugfix_handlers\aiVehicleAmbientHandler.cpp" />
@@ -37,22 +38,23 @@ index 9ede3a5..fcd4eb4 100644
      <ClCompile Include="src\handlers\bugfix_handlers\aiVehicleInstanceHandler.cpp" />
      <ClCompile Include="src\handlers\bugfix_handlers\aiVehiclePhysicsHandler.cpp" />
      <ClCompile Include="src\handlers\bugfix_handlers\asMeshCardInfoHandler.cpp" />
-@@ -898,6 +905,10 @@
+@@ -898,6 +906,11 @@
      <ClCompile Include="src\modules\vehicle\breakable.cpp" />
      <ClCompile Include="src\modules\vehicle\car.cpp" />
      <ClCompile Include="src\modules\vehicle\cardamage.cpp" />
 +    <ClCompile Include="src\modules\input\modtowninput.cpp" />
 +    <ClCompile Include="src\modules\node\camorbit.cpp" />
 +    <ClCompile Include="src\modules\vehicle\cardents.cpp" />
++    <ClCompile Include="src\modules\vehicle\cardoors.cpp" />
 +    <ClCompile Include="src\modules\vehicle\drivefeel.cpp" />
      <ClCompile Include="src\modules\vehicle\carmodel.cpp" />
      <ClCompile Include="src\modules\vehicle\carsim.cpp" />
      <ClCompile Include="src\modules\vehicle\trailer.cpp" />
 diff --git a/MM2Hook.vcxproj.filters b/MM2Hook.vcxproj.filters
-index ccd3c75..b7b30f3 100644
+index ccd3c75..f3d4930 100644
 --- a/MM2Hook.vcxproj.filters
 +++ b/MM2Hook.vcxproj.filters
-@@ -830,6 +830,18 @@
+@@ -830,6 +830,21 @@
      <ClInclude Include="src\modules\vehicle\cardamage.h">
        <Filter>Source Files\modules\vehicle</Filter>
      </ClInclude>
@@ -65,13 +67,16 @@ index ccd3c75..b7b30f3 100644
 +    <ClInclude Include="src\modules\vehicle\cardents.h">
 +      <Filter>Source Files\modules\vehicle</Filter>
 +    </ClInclude>
++    <ClInclude Include="src\modules\vehicle\cardoors.h">
++      <Filter>Source Files\modules\vehicle</Filter>
++    </ClInclude>
 +    <ClInclude Include="src\modules\vehicle\drivefeel.h">
 +      <Filter>Source Files\modules\vehicle</Filter>
 +    </ClInclude>
      <ClInclude Include="src\modules\vehicle\carmodel.h">
        <Filter>Source Files\modules\vehicle</Filter>
      </ClInclude>
-@@ -1017,6 +1029,9 @@
+@@ -1017,6 +1032,9 @@
      <ClInclude Include="src\handlers\bugfix_handlers\aiVehicleAmbientHandler.h">
        <Filter>Source Files\handlers\bugfix_handlers</Filter>
      </ClInclude>
@@ -81,7 +86,7 @@ index ccd3c75..b7b30f3 100644
      <ClInclude Include="src\handlers\bugfix_handlers\mmHudMapHandler.h">
        <Filter>Source Files\handlers\bugfix_handlers</Filter>
      </ClInclude>
-@@ -2215,6 +2230,9 @@
+@@ -2215,6 +2233,9 @@
      <ClCompile Include="src\handlers\bugfix_handlers\aiVehicleAmbientHandler.cpp">
        <Filter>Source Files\handlers\bugfix_handlers</Filter>
      </ClCompile>
@@ -91,7 +96,7 @@ index ccd3c75..b7b30f3 100644
      <ClCompile Include="src\handlers\bugfix_handlers\mmHudMapHandler.cpp">
        <Filter>Source Files\handlers\bugfix_handlers</Filter>
      </ClCompile>
-@@ -2707,6 +2725,18 @@
+@@ -2707,6 +2728,21 @@
      <ClCompile Include="src\modules\gfx\pipeline.cpp">
        <Filter>Source Files\modules\gfx</Filter>
      </ClCompile>
@@ -102,6 +107,9 @@ index ccd3c75..b7b30f3 100644
 +      <Filter>Source Files\modules\node</Filter>
 +    </ClCompile>
 +    <ClCompile Include="src\modules\vehicle\cardents.cpp">
++      <Filter>Source Files\modules\vehicle</Filter>
++    </ClCompile>
++    <ClCompile Include="src\modules\vehicle\cardoors.cpp">
 +      <Filter>Source Files\modules\vehicle</Filter>
 +    </ClCompile>
 +    <ClCompile Include="src\modules\vehicle\drivefeel.cpp">
@@ -925,6 +933,35 @@ index 60d3b34..9aaf693 100644
      CreateHandler<mmRewardListHandler>("mmRewardList"),
      CreateHandler<mmGameHandler>("mmGame"),
      CreateHandler<mmGameMusicDataHandler>("mmGameMusicData"),
+diff --git a/src/handlers/feature_handlers/aiVehicleInstanceFeatureHandler.cpp b/src/handlers/feature_handlers/aiVehicleInstanceFeatureHandler.cpp
+index aa4a06c..740e221 100644
+--- a/src/handlers/feature_handlers/aiVehicleInstanceFeatureHandler.cpp
++++ b/src/handlers/feature_handlers/aiVehicleInstanceFeatureHandler.cpp
+@@ -1,4 +1,5 @@
+ #include "aiVehicleInstanceFeatureHandler.h"
++#include <modules\vehicle\cardoors.h>
+ 
+ using namespace MM2;
+ 
+@@ -38,7 +39,18 @@ void aiVehicleInstanceFeatureHandler::Draw(int a1) {
+ 
+ 
+     //call original
++    // (modtown, an open door: it takes the body from the table all cars of
++    // this model share, so that is put back at once)
++    auto entry = inst->GetGeomBase(0);
++    modStatic* whole = (a1 == 3 && entry != nullptr) ? entry->LOD[3] : nullptr;
++    if (whole != nullptr)
++        entry->LOD[3] = vehCarDoors::Body(inst, a1, whole);
+     hook::Thunk<0x552160>::Call<void>(this, a1);
++    if (whole != nullptr)
++    {
++        entry->LOD[3] = whole;
++        vehCarDoors::Draw(inst, a1, whole, carMatrix, shaders, nullptr);
++    }
+ }
+ 
+ void aiVehicleInstanceFeatureHandler::DrawGlow() {
 diff --git a/src/handlers/feature_handlers/gfxPipelineHandler.cpp b/src/handlers/feature_handlers/gfxPipelineHandler.cpp
 index 56310e3..caa08be 100644
 --- a/src/handlers/feature_handlers/gfxPipelineHandler.cpp
@@ -991,16 +1028,17 @@ index e974f7d..259ce16 100644
  
  void vehCarHandler::Install(void) {
 diff --git a/src/handlers/feature_handlers/vehCarModelFeatureHandler.cpp b/src/handlers/feature_handlers/vehCarModelFeatureHandler.cpp
-index 12ee1e6..2ea560e 100644
+index 12ee1e6..1bfc572 100644
 --- a/src/handlers/feature_handlers/vehCarModelFeatureHandler.cpp
 +++ b/src/handlers/feature_handlers/vehCarModelFeatureHandler.cpp
-@@ -1,4 +1,5 @@
+@@ -1,4 +1,6 @@
  #include "vehCarModelFeatureHandler.h"
 +#include <modules\vehicle\cardents.h>
++#include <modules\vehicle\cardoors.h>
  
  using namespace MM2;
  
-@@ -43,6 +44,10 @@ void vehCarModelFeatureHandler::ApplyImpact(vehDamageImpactInfo* a1)
+@@ -43,6 +45,10 @@ void vehCarModelFeatureHandler::ApplyImpact(vehDamageImpactInfo* a1)
      auto damage = reinterpret_cast<vehCarDamage*>(this);
      hook::Thunk<0x4CB140>::Call<void>(this, a1); // Call original
  
@@ -1011,7 +1049,7 @@ index 12ee1e6..2ea560e 100644
      if (a1->Damage >= damage->GetImpactThreshold() && (damage->GetCar()->GetCarSim()->GetSpeedMPH() >= 10.0f || a1->OtherCollider->GetICS()))
      {
          auto damage3d = damage->GetCar()->GetModel()->GetDamage3D();
-@@ -71,6 +76,27 @@ const Matrix34& vehCarModelFeatureHandler::GetMatrix(Matrix34* a1)
+@@ -71,6 +77,28 @@ const Matrix34& vehCarModelFeatureHandler::GetMatrix(Matrix34* a1)
      return model->vehCarModel::GetMatrix(a1);
  }
  
@@ -1033,13 +1071,14 @@ index 12ee1e6..2ea560e 100644
 +void vehCarModelFeatureHandler::Destroy()
 +{
 +    vehCarDents::Forget(reinterpret_cast<vehCarModel*>(this));
++    vehCarDoors::Forget(reinterpret_cast<vehCarModel*>(this));
 +    hook::Thunk<0x4CCF80>::Call<void>(this); // original
 +}
 +
  void vehCarModelFeatureHandler::DrawGlow() {
      auto model = reinterpret_cast<vehCarModel*>(this);
      model->vehCarModel::DrawGlow();
-@@ -93,6 +119,18 @@ void vehCarModelFeatureHandler::Install() {
+@@ -93,6 +121,18 @@ void vehCarModelFeatureHandler::Install() {
          }
      );
  
@@ -1124,14 +1163,15 @@ index 20a20b9..49c5c23 100644
          //update keyboard
          if (!io.WantCaptureKeyboard)
 diff --git a/src/mm2_vehicle.h b/src/mm2_vehicle.h
-index 65743ab..ab2b181 100644
+index 65743ab..0909bb5 100644
 --- a/src/mm2_vehicle.h
 +++ b/src/mm2_vehicle.h
-@@ -26,6 +26,8 @@ namespace MM2
+@@ -26,6 +26,9 @@ namespace MM2
          luaBind<vehDamageImpactInfo>(L);
          luaBind<vehCarDamage>(L);
          luaBind<vehCarModel>(L);
 +        luaBind<vehCarDents>(L);
++        luaBind<vehCarDoors>(L);
 +        luaBind<vehDriveFeel>(L);
          luaBind<vehEngine>(L);
          luaBind<vehCarSim>(L);
@@ -4630,24 +4670,25 @@ index a59eaa5..1bef8f3 100644
      public:
          static hook::Type<lvlInstance *> PlayerInst;
 diff --git a/src/modules/vehicle.h b/src/modules/vehicle.h
-index a74c937..fa7d772 100644
+index a74c937..f0e07a9 100644
 --- a/src/modules/vehicle.h
 +++ b/src/modules/vehicle.h
-@@ -9,6 +9,8 @@
+@@ -9,6 +9,9 @@
  #include "vehicle\wheelptx.h"
  #include "vehicle\trailer.h"
  #include "vehicle\carmodel.h"
 +#include "vehicle\cardents.h"
++#include "vehicle\cardoors.h"
 +#include "vehicle\drivefeel.h"
  #include "vehicle\cardamage.h"
  #include "vehicle\carsim.h"
  #include "vehicle\caraudiocontainer.h"
 diff --git a/src/modules/vehicle/cardents.cpp b/src/modules/vehicle/cardents.cpp
 new file mode 100644
-index 0000000..7792e74
+index 0000000..b704409
 --- /dev/null
 +++ b/src/modules/vehicle/cardents.cpp
-@@ -0,0 +1,914 @@
+@@ -0,0 +1,920 @@
 +#include "cardents.h"
 +#include <modules\vehicle.h>
 +#include <modules\gfx\packet.h>
@@ -5530,6 +5571,12 @@ index 0000000..7792e74
 +        g_speedOf = nullptr;
 +}
 +
++void vehCarDents::ForgetMesh(const modStatic* mesh)
++{
++    g_copies.erase(std::remove_if(g_copies.begin(), g_copies.end(),
++        [&](const std::unique_ptr<Copy>& copy) { return copy->source == mesh; }), g_copies.end());
++}
++
 +void vehCarDents::BindLua(LuaState L)
 +{
 +    LuaBinding(L).beginClass<vehCarDents>("vehCarDents")
@@ -5564,10 +5611,10 @@ index 0000000..7792e74
 +}
 diff --git a/src/modules/vehicle/cardents.h b/src/modules/vehicle/cardents.h
 new file mode 100644
-index 0000000..dd5b8a3
+index 0000000..a23754e
 --- /dev/null
 +++ b/src/modules/vehicle/cardents.h
-@@ -0,0 +1,54 @@
+@@ -0,0 +1,55 @@
 +#pragma once
 +#include <mm2_common.h>
 +#include <modules\vector.h>
@@ -5618,22 +5665,638 @@ index 0000000..dd5b8a3
 +        static Vector3 OffsetAt(const vehCarModel* model, const Vector3& position);
 +        static void Clear(const vehCarModel* model);  // repaired or reset
 +        static void Forget(const vehCarModel* model); // rebuilt or destroyed
++        static void ForgetMesh(const modStatic* mesh); // (cardoors.cpp: one of its cuts is going)
++
++        static void BindLua(LuaState L);
++    };
++}
+diff --git a/src/modules/vehicle/cardoors.cpp b/src/modules/vehicle/cardoors.cpp
+new file mode 100644
+index 0000000..6c507b3
+--- /dev/null
++++ b/src/modules/vehicle/cardoors.cpp
+@@ -0,0 +1,553 @@
++#include "cardoors.h"
++#include "cardents.h"
++#include <modules\vehicle.h>
++#include <modules\gfx\packet.h>
++#include <modules\level\level.h>
++#include <modules\model\static2.h>
++#include <modules\model\shader.h>
++#include <modules\core\output.h>
++#include <algorithm>
++#include <array>
++#include <cmath>
++#include <memory>
++#include <sstream>
++#include <string>
++#include <vector>
++
++#undef min
++#undef max
++
++using namespace MM2;
++
++namespace
++{
++    const unsigned int kFvfPlain = 0x112;  // position, normal, one texture: 8 floats
++    const float kDoorThick = 0.05f;
++    const float kFrameDeep = 0.15f;
++
++    typedef std::array<float, 8> Vertex;   // x y z, nx ny nz, u v
++
++    struct Vec
++    {
++        float x, y, z;
++    };
++    inline Vec operator-(const Vec& a, const Vec& b) { return { a.x - b.x, a.y - b.y, a.z - b.z }; }
++    inline Vec Cross(const Vec& a, const Vec& b) { return { a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x }; }
++    inline float Dot(const Vec& a, const Vec& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
++    inline Vec Unit(const Vec& a) { float m = sqrtf(Dot(a, a)); return m > 1e-8f ? Vec{ a.x / m, a.y / m, a.z / m } : Vec{ 0, 0, 0 }; }
++    inline Vec At(const Vertex& v) { return { v[0], v[1], v[2] }; }
++
++    struct Corner { float z, y; };
++    struct Level { float y, front, rear, x; };
++    struct Box { float a[3], b[3]; int shade; };
++
++    struct Shape
++    {
++        std::vector<Corner> outline;
++        std::vector<Level> levels;
++        std::vector<Box> boxes;
++        float hinge = 0.0f, inset = 0.03f, angle = 60.0f;
++    };
++
++    // triangles of one shader
++    struct Part
++    {
++        gfxPacket packet;
++        std::vector<Vertex> vertices;
++        std::vector<unsigned short> indices;
++        int shader;
++    };
++
++    struct Mesh
++    {
++        modStatic mesh;
++        std::vector<unsigned char> shaders;
++        std::vector<gfxPacket*> heads;
++        std::vector<std::unique_ptr<Part>> parts;
++
++        Part& Add(int shader)
++        {
++            parts.push_back(std::make_unique<Part>());
++            parts.back()->shader = shader;
++            return *parts.back();
++        }
++
++        // (nothing is added after this: the packets point into the parts)
++        void Finish(const modStatic& like, const gfxPacket& packet)
++        {
++            parts.erase(std::remove_if(parts.begin(), parts.end(), [](const std::unique_ptr<Part>& p) { return p->indices.empty(); }), parts.end());
++            for (auto& part : parts)
++            {
++                part->packet = packet;
++                part->packet.Next = nullptr;
++                part->packet.VertexBuffer = nullptr;
++                part->packet.Positions = nullptr;
++                part->packet.Vertices = (char*)part->vertices.data();
++                part->packet.VertexTypeDesc = kFvfPlain;
++                part->packet.StartVertex = -1;
++                part->packet.AdjunctCount = (unsigned short)part->vertices.size();
++                part->packet.TriCount = (unsigned short)part->indices.size();
++                part->packet.Indices = part->indices.data();
++                shaders.push_back((unsigned char)part->shader);
++                heads.push_back(&part->packet);
++            }
++            mesh = like;
++            mesh.PacketCount = (uint8_t)parts.size();
++            mesh.ShaderIndices = shaders.data();
++            mesh.ppPackets = heads.data();
++            mesh.ppPacketLists = (gfxPacketList**)heads.data(); // (MakeList returns its packet)
++        }
++    };
++
++    struct Cut
++    {
++        const modStatic* source;
++        std::string text;
++        int side;
++        bool good = false;
++        Mesh body, door, inside, cabin;
++        float hingeX, hingeZ, angle;
++    };
++
++    std::vector<std::unique_ptr<Cut>> g_cuts;
++    const lvlInstance* g_owner = nullptr; // (only ever compared)
++    std::string g_text;
++    int g_side = -1;
++    float g_open = 0.0f;
++    float g_cutMs = 0.0f;
++    int g_drawn = 0;
++
++    // two dark greys (static: the game compares materials by their address)
++    gfxMaterial g_grey[2];
++    modShader g_dark[2];
++
++    void MakeDark()
++    {
++        static bool made = false;
++        if (made)
++            return;
++        made = true;
++        const float shade[2] = { 0.10f, 0.24f };
++        for (int i = 0; i < 2; i++)
++        {
++            g_grey[i].Reset();
++            g_grey[i].Diffuse = g_grey[i].Ambient = Vector4(shade[i], shade[i], shade[i] * 1.05f, 1.0f);
++            g_dark[i].SetTexture(nullptr);
++            g_dark[i].SetMaterial(&g_grey[i]);
++        }
++    }
++
++    bool Parse(const std::string& text, Shape& shape)
++    {
++        std::istringstream in(text);
++        std::string word, what;
++        std::vector<float> n;
++        auto take = [&]
++        {
++            if (what == "outline")
++                for (size_t i = 0; i + 1 < n.size(); i += 2)
++                    shape.outline.push_back({ n[i], n[i + 1] });
++            else if (what == "hinge" && n.size() >= 2) { shape.hinge = n[0]; shape.inset = n[1]; }
++            else if (what == "angle" && n.size() >= 1) shape.angle = n[0];
++            else if (what == "level" && n.size() >= 4) shape.levels.push_back({ n[0], n[1], n[2], n[3] });
++            else if (what == "box" && n.size() >= 7)
++                shape.boxes.push_back({ { n[0], n[1], n[2] }, { n[3], n[4], n[5] }, n[6] > 0.5f ? 1 : 0 });
++            n.clear();
++        };
++        while (in >> word)
++        {
++            char* end;
++            float value = strtof(word.c_str(), &end);
++            if (*end == 0)
++                n.push_back(value);
++            else
++            {
++                take();
++                what = word;
++            }
++        }
++        take();
++        if (shape.outline.size() < 3)
++            return false;
++        // always the same way round
++        float area = 0.0f;
++        for (size_t i = 0; i < shape.outline.size(); i++)
++        {
++            const Corner& a = shape.outline[i], & b = shape.outline[(i + 1) % shape.outline.size()];
++            area += a.z * b.y - b.z * a.y;
++        }
++        if (area < 0.0f)
++            std::reverse(shape.outline.begin(), shape.outline.end());
++        return true;
++    }
++
++    // > 0: on the inner side of an outline's edge
++    float Inner(const Corner& a, const Corner& b, const Vertex& v)
++    {
++        return (b.z - a.z) * (v[1] - a.y) - (b.y - a.y) * (v[2] - a.z);
++    }
++
++    Vertex Between(const Vertex& a, const Vertex& b, float t)
++    {
++        Vertex v;
++        for (int i = 0; i < 8; i++)
++            v[i] = a[i] + (b[i] - a[i]) * t;
++        Vec n = Unit({ v[3], v[4], v[5] });
++        v[3] = n.x; v[4] = n.y; v[5] = n.z;
++        return v;
++    }
++
++    void AddPolygon(Part& part, const std::vector<Vertex>& polygon)
++    {
++        if (polygon.size() < 3)
++            return;
++        unsigned short first = (unsigned short)part.vertices.size();
++        part.vertices.insert(part.vertices.end(), polygon.begin(), polygon.end());
++        for (size_t i = 1; i + 1 < polygon.size(); i++)
++        {
++            part.indices.push_back(first);
++            part.indices.push_back((unsigned short)(first + i));
++            part.indices.push_back((unsigned short)(first + i + 1));
++        }
++    }
++
++    // four corners, seen from where `facing` points
++    void AddQuad(Part& part, Vec a, Vec b, Vec c, Vec d, const Vec& facing)
++    {
++        Vec n = Cross(b - a, c - a);
++        if (Dot(n, n) < 1e-10f)
++            n = Cross(c - a, d - a);
++        if (Dot(n, facing) < 0.0f)
++        {
++            std::swap(b, d);
++            n = { -n.x, -n.y, -n.z };
++        }
++        n = Unit(n);
++        std::vector<Vertex> polygon;
++        for (const Vec& p : { a, b, c, d })
++            polygon.push_back({ p.x, p.y, p.z, n.x, n.y, n.z, 0.0f, 0.0f });
++        AddPolygon(part, polygon);
++    }
++
++    // how far out the body's side is at a place seen from the side; 0: nothing there
++    float Skin(const std::vector<std::array<Vertex, 3>>& faces, float z, float y)
++    {
++        float out = 0.0f, nearest = 1e9f, close = 0.0f;
++        for (const auto& f : faces)
++        {
++            float d = (f[1][1] - f[2][1]) * (f[0][2] - f[2][2]) + (f[2][2] - f[1][2]) * (f[0][1] - f[2][1]);
++            if (fabsf(d) < 1e-9f)
++                continue;
++            float a = ((f[1][1] - f[2][1]) * (z - f[2][2]) + (f[2][2] - f[1][2]) * (y - f[2][1])) / d;
++            float b = ((f[2][1] - f[0][1]) * (z - f[2][2]) + (f[0][2] - f[2][2]) * (y - f[2][1])) / d;
++            float c = 1.0f - a - b;
++            if (a >= -0.001f && b >= -0.001f && c >= -0.001f)
++                out = std::max(out, fabsf(a * f[0][0] + b * f[1][0] + c * f[2][0]));
++            for (const Vertex& v : f)
++            {
++                float away = (v[2] - z) * (v[2] - z) + (v[1] - y) * (v[1] - y);
++                if (away < nearest)
++                {
++                    nearest = away;
++                    close = fabsf(v[0]);
++                }
++            }
++        }
++        return out > 0.0f ? out : close;
++    }
++
++    bool Make(Cut& cut, modStatic* source)
++    {
++        Shape shape;
++        if (!Parse(cut.text, shape))
++            return false;
++        const float side = (float)cut.side;
++        std::vector<std::array<Vertex, 3>> faces; // the door, as cut
++        std::vector<std::array<Vertex, 3>> skin;  // that side of the car
++        gfxPacket like;
++
++        for (int i = 0; i < source->GetPacketCount(); i++)
++            for (gfxPacket* from = source->GetPacket(i); from; from = from->GetNext())
++            {
++                int count = from->GetAdjunctCount();
++                if (from->VertexTypeDesc != kFvfPlain || gfxFVFSize(from->VertexTypeDesc) != sizeof(Vertex) || from->Indices == nullptr)
++                    return false;
++                std::vector<Vertex> vertices(count);
++                bool locked = from->NeedsLock();
++                from->DoLock();
++                // (no Positions: the buffer couldn't be locked, e.g. a lost device)
++                const char* data = from->StartVertex < 0 ? from->Vertices :
++                    from->Positions ? from->Positions + from->StartVertex * sizeof(Vertex) : nullptr;
++                if (data)
++                    memcpy(vertices.data(), data, count * sizeof(Vertex));
++                if (locked)
++                    from->DoUnlock();
++                if (!data)
++                    return false;
++                like = *from;
++
++                Part& body = cut.body.Add(source->ShaderIndices[i]);
++                Part& door = cut.door.Add(source->ShaderIndices[i]);
++                body.vertices = vertices;
++                for (int t = 0; t + 2 < from->TriCount; t += 3) // (TriCount counts the indices)
++                {
++                    const unsigned short* index = from->Indices + t;
++                    if (index[0] >= count || index[1] >= count || index[2] >= count)
++                        return false;
++                    std::array<Vertex, 3> face = { vertices[index[0]], vertices[index[1]], vertices[index[2]] };
++                    Vec n = Unit(Cross(At(face[1]) - At(face[0]), At(face[2]) - At(face[0])));
++                    bool ours = n.x * side > 0.1f; // (the ledge under a window hardly faces sideways)
++                    for (const Vertex& v : face)
++                        ours = ours && v[0] * side > 0.25f;
++                    std::vector<Vertex> rest(face.begin(), face.end());
++                    std::vector<std::vector<Vertex>> outside;
++                    if (ours)
++                    {
++                        skin.push_back(face);
++                        for (size_t e = 0; e < shape.outline.size() && !rest.empty(); e++)
++                        {
++                            const Corner& a = shape.outline[e], & b = shape.outline[(e + 1) % shape.outline.size()];
++                            std::vector<Vertex> in, out;
++                            for (size_t k = 0; k < rest.size(); k++)
++                            {
++                                const Vertex& p = rest[k], & q = rest[(k + 1) % rest.size()];
++                                float dp = Inner(a, b, p), dq = Inner(a, b, q);
++                                (dp >= 0.0f ? in : out).push_back(p);
++                                if ((dp >= 0.0f) != (dq >= 0.0f))
++                                {
++                                    Vertex m = Between(p, q, dp / (dp - dq));
++                                    in.push_back(m);
++                                    out.push_back(m);
++                                }
++                            }
++                            if (out.size() >= 3)
++                                outside.push_back(out);
++                            rest.swap(in);
++                            if (rest.size() < 3)
++                                rest.clear();
++                        }
++                    }
++                    if (!ours || rest.empty())
++                    {
++                        body.indices.insert(body.indices.end(), index, index + 3);
++                        continue;
++                    }
++                    for (const auto& piece : outside)
++                        AddPolygon(body, piece);
++                    AddPolygon(door, rest);
++                    for (size_t k = 1; k + 1 < rest.size(); k++)
++                        faces.push_back({ rest[0], rest[k], rest[k + 1] });
++                }
++                if (body.vertices.size() > 60000)
++                    return false;
++            }
++        if (faces.empty())
++            return false;
++
++        // the door's inside: the same faces from behind, a little further in
++        Part& inside = cut.inside.Add(1);
++        for (const auto& f : faces)
++        {
++            std::vector<Vertex> back;
++            for (int k : { 0, 2, 1 })
++            {
++                Vertex v = f[k];
++                v[0] -= side * kDoorThick;
++                v[3] = -v[3]; v[4] = -v[4]; v[5] = -v[5];
++                back.push_back(v);
++            }
++            AddPolygon(inside, back);
++        }
++
++        // its edge, and the frame round the hole
++        Part& edge = cut.inside.Add(0);
++        Part& frame = cut.cabin.Add(0);
++        float midZ = 0.0f, midY = 0.0f;
++        for (const Corner& c : shape.outline)
++        {
++            midZ += c.z / shape.outline.size();
++            midY += c.y / shape.outline.size();
++        }
++        const int steps = 12;
++        for (size_t e = 0; e < shape.outline.size(); e++)
++        {
++            const Corner& a = shape.outline[e], & b = shape.outline[(e + 1) % shape.outline.size()];
++            for (int k = 0; k < steps; k++)
++            {
++                Corner p = { a.z + (b.z - a.z) * k / steps, a.y + (b.y - a.y) * k / steps };
++                Corner q = { a.z + (b.z - a.z) * (k + 1) / steps, a.y + (b.y - a.y) * (k + 1) / steps };
++                // (a hair to the middle: the edge itself may miss every face)
++                float px = Skin(skin, p.z + (midZ - p.z) * 0.01f, p.y + (midY - p.y) * 0.01f);
++                float qx = Skin(skin, q.z + (midZ - q.z) * 0.01f, q.y + (midY - q.y) * 0.01f);
++                Vec in = { 0.0f, midY - (p.y + q.y) * 0.5f, midZ - (p.z + q.z) * 0.5f };
++                // (square to the edge, towards the middle)
++                Vec along = { 0.0f, q.y - p.y, q.z - p.z };
++                Vec square = { 0.0f, -along.z, along.y };
++                if (Dot(square, in) < 0.0f)
++                    square = { 0.0f, along.z, -along.y };
++                AddQuad(frame, { side * px, p.y, p.z }, { side * qx, q.y, q.z },
++                    { side * (qx - kFrameDeep), q.y, q.z }, { side * (px - kFrameDeep), p.y, p.z }, square);
++                AddQuad(edge, { side * px, p.y, p.z }, { side * qx, q.y, q.z },
++                    { side * (qx - kDoorThick - 0.01f), q.y, q.z }, { side * (px - kDoorThick - 0.01f), p.y, p.z }, { 0.0f, -square.y, -square.z });
++            }
++        }
++
++        // the cabin, seen from inside
++        Part& walls = cut.cabin.Add(0);
++        for (size_t l = 0; l < shape.levels.size(); l++)
++        {
++            const Level& a = shape.levels[l];
++            if (l == 0 || l + 1 == shape.levels.size())
++                AddQuad(walls, { -a.x, a.y, a.front }, { a.x, a.y, a.front }, { a.x, a.y, a.rear }, { -a.x, a.y, a.rear }, { 0.0f, l == 0 ? 1.0f : -1.0f, 0.0f });
++            if (l + 1 == shape.levels.size())
++                break;
++            const Level& b = shape.levels[l + 1];
++            for (float s : { -1.0f, 1.0f })
++                AddQuad(walls, { s * a.x, a.y, a.front }, { s * a.x, a.y, a.rear }, { s * b.x, b.y, b.rear }, { s * b.x, b.y, b.front }, { -s, 0.0f, 0.0f });
++            AddQuad(walls, { -a.x, a.y, a.front }, { a.x, a.y, a.front }, { b.x, b.y, b.front }, { -b.x, b.y, b.front }, { 0.0f, 0.0f, 1.0f });
++            AddQuad(walls, { -a.x, a.y, a.rear }, { a.x, a.y, a.rear }, { b.x, b.y, b.rear }, { -b.x, b.y, b.rear }, { 0.0f, 0.0f, -1.0f });
++        }
++        for (const Box& box : shape.boxes)
++        {
++            Part& part = cut.cabin.Add(box.shade);
++            for (int axis = 0; axis < 3; axis++)
++                for (int end = 0; end < 2; end++)
++                {
++                    int u = (axis + 1) % 3, w = (axis + 2) % 3;
++                    Vec corner[4];
++                    for (int k = 0; k < 4; k++)
++                    {
++                        float p[3];
++                        p[axis] = end ? box.b[axis] : box.a[axis];
++                        p[u] = (k == 1 || k == 2) ? box.b[u] : box.a[u];
++                        p[w] = k >= 2 ? box.b[w] : box.a[w];
++                        corner[k] = { side * p[0], p[1], p[2] };
++                    }
++                    float facing[3] = { 0.0f, 0.0f, 0.0f };
++                    facing[axis] = end ? 1.0f : -1.0f;
++                    AddQuad(part, corner[0], corner[1], corner[2], corner[3], { side * facing[0], facing[1], facing[2] });
++                }
++        }
++
++        for (Mesh* mesh : { &cut.body, &cut.door, &cut.inside, &cut.cabin })
++            mesh->Finish(*source, like);
++        cut.hingeZ = shape.hinge;
++        cut.hingeX = side * (Skin(skin, shape.hinge, midY) - shape.inset);
++        cut.angle = shape.angle * 3.14159265f / 180.0f;
++        Displayf("[doors] cut: side %d, %d faces in the door, hinge %.2f %.2f, skin %.2f", cut.side, (int)faces.size(), cut.hingeX, cut.hingeZ, Skin(skin, midZ, midY));
++        return true;
++    }
++
++    Cut* Find(modStatic* source)
++    {
++        for (auto& cut : g_cuts)
++            if (cut->source == source && cut->side == g_side && cut->text == g_text)
++                return cut->good ? cut.get() : nullptr;
++        LARGE_INTEGER start, now, freq;
++        QueryPerformanceCounter(&start);
++        MakeDark();
++        g_cuts.push_back(std::make_unique<Cut>());
++        Cut& cut = *g_cuts.back();
++        cut.source = source;
++        cut.text = g_text;
++        cut.side = g_side;
++        cut.good = Make(cut, source);
++        if (!cut.good)
++            Displayf("[doors] no door: the shape or the body won't do");
++        QueryPerformanceCounter(&now);
++        QueryPerformanceFrequency(&freq);
++        g_cutMs = (float)((now.QuadPart - start.QuadPart) * 1000.0 / freq.QuadPart);
++        return cut.good ? &cut : nullptr;
++    }
++
++    bool IsOpen(const lvlInstance* instance, int lod)
++    {
++        return g_open > 0.0f && instance == g_owner && instance != nullptr && lod == 3;
++    }
++}
++
++void vehCarDoors::Open(lvlInstance* instance, const char* shape, int side, float share)
++{
++    g_owner = instance;
++    g_side = side < 0 ? -1 : 1;
++    g_open = std::isfinite(share) ? std::max(0.0f, std::min(share, 1.0f)) : 0.0f;
++    if (g_text != shape)
++        g_text = shape;
++}
++
++void vehCarDoors::Shut()
++{
++    g_owner = nullptr;
++    g_open = 0.0f;
++}
++
++void vehCarDoors::Reset()
++{
++    Shut();
++    for (auto& cut : g_cuts)
++        for (Mesh* mesh : { &cut->body, &cut->door, &cut->inside, &cut->cabin })
++            vehCarDents::ForgetMesh(&mesh->mesh);
++    g_cuts.clear();
++}
++
++void vehCarDoors::Forget(const lvlInstance* instance)
++{
++    if (instance == g_owner)
++        Shut();
++}
++
++modStatic* vehCarDoors::Body(const lvlInstance* instance, int lod, modStatic* mesh)
++{
++    if (mesh == nullptr || !IsOpen(instance, lod))
++        return mesh;
++    Cut* cut = Find(mesh);
++    return cut ? &cut->body.mesh : mesh;
++}
++
++void vehCarDoors::Draw(const lvlInstance* instance, int lod, modStatic* mesh, const Matrix34& matrix, modShader* shaders, const vehCarModel* car)
++{
++    if (mesh == nullptr || !IsOpen(instance, lod))
++        return;
++    Cut* cut = Find(mesh);
++    if (cut == nullptr)
++        return;
++    auto dented = [&](Mesh& m) { return car ? vehCarDents::Get(car, &m.mesh) : &m.mesh; };
++
++    gfxRenderState::SetWorldMatrix(matrix);
++    dented(cut->cabin)->Draw(g_dark);
++
++    // about the hinge: the rear edge goes outwards
++    float turn = cut->angle * g_open;
++    float c = cosf(turn), s = sinf(turn) * cut->side;
++    Matrix34 door(c, 0.0f, -s, 0.0f, 1.0f, 0.0f, s, 0.0f, c,
++        cut->hingeX - (c * cut->hingeX + s * cut->hingeZ), 0.0f, cut->hingeZ - (c * cut->hingeZ - s * cut->hingeX));
++    door.Dot(matrix);
++    gfxRenderState::SetWorldMatrix(door);
++    modStatic* outside = dented(cut->door);
++    outside->Draw(shaders);
++    dented(cut->inside)->Draw(g_dark);
++
++    float intensity;
++    auto map = lvlLevel::GetSingleton()->GetEnvMap(instance->GetRoomId(), matrix.GetRow(3), intensity);
++    if (map != nullptr)
++    {
++        modShader::BeginEnvMap(map, door);
++        outside->DrawEnvMapped(shaders, map, intensity);
++        modShader::EndEnvMap();
++    }
++    gfxRenderState::SetWorldMatrix(matrix);
++    g_drawn++;
++}
++
++void vehCarDoors::BindLua(LuaState L)
++{
++    LuaBinding(L).beginClass<vehCarDoors>("vehCarDoors")
++        .addStaticFunction("Open", &Open)
++        .addStaticFunction("Shut", &Shut)
++        .addStaticFunction("Reset", &Reset)
++        .addStaticFunction("GetOpen", [] { return g_open; })
++        .addStaticFunction("IsOn", [](lvlInstance* instance) { return instance != nullptr && instance == g_owner; })
++        .addStaticFunction("GetCutMs", [] { return g_cutMs; }) // the last cut's time
++        .addStaticFunction("GetDrawn", [] { return g_drawn; }) // times an open door was drawn
++    .endClass();
++}
+diff --git a/src/modules/vehicle/cardoors.h b/src/modules/vehicle/cardoors.h
+new file mode 100644
+index 0000000..d28fd92
+--- /dev/null
++++ b/src/modules/vehicle/cardoors.h
+@@ -0,0 +1,49 @@
++#pragma once
++#include <mm2_common.h>
++#include <modules\vector.h>
++
++namespace MM2
++{
++    // Forward declarations
++    class gfxTexture;
++    class lvlInstance;
++    class modShader;
++    class modStatic;
++    class vehCarModel;
++
++    /*
++        modtown (doors): a car door that opens. No stock car has one: it is cut
++        out of the body along an outline the mod gives (a polygon seen from the
++        side), once, in our own memory. What is drawn instead of the body: the
++        body with the hole, the door turned on its hinge with a dark inside,
++        and a plain dark cabin behind the hole (a body is a single skin).
++
++        One door of one car at a time, by the instance that is drawn: the
++        player's car, a parked one or the police (vehCarModel), or traffic
++        (aiVehicleInstance). Only close by (the highest detail); shut, the car
++        is drawn as it always was.
++
++        The shape, as text (car space, metres, front at -z):
++            outline z y  z y ...    corners in order, no inward ones
++            hinge z inset           its axis: there, and that far in from the skin
++            angle degrees           all the way open
++            level y front rear x    the cabin, from the floor up: its ends and half its width
++            box x y z  x y z shade  something in it; x counts towards the door, shade 0 or 1
++    */
++    class vehCarDoors
++    {
++    public:
++        // `share` of the way open; 0 shuts it
++        static void Open(lvlInstance* instance, const char* shape, int side, float share);
++        static void Shut();
++        static void Reset(); // (the level's meshes are going: forget the cuts too)
++        static void Forget(const lvlInstance* instance); // rebuilt or destroyed
++
++        // the body as it should be drawn: with the hole, or `mesh` itself
++        static modStatic* Body(const lvlInstance* instance, int lod, modStatic* mesh);
++        // the cabin and the door of `mesh` (the whole body); `car`: its dents, or null
++        static void Draw(const lvlInstance* instance, int lod, modStatic* mesh, const Matrix34& matrix, modShader* shaders, const vehCarModel* car);
 +
 +        static void BindLua(LuaState L);
 +    };
 +}
 diff --git a/src/modules/vehicle/carmodel.cpp b/src/modules/vehicle/carmodel.cpp
-index dc6c0c8..9144d59 100644
+index dc6c0c8..7cbd55e 100644
 --- a/src/modules/vehicle/carmodel.cpp
 +++ b/src/modules/vehicle/carmodel.cpp
-@@ -1,5 +1,6 @@
+@@ -1,5 +1,7 @@
  #pragma once
  #include "carmodel.h"
 +#include "cardents.h"
++#include "cardoors.h"
  #include <modules\city\citylevel.h>
  #include <modules\mmcityinfo\state.h>
  
-@@ -225,6 +226,7 @@ namespace MM2
+@@ -225,6 +227,7 @@ namespace MM2
              damage3D->SetNoDamage();
          if (mm1Damage)
              mm1Damage->Reset(false);
@@ -5641,7 +6304,7 @@ index dc6c0c8..9144d59 100644
          
          this->hasEjectedOneshot = false;
          this->wheelBrokenStatus = 0xFFFFFFFF;
-@@ -353,6 +355,7 @@ namespace MM2
+@@ -353,6 +356,7 @@ namespace MM2
  
              auto light = &this->headlights[i];
              auto lightPos = this->headlightPositions[i];
@@ -5649,7 +6312,7 @@ index dc6c0c8..9144d59 100644
              auto carMatrix = this->carSim->GetWorldMatrix();
  
              light->Position = carMatrix->Transform(lightPos);
-@@ -387,6 +390,7 @@ namespace MM2
+@@ -387,6 +391,7 @@ namespace MM2
  
              auto light = this->extraHeadlights[i];
              auto lightPos = this->extraHeadlightPositions[i];
@@ -5657,24 +6320,25 @@ index dc6c0c8..9144d59 100644
              auto carMatrix = this->carSim->GetWorldMatrix();
  
              light->Position = carMatrix->Transform(lightPos);
-@@ -433,6 +437,7 @@ namespace MM2
+@@ -433,6 +438,8 @@ namespace MM2
      //new init
      void vehCarModel::Init(vehCar* car, const char* basename, int variant)
      {
 +        vehCarDents::Forget(this); // modtown: made from the old body
++        vehCarDoors::Forget(this);
          this->car = car;
          this->carSim = car->GetCarSim();
          this->variant = (variant > 255) ? 0 : variant;
-@@ -811,7 +816,7 @@ namespace MM2
+@@ -811,7 +818,7 @@ namespace MM2
          modStatic* bodyGeom = this->GetGeom(lod, 0);
          if (!mm1StyleDamage)
          {
 -            bodyGeom = (damage3D != nullptr && lod >= 2) ? damage3D->GetDeformModel() : this->GetGeom(lod, 0);
-+            bodyGeom = (damage3D != nullptr && lod >= 2) ? damage3D->GetDeformModel() : vehCarDents::Get(this, this->GetGeom(lod, 0)); // modtown: dents
++            bodyGeom = (damage3D != nullptr && lod >= 2) ? damage3D->GetDeformModel() : vehCarDents::Get(this, vehCarDoors::Body(this, lod, this->GetGeom(lod, 0))); // modtown: dents, an open door
              if (bodyGeom != nullptr)
                  bodyGeom->Draw(shaders);
          }
-@@ -834,7 +839,7 @@ namespace MM2
+@@ -834,7 +841,7 @@ namespace MM2
              this->genBreakableMgr->Draw(*this->carSim->GetWorldMatrix(), shaders, lod);
  
          //draw decal
@@ -5683,7 +6347,15 @@ index dc6c0c8..9144d59 100644
          if (decalGeom != nullptr)
          {
              auto oldAlphaRef2 = gfxRenderState::SetAlphaRef(0);
-@@ -1216,12 +1221,12 @@ namespace MM2
+@@ -851,6 +858,7 @@ namespace MM2
+             bodyGeom->DrawEnvMapped(shaders, reflectionMap, reflectionIntensity);
+             modShader::EndEnvMap();
+         }
++        vehCarDoors::Draw(this, lod, this->GetGeom(lod, 0), *this->carSim->GetWorldMatrix(), shaders, this); // modtown
+ 
+         //draw FNDR
+         if (lod == 3)
+@@ -1216,12 +1224,12 @@ namespace MM2
          gfxRenderState::SetWorldMatrix(*this->carSim->GetWorldMatrix());
  
          //draw signals
@@ -5700,7 +6372,7 @@ index dc6c0c8..9144d59 100644
  
          //check signal clock
          bool drawSignal = fmod(datTimeManager::ElapsedTime, 1.f) > 0.5f;
-@@ -1290,7 +1295,7 @@ namespace MM2
+@@ -1290,7 +1298,7 @@ namespace MM2
          if (enabledElectrics[0] || enabledElectrics[1])
          {   
              //draw tlight
@@ -5709,7 +6381,7 @@ index dc6c0c8..9144d59 100644
              if (tlight != nullptr) {
                  //draw brake copy
                  if (carsim->GetBrake() > 0.1)
-@@ -1301,7 +1306,7 @@ namespace MM2
+@@ -1301,7 +1309,7 @@ namespace MM2
              }
  
              //draw blight
@@ -5718,7 +6390,7 @@ index dc6c0c8..9144d59 100644
              if (blight != nullptr) {
                  //draw brake copy
                  if (carsim->GetBrake() > 0.1)
-@@ -1309,7 +1314,7 @@ namespace MM2
+@@ -1309,7 +1317,7 @@ namespace MM2
              }
  
              //draw rlight
@@ -5727,7 +6399,7 @@ index dc6c0c8..9144d59 100644
              if (mm1StyleTransmission) {
                  auto throttle = carsim->GetEngine()->GetThrottleInput();
                  auto speedMPH = carsim->GetSpeedMPH();
-@@ -1333,7 +1338,7 @@ namespace MM2
+@@ -1333,7 +1341,7 @@ namespace MM2
          }
  
          //Draw siren and headlights
