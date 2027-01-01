@@ -2281,6 +2281,7 @@ return {
   storeRobAlarm = 20,       -- s from the start: leave later and it's 3 stars, not 2
   storeRobShot = 3,         -- s a shot takes off that
   storeRobWalk = 1.5,       -- m/s the clerk goes to the till
+  storeRobHeadStart = 3,    -- s from the door nobody busts you
   storeRobClosed = 300,     -- s the shop is shut to you afterwards
   storeCard = { { 0.01, 500 }, { 0.06, 60 }, { 0.25, 20 } }, -- how likely, $ won (on average $13.6 of the $20)
 

@@ -512,6 +512,7 @@ local function robbery(dt, take)
   r.alarm = r.alarm - dt
   if before > 0 and r.alarm <= 0 then say("Alarm! The cops know", 2.5); log("store: the alarm has run out") end
   if r.phase == "up" and r.t > 1.3 then r.phase, r.t = "till", 0
+  elseif take and r.phase ~= "done" and r.bag < 10 then say("Nothing in the bag yet", 1.2)
   elseif r.phase == "fill" then
     if r.off < (cfg.storeRobGrace or 0.8) and r.bag < r.all then
       r.bag = math.min(r.all, r.bag + dt * r.all / (cfg.storeRobFill or 10) * (r.hurry > 0 and (cfg.storeRobHurry or 2) or 1))
@@ -586,7 +587,7 @@ local function loot(dt, gone)
   if gone then
     log("store: the bag is lost ($%d)", l.n)
     S.loot, S.lost = nil, (S.lost or 0) + l.n
-    D.hud("The bag is gone", 3.0, "info", ID)
+    S.tellLost = true  -- (after the bail's line)
     return
   end
   l.t = l.t + dt
@@ -628,7 +629,8 @@ function M.line(a, b)
   return false, math.max(0, t) * math.sqrt(d[1] ^ 2 + d[2] ^ 2 + d[3] ^ 2)
 end
 -- may the gun be out in here?
-function M.armed() return cfg.storeRob ~= false and S ~= nil and S.isIn and not S.fade end
+-- (without stars it would be free money)
+function M.armed() return cfg.storeRob ~= false and cfg.wantedStars ~= false and S ~= nil and S.isIn and not S.fade end
 -- $ in the bag you're getting away with (nil: none), for line 2
 function M.loot() return S and S.loot and not S.isIn and S.loot.n or nil end
 
@@ -693,7 +695,10 @@ local function goOut(why)
   S.rob = nil
   if r then
     S.closed = cfg.storeRobClosed or 300
-    if why == "door" then D.crime(r.alarm <= 0 and "robbery_late" or S.loot and "robbery" or "holdup", S.door) end
+    if why == "door" then 
+      D.headStart(cfg.storeRobHeadStart or 3)  -- (you stand at the door, the picture still black)
+      D.crime(not S.loot and "holdup" or r.alarm <= 0 and "robbery_late" or "robbery", S.door)
+    end
   end
 end
 
@@ -731,6 +736,7 @@ function M.update(dt, e)
     return false
   end
   loot(dt)
+  if S.tellLost then S.tellLost = nil; D.hud("The bag is gone", 3.0, "event", "loot") end
   local f = S.fade
   if f then
     f.t = f.t + dt
@@ -807,6 +813,10 @@ end
 function M.drop(why)
   if not S then return end
   local was = S.isIn
+  if was then  -- (started again from in there: no bag without its stars)
+    if S.rob then S.closed = cfg.storeRobClosed or 300 end
+    S.rob, S.loot = nil, nil
+  end
   if S.fade or was then pcall(screen.black, 0) end
   S.fade, S.isIn, S.near = nil, false, false
   if S.clerk then pcall(clerkOut) end

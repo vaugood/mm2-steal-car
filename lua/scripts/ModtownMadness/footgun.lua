@@ -134,6 +134,7 @@ function F.update(dt, on, hold)
   if cfg.footGun == false then return end
   local out = F.on and D.out()
   if not out then F.traffic, F.peds = nil, nil end
+  if F.room then F.slope = 0 end
   if out and not hold and not F.room then
     lists()
     F.slopeIn = F.slopeIn - dt

@@ -489,6 +489,7 @@ function G.update(dt, can, pressed, held, back, foot)
   if not S.out then
     if not pressed and not back then return end
     S.out, S.idle, S.scanIn = true, 0, 0
+    S.letGo = not (foot and foot.room)  -- (in the store the key that drew it must come up first: no robbery from a long press)
     S.cool = cfg.gunDraw or 0.25
     if foot and foot.room then  -- (it has its own to say)
     elseif foot then
@@ -517,7 +518,8 @@ function G.update(dt, can, pressed, held, back, foot)
   if S.target and not p then S.target = nil end
   S.aim = p or (foot and foot.point and not S.aimWall and foot.point) or along(from, fwd, S.aimD or reach())
   S.dot = foot and foot.point or nil
-  if (pressed or held) and S.cool <= 0 then fire(from, fwd) end
+  if not held then S.letGo = true end
+  if (pressed or held and S.letGo) and S.cool <= 0 then fire(from, fwd) end
 end
 
 -------------------------------------------------------------------------------

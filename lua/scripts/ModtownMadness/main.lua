@@ -3038,6 +3038,7 @@ local function onStateBegin()
       return d ~= nil and d < cfg.enterReach
     end,
     gun = M.gun.state, wanted = function() return W.wanted() end, crime = function(kind, pos) return W.crime(kind, pos) end,
+    headStart = function(s) M.chasefix.headStart("a robbery", s) end,
     timeOfDay = function() return tonumber(MMSTATE.TimeOfDay) or 1 end, people = M.home.people, pedName = function() return pedName end,
     health = function() return health end, heal = function(n) health = math.min(cfg.maxHealth, health + n) end,
     -- (nothing going on that a fade or the room would break; the mouse's camera is the only one the room knows)
