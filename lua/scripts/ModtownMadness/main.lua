@@ -68,6 +68,7 @@ M.perks = require("scripts/ModtownMadness/perks") -- what finished jobs leave yo
 M.boom = require("scripts/ModtownMadness/boom") -- burning cars, shot panic, bailing out (gta-boom)
 M.places = require("scripts/ModtownMadness/places") -- floating markers, map triangles (gta-home)
 M.home = require("scripts/ModtownMadness/home") -- home, the car you keep, who you are (gta-home)
+M.store = require("scripts/ModtownMadness/store") -- a shop you walk into (store)
 M.streetlife = require("scripts/ModtownMadness/streetlife") -- things that happen without you (gta-street)
 M.rampage = require("scripts/ModtownMadness/rampage") -- skittles and demolition against a clock (gta-rampage)
 M.chatter = require("scripts/ModtownMadness/chatter") -- district names, news, remarks (gta-street)
@@ -435,6 +436,7 @@ end
 -- the hook's own snap: only used when we don't snap ourselves (turning it
 -- on runs the bad probe at once, so never do that while we snap)
 local function hookSnap(on)
+  if M.footwall.room then on = false end  -- (in the store: no ground to find there)
   if ped == nil or ownSnap() or pedProp(ped, "SnapToGround") == nil then return end
   if ped.SnapToGround ~= on then ped.SnapToGround = on end
 end
@@ -442,7 +444,7 @@ end
 -- puts the ped's feet at `pos`, on the ground below it (or keeps its
 -- current height where there's none, as the hook did)
 local function setPedPos(pos)
-  if not ownSnap() then ped:SetPosition(pos); return end
+  if not ownSnap() or M.footwall.room then ped:SetPosition(pos); return end
   local hit = PHYS:Collide(pos + v(0, cfg.groundSnapAbove, 0), pos - v(0, cfg.groundSnapBelow, 0))
   local y = hit and hit.Point.y or ped:GetMatrix():GetRow(3).y
   ped:SetPosition(v(pos.x, y, pos.z))
@@ -695,10 +697,12 @@ local function updateWalking(dt)
     dir = fwd * -1.0
   end
 
-  if dir then dir = slideAlongCars(pedPos, dir) end
+  local room = M.footwall.room  -- (in the store: kept off its walls after the step)
+  if dir and not room then dir = slideAlongCars(pedPos, dir) end
   -- (play-fixes-5) slide along walls, stop head-on: footwall.lua
-  local wallsOn = M.footwall.walkOn()
-  if dir and wallsOn then dir = M.footwall.walkDir(pedPos, dir)
+  local wallsOn = not room and M.footwall.walkOn()
+  if room then
+  elseif dir and wallsOn then dir = M.footwall.walkDir(pedPos, dir)
   elseif dir and blockedByWall(pedPos, dir) then dir = nil end
   local before = pedPos
 
@@ -763,6 +767,11 @@ local function updateWalking(dt)
   -- and use the matrix (snapped to the ground) for height
   local m = ped:GetMatrix()
   pedPos = m:GetRow(3)
+  if room then
+    pedPos = room.clamp(pedPos)
+    ped:SetPosition(pedPos)
+    return
+  end
   -- never into a wall: back out of anything nearer than pedRadius
   if wallsOn then
     local out = M.footwall.keepOut(before, pedPos)
@@ -2371,7 +2380,7 @@ local function onUpdate()
 
   if homeCar == nil then M.ownCar = true; homeCar = MMSTATE.VehicleName or Player.Car.CarDamage.Name end
   M.hudline.update(dt)  -- (messages waiting for line 1)
-  M.citylife.update(dt, onFoot, pedPos)  -- (in every state: a respawn or a carjack moves you too)
+  M.citylife.update(dt, onFoot, M.store.street() or pedPos)  -- (in every state: a respawn or a carjack moves you too)
   M.outcome.update(dt)
   M.hudbar.update(dt)
   sampleKeys()
@@ -2381,6 +2390,10 @@ local function onUpdate()
     eStats.ignored[why] = (eStats.ignored[why] or 0) + 1
     log("E ignored: %s", why)
   end
+  -- (store) in and out of the shop, the counter; an E for it isn't one for a car
+  if M.store.update(dt, ePressed) and ePressed then ePressed = false; eStats.handled = eStats.handled + 1 end
+  local inStore = M.store.inside()
+  M.streetlife.hold = inStore
   -- drivers you threw out of their cars (carjack.lua)
   carjack.update(dt, playerPosition())
   M.jackanim.after(dt)
@@ -2392,7 +2405,7 @@ local function onUpdate()
   M.mousecam.update(dt, M.driving, M.footcam.on() and (onFoot or M.entrycam.busy()) and not respawn and not wasted)
   M.drivefeel.update(M.driving)
   M.footcam.update(dt, onFoot and not respawn and not wasted and not M.entrycam.busy(), ioMouse.Held == true)
-  M.footgun.update(dt, onFoot and not respawn and not wasted and not jack and not M.entrycam.busy(),
+  M.footgun.update(dt, onFoot and not inStore and not respawn and not wasted and not jack and not M.entrycam.busy(),
                    action ~= nil or air ~= nil or world.waterStats().inFor > 0)
   M.gun.update(dt, not onFoot and not respawn and not jack and not M.entrycam.busy(), keyPressed("gunKey") or M.footcam.state().clicked or M.mousecam.clicked(),
                cfg.gunKey ~= nil and keyHeld[cfg.gunKey] == true or M.footcam.state().firing or M.mousecam.firing(), cfg.gunBackKey ~= nil and keyHeld[cfg.gunBackKey] == true, M.footgun)
@@ -2408,15 +2421,15 @@ local function onUpdate()
   M.stunts.update(dt, not onFoot and not respawn and not jack and not M.entrycam.busy())
   -- career stats and the stats key; paying the cops off at a garage (persist.lua, payoff.lua)
   M.persist.update(dt)
-  M.pickups.update(dt, not respawn and not wasted and not jack and not M.entrycam.busy(), playerPosition(), onFoot)
+  M.pickups.update(dt, not inStore and not respawn and not wasted and not jack and not M.entrycam.busy(), playerPosition(), onFoot)
   M.payoff.update(dt)
   M.shop.update(dt)
   M.places.update(dt)
   M.home.update(dt)
   M.rampage.update(dt, M.driving, respawn and respawn.kind or wasted and "wasted")
   M.streetlife.update(dt, respawn and respawn.kind or wasted and "wasted")
-  M.chatter.update(dt, not respawn and not wasted and not jack and not M.entrycam.busy())
-  M.contacts.update(dt, not respawn and not wasted and not jack and not M.entrycam.busy())
+  M.chatter.update(dt, not inStore and not respawn and not wasted and not jack and not M.entrycam.busy())
+  M.contacts.update(dt, not inStore and not respawn and not wasted and not jack and not M.entrycam.busy())
   if respawn then
     jobs.respawning(respawn.kind)  -- (a getaway fails: jobs.update doesn't run until the respawn is done)
     if jack then
@@ -2502,7 +2515,8 @@ local function onUpdate()
   end
 
   -- car-theft orders: delivering a car gets you out at the garage (jobs.lua)
-  jobs.update(dt)
+  -- (not in the store: the clocks stand still, and an M in there isn't kept for later)
+  if not inStore then jobs.update(dt) else M.persist.pressed(cfg.missionKey) end
 
   -- the siren of a police car you drive (siren.lua)
   if not onFoot and keyPressed("sirenKey") then siren.toggle("siren key") end
@@ -2527,14 +2541,20 @@ local function onUpdate()
   end
   W.updateCrimeWatch(dt)
   W.update(dt)
-  M.leftcars.update(dt, playerPosition())
+  M.leftcars.update(dt, M.store.street() or playerPosition())
   M.shoveguard.update(dt, onFoot)  -- (after the chase's caps: cops don't shove the car you left, play-fixes-8)
   W.updateStarsHud(dt)
-  if #parked > 0 then updateParkedCars(playerPosition()) end
+  if #parked > 0 then updateParkedCars(M.store.street() or playerPosition()) end
   -- traffic yields to the pedestrian (moves the cars from its own node)
-  reactions.setPlayer(onFoot and pedPos or nil)
+  reactions.setPlayer(onFoot and not inStore and pedPos or nil)
 
-  if onFoot then
+  if inStore and onFoot then
+    -- (store) walking and the camera only: no cars, no jump, no ground to look for
+    if M.store.control() then updateWalking(dt) else ped:Stop(); moving = nil; ped:Update() end
+    M.store.step(dt)
+    M.footcam.done(ped)
+    if not cameraOverride then updateCamera() end
+  elseif onFoot then
     if action then
       updateAction(dt)  -- diving / knocked down: no control, can't be hit
     elseif air then
@@ -2602,7 +2622,7 @@ local function onUpdate()
     end)
   end
   if onFoot then
-    peddodge.update(dt, pedPos, (moving == "run" and not action and not air) and "sprint" or nil, cops)
+    peddodge.update(dt, M.store.street() or pedPos, (moving == "run" and not action and not air) and "sprint" or nil, cops)
   else
     peddodge.update(dt, Player.Car.Instance:GetMatrix():GetRow(3), "car", cops)
   end
@@ -2812,6 +2832,7 @@ local function onStateBegin()
       return clear and Player.Car:GetICS():GetPosition():Dist(p) > 7
     end,
     stunts = M.stunts, carsNear = forEachCarNear,  -- (missions2.lua)
+    store = function() return M.store.pos() end,
     home = function() return cfg.home ~= false and M.home.pos() or nil end,  -- (offers keep clear of it)
     -- the ped's own heading on foot (route words, foot-polish), flat unit
     -- (feel: the camera's way, left and right are the picture's)
@@ -2910,7 +2931,7 @@ local function onStateBegin()
     end,
     -- one star less (a respray); the last one calls the cops off as losing them does
     lowerStars = function(message) return W.lowerStars(message) end,
-    atHome = function() return M.home.here() or M.rampage.here() end,  -- (U and N are theirs there)
+    atHome = function() return M.home.here() or M.rampage.here() or M.store.near() end,  -- (U and N are theirs there)
   })
   -- the standing HUD, the BUSTED / WASTED scene (hudbar.lua, outcome.lua), drawn by screen.lua
   M.screen.init(cfg, log)
@@ -2987,7 +3008,7 @@ local function onStateBegin()
     -- U belongs to a garage or home here
     taken = function(p)
       for _, g in ipairs(jobs.garages()) do if flatDist(g.pos, p) < 30 then return true end end
-      return M.home.here()
+      return M.home.here() or M.store.near()
     end,
     -- no other car within `gap` m
     clear = function(p, gap)
@@ -3002,6 +3023,34 @@ local function onStateBegin()
       ics.Velocity, ics.AngVelocity = v(0, 0, 0), v(0, 0, 0)
     end,
   })
+  -- the store (store.lua): after home's and the jobs' init
+  M.store.init(cfg, log, {
+    hud = hudMessage, city = cityName, kerbSpot = sidewalkSpot, playerPos = playerPosition, hidden = hiddenSpot,
+    onFoot = function() return onFoot end, respawning = function() return respawn ~= nil or wasted end, carNear = function(p) return M.carNear(p, cfg.enterReach) end,
+    timeOfDay = function() return tonumber(MMSTATE.TimeOfDay) or 1 end, people = M.home.people, pedName = function() return pedName end,
+    health = function() return health end, heal = function(n) health = math.min(cfg.maxHealth, health + n) end,
+    -- (nothing going on that a fade or the room would break; the mouse's camera is the only one the room knows)
+    free = function() return onFoot and ped ~= nil and not (respawn or wasted or jack or action or air or M.entrycam.busy() or cameraOverride) and M.footcam.on() end,
+    refuse = function()
+      if W.wanted() > 0 or M.footcop.state() then return "Not with cops on your tail" end
+      if jobs.missions.active() or jobs.delivery.busy() or jobs.taxi.busy() or jobs.getaway.busy() or M.streetlife.busy() or M.quarry.state() ~= "none"
+         or M.rampage.busy() or require("scripts/ModtownMadness/police").active() then return "Not in the middle of a job" end
+    end,
+    -- into the room and out of it again. Out: the search for the ground goes
+    -- on once you stand at the door (on at once it would look from the room)
+    enter = function(p, h)
+      M.footwall.room = M.store
+      hookSnap(false)
+      placePed(p, h)
+    end,
+    leave = function(p, h)
+      M.footwall.room = nil
+      placePed(p, h)
+      hookSnap(true)
+      placePed(p, h)
+    end,
+  })
+  M.store.attach()
   M.places.attach()
   M.screen.attach()  -- (after everything that draws in the world: over it)
   -- per-city config values (cfg.cityTuning; no new local here: main.lua was
@@ -3024,6 +3073,8 @@ local function onStateEnd()
   M.doors.reset()
   M.entrycam.cancel("level end")
   M.citylife.stop()
+  M.store.drop("level end")
+  M.footwall.room = nil
   M.outcome.stop()  -- (no black left behind)
   jobs.stop()
   M.heat.stop()
@@ -3035,6 +3086,7 @@ local function onStateEnd()
 end
 
 local function onReset()
+  if M.store.drop("reset") then M.footwall.room = nil; hookSnap(true) end
   if M.gun then M.gun.stopLooking() end
   M.mousecam.reset()
   M.footcop.putAway("reset")

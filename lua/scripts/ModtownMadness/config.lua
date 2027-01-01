@@ -2238,6 +2238,37 @@ return {
   homeLookKey = DIK_N,      -- on foot: other clothes
 
   -----------------------------------------------------------------------------
+  -- a store to walk into: store.lua
+  -----------------------------------------------------------------------------
+  -- One a city. E at its door, on foot and without stars; the counter is at
+  -- the back. false: no store
+  store = true,
+  storeSpots = {            -- a point on the pavement before the shop's door
+    sf = { -924.9, 39.9, -292.8, "the shop with the striped awning" },
+    london = { -306.0, 0, 293.6, "the boutique with the open doors" },
+  },
+  storeColour = "blue",
+  storeMapIconIndex = 1,
+  storeRadius = 2.0,        -- m from the door E takes you in
+  storeStep = 1.0,          -- m from the wall you stand when you come out
+  storeDepth = 30,          -- m under the street the room is
+  storeKey = DIK_U,         -- buy
+  storeNextKey = DIK_N,     -- the next thing
+  storeReach = 1.9,         -- m from the counter you can buy
+  storeFadeOut = 0.35,      -- s to black
+  storeFadeIn = 0.5,        -- s back
+  storeSky = { { 0.80, 0.74, 0.66 }, { 0.62, 0.78, 0.86 }, { 0.80, 0.50, 0.34 }, { 0.07, 0.09, 0.17 } }, -- what the windows show: morning, noon, evening, night
+  storeClerk = 3,           -- the clerk's clothes
+  -- kind "heal": health back; "vest": the garages' vest at their price; "card": storeCard
+  storeGoods = {
+    { kind = "heal", label = "Snack", price = 25, heal = 25, said = "Tasty" },
+    { kind = "heal", label = "First-aid box", price = 100, heal = 1000, said = "Good as new" },
+    { kind = "vest", label = "Vest" },
+    { kind = "card", label = "Scratch card", price = 20 },
+  },
+  storeCard = { { 0.01, 500 }, { 0.06, 60 }, { 0.25, 20 } }, -- how likely, $ won (on average $13.6 of the $20)
+
+  -----------------------------------------------------------------------------
   -- gta-street: streetlife.lua and chatter.lua
   -----------------------------------------------------------------------------
   -- things that happen without you, one at a time, never with stars, on a

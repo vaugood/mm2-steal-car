@@ -334,7 +334,11 @@ local function clearShare(a, b, both, count)
 end
 
 -- (feel, footcam.lua) the share of a -> b with no wall, prop or car on it
-function FW.clear(a, b) return clearShare(a, b, true) end
+-- (FW.room: in the store, whose walls the game doesn't know: store.lua's own clear and reach)
+function FW.clear(a, b)
+  if FW.room then return FW.room.clear(a, b) end
+  return clearShare(a, b, true)
+end
 
 -- is point `p` in box `b`, or nearer to it than `m`
 local function inBox(b, p, m)
@@ -349,6 +353,7 @@ end
 -- it can see past, posts, trees and cars (never more than the first), and
 -- whether the camera would be in one of those.
 function FW.reach(look, back, far, right)
+  if FW.room then return FW.room.reach(look, back, far) end
   local gap, side = cfg.camWallGap or 0.4, cfg.camSideProbe or 0.4
   if cfg.footMouseCars ~= false then
     local ok, list = pcall(collectBodies, look, far + 6, true)

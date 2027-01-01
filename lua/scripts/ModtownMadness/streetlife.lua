@@ -668,7 +668,7 @@ function L.update(dt, down)
       S.err = tostring(err)
       L.stop("error", true)
     end
-  elseif not down and quiet() then
+  elseif not down and not L.hold and quiet() then  -- (hold: you're in the store)
     S.nextIn = S.nextIn - dt
     if S.nextIn <= 0 then
       S.nextIn = 5  -- (no room for it here: again shortly, maybe another kind)

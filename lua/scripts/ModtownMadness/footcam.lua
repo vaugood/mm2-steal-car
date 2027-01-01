@@ -252,6 +252,7 @@ function C.camera(p, dt)
   -- through the wall into the building
   local need, off = cfg.footMouseBeside or 0.65, 0
   local function wallAt(way)
+    if D.footwall.room then return need end  -- (in the store: its reach keeps that distance)
     local hit = PHYS:Collide(cam, cam + right * (way * need))
     return hit and hit.NormalizedDistance * need or need
   end
