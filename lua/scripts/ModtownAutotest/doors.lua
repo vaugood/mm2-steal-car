@@ -10,6 +10,8 @@
 --   skip     E again on the way out and on the way in
 --   stars    at 1 star: in and out at once, no door
 --   parked   your car left for another, and taken again
+--   roof     on its roof: out and in at once, no door (as before)
+--   shoved   pushed 3 m sideways while you climb out: you stand on the ground, clear of it
 --   bail     out of it at 10 m/s: the door flies open and shuts
 local P = {}
 local T, H, co
@@ -268,6 +270,37 @@ function MODE.parked()
   local off = Player.Car.Instance:GetMatrix():GetRow(3):Dist(was)
   ok(off < 0.1 and D().share() > 0, "parked: the body doesn't jump (%.3f m), the door still open (%.2f)", off, D().share())
   shutNow("parked"); ok(#api().parkedCars() == 1, "parked: your first car stays (%d)", #api().parkedCars())
+end
+function MODE.roof()
+  local m = Player.Car:GetICS():GetMatrix()
+  local p = m:GetRow(3)
+  Player.Car:GetICS():SetMatrix(Matrix34(-m.m00, -m.m01, -m.m02, -m.m10, -m.m11, -m.m12, m.m20, m.m21, m.m22, p.x, p.y + 0.5, p.z))
+  -- (the game soon puts it on its wheels again: be quick)
+  local low = untilTrue(1, function() return Player.Car.Instance:GetMatrix():GetRow(1).y < 0 end)
+  wait(0.3); n = n + 1; T.log("SHOT cd_%03d_roof", n)
+  T.log("INFO roof: over after %s s, %.1f m/s", tostring(low), T.carSpeed())
+  local up = Player.Car.Instance:GetMatrix():GetRow(1).y
+  need(up < 0, "roof: it lies on its roof (%.2f)", up)
+  key("tap", "E"); need(untilTrue(1, function() return api().isOnFoot() end), "roof: out")
+  ok(not api().jackInProgress() and vehCarDoors.GetOpen() == 0, "roof: at once, no door"); wait(1.0); shot("roof_out")
+  up = Player.Car.Instance:GetMatrix():GetRow(1).y
+  key("tap", "E"); local top = 0
+  local got = untilTrue(3, function() top = math.max(top, vehCarDoors.GetOpen()); return not api().isOnFoot() end)
+  ok(got and (up < 0.7) == (top == 0), "roof: in again (%.2f upright), the door %.2f open", up, top)
+  wait(0.5)
+end
+function MODE.shoved()
+  key("tap", "E"); need(untilTrue(1, function() return api().jackInProgress() end), "shoved: getting out"); wait(0.35)
+  local m = Player.Car:GetICS():GetMatrix()
+  local p = m:GetRow(3) + m:GetRow(0) * 3
+  Player.Car:GetICS():SetMatrix(Matrix34(m.m00, m.m01, m.m02, m.m10, m.m11, m.m12, m.m20, m.m21, m.m22, p.x, p.y, p.z))
+  need(untilTrue(2, function() return not busy() end), "shoved: done"); wait(0.3); shot("shoved")
+  local q = api().getPosition()
+  local g = PHYS:Collide(v(q.x, q.y + 1, q.z), v(q.x, q.y - 3, q.z))
+  local c, half = mine()
+  local d = q - c:GetRow(3)
+  ok(g and math.abs(g.Point.y - q.y) < 0.25 and math.abs(d:Dot(c:GetRow(0))) > half + 0.2, "shoved: on the ground, %.2f m from its side", math.abs(d:Dot(c:GetRow(0))) - half)
+  stand(c, half, -1, 1.3, 0.4); inBy("shoved in", 3)
 end
 function MODE.bail()
   key("down", "UP"); need(untilTrue(12, function() return T.carSpeed() > 11 end), "bail: 11 m/s"); key("up", "UP")
