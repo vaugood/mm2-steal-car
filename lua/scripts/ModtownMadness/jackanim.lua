@@ -57,7 +57,8 @@ local function hasCab(high) return (high or 0) > (cfg.jackAnimTall or 2.1) end
 
 -- where the driver sits, m ahead of the car's centre: in the cab, if it has
 -- one, and at a limo's front door
-function J.along(front, back, high)
+function J.along(front, back, high, door)
+  if door and door.seat then return door.seat end
   if hasCab(high) then return front - (cfg.jackAnimCab or 1.7) end
   if front + back > (cfg.jackAnimLong or 6.5) then return front - (cfg.jackAnimLimo or 2.9) end
   return cfg.jackAnimForward or -0.15
@@ -89,8 +90,8 @@ end
 function J.start(o)
   local s = { o = o, p = o.ped, t = 0, at = 0, phase = "run", driver = o.driver }
   carNow(s)
-  s.doorF = J.along(o.front, o.back, o.high)
-  s.seat = o.door and SEAT_OPEN or hasCab(o.high) and SEAT + 0.45 or SEAT
+  s.doorF = J.along(o.front, o.back, o.high, o.door)
+  s.seat = o.door and (o.door.sit or SEAT_OPEN) or hasCab(o.high) and SEAT + 0.45 or SEAT
   -- (the road under the seat, not the centre: on a hill a bus's cab is far above or below that)
   local cab = s.c - o.matrix():GetRow(2) * s.doorF
   local under = PHYS:Collide(cab + v(0, 1.0, 0), cab - v(0, 3.0, 0))
@@ -233,7 +234,7 @@ end
 
 -- what you hold on to: the window's edge, or the roof over an open door
 local function gripAt(s)
-  if s.door then return point(s, s.side, s.o.half - 0.28, s.doorF - 0.15, 1.28) end
+  if s.door then return point(s, s.side, s.o.half - 0.28, s.doorF - 0.15, (s.door.top or 1.325) - 0.045) end
   return point(s, s.side, s.o.half - 0.02, s.doorF, 0.56 + s.seat)
 end
 
@@ -293,7 +294,7 @@ end
 function J.startOut(o)
   local s = { o = o, p = o.ped, t = 0, at = 0, phase = "door", out = true, side = o.side }
   carNow(s)
-  s.doorF, s.seat = J.along(o.front, o.back, o.high), SEAT_OPEN
+  s.doorF, s.seat = J.along(o.front, o.back, o.high, o.door), o.door.sit or SEAT_OPEN
   local under = PHYS:Collide(s.c + v(0, 1.0, 0), s.c - v(0, 3.0, 0))
   s.road = under and under.Point.y or o.pos.y
   s.along = H.doors.standAt(o.door, 0.62)

@@ -1689,7 +1689,7 @@ local function startJack(target)
   ped:SetMatrix(lookAtMatrix(pedPos, pedPos + forwardFromHeading(heading)))
   setPedPos(pedPos)
   local moves = cfg.jackAnim and M.jackanim.can(ped)
-  local along = moves and M.jackanim.along(front, back, high) or nil
+  local along = moves and M.jackanim.along(front, back, high, select(2, M.doorOf(target))) or nil
   if cfg.carjackPlayerAnim and not moves then ped:PlayAnimation(cfg.carjackPlayerAnim, false) end
   local driver = nil
   if police then
@@ -3182,7 +3182,7 @@ M.api = {
   respawnPending = function() return respawn and respawn.kind or nil end,
   lastRespawn = function() return lastRespawn end,
   leftCars = function() return M.leftcars end,
-  parkCar = leaveParkedCar, parkedCars = function() return parked end,
+  parkCar = leaveParkedCar, removeParked = removeParked, parkedCars = function() return parked end,
   getCarName = function() return Player.Car.CarDamage.Name end,
   isInAir = function() return air ~= nil end,
   wantedStats = function() return W.stats() end,
