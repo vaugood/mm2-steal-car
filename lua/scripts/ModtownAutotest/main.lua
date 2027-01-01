@@ -4051,6 +4051,9 @@ require("scripts/ModtownAutotest/gun").register(scenarios, T, {
 require("scripts/ModtownAutotest/jackanim").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg,
 })
+require("scripts/ModtownAutotest/doors").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg,
+})
 require("scripts/ModtownAutotest/footgun").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg,
   CJ = require("scripts/ModtownAutotest/carjobs").h,
@@ -6961,6 +6964,8 @@ local function onStateBegin()
     if scenarioName ~= "contacts" and scenarioName ~= "play" then modCfg.contactAsk = false; log("contactAsk off (M starts a mission at once)") end
     -- run-batch cfg=<key>:<value>[,<key>:<value>...]: mod config overrides
     -- for this run (A/B tests of a tunable without a scenario of its own)
+    -- (the shot from the far side: what a car without doors gets)
+    if scenarioName:find("^ecam_") or scenarioName == "ff_blend" then modCfg.doors = false end
     for k, val in string.gmatch(os.getenv("MODTOWN_TEST_CFG") or "", "([%w_]+):([^,]+)") do
       local parsed = val == "true" or (val ~= "false" and (tonumber(val) or val))
       -- (more-cops) a per-star table: cfg=starCops:3/3/4/5/6; it also

@@ -45,7 +45,7 @@ end
 local function getOut()
   if api().isOnFoot() then return end
   wait(0.6); key("tap", "E")
-  need(untilTrue(6, function() return api().isOnFoot() and not api().entryCam().busy() end), "on foot"); wait(0.4)
+  need(untilTrue(6, function() return api().isOnFoot() and not api().entryCam().busy() and not api().jackInProgress() end), "on foot"); wait(0.4)
 end
 
 local used = {}
