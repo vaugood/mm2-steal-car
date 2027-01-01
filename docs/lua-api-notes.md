@@ -2763,6 +2763,22 @@ From the disassembly (`midtown2.map` names) and runs of `player_traffic`:
   path's), 2 shortcut, 3 junction. `Level:GetNeighbors(room)` starts with
   zeros (a hook bug): skip them.
 
+## Car doors (car-doors, 2026-12-31; `vehCarDoors`, `doors.lua`)
+
+- `vehCarDoors.Open(instance, shape, side, share)`: draws that instance's door
+  `share` (0..1) open, side -1 left, 1 right. Works on the player's car, other
+  vehCars and traffic instances. The pointer is only compared. One at a time.
+- `shape` is text (the words are in cardoors.h): the door's outline seen from
+  the side, the hinge, the angle and a cabin, in car space.
+- `Shut()`, `Reset()` (also forgets the cuts: at the level's start and end),
+  `GetOpen()`, `IsOn(instance)`, `GetCutMs()` (0.5-2.3 ms), `GetDrawn()`.
+- Two Lua objects for the same instance are not equal: ask `IsOn`.
+- Only at the highest detail; only bodies whose vertices are position, normal
+  and one texture (0x112).
+- `vehCar`'s `Instance:GetMatrix()` is where the body is drawn: its physics
+  (`GetICS():GetMatrix()`) plus the turned `CarSim.CenterOfGravity`. A traffic
+  car's matrix is where it is drawn.
+
 ## Lua's garbage collector and the freezes (hitch branch, 2026-12-23)
 
 - **The game froze for 0.1-0.45 s every few seconds because of Lua's garbage
