@@ -271,7 +271,8 @@ return {
                             -- "flee"s like a carjacked driver, or false: nobody gets out
   copStealOfficerBackOff = 4.0, -- m it walks back from the car before it stands
   copStealOfficerLife = 120.0,  -- s it stays (or until you're carjackDriverForget m off)
-  copStealLift = 0.6,     -- m; the stolen car's centre at least this far above the ground under it
+  copStealLift = 0.6,     -- m; a police car sunk into the ground is put with its centre this far above it
+  copStealSunk = 0.05,    -- m; sunk: its centre is lower than this (standing on its wheels it is 0.11-0.14)
                           -- (a never-simulated cop can stand sunk into the ground at its spawn)
   copStealEjectDistance = 6.0, -- m; the stolen car thrown further than this from its spot...
   copStealEjectWatch = 1.0,    -- s ...this soon after you got in (a spot inside the city's collision) is put
