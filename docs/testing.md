@@ -417,3 +417,8 @@ test bed. The game quits by itself after 10 minutes without a command.
 from this checkout are refused (`modtown_play_owner.txt` says whose it is).
 
 More commands for playing missions (`playmore.lua`); they press real keys unless noted. `missions <n>` n missions done (set, no key); `set <key> <value>` a config.lua value; `auto <s> [m/s] [away]` the autopilot along line 2's way, stops 25 m before the place; `stunts <s> [m/s]` past moving cars on purpose; `chase <s>` after the marked car, `noise <s> [m/s]` along the way to a police car, F while the crosshair is on it; `walk <s> [car]` runs to the mission's place or your car (the heading is set, steps aside when stuck); staging: `behind <m>`, `carat <x> <z>`, `stars <n>`. After each command: the line-1 messages (SAID), line-2 texts (LINES), the mission's state (MISSION) and how far the place is (GOAL). About 20 m/s works best for `auto`: faster it overshoots, and it is bad at turning round. Look at the state before the next command instead of queuing a whole mission.
+
+Getting out of a car whose door opens takes a second (0.9.0; the tests start in
+one, the Mustang Fastback). A test that moves the pedestrian as soon as
+`isOnFoot()` is true must wait for `not jackInProgress()` too; older ones that
+don't can be run with `cfg=doors:false`.
