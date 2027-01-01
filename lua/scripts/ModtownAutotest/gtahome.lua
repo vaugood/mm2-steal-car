@@ -138,7 +138,7 @@ local function driveHome()
   local got = untilTrue(14, function()
     local c, sp = T.carPos(), T.carSpeed()
     local left = (p.x - c.x) * dir.x + (p.z - c.z) * dir.z
-    if not braking and left < sp * sp / 18 then braking = true; T.log("KEYS up UP"); T.log("KEYS down DOWN") end
+    if not braking and left < sp * sp / 24 then braking = true; T.log("KEYS up UP"); T.log("KEYS down DOWN") end
     -- (along the road, signed: a hitch at the standstill had it reverse away)
     local vel = Player.Car:GetICS().Velocity
     return braking and vel.x * dir.x + vel.z * dir.z < 0.8

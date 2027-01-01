@@ -7000,3 +7000,19 @@ their speed and guns, the missions' pay, clocks and rules, the jobs' pay.
 The testers also asked for changes to the difficulty and the pace (what comes
 first, mission 1's pay, health, the hospital's price, shots on foot, hiding
 in a courtyard). None was made: two people's word isn't a measurement.
+
+## A store to walk into (store branch, 0.11.0)
+
+- One a city (`storeSpots`), at a shop front picked from the homes' survey:
+  E at the door, black, a room with shelves, coolers, a counter and a clerk
+  (`store.lua`). Snack, first-aid box, vest, scratch card ($13.6 back of $20 on
+  average); no clothes (home's) and no ammunition (there is none to run out of).
+- The room is under the street before the shop and drawn by the mod; how, and
+  why that works: docs/lua-api-notes.md, "A room of our own".
+- Kept out of it: stars, an officer after you, a mission or one about to start,
+  a job, a hot car, a rampage; the mod's mouse camera is needed (`footMouse`).
+  Inside, the jobs' clocks stand still and the city stays round the door.
+- Known: a car you set on fire that blows up while you're in there can still
+  give you a star, and no cop comes in after you.
+- Could follow: more shops (a spot each), a robbery.
+

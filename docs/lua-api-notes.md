@@ -2880,7 +2880,30 @@ From the disassembly (`midtown2.map` names) and runs of `player_traffic`:
   world, these quads and the HUD's text. `StartFade(colour, seconds)` runs
   in the engine. Calling both every frame, the second one towards clear,
   makes a black that goes away by itself if Lua stops.
-- The node isn't updated while the game is paused, so nothing is drawn then.
+- ~~The node isn't updated while the game is paused, so nothing is drawn
+  then.~~ Wrong (store, `store to=paused`): its `Cull` runs on with the pause
+  menu up (161 times in 2.5 s); only the mod's `onUpdate` stops.
+
+## A room of our own (store, 2026-12-31)
+
+- **A room that isn't in the city can be drawn and walked in**, with no change
+  to the hook: a closed box of faces from a `luaNode`, 30 m under the street.
+  `Level:FindRoomId` goes by x and z in an ordinary room, so 30 m down gives
+  the street's room id, and you, another `pedScriptedPed` and the box are
+  drawn there. Nothing of the city shows through (day, and night with rain).
+  Not for rooms with flag 2, 4 or 0x40, nor across two rooms: `findFloor` in
+  `store.lua` looks for a place where all corners are in one.
+- The game has no floor or wall there. `ped.SnapToGround = false` first (on,
+  a search without a hit keeps the old height), then `SetPosition` is exact;
+  `footwall.room` gives the walk and the camera the room's own limits. Back
+  out: to the door first, then the snap on again.
+- **Stock textures work in `vglBegin` faces**: `gfxGetTexture(name, true)`,
+  `vglBindTexture` before `vglBegin`, `vglTexCoord2f(Vector2)` before each
+  corner. They repeat past 1, `rglSetColor` tints them, v = 0 is the bottom
+  of the picture, both cities load each other's. The game darkens them at
+  night; plain colours stay as they are.
+- 723 faces cost 1.2 ms a frame.
+- `camBaseCS.CameraNear` is 0.10 m on foot.
 
 ## A knocked-over person's ragdoll (gta-rampage, 2026-12-28)
 

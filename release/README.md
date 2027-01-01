@@ -6,6 +6,17 @@ pedestrian, take other cars, and get chased by the police.
 
 Version and build details are in `build-info.txt`.
 
+New in 0.11.0: a store to walk into.
+- **One shop in each city has an inside.** Look for the floating blue bag: in
+  San Francisco at the shop with the striped awning, in London at the boutique
+  with the open doors. On foot at its door, E takes you in; walk into the door
+  to leave.
+- **At the counter U buys and N shows the next thing:** a snack ($25, some
+  health), a first-aid box ($100, all of it), the garages' vest ($400), a
+  scratch card ($20, wins up to $500).
+- Not with stars, and not during a mission or a job. Nothing of the city is
+  changed. Off with `store = false`.
+
 New in 0.10.0: doors on twelve more cars.
 - **About half the cars on the road now have doors that open:** the taxi, the
   plain sedan, compact and both SUVs, the police car, the Mustang GT, both New
@@ -446,6 +457,7 @@ on 6 (wide angle, was W), 1 (shift up, was A), 9 (next checkpoint, was S) and
 | Siren and lights (police car) | | G (the game's horn key does it too) |
 | Your stats (saved progress) | P | P |
 | The next mission: who wants what, again: start it; during one, twice: give it up; all done: pick one to play again | M | M |
+| The store: in, out / buy, next thing | E / U, N | - |
 | Pay the cops off (at a garage, wanted) | B | B (stopped) |
 | Garage shop: pay (repair / buy the car shown) | U (buy) | U (repair, stopped) |
 | Garage shop: next car / respray (wanted) | N (next car) | N (respray, stopped) |

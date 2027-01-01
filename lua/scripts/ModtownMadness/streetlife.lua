@@ -264,7 +264,7 @@ function snatch.update(dt, ev, here)
     if ev.t > cfg.snatchReturn or flat(ev.bag, here) > 120 then ev.over = "bag left" end
   elseif ev.phase == "carry" then
     -- (not at once: the owner may stand right by the bag, and keeping it is up to you)
-    if D.onFoot() and ev.t > cfg.snatchChoice and flat(o.pos, here) < 2.2 then
+    if D.onFoot() and ev.t > cfg.snatchChoice and flat(o.pos, here) < 2.2 and math.abs(o.pos.y - here.y) < 3 then
       local n = round10(between(cfg.snatchReward))
       pay("the bag returned", n)
       event(string.format('"Bless you!" +$%d', n), 4.0)
@@ -668,7 +668,7 @@ function L.update(dt, down)
       S.err = tostring(err)
       L.stop("error", true)
     end
-  elseif not down and quiet() then
+  elseif not down and not L.hold and quiet() then  -- (hold: you're in the store)
     S.nextIn = S.nextIn - dt
     if S.nextIn <= 0 then
       S.nextIn = 5  -- (no room for it here: again shortly, maybe another kind)

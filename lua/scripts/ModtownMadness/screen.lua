@@ -25,7 +25,7 @@
 -- Colours by name: white, red, green, yellow, blue, orange, black, grey.
 --
 -- Drawn after the world and before the game's own HUD text, which stays on
--- top. Nothing is drawn while the game is paused.
+-- top, and in the game's pause too.
 --
 -- main.lua: init, attach (level start), stop (level end).
 

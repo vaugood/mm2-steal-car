@@ -107,7 +107,16 @@ local function stealTick(St)
     if amb.Speed < 0.1 and dt > 0.5 then
       local ap = CJ.approach(amb, St.hold.i)
       if ap then St.ap = ap; go("place") else St.bad[St.hold.i] = true; St.hold = nil; go("find") end
-    elseif dt > 6 then St.bad[St.hold.i] = true; St.hold = nil; go("find") end
+    elseif dt > 6 then
+      -- (far off a car isn't driven and its Speed never drops: go there once)
+      St.went = St.went or {}
+      local ap = not St.went[St.hold.i] and CJ.approach(amb, St.hold.i)
+      St.went[St.hold.i] = true
+      if ap then
+        T.log("target #%d doesn't stop from here: going to it", St.hold.i)
+        a.placePed(ap.start, math.atan(ap.door.x - ap.start.x, ap.door.z - ap.start.z)); St.t = now
+      else St.bad[St.hold.i] = true; St.hold = nil; go("find") end
+    end
   elseif St.phase == "place" then
     local ap = CJ.approach(St.hold.amb, St.hold.i) or St.ap
     a.placePed(ap.start, math.atan(ap.door.x - ap.start.x, ap.door.z - ap.start.z))
