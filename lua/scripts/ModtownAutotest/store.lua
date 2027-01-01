@@ -12,6 +12,9 @@
 --   robshot  a shot starts it, more hurry them; the gun turned away: they stop; the bag half full; busted: the bag is gone
 --   roblate  out after the alarm: 3 stars
 --   robempty out without the bag: 1 star, no money; then the shop is shut
+--   roblong  F held down as it draws the gun: no shot, no robbery until it has been let go
+--   robreset the level started again with the bag in there: no money, the shop shut
+--   robeyes, robkeys  in first person; with nobody at the mouse
 --   roboff   storeRob = false: no gun in there
 local P = {}
 local T, H, co
@@ -270,14 +273,15 @@ function MODE.rob()
   T.log("MOUSE click LEFT"); wait(0.6)
   ok(not gun().out and not s.rob, "a click at the counter draws no gun")
   tap("F"); ok(gun().out and not s.rob, "F draws it: no robbery yet"); shot("rob_out")
-  need(follow(3, function() return s.rob end), "the gun held on the clerk: a robbery"); follow(0.9, function() end); shot("rob_up")
+  need(follow(3, function() return s.rob end), "the gun held on the clerk: a robbery"); tap("U"); ok(said("Nothing in the bag") and not s.loot, "U too early: said so"); follow(0.9, function() end); shot("rob_up")
   need(follow(6, function() return s.rob.phase == "fill" end), "the clerk at the till"); follow(1.5, function() end); shot("rob_fill")
   ok(api().getWanted() == 0, "no stars while you're in there")
   local t = follow(15, function() return s.rob.bag >= s.rob.all end)
   need(t, "all of it in the bag ($%.0f) after %.1f s more", s.rob.bag, t or 0); shot("rob_full")
   local all = s.rob.all
   tap("U"); ok(s.loot and s.loot.n == all and persist.cash() == 100, "U: the bag taken ($%s), nothing paid yet", tostring(s.loot and s.loot.n)); wait(0.5); shot("rob_taken")
-  tap("F"); wait(0.3); ok(s.rob.phase == "done" and gun().target == nil, "nobody left to aim at")
+  local n0 = gun().shots; T.log("MOUSE click LEFT"); wait(0.6)
+  ok(gun().shots > n0 and s.rob.phase == "done" and gun().target == nil, "with the gun out a click shoots (%d); nobody left to aim at", gun().shots - n0)
   goOut(); shot("rob_street")
   ok(api().getWanted() == 2, "out in time: %d stars", api().getWanted())
   local line = tostring(require("scripts/ModtownMadness/wanted").line2)
@@ -285,6 +289,9 @@ function MODE.rob()
   wait(3); shot("rob_chase"); ok(s.loot ~= nil, "still carrying it after 3 s with stars")
   api().clearWanted("Lost them"); wait(0.5)
   ok(untilTrue(3, function() return persist.cash() == 100 + all end), "the stars gone: $%d (+$%d)", persist.cash(), all); wait(1); shot("rob_paid")
+  s.closed = nil; P.calm = true; goIn(); wait(0.5); shot("rob_again")
+  local c = s.clerk:GetMatrix():GetRow(3)
+  ok(not s.rob and math.abs(c.y - s.floor.y) < 0.1, "back in later: the clerk stands on the floor (%.2f m)", c.y - s.floor.y); goOut()
   P.calm = true
 end
 function MODE.robshot()
@@ -301,13 +308,16 @@ function MODE.robshot()
   goOut(); ok(api().getWanted() >= 2, "%d stars", api().getWanted())
   api().forceRespawn("busted"); wait(1.0); shot("robshot_bust")
   need(untilTrue(15, function() return not api().respawnPending() end), "released"); wait(1)
+  ok(untilTrue(8, function() return said("The bag is gone") end), "told so, after the bail")
   ok(not s.loot and persist.cash() <= 100 and api().getWanted() == 0, "busted: the bag is gone, $%d", persist.cash()); P.calm = true
 end
 function MODE.roblate()
-  holdUp(); local s = St().state(); tap("F"); need(follow(3, function() return s.rob end), "a robbery")
+  wallet(100); holdUp(); local s = St().state(); tap("F"); need(follow(3, function() return s.rob end), "a robbery")
   need(follow(8, function() return s.rob.bag > 50 end), "something in the bag"); tap("U")
   need(untilTrue(25, function() return s.rob.alarm <= 0 end), "the alarm runs out"); wait(0.3); shot("roblate")
   goOut(); ok(api().getWanted() == 3, "out late: %d stars", api().getWanted()); api().clearWanted("test"); P.calm = true; wait(3)
+  holdUp(); tap("F"); need(follow(3, function() return s.rob end), "another"); s.rob.alarm = 0.2; wait(0.5)
+  goOut(); ok(api().getWanted() == 1, "late but without the bag: %d star", api().getWanted()); api().clearWanted("test"); P.calm = true; wait(1)
 end
 function MODE.robempty()
   wallet(100); holdUp(); local s = St().state(); tap("F"); need(follow(3, function() return s.rob end), "a robbery")
@@ -315,7 +325,36 @@ function MODE.robempty()
   ok(persist.cash() == 100, "no money for it ($%d)", persist.cash())
   api().placePed(s.door, math.atan(s.way.x, s.way.z)); wait(0.8); tap("E"); wait(0.8); shot("rob_shut")
   ok(not St().inside() and said("Closed"), "the shop is shut afterwards (%.0f s more)", s.closed or 0)
-  s.closed = 0.5; wait(1.0); goIn(); ok(s.clerk and not s.rob and s.clerkAt.y > s.floor.y - 0.01, "open again, the clerk back up"); goOut()
+  s.closed = 0.5; wait(1.0); goIn(); ok(St().inside() and not s.rob, "open again"); goOut()
+end
+function MODE.roblong()
+  holdUp(); local s, n0 = St().state(), gun().shots
+  key("down", "F"); look(0.6); wait(1.2)
+  ok(gun().out and gun().shots == n0 and not s.rob, "F held down 1.2 s: the gun is out, no shot, no robbery"); key("up", "F"); wait(0.3)
+  key("down", "F"); wait(0.9); key("up", "F"); ok(gun().shots >= n0 + 2 and s.rob, "pressed again and held: %d shots", gun().shots - n0)
+  goOut(); ok(api().getWanted() == 1, "%d star", api().getWanted()); api().clearWanted("test"); P.calm = true; wait(1)
+end
+function MODE.robreset()
+  wallet(100); holdUp(); local s = St().state(); tap("F")
+  need(follow(12, function() return s.rob and s.rob.bag > 100 end), "money in the bag"); tap("U"); need(s.loot, "taken")
+  Game:Reset(); wait(5)
+  s = St().state()
+  ok(not St().inside() and not s.loot and s.closed and persist.cash() == 100, "started again in there: no bag, $%d, the shop shut", persist.cash()); P.calm = true
+end
+local function whole(what)
+  local s = St().state(); tap("F"); need(follow(4, function() return s.rob end), what .. ": a robbery")
+  need(follow(20, function() return s.rob.bag >= s.rob.all end), what .. ": all of it in the bag"); shot(what); tap("U"); ok(s.loot, what .. ": taken")
+end
+function MODE.robeyes()
+  wallet(100); holdUp(); tap("C"); wait(0.4); whole("eyes"); tap("C"); goOut(); ok(api().getWanted() >= 2, "%d stars", api().getWanted()); api().clearWanted("test"); P.calm = true; wait(3)
+end
+function MODE.robkeys()
+  wallet(100); holdUp(); local real = onClerk
+  onClerk = function() api().setHeading(clerkYaw()); mod().footcam.state().used = false end
+  onClerk(); wait(0.5)
+  local good, err = pcall(whole, "keys"); onClerk = real
+  if not good then error(err, 0) end
+  goOut(); ok(api().getWanted() >= 2, "%d stars", api().getWanted()); api().clearWanted("test"); P.calm = true; wait(3)
 end
 function MODE.roboff()
   H.modCfg.storeRob = false; St().state().closed = nil
