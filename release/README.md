@@ -14,6 +14,8 @@ New in 0.10.0: doors on twelve more cars.
   did with the Fastback: about a second at the door. Press E again or the
   accelerator to be done at once. With stars nothing changes. Off with
   `doors = false`.
+- Fixed: a police car you take no longer drops half a metre as it becomes
+  yours.
 
 New in 0.9.0: the first car door that opens.
 - **The Mustang Fastback's doors open** when you get in, get out, carjack one or

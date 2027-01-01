@@ -6792,6 +6792,8 @@ draws it turned on its hinge with a dark cabin behind it. The Mustang Fastback
 - Not the Audi TT and the DB7: a second wall behind their skin (`carbottom`,
   0.42-0.52 m out) is cut along with the door and swings out with it. The hook
   would have to leave faces that far behind the skin in the body.
+- A police car you stole was lifted to 0.60 m and dropped (0.62 m measured,
+  now 0.03): the lift is for cars sunk into the ground, `copStealSunk`.
 - Known, the Fastback too: the tallest pedestrians' hair shows through a low
   roof, and the feet show under the sill for a moment on the way out.
 - Tests: `cardoors`, `cardoors_calm`; the old far-side shot's tests (`ecam_*`,
