@@ -758,6 +758,9 @@ return {
     shooting    = { heat = 10, witness = "cop",    label = "Shots fired!" },
     cop_shot    = { heat = 20, witness = "always", label = "Shot at a cop!" },
     ped_shot    = { heat = 20, witness = "cop",    label = "Shot a pedestrian!" },
+    holdup      = { heat = 10, witness = "always", label = "Held up a shop!" },   -- store.lua: left without the bag
+    robbery     = { heat = 30, witness = "always", label = "Robbery!" },           -- 2 stars from nothing
+    robbery_late = { heat = 60, witness = "always", label = "Robbery!" },          -- after the alarm: 3
   },
   crimeDefaultHeat = 10,
   crimeNeedsWitness = true, -- false: every crime counts, seen or not
@@ -2266,6 +2269,19 @@ return {
     { kind = "vest", label = "Vest" },
     { kind = "card", label = "Scratch card", price = 20 },
   },
+  -- robbing it: F, and the gun held on the clerk. false: the gun stays away in there
+  storeRob = true,
+  storeRobAim = 1.0,        -- s the gun is on the clerk until it's a robbery (a shot: at once)
+  storeRobCone = 12,        -- degrees off the clerk that still count
+  storeRobCash = { 500, 900 }, -- $ in the till
+  storeRobFill = 10,        -- s until all of it is in the bag...
+  storeRobHurry = 2,        -- ...so much faster...
+  storeRobHurryFor = 2.5,   -- ...for so many s after a shot
+  storeRobGrace = 0.8,      -- s the gun may be off them before they stop
+  storeRobAlarm = 20,       -- s from the start: leave later and it's 3 stars, not 2
+  storeRobShot = 3,         -- s a shot takes off that
+  storeRobWalk = 1.5,       -- m/s the clerk goes to the till
+  storeRobClosed = 300,     -- s the shop is shut to you afterwards
   storeCard = { { 0.01, 500 }, { 0.06, 60 }, { 0.25, 20 } }, -- how likely, $ won (on average $13.6 of the $20)
 
   -----------------------------------------------------------------------------

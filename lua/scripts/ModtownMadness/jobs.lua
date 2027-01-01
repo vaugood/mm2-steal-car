@@ -358,6 +358,8 @@ function J.wantedText()
   local ok, t = pcall(function()
     local g = missions.wantedText(here, place, room) or rampage.lineText() or street.wantedText(here, place, room) or getaway.wantedText(here, place, room)
     if g then return g end
+    local bag = H.loot and H.loot()  -- (store.lua: yours once the stars are gone)
+    if bag then return string.format("Bag $%d", bag) end
     local o = not missions.active() and S.order
     if o and o.hot and not H.onFoot() and string.lower(tostring(H.carModel())) == o.model then
       return place(o.garage.pos, "", o.garage.name, room)

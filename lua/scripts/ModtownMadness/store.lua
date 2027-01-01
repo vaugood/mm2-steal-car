@@ -13,6 +13,13 @@
 --   * What can't be going on when you go in: stars, an officer on foot after
 --     you, a mission, a job, a street event, a rampage.
 --
+--   * Robbing it (storeRob): F draws the gun in there (not a click), held on
+--     the clerk storeRobAim s it's a robbery. The clerk fills a bag from the
+--     till while the gun stays on them, faster after a shot over their head;
+--     U takes the bag as it is. Stars come as you leave: two, three once the
+--     silent alarm has run out. The money is yours when the stars are gone,
+--     lost when you're busted or wasted. The shop stays shut a while.
+--
 -- Pictures on the walls are the game's own textures, loaded by name.
 -- store = false in config.lua: no store.
 
@@ -203,13 +210,7 @@ local function blob(x, z)
   vglEnd()
 end
 
-local function draw()
-  if not S or not S.isIn then return end
-  local o = S.floor
-  if not mtx then mtx = Matrix34(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0) end
-  mtx.m30, mtx.m31, mtx.m32 = o.x, o.y, o.z
-  rglWorldMatrix(mtx)
-  local cull, depth = rglEnableDisable(RGL_CULL_FACE, false), rglEnableDisable(RGL_DEPTH_TEST, true)
+local function faces(groups, order)
   for _, name in ipairs(order) do
     local g = groups[name]
     local t = g.t and texture(name)
@@ -228,6 +229,38 @@ local function draw()
       vglEnd()
     end
   end
+end
+
+-- the bag on the counter, the notes in it so many steps high
+local BAG = 1.38  -- (its x)
+local bags = {}
+local function bag(step)
+  if not bags[step] then
+    local g, o = groups, order
+    groups, order = {}, {}
+    local z, c = COUNTER - 0.28, { 0.62, 0.50, 0.32 }
+    box(c, BAG - 0.2, 1.07, z - 0.13, BAG + 0.2, 1.33, z + 0.13, "newt")
+    box({ 0.35, 0.27, 0.17 }, BAG - 0.2, 1.33, z - 0.13, BAG + 0.2, 1.36, z + 0.13, "newt")
+    for k = 1, step do
+      local x, y = BAG - 0.13 + 0.13 * ((k - 1) % 3), 1.36 + 0.045 * ((k - 1) // 3)
+      box({ 0.35, 0.62 + 0.06 * (k % 2), 0.35 }, x - 0.055, y, z - 0.09, x + 0.055, y + 0.04, z + 0.09, "newt")
+    end
+    bags[step] = { groups, order }
+    groups, order = g, o
+  end
+  return bags[step]
+end
+
+local function draw()
+  if not S or not S.isIn then return end
+  local o = S.floor
+  if not mtx then mtx = Matrix34(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0) end
+  mtx.m30, mtx.m31, mtx.m32 = o.x, o.y, o.z
+  rglWorldMatrix(mtx)
+  local cull, depth = rglEnableDisable(RGL_CULL_FACE, false), rglEnableDisable(RGL_DEPTH_TEST, true)
+  faces(groups, order)
+  local r = S.rob
+  if r and r.phase == "fill" then local b = bag(math.floor(9 * r.bag / r.all)); faces(b[1], b[2]) end
   vglUnbindTexture()
   -- a shadow under you and the clerk (the game draws none for them)
   local blend = rglEnableDisable(RGL_BLEND, true)
@@ -235,7 +268,8 @@ local function draw()
   rglSetColor(S.dark)
   local here = D.playerPos()
   if here then blob(here.x - o.x, here.z - o.z) end
-  blob(CLERK[1], CLERK[2])
+  local c = S.clerkAt
+  if c and c.y > o.y - 0.1 then blob(c.x - o.x, c.z - o.z) end
   rglEnableDisable(RGL_BLEND, blend)
   rglWorldIdentity()
   rglEnableDisable(RGL_CULL_FACE, cull)
@@ -343,8 +377,17 @@ local function clerkIn()
   c:Stop()
   c:Update()
 end
+-- an arm held out to world point `at` (nil: down), as the hook that draws the gun can
+local function arm(at)
+  local c, p = S.clerk, S.clerkAt
+  pcall(function()
+    c.Gun = false
+    if at then c:Aim(v(at.x - p.x, at.y - (p.y + (cfg.aimArmHeight or 1.35)), at.z - p.z), 1, 0) else c:Aim(v(0, 0, 1), 0, 0) end
+  end)
+end
 local function clerkOut()
   local c = S.clerk
+  if c then arm(nil) end
   S.clerk = nil
   if c then c:SetPosition(D.hidden); c:Update() end
 end
@@ -430,6 +473,166 @@ local function shop(dt, buy, nextOne)
 end
 
 -------------------------------------------------------------------------------
+-- robbing it
+-------------------------------------------------------------------------------
+-- S.rob = { phase = "up" (hands up), "till" (to the till), "fill", "done" (bag taken: under the
+--   counter), t, all = $ in the till, bag = $ in the bag, alarm = s left, off = s the gun is off them, hurry }
+-- S.loot = { n, t }: outside with it, the cops not lost yet
+local TILL = { 2.0, -3.45 }
+
+local function start(why)
+  local a, b = table.unpack(cfg.storeRobCash or { 500, 900 })
+  S.rob = { phase = "up", t = 0, all = math.random(a // 10, b // 10) * 10, bag = 0, alarm = cfg.storeRobAlarm or 20, off = 0, hurry = 0, shown = -1 }
+  S.robs = (S.robs or 0) + 1
+  S.clerk:PlayAnimation("STAND_ANTIC", false)
+  S.shown = nil
+  say("\"Don't shoot! Take it!\"", 1.6)
+  log("store: a robbery (%s), $%d in the till", why, S.rob.all)
+end
+
+local function robbery(dt, take)
+  local g, r = D.gun(), S.rob
+  local out = g.out and g.foot ~= nil
+  local on = out and g.target ~= nil and g.target.kind == "clerk"
+  if not r then
+    if not out then S.aimed, S.told = 0, nil; return false end
+    S.aimed = on and (S.aimed or 0) + dt or 0
+    if S.aimed > (cfg.storeRobAim or 1.0) then start("aimed at") 
+    elseif not S.told or on and S.told ~= "on" then
+      S.told = on and "on" or "off"
+      say(on and "Keep it there: a robbery" or "On the clerk: a robbery", 2.5)
+    end
+    return true
+  end
+  g.idle = 0  -- (it isn't put away meanwhile)
+  r.t = r.t + dt
+  r.off = on and 0 or r.off + dt
+  r.hurry = math.max(0, r.hurry - dt)
+  local before = r.alarm
+  r.alarm = r.alarm - dt
+  if before > 0 and r.alarm <= 0 then say("Alarm! The cops know", 2.5); log("store: the alarm has run out") end
+  if r.phase == "up" and r.t > 1.3 then r.phase, r.t = "till", 0
+  elseif r.phase == "fill" then
+    if r.off < (cfg.storeRobGrace or 0.8) and r.bag < r.all then
+      r.bag = math.min(r.all, r.bag + dt * r.all / (cfg.storeRobFill or 10) * (r.hurry > 0 and (cfg.storeRobHurry or 2) or 1))
+    end
+    local near = D.playerPos().z - S.floor.z < COUNTER + (cfg.storeReach or 1.9)
+    if take and r.bag >= 10 then
+      if near then
+        S.loot = { n = math.floor(r.bag / 10) * 10, t = 0 }
+        r.phase, r.t = "done", 0
+        log("store: took the bag, $%d of $%d, %.1f s of the alarm left", S.loot.n, r.all, r.alarm)
+        say("Got " .. money(S.loot.n) .. ". Get out!", 3.0)
+        return true
+      end
+      say("Over at the counter", 1.5)
+    end
+    -- (the line: what's in it, said again every $50)
+    local waits = r.off >= (cfg.storeRobGrace or 0.8) and r.bag < r.all
+    local step = waits and -2 or math.floor(r.bag / 50)
+    if S.quiet <= 0 and (step ~= r.shown or r.t > 2.5) then
+      r.shown, r.t = step, 0
+      D.hud(waits and "Gun on the clerk! Bag " .. money(r.bag // 10 * 10) .. "   U: take it"
+            or string.format("%s %s   U: take it", r.bag >= r.all and "All of it:" or "Bag", money(r.bag // 10 * 10)), 3.0, "hint", ID, true)
+    end
+  end
+  return true
+end
+
+-- the clerk through it, every frame
+local function clerkRobbed(dt)
+  local r, p, o = S.rob, S.clerkAt, S.floor
+  local you, c = D.playerPos(), S.clerk
+  if r.phase == "till" then
+    local to = o.x + TILL[1] - p.x
+    local step = (cfg.storeRobWalk or 1.5) * dt
+    if not r.walks then r.walks = true; c:PlayAnimation("WALK", true) end
+    if math.abs(to) <= step then
+      S.clerkAt = v(o.x + TILL[1], o.y, o.z + TILL[2])
+      r.phase, r.t, r.walks = "fill", 99, nil
+      c:Stop()
+    else
+      S.clerkAt = v(p.x + (to > 0 and step or -step), o.y, p.z + (o.z + TILL[2] - p.z) * math.min(1, step / math.abs(to)))
+      c:SetMatrix(facing(S.clerkAt, v(p.x + to, p.y, p.z)))
+      return
+    end
+  elseif r.phase == "fill" then
+    local busy = r.off < (cfg.storeRobGrace or 0.8) and r.bag < r.all
+    if busy then
+      if r.up then r.up = nil; c:Stop() end
+      -- (from the till to the bag and back)
+      r.hand = (r.hand or 0) + dt * (r.hurry > 0 and 9 or 5)
+      local k = 0.5 + 0.5 * math.sin(r.hand)
+      arm(v(o.x + 2.0 + (BAG - 2.0) * k, o.y + 1.2 + 0.15 * math.abs(math.cos(r.hand)), o.z + COUNTER - 0.3))
+      c:SetMatrix(facing(S.clerkAt, v(o.x + 1.7, o.y, o.z + COUNTER)))
+      return
+    end
+    if not r.up or S.t - r.up > 4 then
+      if not r.up then arm(nil) end
+      r.up = S.t; c:PlayAnimation("STAND_ANTIC", false)
+    end
+  elseif r.phase == "done" then
+    if not r.down then r.down = 0; arm(nil); c:Stop() end
+    r.down = math.min(1, r.down + dt * 3)
+    S.clerkAt = v(p.x, o.y - 1.0 * r.down, p.z)
+  end
+  c:SetMatrix(facing(S.clerkAt, you))
+end
+
+-- outside with the bag
+local function loot(dt, gone)
+  local l = S.loot
+  if not l or S.isIn and not gone then return end
+  if gone then
+    log("store: the bag is lost ($%d)", l.n)
+    S.loot, S.lost = nil, (S.lost or 0) + l.n
+    D.hud("The bag is gone", 3.0, "info", ID)
+    return
+  end
+  l.t = l.t + dt
+  if l.t > 2 and D.wanted() == 0 then
+    S.loot = nil
+    persist.earn("robbery", l.n)
+    S.got = (S.got or 0) + l.n
+    D.hud("Got away with " .. money(l.n), 4.0, "event", "loot")
+  end
+end
+
+-- gun.lua's and footgun.lua's room: where the clerk can be aimed at (nil: not to be seen)
+function M.gunTarget()
+  if not S or not S.clerk or not S.clerkAt or S.rob and S.rob.phase == "done" then return nil end
+  return S.clerkAt
+end
+-- a shot from `from` towards `to`: over the clerk's head, if it was at them. Returns where it goes in.
+function M.shot(from, to, atClerk)
+  if atClerk then to = v(to.x + 0.25, to.y + 0.75, to.z) end
+  local d = to - from
+  local l = math.sqrt(d.x * d.x + d.y * d.y + d.z * d.z)
+  if l > 0.01 then local _, at = M.line(from, from + d * (30 / l)); to = from + d * ((at or 30) / l) end
+  if not S.rob then start("a shot")
+  elseif S.rob.phase ~= "done" then
+    S.rob.hurry = cfg.storeRobHurryFor or 2.5
+    S.rob.alarm = S.rob.alarm > 0 and math.max(0.01, S.rob.alarm - (cfg.storeRobShot or 3)) or S.rob.alarm
+  end
+  return to
+end
+-- copsight's lineClear for in here: is a -> b free of the room's walls? (false, m to the wall)
+function M.line(a, b)
+  local o = S.floor
+  local p, d = { a.x - o.x, a.y - o.y, a.z - o.z }, { b.x - a.x, b.y - a.y, b.z - a.z }
+  local lo, hi, t = { -X, 0, -Z }, { X, H, Z }, 1
+  for k = 1, 3 do
+    if d[k] > 1e-6 then t = math.min(t, (hi[k] - p[k]) / d[k]) elseif d[k] < -1e-6 then t = math.min(t, (lo[k] - p[k]) / d[k]) end
+  end
+  if t >= 1 then return true end
+  return false, math.max(0, t) * math.sqrt(d[1] ^ 2 + d[2] ^ 2 + d[3] ^ 2)
+end
+-- may the gun be out in here?
+function M.armed() return cfg.storeRob ~= false and S ~= nil and S.isIn and not S.fade end
+-- $ in the bag you're getting away with (nil: none), for line 2
+function M.loot() return S and S.loot and not S.isIn and S.loot.n or nil end
+
+-------------------------------------------------------------------------------
 -- in and out
 -------------------------------------------------------------------------------
 -- where the door is: storeSpots gives a point on the pavement before it
@@ -475,6 +678,7 @@ local function goIn()
   S.isIn = true  -- (first: what follows asks)
   S.feet = { INSIDE[1], INSIDE[2] }
   S.at, S.shown, S.shownFor, S.quiet, S.visits = 1, nil, 0, 1.0, S.visits + 1
+  S.rob, S.aimed, S.told = nil, 0, nil
   D.enter(v(S.floor.x + INSIDE[1], S.floor.y, S.floor.z + INSIDE[2]), math.pi)
   clerkIn()
   log("store: in (visit %d)", S.visits)
@@ -485,6 +689,12 @@ local function goOut(why)
   clerkOut()
   D.leave(S.door, math.atan(-S.way.x, -S.way.z))
   log("store: out (%s)", why)
+  local r = S.rob
+  S.rob = nil
+  if r then
+    S.closed = cfg.storeRobClosed or 300
+    if why == "door" then D.crime(r.alarm <= 0 and "robbery_late" or S.loot and "robbery" or "holdup", S.door) end
+  end
 end
 
 function M.init(config, logger, deps)
@@ -512,12 +722,15 @@ end
 function M.update(dt, e)
   if not S or not S.door then return false end
   S.t, S.quiet = S.t + dt, S.quiet - dt
+  if S.closed and not S.isIn then S.closed = S.closed > dt and S.closed - dt or nil end
   local keyBuy, keyNext = persist.pressed(cfg.storeKey, ID), persist.pressed(cfg.storeNextKey, ID)
   if D.respawning() then  -- (not from in here, but nothing may leave you under the street)
     if S.isIn then goOut("respawn") end
+    if S.loot then loot(dt, true) end
     S.fade = nil
     return false
   end
+  loot(dt)
   local f = S.fade
   if f then
     f.t = f.t + dt
@@ -546,7 +759,7 @@ function M.update(dt, e)
     if atDoor and (e or z > FEET[4] - 0.05 and math.abs(x) < 0.95) then
       S.fade = { way = "out", t = 0 }
       hudline.drop(ID)
-    else shop(dt, keyBuy, keyNext) end
+    elseif not robbery(dt, keyBuy) then shop(dt, keyBuy, keyNext) end
     return true
   end
   local here = D.playerPos()
@@ -556,7 +769,7 @@ function M.update(dt, e)
     return false
   end
   if not D.free() then return false end
-  local no = D.refuse()
+  local no = D.refuse() or S.closed and "Closed: they know your face" or nil
   if e then
     if no then
       if D.carNear(here) then return false end
@@ -586,8 +799,7 @@ function M.near() return S ~= nil and S.door ~= nil and (S.isIn or S.near or fal
 function M.step(dt)
   local c = S.clerk
   if not c then return end
-  local p = D.playerPos()
-  c:SetMatrix(facing(S.clerkAt, p))
+  if S.rob then clerkRobbed(dt) else c:SetMatrix(facing(S.clerkAt, D.playerPos())) end
   c:Update()
 end
 

@@ -33,6 +33,7 @@ function F.reset()
   F.on, F.hold = false, false
   F.traffic, F.peds, F.listAt = nil, nil, nil
   F.slope, F.slopeIn, F.side = 0, 0, 0
+  F.room = nil  -- (the store, while you're in it: gunTarget(), shot(); main.lua)
 end
 
 -- (feel) with the mouse (footcam.lua) the shots go to the middle of the picture,
@@ -133,7 +134,7 @@ function F.update(dt, on, hold)
   if cfg.footGun == false then return end
   local out = F.on and D.out()
   if not out then F.traffic, F.peds = nil, nil end
-  if out and not hold then
+  if out and not hold and not F.room then
     lists()
     F.slopeIn = F.slopeIn - dt
     if F.slopeIn <= 0 and not F.point then F.slopeIn = 0.1; F.slope = slope() end

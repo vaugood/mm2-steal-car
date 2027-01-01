@@ -34,6 +34,7 @@ local BAIL = {
   traffic_hit = "creative parking", cop_ram = "hugged a cop car", cop_car_steal = "kept the siren on",
   shooting = "noise complaint", cop_shot = "annoyed the police", ped_shot = "rude to a stranger",
   explosion = "loud car repairs",
+  robbery = "forgot to pay", robbery_late = "forgot to pay", holdup = "bad customer",
 }
 local BAIL_ANY = "general mischief"
 local HOSPITAL = { car = "look both ways", shot = "duck next time", blast = "mind the bang" }

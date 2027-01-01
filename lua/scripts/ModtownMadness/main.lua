@@ -2405,9 +2405,11 @@ local function onUpdate()
   M.mousecam.update(dt, M.driving, M.footcam.on() and (onFoot or M.entrycam.busy()) and not respawn and not wasted)
   M.drivefeel.update(M.driving)
   M.footcam.update(dt, onFoot and not respawn and not wasted and not M.entrycam.busy(), ioMouse.Held == true)
-  M.footgun.update(dt, onFoot and not inStore and not respawn and not wasted and not jack and not M.entrycam.busy(),
+  M.footgun.room = inStore and M.store or nil
+  local click = (not inStore or M.gun.state().out) and (M.footcam.state().clicked or M.mousecam.clicked())  -- (in the store F draws it, never a click)
+  M.footgun.update(dt, onFoot and (not inStore or M.store.armed()) and not respawn and not wasted and not jack and not M.entrycam.busy(),
                    action ~= nil or air ~= nil or world.waterStats().inFor > 0)
-  M.gun.update(dt, not onFoot and not respawn and not jack and not M.entrycam.busy(), keyPressed("gunKey") or M.footcam.state().clicked or M.mousecam.clicked(),
+  M.gun.update(dt, not onFoot and not respawn and not jack and not M.entrycam.busy(), keyPressed("gunKey") or click,
                cfg.gunKey ~= nil and keyHeld[cfg.gunKey] == true or M.footcam.state().firing or M.mousecam.firing(), cfg.gunBackKey ~= nil and keyHeld[cfg.gunBackKey] == true, M.footgun)
   M.aimarm.update(dt)
   -- (before anything reads the car's damage: part of it is given back)
@@ -2693,14 +2695,16 @@ local function onStateBegin()
   })
   M.footwall.parked = function() return parked end  -- (the cars you left: boxes for the bust camera, play-fixes-8)
   M.footwall.nearTraffic = function(p) return M.nearTraffic(p, 25) end
+  -- (what you aim at: in the store its own walls)
+  function M.lineClear(a, b) if M.store.inside() then return M.store.line(a, b) end return copsight.lineClear(a, b) end
   M.footcam.init(cfg, log, {
     out = function() local s = M.gun.state(); return onFoot and s ~= nil and s.out and s.foot ~= nil end, firstPerson = function() return firstPerson end,
-    lineClear = copsight.lineClear, footwall = M.footwall,
+    lineClear = M.lineClear, footwall = M.footwall,
   })
   M.chasefix.init(cfg, log)
   M.citylife.init(cfg, log)
   M.gun.init(cfg, log, {
-    hud = hudMessage, live = reactions.live, lineClear = copsight.lineClear, playerPos = playerPosition,
+    hud = hudMessage, live = reactions.live, lineClear = M.lineClear, playerPos = playerPosition,
     click = M.footcam.clicks, carClick = M.mousecam.clicks,
     stolen = function() return copStolen end, crime = function(kind, pos) return W.crime(kind, pos) end,
     pedsOk = peddodge.ready, pedDown = peddodge.isActive,
@@ -2832,7 +2836,7 @@ local function onStateBegin()
       return clear and Player.Car:GetICS():GetPosition():Dist(p) > 7
     end,
     stunts = M.stunts, carsNear = forEachCarNear,  -- (missions2.lua)
-    store = function() return M.store.pos() end,
+    store = function() return M.store.pos() end, loot = function() return M.store.loot() end,
     home = function() return cfg.home ~= false and M.home.pos() or nil end,  -- (offers keep clear of it)
     -- the ped's own heading on foot (route words, foot-polish), flat unit
     -- (feel: the camera's way, left and right are the picture's)
@@ -3033,6 +3037,7 @@ local function onStateBegin()
       local d = carContact(p, Player.Car.Instance:GetMatrix(), s.z / 2, s.z / 2, s.x / 2)
       return d ~= nil and d < cfg.enterReach
     end,
+    gun = M.gun.state, wanted = function() return W.wanted() end, crime = function(kind, pos) return W.crime(kind, pos) end,
     timeOfDay = function() return tonumber(MMSTATE.TimeOfDay) or 1 end, people = M.home.people, pedName = function() return pedName end,
     health = function() return health end, heal = function(n) health = math.min(cfg.maxHealth, health + n) end,
     -- (nothing going on that a fade or the room would break; the mouse's camera is the only one the room knows)

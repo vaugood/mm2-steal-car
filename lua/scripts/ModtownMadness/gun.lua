@@ -89,7 +89,10 @@ local function along(a, d, k) return v(a.x + d.x * k, a.y + d.y * k, a.z + d.z *
 -- a target's aim point now; nil when it's gone
 local function aimAt(t)
   local m
-  if t.kind == "extra" then
+  if t.kind == "clerk" then
+    local p = S.foot and S.foot.room and S.foot.room.gunTarget()
+    return p and v(p.x, p.y + 1.35, p.z) or nil
+  elseif t.kind == "extra" then
     local p = G.extra and G.extra.pos()
     return p and v(p.x, p.y + 1.0, p.z) or nil
   elseif t.kind == "ped" then
@@ -177,6 +180,10 @@ local function scan(from, fwd, back)
   local range, cone = nil, nil  -- (nil: the car's)
   if foot then range, cone = cfg.footGunRange, foot.cone or cfg.footGunCone end
   local pedCone = foot and (foot.pedCone or cfg.footGunPedCone) or cfg.gunPedCone
+  if foot and foot.room then  -- (in the store: nobody but the clerk, whatever goes on in the street)
+    local p = foot.room.gunTarget()
+    return p and score(p, from, fwd, range, math.max(pedCone, cfg.storeRobCone or 12), true) and { kind = "clerk", i = 0 } or nil
+  end
   local function add(kind, i, p, range, cone, more, m)
     local s, d = score(p, from, fwd, range, cone, true, m)
     if not s then return end
@@ -301,6 +308,12 @@ local function fire(from, fwd)
   S.tracer = { a = from, foot = S.foot, b = to, till = S.t + (cfg.gunTracer or 0.07) }
   G.bang()
   if S.foot then S.foot.fired() end
+  if S.foot and S.foot.room then  -- (the store: a shot over the clerk's head, no crime yet; store.lua)
+    to = S.foot.room.shot(from, to, p ~= nil)
+    S.tracer.b = to
+    pcall(function() Player.Car.CarDamage.Sparks:RadialBlast(6, to, v(0, 1, 0)) end)
+    return
+  end
   local here = D.playerPos()
   local wasCop = S.target and S.target.kind ~= "traffic"  -- (its own crime)
   if S.looking then S.back = S.back + 1 end
@@ -477,7 +490,8 @@ function G.update(dt, can, pressed, held, back, foot)
     if not pressed and not back then return end
     S.out, S.idle, S.scanIn = true, 0, 0
     S.cool = cfg.gunDraw or 0.25
-    if foot then
+    if foot and foot.room then  -- (it has its own to say)
+    elseif foot then
       if not S.toldFoot then S.toldFoot = true; D.hud(D.click() and "F or click: shoot. Ctrl: dive" or "F: shoot. Left Ctrl: dive", 3.0, "info", "gun") end
     elseif not S.told then S.told = true; D.hud(D.carClick and D.carClick() and "F or click: shoot. Ctrl: aim behind" or "F: shoot. Hold Left Ctrl: aim behind", 3.0, "info", "gun") end
     log("gun: out%s", foot and " (on foot)" or "")
