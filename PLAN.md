@@ -6763,6 +6763,30 @@ Needs the hook of this branch, without it it is off.
   when you let go, and runs without street events: a runaway rammed the
   test's car once.
 
+## Opening doors (car-doors branch, 2026-12-31): one car first
+
+MM2's cars have no doors: the hook (`vehCarDoors`, cardoors.cpp) cuts one out
+of the body along an outline from `doors.lua`, when it is first opened, and
+draws it turned on its hinge with a dark cabin behind it. The Mustang Fastback
+(`vpbullet`) and its traffic copy have an outline. `doors = false` turns it off.
+
+- Your own car, one you left, a carjack: you stop just behind the door's swing,
+  pull it open, (drag the driver out past it,) climb in, and it shuts behind
+  you. Getting out is the same backwards. Jumping out throws it open.
+- With stars your own car is entered and left at once, without the door, as
+  before; a carjack's moves still fit in the old pause.
+- A car on its side or roof, no room beside it, or a car without an outline:
+  as before.
+- A dented car's door opens with its dents.
+- Taking a traffic car put its physics where its body was drawn, so it jumped
+  by its centre of gravity (0.17 m for the Mustang, now 0.015 m).
+- Known: one door at a time (from the passenger's side the driver still leaves
+  through his shut door); the cabin is plain dark boxes; the window is painted
+  on, so it stays dark; the shadow shows no open door.
+- Another car needs its outline, hinge and cabin in `doors.lua`, no new hook.
+- Tests: `cardoors`, `cardoors_calm`; the old far-side shot's tests (`ecam_*`,
+  `ff_blend`) run with `doors = false`.
+
 ## GTA-style driving (feel branch, 2026-12-28, tuned with real keys 2026-12-30)
 
 `drivefeel.lua` and the hook's `driveFeel` (C++); `driveFeel = false` is

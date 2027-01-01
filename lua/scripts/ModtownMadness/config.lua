@@ -153,6 +153,9 @@ return {
   carjackPause = 0.6,     -- s between E and being in the car (the car is held still meanwhile)
   -- (jackanim.lua) you run to the door, pull the driver out and climb in. At
   -- 1+ stars it all fits in carjackPause / copStealPause. false: as before
+  doors = true,           -- doors open (only on cars with a shape in doors.lua); false: all stay shut
+  doorEnterTime = 1.0,    -- s at the door of your own car or one you left, if it opens (after the run there)...
+  doorExitTime = 1.0,     -- s ...and getting out of it; E or the accelerator ends either, 1+ stars: none of it
   jackAnim = true,
   jackAnimTime = 1.35,    -- s at the door without stars (after the run there); E or the accelerator: in at once
   jackAnimForward = -0.15, -- m ahead of the car's centre where the driver sits

@@ -6,6 +6,16 @@ pedestrian, take other cars, and get chased by the police.
 
 Version and build details are in `build-info.txt`.
 
+New in 0.9.0: the first car door that opens.
+- **The Mustang Fastback's doors open** when you get in, get out, carjack one or
+  jump out of it. Only this car for now: every other car works as before.
+- **Getting in and out of it takes a little longer** without stars: 1 second at
+  the door, and the steps there. Press E again or the accelerator to be done at
+  once. With stars you are in and out at once, as before. Off with
+  `doors = false`.
+- Fixed: a car you took from traffic no longer jumps a little as it becomes
+  yours.
+
 New in 0.8.0: carjacks look like carjacks.
 - **You run to the door, drag the driver out through the window and
   climb in.** Police officers too. The doors themselves don't open yet.
