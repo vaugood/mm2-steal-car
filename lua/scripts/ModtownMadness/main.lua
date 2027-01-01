@@ -1176,32 +1176,50 @@ function M.carNear(p, gap)
   return found
 end
 
+-- (car-doors) the shape of a car's door; nil: it has none, or the car lies on its side or roof
+function M.doorShape(inst)
+  local shape = M.doors.shape(inst)
+  return shape and inst:GetMatrix():GetRow(1).y >= 0.7 and shape or nil
+end
+
 -- (car-doors) out of a car whose door opens: you climb out of it (jackanim.lua)
 -- false: it has none, or no room for it
 function M.stepOut(spot, sideName)
   local side = (sideName == "left" and -1) or (sideName == "right" and 1) or nil
-  local shape = M.doors.shape(Player.Car.Instance)
+  local shape = M.doorShape(Player.Car.Instance)
   if not side or not shape or not cfg.jackAnim or not cfg.enterCamShot or cameraOverride or W.wanted() > 0
      or not M.jackanim.can(ped) then return false end
   local s = Player.Car.CarSim.Size
+  local function check(from, to)
+    local k = v(0, cfg.exitCheckHeight or 0.8, 0)
+    if math.abs(from.y - to.y) > 0.5 or PHYS:Collide(from + k, to + k) then return false end
+    return not world.wetSpot(to, {}, nil) and not M.carNear(to, 0.35)
+  end
   local anim = M.jackanim.startOut({ ped = ped, pos = spot, inst = Player.Car.Instance, door = shape, side = side,
     matrix = function() return Player.Car.Instance:GetMatrix() end,
-    front = s.z / 2, back = s.z / 2, half = s.x / 2, high = s.y, camera = true,
-    check = function(from, to)
-      local k = v(0, cfg.exitCheckHeight or 0.8, 0)
-      if math.abs(from.y - to.y) > 0.5 or PHYS:Collide(from + k, to + k) then return false end
-      return not world.wetSpot(to, {}, nil) and not M.carNear(to, 0.35)
-    end })
+    front = s.z / 2, back = s.z / 2, half = s.x / 2, high = s.y, camera = true, check = check })
   if not anim then M.doors.shut(); return false end
   hookSnap(false)
-  jack = { target = { kind = "out" }, t = 0, pause = 1e9, anim = anim, throttle = true }
+  jack = { target = { kind = "out" }, t = 0, pause = 1e9, anim = anim, throttle = true,
+           check = check, carAt = Player.Car.Instance:GetMatrix():GetRow(3) + v(0, 0, 0) }
   return true
 end
 
 -- out of it: on your feet beside the car, the door shuts
 function M.steppedOut()
+  local j = jack
   M.jackMovesOver()
   jack = nil
+  -- (the car was shoved, or put back on the road, with you halfway out: is there room now?)
+  local m = Player.Car.Instance:GetMatrix()
+  if m:GetRow(3):Dist(j.carAt) > 0.4 then
+    local spot, side = world.exitSpot(m)
+    if spot and not j.check(spot, pedPos) then
+      log("the car moved as you got out: to the %s of it", tostring(side))
+      eStats.movedOut = (eStats.movedOut or 0) + 1
+      pedPos = spot
+    end
+  end
   placePed(pedPos, headingFromVector(Player.Car.Instance:GetMatrix():GetRow(2) * -1.0))
   ped:SetMatrix(lookAtMatrix(pedPos, pedPos + forwardFromHeading(heading)))
   setPedPos(pedPos)
@@ -1635,7 +1653,7 @@ end
 function M.doorOf(target)
   local car = target.kind == "police" and target.cop.Car or target.parked and target.parked.car or target.kind == "own" and Player.Car
   local inst = car and car.Instance or target.amb.Instance
-  return inst, M.doors.shape(inst)
+  return inst, M.doorShape(inst)
 end
 
 -- (car-doors) into your own car, or one you left, by its door: `swap` is what
@@ -1747,6 +1765,7 @@ local function updateJack(dt)
   jack.t = jack.t + dt
   if jack.target.kind == "out" then
     local over = M.jackanim.update(dt) or jack.t >= jack.pause or W.wanted() > 0
+      or Player.Car.Instance:GetMatrix():GetRow(1).y < 0.7  -- (it tips over)
     pedPos = M.jackanim.standing() or pedPos
     if over then M.steppedOut() end
     return
@@ -2440,7 +2459,11 @@ local function onUpdate()
         if skip then eStats.handled = eStats.handled + 1 else eIgnored("busy (carjack)") end
       end
     elseif ePressed then eIgnored("busy (carjack)") end
-    updateJack(dt)
+    -- (car-doors: the water watch goes on here as in the shots below)
+    if (jack.swap or jack.target.kind == "out") and cfg.waterHudInShot ~= false and M.carWaterHooks then
+      world.updateCar(dt, Player.Car, M.carWaterHooks)
+    end
+    if jack then updateJack(dt) end
     M.footcam.done(ped)
     W.update(dt)
     if #parked > 0 then updateParkedCars(playerPosition()) end
