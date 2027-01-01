@@ -4056,7 +4056,7 @@ require("scripts/ModtownAutotest/doors").register(scenarios, T, {
 })
 -- the store (store.lua): store to=<mode>
 require("scripts/ModtownAutotest/store").register(scenarios, T, {
-  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg,
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg, CJ = require("scripts/ModtownAutotest/carjobs").h,
 })
 require("scripts/ModtownAutotest/footgun").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg,

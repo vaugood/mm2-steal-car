@@ -176,6 +176,37 @@ function MODE.refuse()
   P.calm = false; api().raiseWanted("test"); wait(0.3); tap("E"); wait(0.6); shot("wanted")
   ok(not St().inside() and said("Not with cops"), "a star: not let in"); api().clearWanted("test"); P.calm = true; wait(1.0)
 end
+-- your own car at the kerb by the door, with a star: E is for the car
+function MODE.own()
+  toDoor(); local s = St().state()
+  local q = s.door - s.way * 2.6
+  H.CJ.placeCar(q, v(-s.way.z, 0, s.way.x)); wait(1.5)
+  api().placePed(s.door - s.way * 0.3, math.atan(-s.way.x, -s.way.z)); wait(0.5)
+  P.calm = false; api().raiseWanted("test"); wait(0.3); shot("own"); tap("E")
+  ok(untilTrue(5, function() return not api().isOnFoot() end), "a star and your own car beside the door: E gets you in the car")
+  api().clearWanted("test"); P.calm = true; wait(0.5)
+end
+-- a star in the moment it goes dark
+function MODE.late()
+  toDoor(); local s = St().state()
+  api().placePed(s.door, math.atan(s.way.x, s.way.z)); wait(0.6)
+  P.calm = false; key("tap", "E")
+  need(untilTrue(2, function() return s.fade ~= nil end), "going dark"); api().raiseWanted("test"); wait(1.5); shot("late")
+  ok(not St().inside() and not s.fade and api().isOnFoot(), "a star while it goes dark: still outside"); api().clearWanted("test"); P.calm = true; wait(1.0)
+end
+-- along each wall: the camera stays behind you, not on your head
+function MODE.beside()
+  goIn(); local o, R = St().state().floor, St().ROOM
+  for _, w in ipairs({ { "left", R.feet[1], 0.5, math.pi, 1 }, { "right", R.feet[2], 0.5, math.pi, -1 }, { "front", 1.5, R.feet[4], math.pi / 2, 1 } }) do
+    api().placePed(v(o.x + w[2], o.y, o.z + w[3]), w[4]); wait(0.3)
+    local least = 99
+    for _, off in ipairs({ 0, 0.02, -0.02, 0.05, -0.05 }) do
+      look(w[4] + off); wait(0.8); least = math.min(least, mod().footcam.state().dist or 0)
+    end
+    shot("beside_" .. w[1]); ok(least > 2.5, "%s wall: the camera %.2f m behind you at least", w[1], least)
+  end
+  goOut()
+end
 function MODE.reset()
   goIn(); tap("R") ; wait(2.0)
   T.log("INFO after R: inside %s, on foot %s", tostring(St().inside()), tostring(api().isOnFoot()))
