@@ -578,6 +578,7 @@ local function jackScenario()
   local function hold() if JS.car and not JS.released then pcall(function() JS.car.amb:SetSpeedCap(0) end) end end
   return runner(function(T)
       -- out first (E, with its own shot), then find a car
+      H.modCfg.jackAnim = false  -- (the shot over the old pause; jackmoves has the new one)
       T.log("ecam_jack: %s", gone and "the car taken away mid-shot" or (pass and "from the passenger side" or "from the driver's side"))
     end,
     function()

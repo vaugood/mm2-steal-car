@@ -136,7 +136,9 @@ end
 -- The shot for the car at matrix `m` (half-sizes front, back, half) with
 -- the door on `side` (car X: -1 left, 1 right): { cam, look, door, name,
 -- tried } or nil and why.
-function EC.plan(m, front, back, half, side)
+-- `near`: from the door's own side, to see what goes on there (jackanim.lua),
+-- the door this far ahead of the car's centre.
+function EC.plan(m, front, back, half, side, near)
   local up = m:GetRow(1)
   if up.y < 0.7 then return nil, "car not upright" end
   local c = m:GetRow(3)
@@ -161,6 +163,24 @@ function EC.plan(m, front, back, half, side)
   }
   local lh = road + (cfg.enterCamLookHeight or 1.0)
   local ends = { at(0, front, lh), at(0, -back, lh) }
+  if near then
+    doorF = near
+    -- (heights from the road at that door: on a hill a bus's is far above or below the centre's)
+    local b = m:GetRow(2)
+    local rise = -b.y / math.sqrt(b.x * b.x + b.z * b.z)
+    ends = { at(0, front, lh + rise * front), at(0, -back, lh - rise * back) }
+    local cab = c - b * near
+    local r = PHYS:Collide(cab + v(0, 1.0, 0), cab - v(0, 3.0, 0))
+    if r then road = r.Point.y end
+    local o, up = half + (cfg.jackAnimCamOut or 3.2), road + (cfg.jackAnimCamHeight or 1.5)
+    cands = {
+      { "door, from behind", at(side * o, doorF - 2.8, up) },
+      { "door, from ahead", at(side * o, doorF + 2.8, up) },
+      { "door", at(side * (o + 0.6), doorF, up) },
+      { "behind", at(side * (half + 1.4), -(back + 2.2), up - rise * (near + back + 2.2)) },
+    }
+    look = at(side * (half + 0.2), doorF, road + 0.85)
+  end
   local tried = {}
   for _, k in ipairs(cands) do
     local why = spotProblem(k[2], from, look, ends, road, c)
@@ -191,9 +211,10 @@ local function aimAt(p, t, down)
   cam.Height = p.y - t.y - flatDist(p, t) * math.tan(down)
   cam.Incline = down
   local view = Player.CamView
-  if not view:IsCurrentCamera(cam) and not view.IsTransitioning then view:SetCam(cam) end
+  if not view:IsCurrentCamera(cam) then view:SetCam(cam) end
 end
 local function aim(plan) aimAt(plan.cam, plan.look) end
+EC.aim = aim
 
 -------------------------------------------------------------------------------
 -- the exit shot's hand-over to the on-foot camera (foot-feel)
@@ -360,6 +381,8 @@ local function doorSide(m, half, pos)
   if math.abs(lx) < half * 0.8 then return H.driverSide() end
   return lx >= 0 and 1 or -1
 end
+
+EC.doorSide = doorSide
 
 -- E on foot at a car. o = { what (text), matrix = function() -> the car's
 -- matrix, front, back, half, finish = function() -> did the swap,

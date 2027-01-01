@@ -56,6 +56,7 @@ M.mousecam = require("scripts/ModtownMadness/mousecam") -- the mouse turns the c
 M.drivefeel = require("scripts/ModtownMadness/drivefeel") -- GTA-style driving (feel)
 M.footcam = require("scripts/ModtownMadness/footcam") -- the mouse on foot: the camera, running by it, aiming (feel)
 M.footgun = require("scripts/ModtownMadness/footgun") -- shooting on foot, with gun.lua (foot-gun)
+M.jackanim = require("scripts/ModtownMadness/jackanim") -- the moves of a carjack (carjack-anim)
 M.aimarm = require("scripts/ModtownMadness/aimarm") -- the arm held out and the pistol (aim-arm)
 M.copguns = require("scripts/ModtownMadness/copguns") -- cops shoot back at high stars (shooting)
 M.quarry = require("scripts/ModtownMadness/quarry") -- a car that runs from you (police-work)
@@ -316,10 +317,11 @@ end
 local function updateCamera()
   -- The change-view control makes the game switch away from our camera:
   -- treat that as "toggle first/third person" and take the camera back.
-  -- (Skipped while the view is blending, so a blend isn't read as a switch.)
+  -- At once: the game's blend goes to the car's camera, up to 1 s of your
+  -- parked car (carjack-anim). Nothing else blends while you're on foot.
   local view = Player.CamView
   local cam = Player.XCam
-  if not view.IsTransitioning and not view:IsCurrentCamera(cam) then
+  if not view:IsCurrentCamera(cam) then
     -- (not the change-view key: the hook's water handler put the car's
     -- camera back a few seconds after the car you left dipped, play-fixes-5)
     local dip = cfg.waterCamKeep ~= false and world.sinceDip()
@@ -1568,12 +1570,13 @@ local function jackCarBox(target)
   end
   local amb = target.amb
   local half = math.max(amb.LSideDistance, amb.RSideDistance)
-  return amb:GetMatrix(), half, amb.FrontBumperDistance, amb.BackBumperDistance, half
+  local ok, size = pcall(function() return amb.Instance:GetData().Size end)
+  return amb:GetMatrix(), half, amb.FrontBumperDistance, amb.BackBumperDistance, half, ok and size and size.y or nil
 end
 
 local function startJack(target)
   local police = target.kind == "police"
-  local m, half, front, back = jackCarBox(target)
+  local m, half, front, back, _, high = jackCarBox(target)
   if police then
     -- off duty at once: it mustn't chase, bust or witness you while you take it
     retireCop(target.index, target.cop)
@@ -1586,7 +1589,9 @@ local function startJack(target)
   moving = nil
   ped:SetMatrix(lookAtMatrix(pedPos, pedPos + forwardFromHeading(heading)))
   setPedPos(pedPos)
-  if cfg.carjackPlayerAnim then ped:PlayAnimation(cfg.carjackPlayerAnim, false) end
+  local moves = cfg.jackAnim and M.jackanim.can(ped)
+  local along = moves and M.jackanim.along(front, back, high) or nil
+  if cfg.carjackPlayerAnim and not moves then ped:PlayAnimation(cfg.carjackPlayerAnim, false) end
   local driver = nil
   if police then
     -- the officer gets out: stays by the car watching you, or flees like a driver
@@ -1595,16 +1600,25 @@ local function startJack(target)
       local stay = cfg.copStealOfficer == "stay"
       driver = carjack.eject(m, half, driverSide(), pedPos, false,
                              { stay = stay, backOff = cfg.copStealOfficerBackOff, life = cfg.copStealOfficerLife,
-                               officer = true, front = front, back = back })
+                               officer = true, front = front, back = back, pulled = moves, along = along })
     end
   elseif cfg.carjackDriver then
-    driver = carjack.eject(m, half, driverSide(), pedPos, jackFall, { front = front, back = back })
+    driver = carjack.eject(m, half, driverSide(), pedPos, jackFall, { front = front, back = back, pulled = moves, along = along })
   end
   jack = { target = target, t = 0, carPos = c, driver = driver,
            pause = police and (cfg.copStealPause or cfg.carjackPause) or cfg.carjackPause }
+  if moves then
+    local stars = W.wanted() > 0
+    hookSnap(false)
+    jack.anim = M.jackanim.start({ ped = ped, pos = pedPos, matrix = function() return (jackCarBox(target)) end,
+      front = front, back = back, half = half, high = high, driverSide = driverSide(), driver = driver,
+      limit = stars and jack.pause or nil, camera = not stars and cfg.enterCamShot and not cameraOverride })
+    jack.pause = 1e9  -- (until the moves are done)
+    jack.throttle = (readInput().throttle or 0) > cfg.inputDeadzone
+  end
   -- the camera shot over the pause (entrycam.lua)
-  M.entrycam.startJack({ what = police and "police car" or "carjack", front = front, back = back, half = half,
-                         matrix = function() return (jackCarBox(target)) end, driverSide = driverSide(), pause = jack.pause })
+  if not moves then M.entrycam.startJack({ what = police and "police car" or "carjack", front = front, back = back, half = half,
+                         matrix = function() return (jackCarBox(target)) end, driverSide = driverSide(), pause = jack.pause }) end
   local stats = police and copStealStats or jackStats
   stats.started = stats.started + 1
   stats.last = { basename = target.basename, speed = target.speed, index = target.index, carPos = c,
@@ -1637,6 +1651,13 @@ end
 
 local takeOverPoliceCar -- (stealing police cars, below)
 
+-- a carjack's moves are over (jackanim.lua)
+function M.jackMovesOver()
+  local at = M.jackanim.stop()
+  if at and onFoot then setPedPos(at); pedPos = ped:GetMatrix():GetRow(3) end
+  if ped then hookSnap(true) end
+end
+
 local function updateJack(dt)
   jack.t = jack.t + dt
   local target = jack.target
@@ -1652,6 +1673,7 @@ local function updateJack(dt)
     if d > cfg.enterReach + 1.0 then why = string.format("car drove off (%.1f m)", d) end
   end
   if why then
+    if jack.anim then M.jackMovesOver() end
     jack = nil
     stats.aborted = stats.aborted + 1
     stats.lastAbort = why
@@ -1662,9 +1684,13 @@ local function updateJack(dt)
     return
   end
   if not police then holdCar(target.amb) end
-  if not M.entrycam.ownsPed() then ped:Update() end  -- (the camera shot steps the ped to the door)
+  if jack.anim then
+    if M.jackanim.update(dt) then jack.pause = 0 end
+    pedPos = M.jackanim.standing() or pedPos
+  elseif not M.entrycam.ownsPed() then ped:Update() end  -- (the camera shot steps the ped to the door)
   if jack.t >= jack.pause then
     local t = jack.target
+    if jack.anim then M.jackMovesOver() end
     jack = nil
     local ok
     if police then ok = takeOverPoliceCar(t) else ok = takeOverTrafficCar(t, true) end
@@ -2236,6 +2262,7 @@ local function onUpdate()
   end
   -- drivers you threw out of their cars (carjack.lua)
   carjack.update(dt, playerPosition())
+  M.jackanim.after(dt)
   M.footcop.update(dt, playerPosition())  -- (a cop out on foot after you)
   updateStolenCops()
   M.driving = not onFoot and not respawn and not wasted and not jack and not M.entrycam.busy()
@@ -2277,6 +2304,7 @@ local function onUpdate()
       else
         jackStats.aborted = jackStats.aborted + 1
       end
+      if jack.anim then M.jackMovesOver() end
       jack = nil
     end
     M.entrycam.cancel("respawn")
@@ -2300,13 +2328,25 @@ local function onUpdate()
       -- the camera shot over it: E (or the accelerator) gets you in now
       if M.entrycam.update(dt, ePressed) then jack.t = jack.pause end
       if ePressed then eStats.handled = eStats.handled + 1 end
+    elseif jack.anim then
+      -- (E or a fresh press of the accelerator: in at once. Not with stars: that pause always ran)
+      local gas = (readInput().throttle or 0) > cfg.inputDeadzone
+      local skip = cfg.enterCamSkipKeys ~= false and not jack.anim.o.limit
+      if skip and (ePressed or (gas and not jack.throttle)) then jack.pause = 0 end
+      jack.throttle = gas
+      if ePressed then
+        if skip then eStats.handled = eStats.handled + 1 else eIgnored("busy (carjack)") end
+      end
     elseif ePressed then eIgnored("busy (carjack)") end
     updateJack(dt)
     M.footcam.done(ped)
     W.update(dt)
     if #parked > 0 then updateParkedCars(playerPosition()) end
     reactions.setPlayer(onFoot and pedPos or nil)
-    if onFoot and not cameraOverride and not M.entrycam.busy() then updateCamera() end
+    if onFoot and not cameraOverride and not M.entrycam.busy() then
+      local s = M.jackanim.state
+      if s and s.cam then M.entrycam.aim(s.cam) else updateCamera() end
+    end
     return
   end
 
@@ -2859,6 +2899,7 @@ end
 -- so the level doesn't hold instances that Lua owns.
 local function onStateEnd()
   M.aimarm.reset()
+  M.jackanim.reset()
   M.entrycam.cancel("level end")
   M.citylife.stop()
   M.outcome.stop()  -- (no black left behind)
@@ -2880,6 +2921,11 @@ local function onReset()
   M.rampage.stop("reset")
   respawn = nil
   M.aimarm.reset()
+  if jack then  -- (carjack-anim: the driver let go, your feet on the ground, the cop back on duty)
+    if jack.anim then M.jackMovesOver() end
+    if jack.target.kind == "police" then unretireCop(jack.target.index) end
+  end
+  M.jackanim.reset()
   jack = nil
   -- (reset in the middle of a jump, a dive or WASTED: left on, E did
   -- nothing from then on, "in the air" in the car)
@@ -2898,6 +2944,10 @@ end
 
 -- the camera shot over getting in and out (entrycam.lua): what it needs of
 -- the on-foot state here (closures, no new locals: it was at the 200-local limit)
+M.jackanim.init(cfg, log, {
+  doorSide = M.entrycam.doorSide, release = carjack.release,
+  camera = function(m, front, back, half, side, along) return (M.entrycam.plan(m, front, back, half, side, along)) end,
+})
 M.entrycam.init(cfg, log, {
   cameraOverride = function() return cameraOverride end,
   wanted = function() return W.wanted() end,

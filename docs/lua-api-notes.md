@@ -119,9 +119,19 @@ animations, as the plan wants.
   rest with their arms straight out: a right arm bone's length is its row 0,
   the thumb's side -row 2. Pictures: `aimarm_poses`, `footgun to=arm`,
   `to=armcop`. The ped is drawn in first person too, arm and pistol with it.
-- On foot the change-view key starts the game's blend to the car's camera; the
-  mod takes the camera back only when that has ended, up to about 1 s later
-  (`footgun to=armfp`; not new, seen with aimArm = false too).
+- **Any bone turned, a hand put on a point** (our hook, carjack-anim):
+  `ped:Turn(name, x, y, z)` turns a bone (names in `anim/pedmodel_*.skel`)
+  further than the animation has it, rad about its parent's axes: x + a leg
+  swings forward and the back leans back, y + left, z + the top goes left;
+  "root" turns the whole body about the hips (1.147 m up). `ped:Reach(left,
+  point, share)` puts that hand on a world point, stretched at it when too
+  far. Both stay until the next call; `ped:Straight()` ends them all. To sit
+  the ped down, `SnapToGround = false` and a lower position. Pictures:
+  `jackmoves to=film`.
+- On foot the change-view key starts the game's blend to the car's camera
+  (`IsTransitioning`, up to 1 s of the parked car). The mod takes the camera
+  back in the next frame (`updateCamera`): nothing else starts a blend while
+  you're on foot (`jackmoves to=cam`).
 - `ped:Stop()` returns to the STAND animation.
 - `ped:PlayAnimation(name, loop)`.
 - **Never call `ped:DiveLeft()` / `ped:DiveRight()`.** They request sequences

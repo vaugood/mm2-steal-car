@@ -3755,7 +3755,7 @@ index 63d29e6..579fdbb 100644
                  .addFunction("SetVariant", &SetVariant) // lvlInstance parity
                  .endClass();
 diff --git a/src/modules/ped/pedscripted.cpp b/src/modules/ped/pedscripted.cpp
-index 918d4b2..c1178e7 100644
+index 918d4b2..b6ef46f 100644
 --- a/src/modules/ped/pedscripted.cpp
 +++ b/src/modules/ped/pedscripted.cpp
 @@ -2,6 +2,13 @@
@@ -3776,7 +3776,7 @@ index 918d4b2..c1178e7 100644
  
  AGE_API void pedScriptedPedInstance::Draw(int lod)
  {
-+    if (m_Ped->GetLegs() != 0.0f || m_Ped->GetAim() > 0.0f || m_Ped->GetGun())
++    if (m_Ped->GetLegs() != 0.0f || m_Ped->GetAim() > 0.0f || m_Ped->GetGun() || m_Ped->IsPosed())
 +    {
 +        m_Ped->DrawPosed(lod >= 2);
 +        return;
@@ -3784,7 +3784,7 @@ index 918d4b2..c1178e7 100644
      auto animationInstance = m_Ped->GetAnimation();
      gfxRenderState::SetWorldMatrix(m_Ped->GetMatrix());
      animationInstance.Draw(lod >= 2);
-@@ -52,6 +64,16 @@ pedScriptedPed::pedScriptedPed()
+@@ -52,6 +64,17 @@ pedScriptedPed::pedScriptedPed()
      m_CurrentRoom = 0;
      m_SnapToGround = true;
      m_State = pedScriptedPed::STATE_IDLE;
@@ -3798,10 +3798,11 @@ index 918d4b2..c1178e7 100644
 +    m_Kick = 0.0f;
 +    m_Gun = false;
 +    m_Muzzle.Set(Vector3::ORIGIN);
++    this->Straight();
  }
  
  pedScriptedPed::~pedScriptedPed()
-@@ -147,9 +169,10 @@ void pedScriptedPed::SetPosition(Vector3 const& position)
+@@ -147,9 +170,10 @@ void pedScriptedPed::SetPosition(Vector3 const& position)
          lvlSegment segment;
          lvlIntersection intersection;
  
@@ -3814,7 +3815,7 @@ index 918d4b2..c1178e7 100644
          if (dgPhysManager::Instance->Collide(segment, &intersection, m_CurrentRoom, nullptr, 0x20))
          {
              m_FinalPosition = intersection.IntersectionPoint.Point;
-@@ -173,6 +196,300 @@ void pedScriptedPed::SetMatrix(Matrix34 const& matrix)
+@@ -173,6 +197,388 @@ void pedScriptedPed::SetMatrix(Matrix34 const& matrix)
      m_Forward.Normalize();
  }
  
@@ -4005,6 +4006,91 @@ index 918d4b2..c1178e7 100644
 +    }
 +}
 +
++// modtown (carjack-anim)
++void pedScriptedPed::Straight()
++{
++    for (int i = 0; i < MAX_BONES; i++) m_Turns[i].Set(Vector3::ORIGIN);
++    m_Turned = false;
++    for (int i = 0; i < 2; i++)
++    {
++        m_ReachAt[i].Set(Vector3::ORIGIN);
++        m_Reach[i] = 0.0f;
++    }
++}
++
++bool pedScriptedPed::IsPosed() const { return m_Turned || m_Reach[0] > 0.0f || m_Reach[1] > 0.0f; }
++
++void pedScriptedPed::Turn(const char* name, float x, float y, float z)
++{
++    auto pedanim = m_Animation.GetAnimation();
++    if (pedanim == nullptr || name == nullptr || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) return;
++    int bone = FindBone(pedanim->SkeletonData, name);
++    if (bone < 0 || bone >= MAX_BONES) return;
++    m_Turns[bone].Set(Vector3(x, y, z));
++    m_Turned = false;
++    for (int i = 0; i < MAX_BONES; i++)
++        if (m_Turns[i].X != 0.0f || m_Turns[i].Y != 0.0f || m_Turns[i].Z != 0.0f) m_Turned = true;
++}
++
++void pedScriptedPed::Reach(bool left, Vector3 at, float share)
++{
++    int i = left ? 1 : 0;
++    bool good = std::isfinite(at.X) && std::isfinite(at.Y) && std::isfinite(at.Z) && std::isfinite(share);
++    m_Reach[i] = good ? Within(share, 0.0f, 1.0f) : 0.0f;
++    if (good) m_ReachAt[i].Set(at);
++}
++
++namespace
++{
++    // a bone turned about its parent's x, then y, then z, where it is
++    void TurnAbout(crBone& bone, const Vector3& by)
++    {
++        float cx = std::cos(by.X), sx = std::sin(by.X), cy = std::cos(by.Y), sy = std::sin(by.Y), cz = std::cos(by.Z), sz = std::sin(by.Z);
++        for (int i = 0; i < 3; i++)
++        {
++            Vector3 r = bone.Matrix.GetRow(i);
++            r = Vector3(r.X, r.Y * cx - r.Z * sx, r.Y * sx + r.Z * cx);
++            r = Vector3(r.X * cy + r.Z * sy, r.Y, r.Z * cy - r.X * sy);
++            bone.Matrix.SetRow(i, Vector3(r.X * cz - r.Y * sz, r.X * sz + r.Y * cz, r.Z));
++        }
++    }
++}
++
++// as PoseArm, but the palm goes to a point, with either arm. (A left arm's
++// bones have their length along minus row 0)
++void pedScriptedPed::PoseReach(Matrix34* placed, bool left)
++{
++    float share = m_Reach[left ? 1 : 0];
++    if (share <= 0.0f) return;
++    auto& data = m_Animation.GetAnimation()->SkeletonData;
++    int upper = FindBone(data, left ? "shoulder_l" : "shoulder_r"), lower = FindBone(data, left ? "elbow_l" : "elbow_r"),
++        hand = FindBone(data, left ? "wrist_l" : "wrist_r");
++    if (upper < 0 || lower < 0 || hand < 0) return;
++
++    Matrix34 body = this->GetMatrix();
++    Vector3 from = m_ReachAt[left ? 1 : 0] - body.GetRow(3);
++    Vector3 way = Vector3(Dot(from, body.GetRow(0)), Dot(from, body.GetRow(1)), Dot(from, body.GetRow(2))) - placed[upper].GetRow(3);
++    float away = std::sqrt(Dot(way, way));
++    Vector3 dir = Unit(way, Vector3(0.0f, 0.0f, -1.0f));
++    float a = data.Bones[lower].Offset.Mag(), b = data.Bones[hand].Offset.Mag();
++    if (a < 0.01f || b < 0.01f) return;
++    float reach = Within(away - HAND * 0.6f, std::fabs(a - b) + 0.08f, (a + b) * 0.985f);
++    float along = (a * a + reach * reach - b * b) / (2.0f * reach);
++    float off = std::sqrt((std::max)(0.0f, a * a - along * along));
++    // the elbow down and a little out
++    float out = left ? -1.0f : 1.0f;
++    Vector3 bend = Vector3(out * 0.5f, -1.0f, 0.0f);
++    Vector3 side = Unit(bend - dir * Dot(bend, dir), Vector3(out, 0.0f, 0.0f));
++    Vector3 elbow = dir * along + side * off;
++    Vector3 top = side * -1.0f; // the back of the hand
++
++    TurnTo(placed[upper], Unit(elbow, dir) * out, top, share);
++    placed[lower].SetRow(3, placed[upper].Transform(data.Bones[lower].Offset));
++    TurnTo(placed[lower], Unit(dir * reach - elbow, dir) * out, top, share);
++    placed[hand].SetRow(3, placed[lower].Transform(data.Bones[hand].Offset));
++    TurnTo(placed[hand], dir * out, top, share);
++}
++
 +void pedScriptedPed::DrawGun(const Matrix34& hand)
 +{
 +    Matrix34 body = this->GetMatrix(), at;
@@ -4098,11 +4184,14 @@ index 918d4b2..c1178e7 100644
 +    {
 +        const char* name = data.Bones[i].Name;
 +        if (!strcmp(name, "pelvis") || !strcmp(name, "hip_l") || !strcmp(name, "hip_r")) TurnBone(bones[i], m_Legs * 0.5f);
++        if (m_Turned && i < MAX_BONES) TurnAbout(bones[i], m_Turns[i]);
 +    }
 +
 +    Matrix44 matrices[32];
 +    skeleton->Update();
 +    PoseArm(skeleton->GetPlaced());
++    PoseReach(skeleton->GetPlaced(), false);
++    PoseReach(skeleton->GetPlaced(), true);
 +    skeleton->Attach(matrices);
 +    gfxRenderState::SetWorldMatrix(this->GetMatrix());
 +    if (highLod) pedanim->GetModel()->Draw(matrices, pedanim->GetShaders(m_Animation.GetVariant()), 0xFFFFFFFF);
@@ -4115,7 +4204,7 @@ index 918d4b2..c1178e7 100644
  void MM2::pedScriptedPed::UpdateWalkRun()
  {
      Vector3 dirToTarget = m_Target - m_Position;
-@@ -229,9 +546,13 @@ void pedScriptedPed::Update()
+@@ -229,9 +635,13 @@ void pedScriptedPed::Update()
          break;
      case pedScriptedPed::STATE_GENANIM:
          this->UpdateAnimation();
@@ -4130,7 +4219,7 @@ index 918d4b2..c1178e7 100644
      m_CurrentRoom = lvlLevel::GetSingleton()->FindRoomId(m_Position, m_CurrentRoom);
      if (m_Instance->GetRoomId() != m_CurrentRoom)
      {
-@@ -256,5 +577,16 @@ void pedScriptedPed::BindLua(LuaState L)
+@@ -256,5 +666,19 @@ void pedScriptedPed::BindLua(LuaState L)
          .addFunction("SetPosition", &SetPosition)
          .addFunction("GetMatrix", &GetMatrix)
          .addFunction("SetMatrix", &SetMatrix)
@@ -4139,6 +4228,9 @@ index 918d4b2..c1178e7 100644
 +        .addFunction("Aim", &Aim)
 +        .addProperty("Gun", &GetGun, &SetGun)
 +        .addPropertyReadOnly("Muzzle", &GetMuzzle)
++        .addFunction("Turn", &Turn)
++        .addFunction("Reach", &Reach)
++        .addFunction("Straight", &Straight)
 +        .addProperty("SnapToGround", &GetSnapToGround, &SetSnapToGround)
 +        .addProperty("Variant", &GetVariant, &SetVariant)
 +        .addPropertyReadOnly("VariantCount", &GetVariantCount)
@@ -4148,7 +4240,7 @@ index 918d4b2..c1178e7 100644
          .endClass();
  }
 diff --git a/src/modules/ped/pedscripted.h b/src/modules/ped/pedscripted.h
-index 13486c6..7410ca0 100644
+index 13486c6..77e88a0 100644
 --- a/src/modules/ped/pedscripted.h
 +++ b/src/modules/ped/pedscripted.h
 @@ -29,6 +29,7 @@ namespace MM2
@@ -4159,7 +4251,7 @@ index 13486c6..7410ca0 100644
      private:
          pedAnimationInstance m_Animation;
          Vector3 m_FinalPosition;
-@@ -52,6 +53,23 @@ namespace MM2
+@@ -52,6 +53,31 @@ namespace MM2
          int m_seqSTAND;
          int m_seqWALK;
          int m_seqRUN;
@@ -4178,12 +4270,20 @@ index 13486c6..7410ca0 100644
 +        bool m_Gun;
 +        Vector3 m_Muzzle;
 +
++        // modtown (carjack-anim): Turn and Reach
++        static const int MAX_BONES = 32;
++        Vector3 m_Turns[MAX_BONES];
++        bool m_Turned;
++        Vector3 m_ReachAt[2];
++        float m_Reach[2];
++
 +        void PoseArm(Matrix34* placed);
++        void PoseReach(Matrix34* placed, bool left);
 +        void DrawGun(const Matrix34& hand);
      public:
          pedScriptedPed();
          ~pedScriptedPed();
-@@ -71,6 +89,38 @@ namespace MM2
+@@ -71,6 +97,50 @@ namespace MM2
          void SetPosition(Vector3 const & position);
          void SetMatrix(Matrix34 const& matrix);
  
@@ -4217,6 +4317,18 @@ index 13486c6..7410ca0 100644
 +        Vector3 GetMuzzle() const { return m_Muzzle; }
 +        // the pistol by itself: `at` its grip, rows 0 and 1 along the barrel and up
 +        static void DrawPistol(const Matrix34& at);
++
++        // modtown (carjack-anim): the bone `name` turned further than the
++        // animation has it, radians about its parent's axes (x: + a leg swings
++        // forward, the back leans back; y: + left; z: + the top goes left).
++        // "root" turns the whole body about the hips. Stays until the next call
++        void Turn(const char* name, float x, float y, float z);
++        // a hand on the point `at` (in the world), `share` of the way there from
++        // the animation (0: not at all); too far off, the arm is stretched at it
++        void Reach(bool left, Vector3 at, float share);
++        // no Turn and no Reach any more
++        void Straight();
++        bool IsPosed() const;
 +
 +        void UpdateSlide();
          void UpdateWalkRun();

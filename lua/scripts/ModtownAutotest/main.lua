@@ -3115,6 +3115,7 @@ scenarios.walk_into_car = {
       placeOnOpenRoad(T)
       local to = os.getenv("MODTOWN_TEST_TO") or "own"
       local mode, off = to:match("^(%a+)(_off)$")
+      modCfg.jackAnim = false  -- (timed for the old pause)
       wic = { phase = "exit", t = os.clock(), taps = 1, mode = mode or to, minDist = math.huge, inside = 0, contact = 0, frames = 0 }
       modCfg.carsSolid = (off == nil)
       -- stealing raises the wanted level; keep the cops out of this test
@@ -3179,7 +3180,7 @@ scenarios.walk_into_car = {
           if best then
             api.placePed(best.spot, math.atan(best.back.x, best.back.z))
             wic.target = { kind = "traffic", amb = best.amb, i = best.i }
-            wic.expect = tostring(best.amb.Instance:GetName()):gsub("_[Bb][Oo][Dd][Yy]$", "")
+            wic.expect = tostring(best.amb.Instance:GetName()):gsub("_[Bb][Oo][Dd][Yy]$", ""):lower():gsub("^(vp.-)_amb$", "%1")
             T.log("standing 30 m ahead of traffic #%d '%s' doing %.1f m/s", best.i, wic.expect, best.amb.Speed)
             go("wait_stop")
           elseif dt > 20 then
@@ -4047,6 +4048,9 @@ require("scripts/ModtownAutotest/gun").register(scenarios, T, {
   pilot = require("scripts/ModtownAutotest/routes").pilot,
 })
 -- shooting on foot (footgun.lua): footgun to=<mode>, footgun_poses
+require("scripts/ModtownAutotest/jackanim").register(scenarios, T, {
+  onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg,
+})
 require("scripts/ModtownAutotest/footgun").register(scenarios, T, {
   onfootApi = onfootApi, placeOnOpenRoad = placeOnOpenRoad, modCfg = modCfg,
   CJ = require("scripts/ModtownAutotest/carjobs").h,
@@ -5728,6 +5732,7 @@ local function cjLightScenario(kind)
           -- cross: prefer the pavement across the road (to see it wait for traffic)
           if to:find("cross") then modCfg.carjackKerbCross = -50 end
           if to:find("fall") then onfootApi().setJackFall(true) elseif to:find("run") then onfootApi().setJackFall(false) end
+          modCfg.streetLife = false  -- (a runaway rammed the car once: still rolling, so no E)
           modCfg.crimes.carjack = { heat = 0, witness = "cop", label = "Carjacking!" }
           require("scripts/ModtownAutotest/carjackflee").reset()
           -- each jack is watched 30 s (to=..short: 12 s, the old length)
@@ -5759,7 +5764,7 @@ local function cjLightScenario(kind)
         if cj.phase == "exit" then
           if api.isOnFoot() then T.log("got out (E)"); go("find")
           elseif T.carSpeed() < 1 and f >= (cj.nextTap or 60) then T.log("KEYS tap E"); cj.nextTap = f + 30
-          elseif dt > 10 then T.log("RESULT FAIL never got out of your car"); T.quit() end
+          elseif dt > 10 then T.log("RESULT FAIL never got out of your car (it does %.1f m/s)", T.carSpeed()); T.quit() end
         elseif cj.phase == "find" then
           -- every 0.25 s: who has its AI stopped, and for how long
           if not cj.scanAt or now - cj.scanAt >= 0.25 then
@@ -6047,8 +6052,8 @@ local function cjLightScenario(kind)
             end
             local step = since - fl.lastT
             fl.lastT = since
-            -- (until the hand-off: from then on the game walks it, crossings included)
-            if d and alive and since >= modCfg.carjackDriverShock and since <= 12 and d.phase ~= "ambient" then
+            -- (from when you let go of him, jackanim.lua, until the hand-off: from then on the game walks it, crossings included)
+            if d and alive and since >= modCfg.carjackDriverShock and since <= 12 and d.phase ~= "ambient" and d.phase ~= "pulled" then
               local info = R.roadInfo(d.pos)
               fl.watched = fl.watched + step
               if info.onRoad then

@@ -123,6 +123,7 @@ function MODE.legsbust()
 end
 
 local function jack(label)
+  H.modCfg.jackAnim = false  -- (the old pause; jackmoves has the moves)
   T.log("KEYS release"); wait(0.3)
   if not getOut() then return end
   H.modCfg.enterCamShot = false -- (as with a star)
