@@ -3026,14 +3026,21 @@ local function onStateBegin()
   -- the store (store.lua): after home's and the jobs' init
   M.store.init(cfg, log, {
     hud = hudMessage, city = cityName, kerbSpot = sidewalkSpot, playerPos = playerPosition, hidden = hiddenSpot,
-    onFoot = function() return onFoot end, respawning = function() return respawn ~= nil or wasted end, carNear = function(p) return M.carNear(p, cfg.enterReach) end,
+    onFoot = function() return onFoot end, respawning = function() return respawn ~= nil or wasted end, camera = M.footcam.on,
+    carNear = function(p)
+      if M.carNear(p, cfg.enterReach) then return true end
+      local s = Player.Car.CarSim.Size  -- (yours)
+      local d = carContact(p, Player.Car.Instance:GetMatrix(), s.z / 2, s.z / 2, s.x / 2)
+      return d ~= nil and d < cfg.enterReach
+    end,
     timeOfDay = function() return tonumber(MMSTATE.TimeOfDay) or 1 end, people = M.home.people, pedName = function() return pedName end,
     health = function() return health end, heal = function(n) health = math.min(cfg.maxHealth, health + n) end,
     -- (nothing going on that a fade or the room would break; the mouse's camera is the only one the room knows)
     free = function() return onFoot and ped ~= nil and not (respawn or wasted or jack or action or air or M.entrycam.busy() or cameraOverride) and M.footcam.on() end,
     refuse = function()
-      if W.wanted() > 0 or M.footcop.state() then return "Not with cops on your tail" end
-      if jobs.missions.active() or jobs.delivery.busy() or jobs.taxi.busy() or jobs.getaway.busy() or M.streetlife.busy() or M.quarry.state() ~= "none"
+      local o = M.footcop.state()
+      if W.wanted() > 0 or o and o.phase ~= "back" and o.phase ~= "stand" then return "Not with cops on your tail" end
+      if jobs.missions.active() or jobs.missions.picking() or jobs.delivery.busy() or jobs.taxi.busy() or jobs.getaway.busy() or M.streetlife.busy() or M.quarry.state() ~= "none"
          or M.rampage.busy() or require("scripts/ModtownMadness/police").active() then return "Not in the middle of a job" end
     end,
     -- into the room and out of it again. Out: the search for the ground goes

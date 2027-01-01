@@ -763,6 +763,7 @@ function Q.update(dt, here, busy)
 end
 
 function Q.active() return S ~= nil and S.m ~= nil end
+function Q.picking() return S ~= nil and S.pick ~= nil end  -- (about to start)
 
 function Q.lineText(here, place)
   local m = S and S.m

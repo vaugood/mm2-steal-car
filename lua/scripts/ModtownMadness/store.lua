@@ -40,7 +40,7 @@ local function clamp(x, lo, hi) return math.max(lo, math.min(hi, x)) end
 local X, Z, H = 4.5, 5.0, 3.2            -- half its width, half its length, its height
 local COUNTER = -2.4                     -- the counter's front
 local FEET = { -3.5, 3.4, -1.95, 4.45 }  -- where your feet may be: x, x, z, z
-local EYES = { -3.5, 3.4, 0.35, 2.75, -3.0, 4.4 }  -- ...and the camera: x, x, y, y, z, z
+local EYES = { -3.8, 3.7, 0.35, 2.75, -3.0, 4.65 }  -- ...and the camera (further out, or it sat on your head along a wall): x, x, y, y, z, z
 local ISLAND = { -2.3, -1.5, -0.4, 2.0, 1.3 }      -- the shelves in the middle: x, x, z, z, height
 local INSIDE = { 0, 2.2 }                -- where you stand when you come in
 local CLERK = { 1.0, -3.7 }
@@ -493,6 +493,7 @@ function M.init(config, logger, deps)
   M.lastError = nil
   local c = cfg.store ~= false and (cfg.storeSpots or {})[D.city()] or nil
   if not c then return end
+  if not D.camera() then log("store: none (it needs footMouse's camera)"); return end
   local door, u, wallAt = findDoor(c)
   if not door then log("store: none here (%s)", tostring(u)); return end
   local floor, room, out = findFloor(door, u)
@@ -524,7 +525,11 @@ function M.update(dt, e)
     if f.t < down then screen.black(f.t / down)
     elseif not f.done then
       screen.black(1)
-      if f.way == "in" and not D.free() then S.fade = nil  -- (knocked down on the doorstep: the black goes by itself)
+      -- (knocked down, seen shooting or a mission taken while it went dark: the black goes by itself)
+      local no = f.way == "in" and D.refuse()
+      if no or f.way == "in" and not D.free() then
+        S.fade = nil
+        if no then say(no) end
       else
         f.done, f.t = true, down
         if f.way == "in" then goIn() else goOut("door") end
