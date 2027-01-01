@@ -207,6 +207,11 @@ function MODE.police()
   need(untilTrue(1.5, function() return api().jackInProgress() end), "police: started")
   wait(0.8); shot("police")
   ok(untilTrue(4, function() return not api().isOnFoot() end) and tostring(api().getCarName()):find("cop"), "police: in a %s", tostring(api().getCarName()))
+  -- (it stays where it stood: it was put 0.5 m up once, and fell)
+  local function body() return Player.Car.Instance:GetMatrix():GetRow(3).y end
+  local top, low, first = -1e9, 1e9, body()
+  untilTrue(1.2, function() local y = body(); top, low = math.max(top, y), math.min(low, y) end)
+  ok(top - low < 0.08, "police: it doesn't drop as you take it (%.3f m; first %.3f over its lowest)", top - low, first - low)
   wait(1.5); shot("police_after"); wait(0.4); api().clearWanted("test")
 end
 function MODE.cam()

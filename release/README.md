@@ -6,6 +6,17 @@ pedestrian, take other cars, and get chased by the police.
 
 Version and build details are in `build-info.txt`.
 
+New in 0.10.0: doors on twelve more cars.
+- **About half the cars on the road now have doors that open:** the taxi, the
+  plain sedan, compact and both SUVs, the police car, the Mustang GT, both New
+  Beetles, both Minis and the Cadillac, besides the Mustang Fastback.
+- **So getting in and out of those takes a little longer** without stars, as it
+  did with the Fastback: about a second at the door. Press E again or the
+  accelerator to be done at once. With stars nothing changes. Off with
+  `doors = false`.
+- Fixed: a police car you take no longer drops half a metre as it becomes
+  yours.
+
 New in 0.9.0: the first car door that opens.
 - **The Mustang Fastback's doors open** when you get in, get out, carjack one or
   jump out of it. Only this car for now: every other car works as before.

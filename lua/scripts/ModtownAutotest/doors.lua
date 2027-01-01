@@ -12,6 +12,7 @@
 --   parked   your car left for another, and taken again
 --   roof     on its roof: out and in at once, no door (as before)
 --   shoved   pushed 3 m sideways while you climb out: you stand on the ground, clear of it
+--   each:a,b each of these cars, left beside yours: its door looked at, in by it, out again
 --   bail     out of it at 10 m/s: the door flies open and shuts
 local P = {}
 local T, H, co
@@ -271,6 +272,45 @@ function MODE.parked()
   ok(off < 0.1 and D().share() > 0, "parked: the body doesn't jump (%.3f m), the door still open (%.2f)", off, D().share())
   shutNow("parked"); ok(#api().parkedCars() == 1, "parked: your first car stays (%d)", #api().parkedCars())
 end
+function MODE.each(list)
+  getOut()
+  local m0 = Player.Car:GetICS():GetMatrix()
+  local o = Matrix34(m0.m00, m0.m01, m0.m02, m0.m10, m0.m11, m0.m12, m0.m20, m0.m21, m0.m22, m0.m30, m0.m31, m0.m32)
+  local at = 0
+  for name in list:gmatch("[^,]+") do
+    at = 1 - at  -- (two places, 11 m apart: yours is on the other)
+    local p = o:GetRow(3) + o:GetRow(2) * (11 * at) + v(0, 0.1, 0)
+    for _, e in ipairs({ table.unpack(api().parkedCars()) }) do api().removeParked(e) end
+    local e = api().parkCar(name, 0, Matrix34(o.m00, o.m01, o.m02, o.m10, o.m11, o.m12, o.m20, o.m21, o.m22, p.x, p.y, p.z)); wait(0.8)
+    local inst, half = e.car.Instance, e.car.CarSim.Size.x / 2
+    local function where() return inst:GetMatrix() end
+    if ok(D().shape(inst) ~= nil, "%s: has a door ('%s')", name, tostring(inst:GetName())) then
+      stand(where(), half, -1, 1.3, 3.5)
+      api().setCameraOverride(true)
+      look(where(), -1, VIEWS.side[1], VIEWS.side[2]); wait(0.2); shot(name .. "_shut")
+      D().to(inst, -1, 1, 0); wait(0.1); shot(name .. "_side")
+      for _, k in ipairs({ "back", "near", "front" }) do look(where(), -1, VIEWS[k][1], VIEWS[k][2]); wait(0.1); shot(name .. "_" .. k) end
+      D().to(inst, 1, 1, 0); look(where(), 1, VIEWS.near[1], VIEWS.near[2]); wait(0.1); shot(name .. "_right")
+      T.log("INFO %s: cut in %.1f ms", name, vehCarDoors.GetCutMs())
+      D().shut(); api().setCameraOverride(false)
+      H.modCfg.doorEnterTime, H.modCfg.doorExitTime = 2, 2
+      stand(where(), half, -1, 1.3, 1.0); wait(0.2)
+      local was = where():GetRow(3); was = v(was.x, was.y, was.z)
+      key("tap", "E"); need(untilTrue(1, busy), "%s: getting in", name)
+      untilTrue(3, function() return D().share() > 0.9 end)
+      for k = 1, 4 do n = n + 1; T.log("SHOT cd_%03d_%s_in%d", n, name, k); wait(0.3) end
+      need(untilTrue(5, function() return not api().isOnFoot() end), "%s: in", name); coroutine.yield()
+      local off = Player.Car.Instance:GetMatrix():GetRow(3):Dist(was)
+      ok(off < 0.1, "%s: the body doesn't jump (%.3f m)", name, off)
+      shutNow(name .. " in"); wait(0.6)
+      key("tap", "E"); need(untilTrue(1, busy), "%s: getting out", name); wait(0.55)
+      for k = 1, 4 do n = n + 1; T.log("SHOT cd_%03d_%s_out%d", n, name, k); wait(0.38) end
+      need(untilTrue(4, function() return api().isOnFoot() and not busy() end), "%s: out", name)
+      shutNow(name .. " out")
+    end
+  end
+  H.modCfg.doorEnterTime, H.modCfg.doorExitTime = 1, 1
+end
 function MODE.roof()
   local m = Player.Car:GetICS():GetMatrix()
   local p = m:GetRow(3)
@@ -321,11 +361,12 @@ function P.register(scenarios, t, h)
         co = coroutine.create(function()
           wait(1.5)
           for mode in (os.getenv("MODTOWN_TEST_TO") or "own"):gmatch("[^+]+") do
-            local good, err = pcall(MODE[mode])
+            local name, arg = mode:match("^(%w+):?(.*)$")
+            local good, err = pcall(MODE[name], arg)
             if not good and err ~= "stop" then ok(false, "%s: %s", mode, tostring(err)) end
             key("release", ""); held = nil
             api().setCameraOverride(false)
-            if not good then shot("fail_" .. mode); wait(0.5) end
+            if not good then shot("fail_" .. name); wait(0.5) end
           end
           T.log("INFO %d failed", fails); wait(0.3)
         end)

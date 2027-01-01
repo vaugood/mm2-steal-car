@@ -6784,6 +6784,18 @@ draws it turned on its hinge with a dark cabin behind it. The Mustang Fastback
   through his shut door); the cabin is plain dark boxes; the window is painted
   on, so it stays dark; the shadow shows no open door.
 - Another car needs its outline, hinge and cabin in `doors.lua`, no new hook.
+- Twelve more (more-doors branch, 0.10.0), about half of the traffic in both
+  cities with the Fastback: taxi, US sedan, compact, both SUVs (plain
+  bodies: no door is painted on, theirs is a front door where one would be),
+  the police car, Mustang GT, New Beetle and its Cup car, both Minis, the
+  Cadillac. Each has its own seat (`seat`, `sit`), 0.93 m under its roof.
+- Not the Audi TT and the DB7: a second wall behind their skin (`carbottom`,
+  0.42-0.52 m out) is cut along with the door and swings out with it. The hook
+  would have to leave faces that far behind the skin in the body.
+- A police car you stole was lifted to 0.60 m and dropped (0.62 m measured,
+  now 0.03): the lift is for cars sunk into the ground, `copStealSunk`.
+- Known, the Fastback too: the tallest pedestrians' hair shows through a low
+  roof, and the feet show under the sill for a moment on the way out.
 - Tests: `cardoors`, `cardoors_calm`; the old far-side shot's tests (`ecam_*`,
   `ff_blend`) run with `doors = false`.
 

@@ -415,7 +415,8 @@ local function csStopped(mode)
         if cs.stolen then watchStolen(cs.watch, cs.i) end
 
         if cs.phase == "exit" then
-          if a.isOnFoot() then T.log("got out (E)"); go("find")
+          -- (standing: out of a car whose door opens takes a second)
+          if a.isOnFoot() and not a.jackInProgress() then T.log("got out (E)"); go("find")
           elseif T.carSpeed() < 1 and f >= (cs.nextTap or 60) then T.log("KEYS tap E"); cs.nextTap = f + 30
           elseif dt > 10 then T.log("RESULT FAIL never got out of your car"); T.quit() end
         elseif cs.phase == "find" then
@@ -731,7 +732,7 @@ local function csChasing()
         local function go(phase) cc.phase, cc.t = phase, now end
         if cc.watch then watchStolen(cc.watch, cc.i) end
         if cc.phase == "exit" then
-          if a.isOnFoot() then
+          if a.isOnFoot() and not a.jackInProgress() then
             T.log("got out (E)")
             a.raiseWanted("test")
             T.log("wanted %d", a.getWanted())
@@ -871,7 +872,7 @@ local function csMoving()
           return m:GetRow(3) + v(r.x, 0, r.z) * (cm.side * (car.CarSim.Size.x / 2 + 1.0)), m
         end
         if cm.phase == "exit" then
-          if a.isOnFoot() then T.log("got out (E)"); go("send")
+          if a.isOnFoot() and not a.jackInProgress() then T.log("got out (E)"); go("send")
           elseif T.carSpeed() < 1 and f >= (cm.nextTap or 60) then T.log("KEYS tap E"); cm.nextTap = f + 30
           elseif dt > 10 then T.log("RESULT FAIL never got out of your car"); T.quit() end
         elseif cm.phase == "send" then
