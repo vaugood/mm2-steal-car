@@ -2744,7 +2744,6 @@ local function onStateBegin()
     waterEntries = function() return world.carWaterStats().entered end,
     shotDamage = function() return M.copguns.state().car end,
   })
-  M.gun.attach()
   -- burning cars, shot panic, jumping out (boom.lua, gta-boom)
   M.boom.init(cfg, log, {
     hud = hudMessage, wanted = function() return W.wanted() end, live = reactions.live, playerPos = playerPosition, nearTraffic = M.nearTraffic, startle = peddodge.startle,
@@ -3038,7 +3037,7 @@ local function onStateBegin()
       return d ~= nil and d < cfg.enterReach
     end,
     gun = M.gun.state, wanted = function() return W.wanted() end, crime = function(kind, pos) return W.crime(kind, pos) end,
-    headStart = function(s) M.chasefix.headStart("a robbery", s) end,
+    headStart = function(s) M.chasefix.headStart("a robbery", s, true) end,
     timeOfDay = function() return tonumber(MMSTATE.TimeOfDay) or 1 end, people = M.home.people, pedName = function() return pedName end,
     health = function() return health end, heal = function(n) health = math.min(cfg.maxHealth, health + n) end,
     -- (nothing going on that a fade or the room would break; the mouse's camera is the only one the room knows)
@@ -3064,6 +3063,7 @@ local function onStateBegin()
     end,
   })
   M.store.attach()
+  M.gun.attach()  -- (after the store: its walls were painted over the crosshair)
   M.places.attach()
   M.screen.attach()  -- (after everything that draws in the world: over it)
   -- per-city config values (cfg.cityTuning; no new local here: main.lua was

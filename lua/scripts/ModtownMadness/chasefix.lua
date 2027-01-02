@@ -23,6 +23,7 @@ local samples = {}  -- { t, x, z } of the car while you're in it, oldest first
 local now = 0
 local last = nil     -- the car's position last frame (nil: on foot / just got in)
 local grace = 0      -- s of reset grace left
+local footGrace = 0  -- ...that counts on foot as well
 local waterResets = nil
 local stats = { graces = 0, jumps = 0, waterResets = 0, lastWhy = nil, lastJump = nil }
 
@@ -35,7 +36,7 @@ function C.init(config, logFn)
 end
 
 function C.reset()
-  samples, now, last, grace, waterResets = {}, 0, nil, 0, nil
+  samples, now, last, grace, footGrace, waterResets = {}, 0, nil, 0, 0, nil
   stats = { graces = 0, jumps = 0, waterResets = 0, lastWhy = nil, lastJump = nil }
 end
 
@@ -49,21 +50,24 @@ end
 
 -- s without a bust from now (missions.lua: the stars come while you stand at
 -- a kerb; with a cop parked near it you were BUSTED 2.4 s after "Go!")
-function C.headStart(why, s)
+-- foot: on foot too (store.lua); without it only a car is let off
+function C.headStart(why, s, foot)
+  if foot then footGrace = math.max(footGrace, s) end
   if s <= grace then return end
   grace = s
   stats.graces, stats.lastWhy = stats.graces + 1, why
   log("head start: %s: no bust for %.1f s", why, s)
 end
 
--- s left without a bust (copguns.lua: no shots then either)
-function C.graceLeft() return grace end
+-- s left without a bust on foot
+function C.footGraceLeft() return footGrace end
 
 -- Each frame (main.lua's updateWanted). inCar: you drive `pos` (the car's
 -- position); resets: the water reset count (world.carWaterStats().resets).
 function C.update(dt, inCar, pos, resets)
   now = now + dt
   if grace > 0 then grace = math.max(0, grace - dt) end
+  footGrace = math.max(0, footGrace - dt)
   if resets and waterResets and resets > waterResets then
     stats.waterResets = stats.waterResets + 1
     startGrace("the game's water reset")

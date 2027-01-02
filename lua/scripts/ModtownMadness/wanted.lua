@@ -1383,6 +1383,8 @@ local function updateWanted(dt)
   local fair = M.outcome.fairBust(dt, wanted, chasers, here, officerD)
   if fair ~= nil then inBust, bustRate = fair, still and 1.0 or (cfg.footCopBustRate or 0.6) end
   wantedStats.bustRate = bustRate
+  -- (the store: out of the door with the bag)
+  if P.onFoot() and M.chasefix.footGraceLeft() > 0 then inBust, bustedFor = false, 0 end
   if inBust and stopped then
     bustedFor = bustedFor + dt * bustRate
     if bustedFor >= cfg.bustTime * starScale(cfg.bustTimeScale) then
