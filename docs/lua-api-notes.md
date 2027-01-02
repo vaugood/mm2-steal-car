@@ -2903,6 +2903,10 @@ From the disassembly (`midtown2.map` names) and runs of `player_traffic`:
   of the picture, both cities load each other's. The game darkens them at
   night; plain colours stay as they are.
 - 723 faces cost 1.2 ms a frame.
+- **Nodes are drawn in the order of `Game:AddChild`.** With the depth test off
+  a node's faces leave no depth behind, so a node added later paints over
+  them: the crosshair was gone in the room wherever a wall was behind it
+  (gun.lua's node is added after store.lua's since).
 - `camBaseCS.CameraNear` is 0.10 m on foot.
 
 ## A knocked-over person's ragdoll (gta-rampage, 2026-12-28)

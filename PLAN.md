@@ -7014,5 +7014,22 @@ in a courtyard). None was made: two people's word isn't a measurement.
   Inside, the jobs' clocks stand still and the city stays round the door.
 - Known: a car you set on fire that blows up while you're in there can still
   give you a star, and no cop comes in after you.
-- Could follow: more shops (a spot each), a robbery.
+- Could follow: more shops (a spot each).
+
+## Robbing the store (robbery branch, 0.12.0)
+
+- F in the shop draws the gun (a click never does, and the key has to come up
+  before it fires), `storeRobAim` s on the clerk or a shot starts it. Clerk:
+  hands up, to the till, fills the bag while the gun is on them. Settings:
+  `storeRob*` in config.lua; off with `storeRob = false`, and off without
+  stars (`wantedStars = false`: it would be free money).
+- The crime is told at the door, as no cop comes in: `holdup` (no bag, 1 star),
+  `robbery` (2), `robbery_late` (after the alarm, 3). Paid once the stars are
+  gone, lost when busted, wasted or the level starts again.
+- Found in the game, not by reading the code: a step from the clerk the camera
+  over your shoulder looks past them, so facing them counts as aiming; the
+  crosshair was under the shop's walls; the head start at the door did nothing
+  on foot (chasefix.lua's grace was for cars only; it is now for both here,
+  nowhere else).
+- Harder or easier elsewhere: nothing.
 

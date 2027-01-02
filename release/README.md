@@ -6,6 +6,19 @@ pedestrian, take other cars, and get chased by the police.
 
 Version and build details are in `build-info.txt`.
 
+New in 0.12.0: rob the store.
+- **Press F at the counter and point the gun at the clerk for a second** (a shot
+  does it at once). They put their hands up, go to the till and fill a bag:
+  $500 to $900 in about 10 seconds, while you keep the gun on them. Another
+  shot makes them hurry, but brings the alarm on sooner. U takes the bag,
+  full or not.
+- **The stars come as you leave:** 2 with the bag, 3 if you stay past the alarm
+  (20 seconds), 1 if you go without it. Nobody can arrest you in the first
+  3 seconds.
+- **The money is yours once you've lost the cops.** Busted or wasted before
+  that, the bag is gone. The shop is shut to you for 5 minutes afterwards.
+- Nobody gets hurt in there. Off with `storeRob = false`.
+
 New in 0.11.0: a store to walk into.
 - **One shop in each city has an inside.** Look for the floating blue bag: in
   San Francisco at the shop with the striped awning, in London at the boutique
@@ -450,6 +463,7 @@ on 6 (wide angle, was W), 1 (shift up, was A), 9 (next checkpoint, was S) and
 | Look back, aim at cops behind | | hold Left Ctrl |
 | Nitro (once you've bought it) | | hold Left Shift |
 | Taxi hop (a perk, in a taxi) | | X |
+| Rob the store: point the gun at the clerk / take the bag | F / U | |
 | Start a rampage, or start it again | | U (stopped in its ring) |
 | At home: other clothes / be someone else, or keep the car | N / U | U (keep it) |
 | Dive (left; steer right for right) | Left Ctrl | |
