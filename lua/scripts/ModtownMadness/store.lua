@@ -530,7 +530,7 @@ local function robbery(dt, take)
     end
     -- (the line: what's in it, said again every $50)
     local waits = r.off >= (cfg.storeRobGrace or 0.8) and r.bag < r.all
-    local step = waits and -2 or math.floor(r.bag / 50)
+    local step = waits and -2 or r.bag >= r.all and -3 or math.floor(r.bag / 50)
     if S.quiet <= 0 and (step ~= r.shown or r.t > 2.5) then
       r.shown, r.t = step, 0
       D.hud(waits and "Gun on the clerk! Bag " .. money(r.bag // 10 * 10) .. "   U: take it"
