@@ -14,6 +14,7 @@
 --   robempty out without the bag: 1 star, no money; then the shop is shut
 --   roblong  F held down as it draws the gun: no shot, no robbery until it has been let go
 --   robreset the level started again with the bag in there: no money, the shop shut
+--   robstart a police car held right by the door as you come out: no bust for the head start; at once without it
 --   robeyes, robkeys  in first person; with nobody at the mouse
 --   roboff   storeRob = false: no gun in there
 local P = {}
@@ -269,11 +270,18 @@ end
 -- (held on them as they walk)
 local function follow(s, fn) return untilTrue(s, function() onClerk(); return fn() end) end
 function MODE.rob()
+  local start = H.modCfg.storeRobHeadStart
+  H.modCfg.storeRobHeadStart = 60  -- (paid: no cop may end it first; robstart has the real one)
   wallet(100); holdUp(); local s = St().state()
   T.log("MOUSE click LEFT"); wait(0.6)
   ok(not gun().out and not s.rob, "a click at the counter draws no gun")
   tap("F"); ok(gun().out and not s.rob, "F draws it: no robbery yet"); shot("rob_out")
-  need(follow(3, function() return s.rob end), "the gun held on the clerk: a robbery"); tap("U"); ok(said("Nothing in the bag") and not s.loot, "U too early: said so"); follow(0.9, function() end); shot("rob_up")
+  look(clerkYaw() + 0.7); wait(1.3); shot("rob_aside"); ok(gun().out and not gun().target and not s.rob, "the gun beside the clerk: no robbery")
+  onClerk(); wait(0.3)
+  local held, lost = os.clock(), 0
+  need(follow(3, function() if not s.rob and not gun().target then lost = lost + 1 end return s.rob end), "the gun held on the clerk: a robbery")
+  ok(lost == 0, "on them all the %.1f s before it (%d frames off)", os.clock() - held, lost)
+  tap("U"); ok(said("Nothing in the bag") and not s.loot, "U too early: said so"); follow(0.9, function() end); shot("rob_up")
   need(follow(6, function() return s.rob.phase == "fill" end), "the clerk at the till"); follow(1.5, function() end); shot("rob_fill")
   ok(api().getWanted() == 0, "no stars while you're in there")
   local t = follow(15, function() return s.rob.bag >= s.rob.all end)
@@ -292,7 +300,45 @@ function MODE.rob()
   s.closed = nil; P.calm = true; goIn(); wait(0.5); shot("rob_again")
   local c = s.clerk:GetMatrix():GetRow(3)
   ok(not s.rob and math.abs(c.y - s.floor.y) < 0.1, "back in later: the clerk stands on the floor (%.2f m)", c.y - s.floor.y); goOut()
-  P.calm = true
+  P.calm, H.modCfg.storeRobHeadStart = true, start
+end
+-- s from the door until you're busted, a chasing police car held 6 m from you (nil: not in 15 s)
+local function caught(start)
+  require("scripts/ModtownMadness/chasefix").reset()  -- (what is left of a head start before)
+  H.modCfg.storeRobHeadStart = start
+  wallet(100); holdUp(); local s = St().state(); tap("F"); need(follow(3, function() return s.rob end), "a robbery")
+  need(follow(8, function() return s.rob.bag > 50 end), "something in the bag"); tap("U"); need(s.loot, "taken")
+  api().placePed(s.floor + v(0, 0, 2.5), 0); look(0); key("down", "UP")
+  need(untilTrue(8, function() return not St().inside() end), "out"); key("up", "UP")
+  local t0, near = os.clock(), 0
+  local t = untilTrue(15, function()
+    local best, p = nil, api().getPosition()
+    for i = 0, AIMAP.NumPolice - 1 do
+      local c = AIMAP:Police(i)
+      if c and c.Car and c.InPursuit then
+        local d = c.Car.Instance:GetMatrix():GetRow(3):Dist(p)
+        if not best or d < best.d then best = { c = c, d = d } end
+      end
+    end
+    if best then
+      near = near + 1
+      local w, q = s.way, s.door - s.way * 6
+      local g = PHYS:Collide(q + v(0, 3, 0), q - v(0, 4, 0))
+      local ics = best.c.Car:GetICS()
+      ics:SetMatrix(Matrix34(w.x, 0, w.z, 0, 1, 0, -w.z, 0, w.x, q.x, (g and g.Point.y or q.y) + 0.5, q.z)); ics.Velocity = v(0, 0, 0)
+    end
+    return api().respawnPending() == "busted"
+  end)
+  T.log("INFO head start %.1f: busted %s s after the door, a chasing car held there %d frames", start, t and string.format("%.1f", t) or "not in 15", near)
+  shot("robstart_" .. start); untilTrue(15, function() return not api().respawnPending() end); wait(1); api().clearWanted("test"); P.calm = true; wait(1)
+  return t, near
+end
+function MODE.robstart()
+  local was = H.modCfg.storeRobHeadStart
+  local with = caught(was); local without = caught(0)
+  H.modCfg.storeRobHeadStart = was
+  ok(with and with > was + 1, "busted only after the head start (%.1f s, %.1f s of it)", with or 99, was)
+  ok(without and without < was + 1, "control: without one after %.1f s", without or 99)
 end
 function MODE.robshot()
   wallet(100); holdUp(); local s = St().state()
