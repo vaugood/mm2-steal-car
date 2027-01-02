@@ -58,6 +58,15 @@ function F.aim()
   return from, v(f.x, F.slope, f.z)
 end
 
+-- is `p` within `cone` degrees of the way you face, seen from above? (In the
+-- store: a step from the clerk the camera over your shoulder looks past them.)
+function F.faces(p, cone)
+  local a, f = D.pos(), D.fwd()
+  local x, z = p.x - a.x, p.z - a.z
+  local l = math.sqrt(x * x + z * z)
+  return l > 0.1 and math.abs(F.slope) < 0.6 and (x * f.x + z * f.z) / l > math.cos(math.rad(cone))
+end
+
 -- where they're seen to: the right hand, held out
 function F.hand()
   local p, f = D.pos(), D.fwd()

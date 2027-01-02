@@ -181,8 +181,8 @@ local function scan(from, fwd, back)
   if foot then range, cone = cfg.footGunRange, foot.cone or cfg.footGunCone end
   local pedCone = foot and (foot.pedCone or cfg.footGunPedCone) or cfg.gunPedCone
   if foot and foot.room then  -- (in the store: nobody but the clerk, whatever goes on in the street)
-    local p = foot.room.gunTarget()
-    return p and score(p, from, fwd, range, math.max(pedCone, cfg.storeRobCone or 12), true) and { kind = "clerk", i = 0 } or nil
+    local p, wide = foot.room.gunTarget(), cfg.storeRobCone or 12
+    return p and (foot.faces(p, wide) or score(p, from, fwd, range, math.max(pedCone, wide), true)) and { kind = "clerk", i = 0 } or nil
   end
   local function add(kind, i, p, range, cone, more, m)
     local s, d = score(p, from, fwd, range, cone, true, m)
